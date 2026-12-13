@@ -85,7 +85,13 @@ namespace Game.Net.FishNet
         private Vector3 _drawnFeet;
         private bool _smootherStopped;
         private bool _drawn = true; // false while a remote player's view time is before its first received state
+        private uint _earliestStateTick; // the earliest tick stored since this client spawned the player (acknowledged)
+        private bool _hasEarliestState;
         private Renderer[] _renderers;
+
+        // Host view (a host's client, for a player it does not own): drawn at the newest recorded server state.
+        private bool _isHostView;
+        private Vector3 _recordedFeet; // server: the feet recorded for lag compensation after the last tick
 
         // Server: which ticks of this player's state went to which client (lag compensation's target filter).
         private readonly SentStateLog _sentStates = new SentStateLog();
@@ -101,10 +107,33 @@ namespace Game.Net.FishNet
 
         /// <summary>
         /// Where this player is drawn, which is what a client aims at: for a remote player the interpolated server
-        /// state at <see cref="FishNetRemoteView.Current"/> (exactly what the server rewinds to), else the smoothed
-        /// graphics.
+        /// state at <see cref="FishNetRemoteView.Current"/> (exactly what the server rewinds to); on a host, for a player
+        /// it does not own, the state recorded after the tick simulated before last frame's render;
+        /// else the smoothed graphics.
         /// </summary>
-        public Vector3 VisualPosition => _isRemoteView ? _drawnFeet : _graphics != null ? _graphics.position : transform.position;
+        public Vector3 VisualPosition => _isRemoteView || _isHostView ? _drawnFeet
+            : _graphics != null ? _graphics.position : transform.position;
+
+        /// <summary>
+        /// This player's state as the server sends it to other clients and records it for lag compensation: feet and
+        /// yaw quantized (<see cref="PoseQuantization"/>), so both sides start from bit-identical states.
+        /// </summary>
+        public QuantizedPose QuantizedState => new QuantizedPose
+        {
+            ObjectId = ObjectId,
+            Feet = PoseQuantization.ToGrid(_state.Position),
+            Yaw = PoseQuantization.PackYaw(_state.Yaw),
+        };
+
+        /// <summary>
+        /// Client: the earliest server tick it stored a state of this remote player for since spawning it (and
+        /// acknowledged to the server). The server lets this client's shots hit the player only from there on.
+        /// </summary>
+        public bool TryGetEarliestStateTick(out uint tick)
+        {
+            tick = _earliestStateTick;
+            return _isRemoteView && _hasEarliestState;
+        }
 
         /// <summary>True on a client that draws this player from received server states (not owner, not host).</summary>
         public bool IsRemoteView => _isRemoteView;
@@ -200,14 +229,22 @@ namespace Game.Net.FishNet
         {
             if (!IsOwner)
             {
-                if (!IsServerStarted) // a host draws other players at their live server state
+                _drawnFeet = transform.position;
+                _smootherStopped = false;
+                _hasEarliestState = false;
+                if (!IsServerStarted)
                 {
                     _remoteStates ??= new PoseBuffer();
                     _remoteStates.Clear();
-                    _drawnFeet = transform.position;
-                    _smootherStopped = false;
                     _isRemoteView = true;
                     SetDrawn(false); // until the view reaches its first state
+                }
+                else
+                {
+                    // A host draws other players at their newest recorded server state (no interpolation).
+                    _recordedFeet = PoseQuantization.Quantize(_state.Position);
+                    _drawnFeet = _recordedFeet;
+                    _isHostView = true;
                 }
 
                 return;
@@ -245,6 +282,7 @@ namespace Game.Net.FishNet
         public override void OnStopClient()
         {
             _isRemoteView = false;
+            _isHostView = false;
             SetDrawn(true);
             if (IsOwner && NetServices.LocalPlayer == transform)
             {
@@ -279,28 +317,53 @@ namespace Game.Net.FishNet
             {
                 // The same state, under the same tick, goes into the hitbox history and to the observers
                 // (FishNetPlayerStates, sent in this post-tick too): a client that draws this player at view time T + a
-                // is shown exactly the poses the server rewinds to for T + a.
-                NetServices.HitValidation?.RecordPose(new NetTick(TimeManager.Tick), ObjectId, _state.Position, _state.Yaw);
+                // is shown exactly the poses the server rewinds to for T + a. Both quantized the same way.
+                var pose = QuantizedState;
+                _recordedFeet = PoseQuantization.FromGrid(pose.Feet);
+                NetServices.HitValidation?.RecordPose(new NetTick(TimeManager.Tick), ObjectId, _recordedFeet,
+                    PoseQuantization.UnpackYaw(pose.Yaw));
             }
         }
 
         /// <summary>
         /// Client: the server state of <paramref name="tick"/> for this player arrived (<see cref="FishNetPlayerStates"/>).
         /// Returns false when this client does not draw the player from states (owner, host).
+        /// <paramref name="earliest"/> is true when it is the earliest state stored since this client spawned the player
+        /// (its first, or an older one that arrived late): the server must be told (<see cref="PlayerStatesAckBroadcast"/>).
         /// </summary>
-        internal bool AddRemoteState(uint tick, Vector3 feet, float yaw)
+        internal bool AddRemoteState(uint tick, Vector3 feet, float yaw, out bool earliest)
         {
+            earliest = false;
             if (!_isRemoteView)
             {
                 return false;
             }
 
-            _remoteStates.Add(tick, feet, yaw);
+            if (_remoteStates.Add(tick, feet, yaw) && (!_hasEarliestState || tick < _earliestStateTick))
+            {
+                _earliestStateTick = tick;
+                _hasEarliestState = true;
+                earliest = true;
+            }
+
             return true;
         }
 
         private void LateUpdate()
         {
+            if (_isHostView)
+            {
+                // Host: the graphics sit on the root at the newest server state, and that state is what a shot is
+                // claimed against and rewound to (FishNetDebugFire reports the tick simulated before this render).
+                if (!_smootherStopped)
+                {
+                    StopSpectatorSmoothing();
+                }
+
+                _drawnFeet = _recordedFeet;
+                return;
+            }
+
             if (!_isRemoteView)
             {
                 return;
@@ -345,7 +408,8 @@ namespace Game.Net.FishNet
 
         /// <summary>
         /// The graphics child's tick smoother only serves the owner. For a remote player it would add its own delay
-        /// on top of the interpolation, so it is stopped and the graphics sit exactly on the interpolated root.
+        /// on top of the interpolation (on a host: a tick behind the state that shots are rewound to), so it is
+        /// stopped and the graphics sit exactly on the root.
         /// </summary>
         private void StopSpectatorSmoothing()
         {
@@ -355,13 +419,19 @@ namespace Game.Net.FishNet
                 return;
             }
 
-            var smoother = _graphics.GetComponent<NetworkTickSmoother>();
-            if (smoother != null && smoother.SmootherController == null)
+            // TryGetComponent, not GetComponent + ?.: in the editor a missing component is a fake-null object that
+            // the C# ?. operator does not catch.
+            if (_graphics.TryGetComponent<NetworkTickSmoother>(out var smoother))
             {
-                return; // not started yet; try again next frame
+                var controller = smoother.SmootherController;
+                if (controller == null)
+                {
+                    return; // not started yet; try again next frame
+                }
+
+                controller.StopSmoother();
             }
 
-            smoother?.SmootherController.StopSmoother();
             _graphics.localPosition = Vector3.zero;
             _graphics.localRotation = Quaternion.identity;
             _smootherStopped = true;

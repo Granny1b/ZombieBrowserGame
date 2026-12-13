@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Game.Net;
 using NUnit.Framework;
 using UnityEngine;
@@ -100,10 +101,10 @@ namespace Game.Tests.EditMode
         public void PoseBuffer_InsertsLateTicksInOrder_IgnoresDuplicates_DropsTheOldest()
         {
             var buffer = new PoseBuffer(4);
-            buffer.Add(10, new Vector3(10f, 0f, 0f), 0f);
-            buffer.Add(12, new Vector3(12f, 0f, 0f), 0f);
-            buffer.Add(11, new Vector3(11f, 0f, 0f), 0f); // reordered
-            buffer.Add(12, new Vector3(99f, 0f, 0f), 0f); // duplicate
+            Assert.That(buffer.Add(10, new Vector3(10f, 0f, 0f), 0f), Is.True);
+            Assert.That(buffer.Add(12, new Vector3(12f, 0f, 0f), 0f), Is.True);
+            Assert.That(buffer.Add(11, new Vector3(11f, 0f, 0f), 0f), Is.True); // reordered
+            Assert.That(buffer.Add(12, new Vector3(99f, 0f, 0f), 0f), Is.False); // duplicate
             Assert.That(buffer.Count, Is.EqualTo(3));
             Assert.That(buffer.TrySample(new ViewTime(11, 0.5f), out var feet, out _, out var exact), Is.True);
             Assert.That(exact, Is.True);
@@ -115,7 +116,7 @@ namespace Game.Tests.EditMode
             Assert.That(buffer.OldestTick, Is.EqualTo(11u));
             Assert.That(buffer.NewestTick, Is.EqualTo(14u));
 
-            buffer.Add(9, new Vector3(9f, 0f, 0f), 0f); // older than everything in a full buffer
+            Assert.That(buffer.Add(9, new Vector3(9f, 0f, 0f), 0f), Is.False); // older than everything in a full buffer
             Assert.That(buffer.OldestTick, Is.EqualTo(11u));
         }
 
@@ -203,6 +204,44 @@ namespace Game.Tests.EditMode
             clock.OnStateReceived(10, 20d);
             Assert.That(clock.NewestTick, Is.EqualTo(10u));
             Assert.That(clock.Advance(20d, 2).Value, Is.EqualTo(7d).Within(1e-6));
+        }
+
+        [Test]
+        public void PoseQuantization_RoundsToTheGrid_ExactlyAndRepeatably()
+        {
+            var feet = new Vector3(123.4567f, 1.0001f, -987.6543f);
+            var quantized = PoseQuantization.Quantize(feet);
+            Assert.That(Vector3.Distance(quantized, feet), Is.LessThanOrEqualTo(PoseQuantization.Step * 0.87f));
+            Assert.That(PoseQuantization.Quantize(quantized), Is.EqualTo(quantized), "quantizing twice changes nothing");
+            Assert.That(PoseQuantization.FromGrid(PoseQuantization.ToGrid(quantized)), Is.EqualTo(quantized));
+            Assert.That(PoseQuantization.ToGrid(new Vector3(float.NaN, 1e12f, -1e12f)),
+                Is.EqualTo(new Vector3Int(0, PoseQuantization.MaxGrid, -PoseQuantization.MaxGrid)));
+
+            Assert.That(PoseQuantization.QuantizeYaw(90f), Is.EqualTo(90f));
+            Assert.That(PoseQuantization.QuantizeYaw(-90f), Is.EqualTo(270f));
+            Assert.That(Mathf.Abs(Mathf.DeltaAngle(PoseQuantization.QuantizeYaw(12.3456f), 12.3456f)), Is.LessThan(0.01f));
+        }
+
+        [Test]
+        public void PoseQuantization_TakeChunk_SplitsByCountAndOffsetRange()
+        {
+            QuantizedPose At(int id, float x) => new QuantizedPose { ObjectId = id, Feet = PoseQuantization.ToGrid(new Vector3(x, 0f, 0f)) };
+
+            // Two players 88 m on either side of the receiver fit one message (+-256 m from the first entry).
+            Assert.That(PoseQuantization.FitsOffset(At(0, 88f).Feet, At(0, -88f).Feet), Is.True);
+            Assert.That(PoseQuantization.FitsOffset(At(0, 300f).Feet, At(0, 0f).Feet), Is.False);
+
+            var pending = new List<QuantizedPose> { At(1, 0f), At(2, 10f), At(3, 400f), At(4, -20f), At(5, 30f), At(6, 410f) };
+            var chunk = new List<QuantizedPose>();
+            Assert.That(PoseQuantization.TakeChunk(pending, chunk, 3), Is.EqualTo(3));
+            Assert.That(chunk.ConvertAll(p => p.ObjectId), Is.EqualTo(new[] { 1, 2, 4 }), "the far ones wait, the order stays");
+            Assert.That(pending.ConvertAll(p => p.ObjectId), Is.EqualTo(new[] { 3, 5, 6 }));
+            Assert.That(PoseQuantization.TakeChunk(pending, chunk, 3), Is.EqualTo(2));
+            Assert.That(chunk.ConvertAll(p => p.ObjectId), Is.EqualTo(new[] { 3, 6 }));
+            Assert.That(PoseQuantization.TakeChunk(pending, chunk, 3), Is.EqualTo(1));
+            Assert.That(chunk[0].ObjectId, Is.EqualTo(5));
+            Assert.That(PoseQuantization.TakeChunk(pending, chunk, 3), Is.EqualTo(0));
+            Assert.That(chunk, Is.Empty);
         }
     }
 }

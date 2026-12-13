@@ -233,10 +233,38 @@ namespace Game.Tests.EditMode
             // A cheater on that connection asking for 13 ticks back is refused; a 250 ms shooter may.
             Assert.That(Check(0.3d, 108, 0f).Verdict, Is.EqualTo(FireVerdict.RejectedTooOld));
             Assert.That(Check(SlowRoundTrip, 108, 0f).Verdict, Is.EqualTo(FireVerdict.Evaluated));
-            // The round trip is capped at 250 ms; unknown or invalid counts as 0.
+            // The round trip is capped at 250 ms; negative counts as 0.
             Assert.That(HitValidationService.MaxAgeTicks(100d), Is.EqualTo(HitValidationService.MaxRewindTicks));
             Assert.That(HitValidationService.MaxAgeTicks(-1d), Is.EqualTo(6d));
-            Assert.That(HitValidationService.MaxAgeTicks(double.NaN), Is.EqualTo(6d));
+        }
+
+        [Test]
+        public void Validate_BeforeTheFirstPong_TheWindowIsTheCap()
+        {
+            // A 150 ms client (4.5 ticks) that fires right after it spawned: its view is about 8.5-10 ticks old. With
+            // "unknown = 0" (6 ticks) every honest shot was rejected until the first pong.
+            Assert.That(HitValidationService.MaxAgeTicks(RoundTripEstimate.NotMeasured),
+                Is.EqualTo(HitValidationService.MaxRewindTicks));
+            var rtt = new RoundTripEstimate();
+            Assert.That(double.IsNaN(rtt.TicksOrNotMeasured), Is.True);
+
+            var service = new HitValidationService { LogShots = false };
+            for (uint tick = 100; tick <= 120; tick++)
+            {
+                service.RecordPose(new NetTick(tick), Shooter, Vector3.zero, 0f);
+            }
+
+            var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
+            var shot = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = 111, Alpha = 0.5f }; // age 9.5
+            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(121), rtt.TicksOrNotMeasured, shot,
+                FireClaim.Miss).Verdict, Is.EqualTo(FireVerdict.Evaluated));
+
+            // Once measured, the shooter's own round trip applies.
+            rtt.OnPingSent(100);
+            rtt.OnPong(100, 101);
+            Assert.That(rtt.TicksOrNotMeasured, Is.EqualTo(1d));
+            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(121), rtt.TicksOrNotMeasured, shot,
+                FireClaim.Miss).Verdict, Is.EqualTo(FireVerdict.RejectedTooOld));
         }
 
         [Test]
@@ -284,6 +312,8 @@ namespace Game.Tests.EditMode
                 log.OnSent(client, tick);
             }
 
+            Assert.That(log.WasSent(client, new ViewTime(15, 0f)), Is.False, "the client has not acknowledged any state");
+            log.OnAcknowledged(client, 10);
             Assert.That(log.WasSent(client, new ViewTime(10, 0f)), Is.True);
             Assert.That(log.WasSent(client, new ViewTime(19, 0.5f)), Is.True);
             Assert.That(log.WasSent(client, new ViewTime(20, 0f)), Is.True);
@@ -297,6 +327,8 @@ namespace Game.Tests.EditMode
                 log.OnSent(client, tick);
             }
 
+            Assert.That(log.WasSent(client, new ViewTime(30, 0.5f)), Is.False, "re-spawned, not acknowledged yet");
+            log.OnAcknowledged(client, 30);
             Assert.That(log.WasSent(client, new ViewTime(15, 0f)), Is.True, "left interest after the view time");
             Assert.That(log.WasSent(client, new ViewTime(25, 0f)), Is.False);
             Assert.That(log.WasSent(client, new ViewTime(29, 0.5f)), Is.False);
@@ -306,6 +338,86 @@ namespace Game.Tests.EditMode
             Assert.That(log.ConnectionCount, Is.EqualTo(1), "still sent at 35");
             log.Prune(40);
             Assert.That(log.ConnectionCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void SentStateLog_CountsARunOnlyFromTheAcknowledgedTick()
+        {
+            // Sent from 10, but the client spawned the player late (UDP: the reliable spawn was resent) and kept
+            // states only from 14 on: it hid the player before 14, so no shot may hit it there.
+            const int client = 4;
+            var log = new SentStateLog();
+            for (uint tick = 10; tick <= 20; tick++)
+            {
+                log.OnSent(client, tick);
+            }
+
+            log.OnAcknowledged(client, 14);
+            Assert.That(log.WasSent(client, new ViewTime(12, 0f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(13, 0.5f)), Is.False, "needs 13, which it never drew");
+            Assert.That(log.WasSent(client, new ViewTime(14, 0f)), Is.True);
+            Assert.That(log.WasSent(client, new ViewTime(16, 0.25f)), Is.True);
+
+            // A reordered, older state that arrived later lowers it; a later acknowledgement does not raise it.
+            log.OnAcknowledged(client, 13);
+            log.OnAcknowledged(client, 18);
+            Assert.That(log.WasSent(client, new ViewTime(13, 0.5f)), Is.True);
+            Assert.That(log.WasSent(client, new ViewTime(12, 0f)), Is.False);
+
+            // Ticks that were never sent, or another client's, change nothing.
+            log.OnAcknowledged(client, 5);
+            log.OnAcknowledged(client, 40);
+            log.OnAcknowledged(7, 10);
+            Assert.That(log.WasSent(client, new ViewTime(12, 0f)), Is.False);
+            Assert.That(log.WasSent(7, new ViewTime(12, 0f)), Is.False);
+
+            // Out of interest, back again: the new run waits for its own acknowledgement, the old one keeps its own.
+            for (uint tick = 30; tick <= 35; tick++)
+            {
+                log.OnSent(client, tick);
+            }
+
+            Assert.That(log.WasSent(client, new ViewTime(32, 0f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(15, 0f)), Is.True);
+            log.OnAcknowledged(client, 31);
+            Assert.That(log.WasSent(client, new ViewTime(30, 0f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(31, 0f)), Is.True);
+
+            // A late acknowledgement for the previous run still applies to it.
+            log.OnAcknowledged(client, 12);
+            Assert.That(log.WasSent(client, new ViewTime(12, 0f)), Is.True);
+        }
+
+        [Test]
+        public void Rewind_QuantizedStates_MatchTheClientPoseBufferExactly()
+        {
+            // The server records the quantized states it sends; the client rebuilds them from the grid values it
+            // receives. Both interpolate the same floats: bit-identical poses.
+            var history = new HitboxHistory();
+            var buffer = new PoseBuffer();
+            var random = new System.Random(11);
+            for (uint tick = 200; tick < 216; tick++)
+            {
+                var raw = new Vector3((float)random.NextDouble() * 900f - 450f, (float)random.NextDouble() * 30f,
+                    (float)random.NextDouble() * 900f - 450f);
+                var yaw = PoseQuantization.PackYaw((float)random.NextDouble() * 720f - 360f);
+                var grid = PoseQuantization.ToGrid(raw);
+                history.Record(new NetTick(tick), Target, PoseQuantization.Quantize(raw), PoseQuantization.UnpackYaw(yaw));
+                buffer.Add(tick, PoseQuantization.FromGrid(grid), PoseQuantization.UnpackYaw(yaw)); // as received
+            }
+
+            foreach (var view in new[] { new ViewTime(203, 0f), new ViewTime(205, 0.37f), new ViewTime(213, 0.999f) })
+            {
+                Assert.That(buffer.TrySample(view, out var drawn, out _, out var exact), Is.True);
+                Assert.That(exact, Is.True);
+                using (history.Rewind(view))
+                {
+                    Assert.That(history.TryGetActivePose(Target, out var rewound), Is.True);
+                    Assert.That(rewound.Feet.x, Is.EqualTo(drawn.x), view.ToString());
+                    Assert.That(rewound.Feet.y, Is.EqualTo(drawn.y), view.ToString());
+                    Assert.That(rewound.Feet.z, Is.EqualTo(drawn.z), view.ToString());
+                }
+            }
         }
 
         [Test]

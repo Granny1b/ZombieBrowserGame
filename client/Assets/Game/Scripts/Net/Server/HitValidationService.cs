@@ -49,11 +49,14 @@ namespace Game.Net.Server
         /// The oldest view time accepted from a shooter, in ticks before the server tick: its measured round trip
         /// (the state travels to the client, the shot back; capped at <see cref="MaxRoundTripTicks"/>) plus the
         /// interpolation delay plus <see cref="AlignmentTicks"/>. A client on a 10 ms connection therefore gets about
-        /// 6-7 ticks, not 14. Older shots are rejected (<see cref="FireVerdict.RejectedTooOld"/>).
+        /// 6-7 ticks, not 14. Older shots are rejected (<see cref="FireVerdict.RejectedTooOld"/>). A round trip that
+        /// was not measured yet (<see cref="RoundTripEstimate.NotMeasured"/>, NaN) gets the cap; a negative one 0.
         /// </summary>
         public static double MaxAgeTicks(double roundTripTicks)
         {
-            var roundTrip = roundTripTicks > 0d ? Math.Min(roundTripTicks, MaxRoundTripTicks) : 0d; // also NaN
+            var roundTrip = double.IsNaN(roundTripTicks) ? MaxRoundTripTicks
+                : roundTripTicks > 0d ? Math.Min(roundTripTicks, MaxRoundTripTicks)
+                : 0d;
             return roundTrip + NetworkTimings.InterpolationDelayTicks + AlignmentTicks;
         }
 

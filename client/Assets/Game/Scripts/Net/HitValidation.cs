@@ -110,11 +110,19 @@ namespace Game.Net
     /// The estimate is the largest of the last <see cref="SampleCount"/> samples (a few seconds), so honest jitter is
     /// covered. Only pongs for pings that were really sent and not answered yet count: a client cannot invent old ticks.
     /// It can still answer late, which makes it look like a slower connection (true of any ping); the hard limit
-    /// <see cref="NetworkTimings.MaxLagCompensationSeconds"/> caps that.
+    /// <see cref="NetworkTimings.MaxLagCompensationSeconds"/> caps that. Until the first pong the round trip is unknown
+    /// (<see cref="NotMeasured"/>) and the window is the cap: a client can get that anyway by answering late, and
+    /// assuming 0 would reject every honest shot of a slower client right after it spawns.
     /// </summary>
     public sealed class RoundTripEstimate
     {
         public const int SampleCount = 8;
+
+        /// <summary>
+        /// A round trip that was not measured yet (no pong so far): <see cref="IHitValidationService.ValidateFire"/>
+        /// then allows the largest window.
+        /// </summary>
+        public const double NotMeasured = double.NaN;
 
         /// <summary>Unanswered pings kept; older ones are forgotten (their pongs are then ignored).</summary>
         public const int MaxPending = 16;
@@ -127,7 +135,7 @@ namespace Game.Net
         /// <summary>True once a pong was received.</summary>
         public bool HasSample => _count > 0;
 
-        /// <summary>The largest recent round trip, ticks; 0 before the first pong.</summary>
+        /// <summary>The largest recent round trip, ticks; 0 before the first pong (see <see cref="TicksOrNotMeasured"/>).</summary>
         public double Ticks
         {
             get
@@ -141,6 +149,9 @@ namespace Game.Net
                 return max;
             }
         }
+
+        /// <summary><see cref="Ticks"/>, or <see cref="NotMeasured"/> before the first pong.</summary>
+        public double TicksOrNotMeasured => HasSample ? Ticks : NotMeasured;
 
         public void Reset()
         {
@@ -201,7 +212,8 @@ namespace Game.Net
         /// <param name="shooterRoundTripTicks">
         /// The shooter's measured round trip (<see cref="RoundTripEstimate"/>), ticks: the view time may be at most this
         /// (capped at <see cref="NetworkTimings.MaxLagCompensationSeconds"/>) plus the interpolation delay and
-        /// alignment old. 0 for a host's own player or before the first measurement.
+        /// alignment old. 0 for a host's own player; <see cref="RoundTripEstimate.NotMeasured"/> (NaN) before the first
+        /// measurement, which allows the capped window.
         /// </param>
         /// <param name="targets">Players the shooter could see at the view time; null = everyone.</param>
         FireResult ValidateFire(int shooterId, int shooterClientId, Vector3 shooterFeet, NetTick serverTick,

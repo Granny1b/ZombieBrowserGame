@@ -20,7 +20,8 @@ namespace Game.Net.FishNet
     /// Tugboat (UDP, <see cref="ServerStartOptions.UdpPort"/>, desktop clients).
     /// Traffic numbers come from <see cref="FishNetCountingMultipass"/>; the server stats line is written by
     /// <see cref="FishNetServerStats"/>. Also wires up the remote-player state stream (<see cref="FishNetPlayerStates"/>):
-    /// the server sends it after every tick, the client handles the broadcast.
+    /// the server sends it after every tick, the client handles the broadcast and acknowledges first states, the server
+    /// handles the acknowledgements.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetSession : MonoBehaviour, INetworkSession, INetworkClock, INetStats
@@ -38,6 +39,7 @@ namespace Game.Net.FishNet
 
         private bool _sendingPlayerStates;
         private bool _broadcastRegistered;
+        private bool _ackBroadcastRegistered;
         private bool _clientStopRequested;
         private bool _clientReachedStarted;
         private readonly TrafficRateMeter _clientTraffic = new TrafficRateMeter();
@@ -121,10 +123,22 @@ namespace Game.Net.FishNet
             // In Start, not OnEnable: the ClientManager needs its NetworkManager (set in NetworkManager.Awake).
             if (_clientManager != null)
             {
-                _clientManager.RegisterBroadcast<PlayerStatesBroadcast>(FishNetPlayerStates.OnReceived);
+                _clientManager.RegisterBroadcast<PlayerStatesBroadcast>(OnPlayerStates);
                 _broadcastRegistered = true;
             }
+
+            if (_serverManager != null)
+            {
+                _serverManager.RegisterBroadcast<PlayerStatesAckBroadcast>(OnPlayerStatesAck, requireAuthentication: true);
+                _ackBroadcastRegistered = true;
+            }
         }
+
+        private void OnPlayerStates(PlayerStatesBroadcast message, Channel channel) =>
+            FishNetPlayerStates.OnReceived(_clientManager, message);
+
+        private void OnPlayerStatesAck(NetworkConnection connection, PlayerStatesAckBroadcast message, Channel channel) =>
+            FishNetPlayerStates.OnAcknowledged(connection, message);
 
         private void OnDisable()
         {
@@ -143,7 +157,12 @@ namespace Game.Net.FishNet
         {
             if (_broadcastRegistered && _clientManager != null)
             {
-                _clientManager.UnregisterBroadcast<PlayerStatesBroadcast>(FishNetPlayerStates.OnReceived);
+                _clientManager.UnregisterBroadcast<PlayerStatesBroadcast>(OnPlayerStates);
+            }
+
+            if (_ackBroadcastRegistered && _serverManager != null)
+            {
+                _serverManager.UnregisterBroadcast<PlayerStatesAckBroadcast>(OnPlayerStatesAck);
             }
 
             NetServices.Unregister(this);

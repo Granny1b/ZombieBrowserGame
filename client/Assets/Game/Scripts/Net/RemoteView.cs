@@ -109,9 +109,10 @@ namespace Game.Net
 
         /// <summary>
         /// Stores the state of <paramref name="tick"/>. A duplicate tick is ignored; an older tick (reordered
-        /// datagram) is inserted in order; when full, the oldest state is dropped.
+        /// datagram) is inserted in order; when full, the oldest state is dropped. Returns false when the state was
+        /// not stored (duplicate, or older than everything in a full buffer).
         /// </summary>
-        public void Add(uint tick, Vector3 feet, float yaw)
+        public bool Add(uint tick, Vector3 feet, float yaw)
         {
             var sample = new PoseSample { Tick = tick, Feet = feet, Yaw = yaw };
             if (_count == 0 || tick > At(_count - 1).Tick)
@@ -124,7 +125,7 @@ namespace Game.Net
 
                 At(_count) = sample;
                 _count++;
-                return;
+                return true;
             }
 
             // Older than the newest: find its place (rare: only unreliable transports reorder).
@@ -136,12 +137,12 @@ namespace Game.Net
 
             if (index >= 0 && At(index).Tick == tick)
             {
-                return; // duplicate
+                return false; // duplicate
             }
 
             if (index < 0 && _count == _samples.Length)
             {
-                return; // older than everything in a full buffer
+                return false; // older than everything in a full buffer
             }
 
             if (_count == _samples.Length)
@@ -159,6 +160,7 @@ namespace Game.Net
 
             At(index + 1) = sample;
             _count++;
+            return true;
         }
 
         /// <summary>
@@ -356,10 +358,14 @@ namespace Game.Net
 
     /// <summary>
     /// Server: which ticks of one player's state were sent to which client connection, as runs of consecutive ticks
-    /// (the current one and the one before). Lag compensation lets a shot hit the player only at a view time whose
-    /// states the shooter's client was sent, so it could have drawn the player there. That is decided by what was sent
-    /// at the view time, not by the interest set when the shot arrives: a player who walked into range after the view
-    /// time cannot be hit unseen, and one who walked out of range after it can still be hit where the client saw it.
+    /// (the current one and the one before), and from which tick of each run the client confirmed it had the player
+    /// (<see cref="OnAcknowledged"/>). Lag compensation lets a shot hit the player only at a view time whose states the
+    /// shooter's client was sent and could draw, so it could have shown the player there. That is decided by what was
+    /// sent at the view time, not by the interest set when the shot arrives: a player who walked into range after the
+    /// view time cannot be hit unseen, and one who walked out of range after it can still be hit where the client saw it.
+    /// Sent is not enough on its own: a client skips the states of a player it has not spawned yet (the reliable spawn
+    /// can arrive after the first unreliable states, e.g. resent after a loss on UDP) and hides the player until its view
+    /// reaches the first state it kept; it acknowledges that tick, and earlier ticks of the run never count.
     /// </summary>
     public sealed class SentStateLog
     {
@@ -368,7 +374,20 @@ namespace Game.Net
             public uint First;
             public uint Last;
 
-            public bool Covers(uint first, uint last) => first >= First && last <= Last;
+            /// <summary>The earliest tick of this run the client acknowledged; valid when <see cref="Acknowledged"/>.</summary>
+            public uint DrawnFrom;
+            public bool Acknowledged;
+
+            public bool Contains(uint tick) => tick >= First && tick <= Last;
+
+            public bool Covers(uint first, uint last) =>
+                Acknowledged && first >= First && first >= DrawnFrom && last <= Last;
+
+            public void Acknowledge(uint tick)
+            {
+                DrawnFrom = Acknowledged ? Math.Min(DrawnFrom, tick) : tick;
+                Acknowledged = true;
+            }
         }
 
         private struct Entry
@@ -414,9 +433,37 @@ namespace Game.Net
         }
 
         /// <summary>
+        /// <paramref name="connectionId"/> reports that it keeps the player's states from <paramref name="tick"/> on
+        /// (the first state it stored after spawning the player, or an earlier one that arrived late). The run that
+        /// contains the tick counts from there; a tick that was never sent (or was forgotten) is ignored.
+        /// </summary>
+        public void OnAcknowledged(int connectionId, uint tick)
+        {
+            if (!_entries.TryGetValue(connectionId, out var entry))
+            {
+                return;
+            }
+
+            if (entry.Current.Contains(tick))
+            {
+                entry.Current.Acknowledge(tick);
+            }
+            else if (entry.HasPrevious && entry.Previous.Contains(tick))
+            {
+                entry.Previous.Acknowledge(tick);
+            }
+            else
+            {
+                return;
+            }
+
+            _entries[connectionId] = entry;
+        }
+
+        /// <summary>
         /// True when <paramref name="connectionId"/> was sent the states a client needs to draw the player at
         /// <paramref name="view"/>: the state of <c>view.Tick</c> and, for a non-zero alpha, of <c>view.Tick + 1</c>,
-        /// in one unbroken run.
+        /// in one unbroken run, at or after the tick the client acknowledged for that run.
         /// </summary>
         public bool WasSent(int connectionId, ViewTime view)
         {
@@ -448,5 +495,97 @@ namespace Game.Net
         }
 
         public void Clear() => _entries.Clear();
+    }
+
+    /// <summary>One player's state as it goes on the wire: feet on the <see cref="PoseQuantization"/> grid, packed yaw.</summary>
+    public struct QuantizedPose
+    {
+        public int ObjectId;
+        public Vector3Int Feet;
+        public ushort Yaw;
+    }
+
+    /// <summary>
+    /// The remote-player state stream sends feet on a grid of <see cref="Step"/> metres and yaw in 16 bits, and the
+    /// server records exactly those dequantized values in its hitbox history, so the client's interpolation and the
+    /// server's rewind still start from bit-identical states. Within one message the feet are sent as offsets from the
+    /// first entry, which must fit 16 bits per axis (<see cref="FitsOffset"/>, +-256 m: two players seen by the same
+    /// client are at most about 2 x 88 m apart); <see cref="TakeChunk"/> splits a client's entries into messages that
+    /// fit both that and a size limit.
+    /// </summary>
+    public static class PoseQuantization
+    {
+        /// <summary>Grid step, metres (a power of two, so grid values convert to floats exactly).</summary>
+        public const float Step = 1f / 128f;
+
+        private const float StepsPerMetre = 128f;
+
+        /// <summary>Grid coordinates are clamped to this (2^24 - 1), so <see cref="FromGrid"/> is exact (+-131 km).</summary>
+        public const int MaxGrid = (1 << 24) - 1;
+
+        public static Vector3Int ToGrid(Vector3 feet) => new Vector3Int(ToGrid(feet.x), ToGrid(feet.y), ToGrid(feet.z));
+
+        private static int ToGrid(float metres)
+        {
+            var steps = metres * StepsPerMetre;
+            if (!(steps > -MaxGrid)) // also NaN
+            {
+                return float.IsNaN(steps) ? 0 : -MaxGrid;
+            }
+
+            return steps >= MaxGrid ? MaxGrid : Mathf.RoundToInt(steps);
+        }
+
+        public static Vector3 FromGrid(Vector3Int grid) => new Vector3(grid.x * Step, grid.y * Step, grid.z * Step);
+
+        /// <summary>The feet a client receives for <paramref name="feet"/> (what the server records).</summary>
+        public static Vector3 Quantize(Vector3 feet) => FromGrid(ToGrid(feet));
+
+        public static ushort PackYaw(float yaw) => (ushort)Mathf.RoundToInt(Mathf.Repeat(yaw, 360f) * (65536f / 360f));
+
+        public static float UnpackYaw(ushort yaw) => yaw * (360f / 65536f);
+
+        /// <summary>The yaw a client receives for <paramref name="yaw"/> (what the server records).</summary>
+        public static float QuantizeYaw(float yaw) => UnpackYaw(PackYaw(yaw));
+
+        /// <summary>True when <paramref name="feet"/> - <paramref name="origin"/> fits a signed 16-bit value per axis.</summary>
+        public static bool FitsOffset(Vector3Int feet, Vector3Int origin) =>
+            FitsShort((long)feet.x - origin.x) && FitsShort((long)feet.y - origin.y) && FitsShort((long)feet.z - origin.z);
+
+        private static bool FitsShort(long value) => value >= short.MinValue && value <= short.MaxValue;
+
+        /// <summary>
+        /// Moves into <paramref name="chunk"/> (cleared first) the entries of <paramref name="pending"/> that fit one
+        /// message: at most <paramref name="maxCount"/>, each within <see cref="FitsOffset"/> of the first pending entry
+        /// (the message's origin). The others stay in <paramref name="pending"/>, in order. Returns the chunk size, at
+        /// least 1 while anything is pending.
+        /// </summary>
+        public static int TakeChunk(List<QuantizedPose> pending, List<QuantizedPose> chunk, int maxCount)
+        {
+            chunk.Clear();
+            if (pending.Count == 0)
+            {
+                return 0;
+            }
+
+            maxCount = Math.Max(1, maxCount);
+            var origin = pending[0].Feet;
+            var kept = 0;
+            for (var i = 0; i < pending.Count; i++)
+            {
+                var pose = pending[i];
+                if (chunk.Count < maxCount && FitsOffset(pose.Feet, origin))
+                {
+                    chunk.Add(pose);
+                }
+                else
+                {
+                    pending[kept++] = pose;
+                }
+            }
+
+            pending.RemoveRange(kept, pending.Count - kept);
+            return chunk.Count;
+        }
     }
 }
