@@ -1,0 +1,358 @@
+# Roadmap — Browser Zombie Loot & Shoot (working title)
+
+An Infestation-style, persistent, third-person zombie survival PvP game. Plays in the browser (WebGL), with an optional downloadable desktop client. Authoritative dedicated servers run on a self-hosted VM, and all persistence lives in PostgreSQL.
+
+---
+
+## 1. Vision & pillars
+
+| Pillar | What it means |
+|---|---|
+| **Loot → risk → reward** | You keep your stash (global inventory) between sessions. Whatever you carry into the world, you can lose. |
+| **Readable 3rd-person combat** | Over-the-shoulder aim. Semi-auto and full-auto fire. Distinct pistol / shotgun / assault rifle / sniper roles. |
+| **Zombies as pressure, players as threat** | Zombies punish noise and carelessness. Other players are the real danger. |
+| **Server is the truth** | The server decides every hit, loot roll and inventory change. The client only predicts and renders. |
+| **Data-driven + great tools** | Weapons, items, loot tables and zombie types are data, edited in dev tools, never hard-coded. |
+| **Art-agnostic core** | Grey-box first. Synty assets plug in through an ID → prefab mapping that is never committed to git. |
+
+**Initial target:** 20 players per server instance, one persistent open map.
+
+---
+
+## 2. Locked decisions
+
+| Area | Decision |
+|---|---|
+| Engine | **Unity 6** (LTS). C# everywhere. |
+| AI-assisted dev | **Claude Code** on the repo + **Unity MCP** for in-editor work |
+| Client targets | **WebGL** (browser) + **Windows desktop** build from the same project |
+| Game server | **Headless Unity Linux build** (dedicated server), authoritative |
+| Transport | **WebSockets (wss://)**. Browsers can't do raw UDP. Desktop may later use UDP via a multi-transport. |
+| Backend API | **ASP.NET Core** (.NET 8+) REST API |
+| Database | **PostgreSQL**, accessed only through the backend API (never by clients, never directly by game servers) |
+| Persistence model | **Persistent, Infestation-style.** The account keeps a global stash. Characters carry a backpack/loadout that drops on death. |
+| Hosting | Self-hosted **Linux VM** + Docker Compose. nginx/Caddy reverse proxy for TLS. |
+| Source control | **GitHub**. Synty and other paid assets are excluded via `.gitignore`. |
+
+### Decisions to settle in Phase 0 (spikes)
+- **Netcode library.** Evaluate **FishNet** (client-side prediction, lag compensation, Bayou WebSocket transport) against **Netcode for GameObjects + Unity Transport (WebSocket)**. Pick based on: WebGL support, prediction quality, lag compensation, documentation, and how well Claude can work with it.
+- **Auth.** Own accounts (email + password, hashed with Argon2/bcrypt) issuing JWTs, or an external provider later.
+- **Inventory style.** Slot + weight (Infestation-like) or a Tarkov-style grid. Default: **slot + weight**, which is simpler and more Infestation.
+
+---
+
+## 3. Architecture
+
+```
+          ┌───────────────────────┐        ┌───────────────────────┐
+          │  Browser client        │        │  Desktop client        │
+          │  (Unity WebGL)         │        │  (Unity Win64)         │
+          └──────────┬────────────┘        └──────────┬────────────┘
+                     │ HTTPS (login, stash, server list)      │
+                     │ WSS (gameplay)                          │
+                     ▼                                         ▼
+     ┌──────────────────────────────── VM (Docker Compose) ───────────────────────────┐
+     │                                                                                 │
+     │   nginx / Caddy  ── TLS, routes /api → API, /play/<id> → game server            │
+     │                                                                                 │
+     │   ┌───────────────────┐   internal REST + service token  ┌──────────────────┐   │
+     │   │ Game server(s)     │ ───────────────────────────────▶ │ Backend API       │   │
+     │   │ headless Unity     │   (load character, commit loot,  │ ASP.NET Core      │   │
+     │   │ 30 Hz tick         │    report kills, checkpoints)    │                  │   │
+     │   └───────────────────┘                                  └────────┬─────────┘   │
+     │                                                                   │             │
+     │                                                          ┌────────▼─────────┐   │
+     │                                                          │ PostgreSQL        │   │
+     │                                                          └──────────────────┘   │
+     │   Static hosting: WebGL build (Brotli-compressed) + desktop client download      │
+     └─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Responsibilities**
+
+- **Client:** input, camera, client-side prediction of own movement and firing FX, interpolation of others, UI. Holds no authority.
+- **Game server:** simulation, movement validation, hit detection with lag compensation, zombie AI, loot spawning, in-match inventory state, anti-cheat sanity checks.
+- **Backend API:** accounts, auth, characters, stash, item instances, content definitions (weapons/items/loot tables), server registry, audit log.
+- **PostgreSQL:** the single source of persistent truth.
+
+**Network targets (initial)**
+- Server tick: 30 Hz. Snapshot send rate: 20 Hz. Client input send rate: 30 Hz.
+- Interpolation delay of about 100 ms. Lag compensation rewind up to 250 ms.
+- Bandwidth budget: under 64 kbit/s per client down at 20 players (verify in the Phase 1 load test).
+- Interest management: only replicate entities within relevance range (players, zombies, loot).
+
+---
+
+## 4. Repository layout
+
+```
+/
+├── client/                      # Unity 6 project (client + server share this project) — PC only
+│   ├── CLAUDE.md                # rules for Claude Code in Unity (MCP, assets, netcode)
+│   ├── Assets/
+│   │   ├── Game/                # all our code, prefabs, scenes
+│   │   │   ├── Scripts/{Core,Net,Player,Weapons,Inventory,Zombies,UI,DevTools}
+│   │   │   ├── Content/         # ScriptableObject definitions (exported to/imported from API)
+│   │   │   └── Placeholders/    # grey-box meshes/materials (committed)
+│   │   ├── ThirdParty/Synty/    # ⚠ NOT committed (.gitignore)
+│   │   └── AssetRegistry/       # ID → prefab mapping; local override file not committed
+│   └── ProjectSettings/
+├── backend/                     # VM side
+│   ├── CLAUDE.md                # rules for Claude Code on the API
+│   ├── Api/                     # ASP.NET Core
+│   ├── Api.Tests/
+│   └── Migrations/              # EF Core or plain SQL migrations
+├── shared/                      # used on both machines
+│   └── Contracts/               # DTOs shared between API and Unity (netstandard2.1)
+│       └── package.json         # makes it a local Unity package too
+├── infra/                       # VM side
+│   ├── CLAUDE.md                # rules for Claude Code on hosting/deploy
+│   ├── docker-compose.yml       # postgres, api, game servers, proxy
+│   ├── proxy/                   # Caddy/nginx config
+│   └── scripts/                 # deploy, backup, restore
+├── docs/
+│   ├── roadmap.md
+│   ├── architecture.md
+│   └── decisions/               # ADRs (one file per decision)
+└── CLAUDE.md                    # shared rules for every Claude Code session (both machines)
+```
+
+---
+
+## 5. Development workflow (PC + VM)
+
+Two machines, one repo. Each machine owns its own folders.
+
+| | **PC (Windows)** | **VM (Linux)** |
+|---|---|---|
+| Works on | `client/` (Unity: client **and** game-server code), `shared/` | `backend/`, `infra/`, `shared/` |
+| Tools | Unity 6 + Unity MCP (CoplayDev) + Claude Code | Claude Code over SSH (or VS Code Remote-SSH), Docker, .NET SDK |
+| Checkout | Full clone | Sparse: `git sparse-checkout set backend infra shared docs` |
+| Runs | Unity editor, local server builds, optionally a local `docker compose` for offline work | PostgreSQL, API, proxy, game-server containers (dev environment) |
+
+**Why the game server lives on the PC side:** it is a headless Linux build of the Unity project. It is *written and built* on the PC and *run* on the VM.
+
+### Shared contracts
+- `shared/Contracts` is a `netstandard2.1` class library with DTOs only (no logic, no Unity or ASP.NET dependencies).
+- The API references it as a `ProjectReference`.
+- Unity references it as a local package: `"com.game.contracts": "file:../../shared/Contracts"` in `client/Packages/manifest.json`.
+- **Order for a change that touches both sides:** contract → API (VM) → Unity (PC), all on one branch / PR.
+
+### Game-server build & deploy
+1. Develop and test server logic in the editor (host mode, or a local dedicated-server build).
+2. Build the **Linux Dedicated Server** target with an editor menu item (`Tools → Build → Linux Server`), which Claude can trigger via MCP.
+3. Run `infra/scripts/deploy-gameserver` (PowerShell on the PC). It packs the build, copies it to the VM with scp/rsync, and restarts the game-server containers through SSH.
+4. Later: build in CI and push a Docker image to a registry. CI has no Synty files, which is fine for the server.
+
+### Environments & config
+- `client/Assets/Game/Config/` holds a git-ignored `EnvironmentConfig` (API URL, game-server URL) with presets: `Local` (localhost) and `Dev` (the VM).
+- The VM's `infra/.env` (git-ignored) holds DB password, JWT secret and the game-server service token. A `.env.example` is committed.
+- Secrets never go in Unity builds. Clients only ever get JWTs from the API.
+
+### Daily loop
+- **Backend task:** SSH to the VM → `git pull` → Claude Code in the repo → `docker compose up -d` → API tests → push.
+- **Gameplay task:** PC → `git pull` → Unity (editor pointed at `Dev` or `Local`) → Claude Code with MCP → push.
+- **Server gameplay change:** PC → build Linux server → deploy script → test with the browser build against the VM.
+- Always `git pull` before starting on either machine. Keep branches short-lived.
+
+---
+
+## 6. Asset strategy (Synty stays local)
+
+1. **Everything referenced by ID.** Gameplay code and data use string IDs such as `weapon.ak47`, `zombie.walker_01` or `prop.crate_small`, never direct prefab references to paid assets.
+2. **AssetRegistry.** A ScriptableObject maps each ID to a placeholder prefab, which is committed. A **local override registry** (git-ignored) maps the same IDs to Synty prefabs.
+3. **Fallback.** If the override is missing (fresh clone, CI), the placeholder loads. The game always runs.
+4. **Builds with real art** are made on Sam's machine. CI builds are placeholder-only, which is still useful for tests and the server.
+5. **Animation.** Synty characters use their own skeleton. Use Humanoid rigs + retargeting, and keep animation state names stable so placeholder and Synty characters share one Animator Controller.
+6. **WebGL budget.** Initial download under 100 MB compressed. Use Addressables to stream map chunks, texture atlases, and Synty LODs.
+7. **License.** Ship assets only inside built games, never as raw files. Check that each pack's licence covers your use (store vs. Unity Asset Store purchases differ).
+
+---
+
+## 7. Phases
+
+Each phase ends with a **playable or testable milestone**. Dev tools are built **alongside** the system they serve, not at the end.
+
+### Phase 0 — Foundations
+- [ ] GitHub repo, `.gitignore` (Unity + Synty + local registry + `.env`), root + per-folder `CLAUDE.md` files
+- [ ] PC: full clone, Unity MCP (CoplayDev) connected to Claude Code
+- [ ] VM: sparse clone (`backend infra shared docs`), Docker, .NET SDK, Claude Code, SSH key access from the PC
+- [ ] `shared/Contracts` referenced by both the API (ProjectReference) and Unity (local package)
+- [ ] `Tools → Build → Linux Server` editor menu + `deploy-gameserver` script (PC → VM)
+- [ ] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured
+- [ ] Claude Code via MCP can open scenes, create prefabs, and run play mode
+- [ ] Netcode spike: FishNet vs NGO with WebSocket transport → write ADR, pick one
+- [ ] Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint
+- [ ] CI (GitHub Actions): API build + tests; Unity build optional (license needed) or local build script
+- **Milestone:** a browser build loads a grey-box scene; the API responds; the DB migrates.
+
+### Phase 1 — Netcode vertical slice
+- [ ] Headless server build runs in Docker on the VM, reachable via `wss://`
+- [ ] Capsule players: connect, spawn, move with client-side prediction + server reconciliation
+- [ ] Remote player interpolation, disconnect/reconnect handling
+- [ ] Interest management (distance-based)
+- [ ] Bot clients (headless) for **load test with 20 players**: measure CPU, bandwidth, tick stability
+- [ ] Net debug overlay: ping, packet loss, snapshot rate, prediction error
+- **Milestone:** 20 (bot + real) players moving smoothly in the browser against the VM.
+
+### Phase 2 — Third-person character
+- [ ] Over-the-shoulder camera, shoulder swap, aim zoom, collision handling
+- [ ] Movement: walk / run / sprint / crouch / prone (optional), stamina, jump/vault (simple)
+- [ ] Placeholder Humanoid + Animator Controller (locomotion blend tree, aim offsets, upper-body layer)
+- [ ] Camera vs. muzzle aim resolution (raycast from camera, fire from muzzle, handle corner peeking)
+- **Milestone:** a character feels good to move and aim in multiplayer.
+
+### Phase 3 — Weapons & combat (+ Weapon Creator)
+- [ ] `WeaponDefinition` data: class, fire modes (semi / auto / burst), RPM, damage, falloff curve, headshot multiplier, magazine, reload times, spread (hip/ADS/moving), recoil pattern, bullet velocity/drop (for snipers), noise radius, attachment slots
+- [ ] Fire-mode switching, reload, ammo types, empty-mag behaviour
+- [ ] Server-side hit validation with **lag compensation** (rewind hitboxes)
+- [ ] Hitscan for pistol / shotgun (pellets) / AR; simulated projectiles with drop for sniper
+- [ ] Damage model: health, hitboxes (head / torso / limbs), death, kill feed
+- [ ] Starter set: 2 pistols, 1 shotgun, 2 assault rifles, 1 sniper, 1 melee
+- [ ] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned)
+- [ ] **Firing range scene:** targets at set distances, DPS/TTK readout, recoil trace overlay
+- **Milestone:** a 1v1 firefight in the browser, with a weapon tuned entirely through the Weapon Creator.
+
+### Phase 4 — Inventory & loot (+ Item & Loot editors)
+- [ ] Item model: `ItemDefinition` (static data) vs. `ItemInstance` (unique ID, durability, ammo count, stack size)
+- [ ] Backpack (slots + weight), equipment slots (primary, secondary, sidearm, melee, armor, helmet, backpack), quickbar
+- [ ] Ground loot, containers, loot spawn points with respawn timers
+- [ ] Loot tables (weighted, tiered by map zone)
+- [ ] Pickup / drop / move / split / use, **all as server-validated requests**
+- [ ] Death → lootable body with backpack + equipment
+- [ ] **Item Editor** and **Loot Table Editor** (weights, simulated drop preview over N rolls)
+- **Milestone:** players loot, fight, and loot each other's bodies.
+
+### Phase 5 — Persistence (PostgreSQL)
+- [ ] Accounts + auth (JWT); game servers authenticate to the API with a service token
+- [ ] Characters (multiple per account), position, health/needs, backpack, equipment
+- [ ] **Global stash** per account (Infestation-style) — accessible only in safe zones / main menu
+- [ ] Join flow: client → API (pick server) → game server pulls the character from the API → play
+- [ ] Save strategy: on logout, on death, on stash transfer, plus periodic checkpoint (e.g. every 60 s)
+- [ ] **Anti-dupe:** every item instance has a UUID and a single owner (stash / character / world); all moves are transactional in the API; an audit log of item movements
+- [ ] Crash safety: server crash → characters restored to their last checkpoint; no item exists in two places
+- [ ] Content definitions served from the API; clients/servers cache them by version
+- **Milestone:** log out with loot, log back in tomorrow, and it's still there; die and it's gone.
+
+### Phase 6 — Zombie AI (+ Spawn editor)
+- [ ] Server-side NavMesh, zombie agents with a simple state machine: idle → wander → investigate (noise) → chase → attack → lose target
+- [ ] Perception: sight cone, hearing (gunshots, sprinting use the weapon noise radius), memory
+- [ ] Variants via data: walker, runner, tank (`ZombieDefinition`)
+- [ ] Spawning: zone-based density, player-proximity activation, despawn when unobserved
+- [ ] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players
+- [ ] Network: compressed zombie state, relevancy-filtered
+- [ ] **Zombie Spawn Editor:** paint spawn zones on the map, set density / types / respawn, plus a heat-map preview
+- **Milestone:** gunfire draws hordes; zombies make PvP fights risky.
+
+### Phase 7 — Survival layer & world
+- [ ] Health, bleeding, bandages / medkits, food & water (light, Infestation-like), stamina
+- [ ] Grey-box map: a town, a military area (high-tier loot), forest, roads, plus 1 safe zone
+- [ ] Safe zone rules: no weapons fire, stash access, spawn point
+- [ ] Day/night (optional), basic weather (optional)
+- [ ] Main menu, server browser, character select, settings, death screen
+- **Milestone:** a complete core loop — spawn → loot → survive → extract to the safe zone → stash.
+
+### Phase 8 — Synty integration
+- [ ] Local override registry for all IDs (characters, weapons, zombies, props, buildings)
+- [ ] Animation retargeting for Synty characters and zombies; weapon hold poses / IK
+- [ ] Map art pass with Synty modular buildings; occlusion culling; LODs
+- [ ] WebGL performance pass: draw calls, texture compression, Addressables, memory under ~1.5 GB
+- [ ] Audio pass
+- **Milestone:** the game looks like the real thing and holds a stable 60 fps on desktop and a playable 30+ fps in the browser on mid-range hardware.
+
+### Phase 9 — Ops & hosting
+- [ ] Production Docker Compose on the VM: proxy (TLS via Let's Encrypt), API, PostgreSQL, N game-server containers
+- [ ] Server registry: game servers register/heartbeat with the API; the server list shows player counts
+- [ ] Nightly PostgreSQL backups + restore test
+- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard
+- [ ] Deploy script: build → upload → rolling restart; version check (client must match server)
+- [ ] Desktop client download page + auto-version check
+- **Milestone:** friends can play from a URL without you touching anything.
+
+### Phase 10 — Admin tools, anti-cheat basics, alpha
+- [ ] **In-game admin console:** spawn item / zombie, teleport, god mode, kick / ban, inspect a player's inventory, server time scale
+- [ ] **Web admin panel** (API-backed): players, bans, item audit search, edit content versions, server status
+- [ ] Anti-cheat sanity: speed / teleport checks, fire-rate checks, LOS checks on hits, rate limiting on inventory requests
+- [ ] Bug reporter (in-game F-key → screenshot + logs to the API)
+- [ ] Closed alpha with a 20-player session; collect metrics; balance pass via the Weapon Creator
+- **Milestone:** closed alpha.
+
+---
+
+## 8. Dev tools checklist ("fully working")
+
+| Tool | Where | Phase |
+|---|---|---|
+| Net debug overlay | In-game (F3) | 1 |
+| Bot clients / load tester | CLI + headless Unity | 1 |
+| **Weapon Creator** | Unity editor window → API | 3 |
+| Firing range + TTK/recoil readouts | Scene | 3 |
+| Item Editor | Unity editor window → API | 4 |
+| Loot Table Editor + drop simulator | Unity editor window → API | 4 |
+| Content publish/version tool | Editor + API | 5 |
+| Zombie Spawn Editor + heat map | Unity scene tool | 6 |
+| AI debug gizmos (state, perception, path) | Editor + in-game | 6 |
+| Asset Registry validator (missing IDs, missing overrides) | Editor | 8 |
+| Admin console | In-game | 10 |
+| Web admin panel | Browser | 10 |
+
+**Rule:** if a designer value can be tuned, it must be editable in a tool, versioned, and hot-reloadable on a dev server.
+
+---
+
+## 9. Database sketch (PostgreSQL)
+
+```
+accounts            (id, email, password_hash, created_at, banned_until, role)
+characters          (id, account_id, name, alive, health, hunger, thirst,
+                     pos_x, pos_y, pos_z, server_id, updated_at)
+item_definitions    (id, type, data jsonb, version)          -- weapons, ammo, gear, consumables
+item_instances      (id uuid, definition_id, owner_type, owner_id,
+                     slot, quantity, durability, data jsonb, updated_at)
+                     -- owner_type: stash | character | world (on a server)
+loot_tables         (id, data jsonb, version)
+zombie_definitions  (id, data jsonb, version)
+content_versions    (id, published_at, published_by, notes)
+game_servers        (id, name, address, region, max_players, current_players, last_heartbeat)
+item_audit          (id, item_id, from_owner, to_owner, reason, server_id, at)
+sessions            (id, account_id, character_id, server_id, started_at, ended_at)
+kills               (id, killer_char_id, victim_char_id, weapon_def_id, distance, at)
+```
+
+Item ownership changes happen **only** in API transactions; `item_audit` makes duplication traceable.
+
+---
+
+## 10. Key risks
+
+| Risk | Mitigation |
+|---|---|
+| WebGL performance with a 3D open map | Desktop client as the "best experience"; Addressables streaming; strict draw-call/memory budgets from Phase 2 |
+| WebSocket (TCP) latency/head-of-line blocking | Small snapshots, 20 Hz, good interpolation; desktop can use UDP later; evaluate WebTransport when stable |
+| Netcode library choice locks us in | Phase 0 spike + ADR; keep game logic behind our own interfaces |
+| Item duplication / loss | UUID item instances, transactional API, audit log, checkpoint strategy |
+| Unity server CPU cost per instance | Measure in the Phase 1 load test; AI LOD; tune tick rates |
+| Synty assets not in repo → "works on my machine" | ID registry + placeholders; registry validator; CI uses placeholders |
+| Scope creep (base building, vehicles, crafting) | Parked in the backlog until after the alpha |
+
+---
+
+## 11. Backlog (after alpha)
+
+- Vehicles
+- Crafting / base building
+- Clans / groups, voice chat
+- Weapon attachments with visual changes
+- Multiple maps / server instances with matchmaking
+- Seasons / wipes, leaderboards
+- UDP transport for the desktop client
+- Mobile / controller support
+
+---
+
+## 12. Working conventions
+
+- Each phase is broken into GitHub Issues; one feature branch per issue; PR + review (Claude Code can open PRs).
+- Architecture decisions go in `docs/decisions/NNN-title.md` (ADR format).
+- Root `CLAUDE.md` holds the shared rules; `client/`, `backend/` and `infra/` each have their own `CLAUDE.md` for that side (see section 5).
+- Local dev: `docker compose up` (Postgres + API) + Unity editor as host or client + optional local headless server.
