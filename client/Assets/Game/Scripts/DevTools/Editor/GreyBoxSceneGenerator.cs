@@ -20,8 +20,8 @@ namespace Game.DevTools.Editor
     /// spawnable-prefab list and a configured NetworkManager object (<see cref="NetSceneSetup"/>). Materials are plain URP Lit colours in
     /// <c>Assets/Game/Placeholders/Materials</c>. The scene becomes the first (boot) scene of the build scene list.
     /// Level geometry is on the Level layer (<see cref="GameLayers"/>), so camera collision and later level probes
-    /// never see players; the main camera gets a <see cref="PlayerFollowCamera"/> with the third-person camera
-    /// definition (<see cref="CameraDefinitionPath"/>, created with the defaults when missing).
+    /// never see players; the main camera gets a <see cref="ThirdPersonCameraRig"/> with the third-person camera
+    /// definition (<see cref="CameraDefinitionPath"/>, created with the defaults when missing) and its field of view.
     /// Running it again regenerates the scene and updates the generated assets in place (same GUIDs).
     ///
     /// Command line (exit code 0 = success, 1 = failure):
@@ -181,9 +181,10 @@ namespace Game.DevTools.Editor
             var camera = cameraGo.AddComponent<Camera>();
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 500f;
+            camera.fieldOfView = definition != null ? definition.Settings.FieldOfView : ThirdPersonCameraSettings.Default.FieldOfView;
             cameraGo.AddComponent<AudioListener>();
-            var follow = cameraGo.AddComponent<PlayerFollowCamera>(); // idle until the local player spawns
-            var so = new SerializedObject(follow);
+            var rig = cameraGo.AddComponent<ThirdPersonCameraRig>(); // idle until the local player spawns
+            var so = new SerializedObject(rig);
             so.FindProperty("_definition").objectReferenceValue = definition;
             so.ApplyModifiedPropertiesWithoutUndo();
         }

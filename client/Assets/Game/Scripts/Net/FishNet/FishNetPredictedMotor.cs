@@ -67,8 +67,15 @@ namespace Game.Net.FishNet
         [Tooltip("Movement tuning (shared by server and clients). Without one the code defaults are used.")]
         [SerializeField] private CharacterMovementDefinition _movement;
 
-        [Tooltip("Smoothed graphics child; the local follow camera tracks it.")]
+        [Tooltip("Smoothed graphics child; the local camera rig (ThirdPersonCameraRig) tracks it.")]
         [SerializeField] private Transform _graphics;
+
+        [Tooltip("Client-only character model by asset ID (on the graphics child). Optional: without it the placeholder stays.")]
+        [SerializeField] private CharacterVisual _visual;
+
+        [Tooltip("Writes the Animator parameters from this player's state every frame (on the graphics child). Optional.")]
+        [SerializeField] private PlayerAnimationDriver _animation;
+
 
         private static readonly List<FishNetPredictedMotor> SpawnedList = new List<FishNetPredictedMotor>();
         private static readonly Dictionary<int, FishNetPredictedMotor> SpawnedById = new Dictionary<int, FishNetPredictedMotor>();
@@ -79,6 +86,8 @@ namespace Game.Net.FishNet
         private PlayerMotorSettings _settings = PlayerMotorSettings.Default;
         private CharacterControllerBody _body;
         private MotorState _state;
+        private Vector3 _stepVelocity; // displacement of the newest simulated tick / tick time (owner, server): animation
+        private bool _remoteAirborne; // remote views: last known airborne estimate (held while the estimate is Unknown)
         private IPlayerInputSource _input;
         private bool _subscribed;
         private FishNetDebugFire _fire;
@@ -218,12 +227,20 @@ namespace Game.Net.FishNet
             CharacterMovementDefinition.Apply(_movement, controller, Posture.Stand);
             _body = new CharacterControllerBody(controller);
             _fire = GetComponent<FishNetDebugFire>();
+
+            // The model (client only) must exist before the renderers are collected for the remote-view hiding.
+            if (_visual != null)
+            {
+                _visual.EnsureBuilt();
+            }
+
             _renderers = GetComponentsInChildren<Renderer>(true);
         }
 
         public override void OnStartNetwork()
         {
             _state = new MotorState { Position = transform.position, Yaw = transform.eulerAngles.y };
+            _stepVelocity = Vector3.zero;
             _ownerInputStarted = false;
             _hasRecordedPose = false;
             _loggedCorrections = 0;
@@ -310,7 +327,9 @@ namespace Game.Net.FishNet
             _input = sampler;
             if (!GameInfo.IsDedicatedServer)
             {
-                PlayerFollowCamera.Follow(_graphics != null ? _graphics : transform, sampler);
+                // Stand for now; when posture is simulated (step S8), set the rig's EyeHeight from the predicted posture.
+                ThirdPersonCameraRig.Follow(_graphics != null ? _graphics : transform, sampler,
+                    HitboxLayout.Active.EyeHeight(Posture.Stand));
             }
         }
 
@@ -395,6 +414,12 @@ namespace Game.Net.FishNet
 
         private void LateUpdate()
         {
+            PlaceView();
+            DriveAnimation();
+        }
+
+        private void PlaceView()
+        {
             if (_isHostView)
             {
                 // Host: the graphics sit on the root at the newest server state, and that state is what a shot is
@@ -428,6 +453,56 @@ namespace Game.Net.FishNet
             }
         }
 
+        /// <summary>
+        /// Client visuals only (ADR 003, "Animation"): the Animator parameters from this player's state, never from root
+        /// motion. Owner and host views: the simulated state (velocity of the newest tick's step, so reconcile
+        /// corrections do not show; Grounded from <see cref="MotorState"/>). Remote views: the interpolated poses at the
+        /// view time (velocity over the last tick, airborne estimated from the heights and held while the states it
+        /// needs are missing). Smoothing is the driver's.
+        /// </summary>
+        private void DriveAnimation()
+        {
+            if (_animation == null || _animation.Animator == null || !IsClientStarted)
+            {
+                return;
+            }
+
+            CharacterAnimInput input;
+            if (_isRemoteView)
+            {
+                if (!_drawn || !CharacterAnimationMath.SampleRemote(_remoteStates, FishNetRemoteView.Current,
+                        NetworkTimings.ServerTickRate, _settings.Gravity, _animation.Settings.RemoteFallingSpeed,
+                        out var velocity, out var airborne))
+                {
+                    return;
+                }
+
+                // Unknown (states missing): keep the previous estimate, so a gap never lands a jump in mid-air.
+                if (airborne != AirborneEstimate.Unknown)
+                {
+                    _remoteAirborne = airborne == AirborneEstimate.Airborne;
+                }
+
+                input = new CharacterAnimInput
+                {
+                    Velocity = velocity,
+                    Yaw = transform.eulerAngles.y,
+                    Grounded = !_remoteAirborne,
+                };
+            }
+            else
+            {
+                input = new CharacterAnimInput
+                {
+                    Velocity = _stepVelocity,
+                    Yaw = _state.Yaw,
+                    Grounded = _state.Grounded,
+                };
+            }
+
+            _animation.Drive(input, Time.deltaTime);
+        }
+
         private void SetDrawn(bool drawn)
         {
             if (_drawn == drawn)
@@ -436,6 +511,7 @@ namespace Game.Net.FishNet
             }
 
             _drawn = drawn;
+            _remoteAirborne = false; // no estimate carried across a hidden spell
             if (_renderers == null)
             {
                 return;
@@ -561,7 +637,10 @@ namespace Game.Net.FishNet
 
             // Only the server pushes (ADR 004 step 1); the owner predicts without it and is corrected by the reconcile.
             var push = IsServerStarted ? ServerSeparationPush() : Vector3.zero;
-            _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body, push);
+            var dt = (float)TimeManager.TickDelta;
+            var before = _state.Position;
+            _state = PlayerMotorSimulation.Step(_state, input, dt, _settings, _body, push);
+            _stepVelocity = dt > 0f ? (_state.Position - before) / dt : Vector3.zero; // visuals only (DriveAnimation)
             transform.rotation = Quaternion.Euler(0f, _state.Yaw, 0f);
         }
 

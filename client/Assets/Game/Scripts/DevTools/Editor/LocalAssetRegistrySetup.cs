@@ -1,0 +1,452 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Game.Core;
+using Game.Net.FishNet.Editor;
+using Game.Player;
+using UnityEditor;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Game.DevTools.Editor
+{
+    /// <summary>
+    /// Creates the git-ignored local asset registry override on the owner's PC (roadmap section 6, ADR 003 D1).
+    /// Everything it writes is under <see cref="LocalFolder"/> (<c>.gitignore</c>: <c>client/Assets/AssetRegistry/Local*</c>):
+    /// <list type="bullet">
+    /// <item><see cref="ClipSetPath"/>: the <see cref="CharacterAnimationClipSet"/> (editor-only type), filled from Synty
+    /// ANIMATION Base Locomotion (Polygon, masculine, in-place clips) when empty; edit it to choose other clips;</item>
+    /// <item><see cref="ControllerPath"/>: our Animator Controller, generated from the clip set
+    /// (<see cref="CharacterAnimatorGenerator"/>, speeds from the movement definition);</item>
+    /// <item><see cref="PlayerPrefabPath"/>: the chosen character prefab, unpacked and trimmed (inactive alternative
+    /// meshes removed, which keeps them out of the WebGL download; colliders removed; Animator with our controller,
+    /// root motion off);</item>
+    /// <item><see cref="RegistryPath"/>: the override registry, in a <c>Resources</c> folder so client builds load it
+    /// by name (<see cref="AssetRegistry.LocalOverrideResourcePath"/>) with no committed reference;
+    /// <c>BuildTools.BuildLinuxServer</c> moves that folder aside (<see cref="LocalAssetBuildRules"/>).</item>
+    /// </list>
+    /// The character prefab is the selected prefab asset (Project window), else <c>-characterPrefab &lt;asset path&gt;</c>
+    /// on the command line, else the POLYGON Apocalypse <see cref="DefaultCharacterName"/> found by name under the paid
+    /// asset folder. Nothing here is ever copied into Assets/Game, and no committed file references these assets.
+    ///
+    /// Command line: <c>-executeMethod Game.DevTools.Editor.LocalAssetRegistrySetup.CreateFromCommandLine [-characterPrefab path]</c>
+    /// </summary>
+    public static class LocalAssetRegistrySetup
+    {
+        public const string LocalFolder = "Assets/AssetRegistry/Local";
+        public const string ResourcesFolder = LocalFolder + "/Resources";
+        public const string RegistryPath = ResourcesFolder + "/" + AssetRegistry.LocalOverrideResourcePath + ".asset";
+        public const string ClipSetPath = LocalFolder + "/Editor/PlayerAnimationClips.asset";
+        public const string ControllerPath = LocalFolder + "/Animation/PlayerLocomotion.controller";
+        public const string PlayerPrefabPath = LocalFolder + "/Characters/character.player.prefab";
+
+
+        /// <summary>Default character (POLYGON Apocalypse, masculine rig), found by name.</summary>
+        public const string DefaultCharacterName = "SM_Chr_Hunter_Male_01";
+
+        public const string CharacterPrefabFlag = "-characterPrefab";
+
+        private const string Tag = "[Local Asset Registry]";
+
+        [MenuItem("Tools/Setup/Create Local Asset Registry", priority = 3)]
+        public static void CreateFromMenu() => EditorTaskRunner.Run("Create Local Asset Registry", () =>
+        {
+            var selected = Selection.activeObject as GameObject;
+            var selectedPath = selected != null ? AssetDatabase.GetAssetPath(selected) : null;
+            Create(!string.IsNullOrEmpty(selectedPath) && IsPaidAsset(selectedPath) ? selected : null);
+        });
+
+        [MenuItem("Tools/Setup/Regenerate Character Animator", priority = 4)]
+        public static void RegenerateAnimatorFromMenu() => EditorTaskRunner.Run("Regenerate Character Animator", () =>
+        {
+            var clips = AssetDatabase.LoadAssetAtPath<CharacterAnimationClipSet>(ClipSetPath);
+            if (clips == null)
+            {
+                throw new InvalidOperationException($"No clip set at {ClipSetPath}: run Tools > Setup > Create Local Asset Registry.");
+            }
+
+            var controller = CharacterAnimatorGenerator.CreateAt(ControllerPath, clips, MotorSettings());
+            Relink(controller);
+            Debug.Log($"{Tag} regenerated {ControllerPath}");
+        });
+
+        /// <summary>Batch-mode entry point.</summary>
+        public static void CreateFromCommandLine() => EditorTaskRunner.Run("Create Local Asset Registry", () =>
+        {
+            GameObject prefab = null;
+            var path = CommandLineValue(CharacterPrefabFlag);
+            if (!string.IsNullOrEmpty(path))
+            {
+                prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (prefab == null)
+                {
+                    throw new InvalidOperationException($"{CharacterPrefabFlag} {path}: no prefab there.");
+                }
+            }
+
+            Create(prefab);
+        });
+
+        /// <summary>Creates or updates everything under <see cref="LocalFolder"/>. <paramref name="character"/> null = default.</summary>
+        public static void Create(GameObject character)
+        {
+            LocalAssetBuildRules.RestoreAfterServerBuild(); // a crashed server build may have left the folder renamed
+            if (character == null)
+            {
+                character = FindByName<GameObject>(DefaultCharacterName, "t:Prefab", ".prefab");
+                if (character == null)
+                {
+                    throw new InvalidOperationException(
+                        $"Character prefab {DefaultCharacterName} not found under {string.Join(", ", LocalAssetBuildRules.PaidAssetRoots)}. " +
+                        "Import POLYGON Apocalypse, or select a character prefab in the Project window first.");
+                }
+            }
+
+            var characterPath = AssetDatabase.GetAssetPath(character);
+            if (!IsPaidAsset(characterPath) && !characterPath.StartsWith(LocalFolder + "/", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"{characterPath} is not a local paid asset; the override is for those only.");
+            }
+
+            foreach (var folder in new[] { ResourcesFolder, Dir(ClipSetPath), Dir(ControllerPath), Dir(PlayerPrefabPath) })
+            {
+                EnsureFolder(folder);
+            }
+
+            var clips = AssetDatabase.LoadAssetAtPath<CharacterAnimationClipSet>(ClipSetPath);
+            if (clips == null)
+            {
+                clips = ScriptableObject.CreateInstance<CharacterAnimationClipSet>();
+                AssetDatabase.CreateAsset(clips, ClipSetPath);
+            }
+
+            if (clips.Idle == null && clips.Run.Forward == null)
+            {
+                var missing = FillFromBaseLocomotion(clips);
+                EditorUtility.SetDirty(clips);
+                Debug.Log($"{Tag} filled {ClipSetPath} from Base Locomotion (Polygon, masculine)" +
+                          (missing.Count > 0 ? $"; not found: {string.Join(", ", missing)}" : string.Empty) +
+                          $"; natural speeds walk {clips.Walk.NaturalSpeed:0.00}, run {clips.Run.NaturalSpeed:0.00}, " +
+                          $"sprint {clips.SprintNaturalSpeed:0.00} m/s");
+            }
+
+            AssetDatabase.SaveAssets();
+            var motor = MotorSettings();
+            var controller = CharacterAnimatorGenerator.CreateAt(ControllerPath, clips, motor);
+            var avatar = CreateTrimmedPrefab(character, controller, out var prefab);
+
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(RegistryPath);
+            if (registry == null)
+            {
+                registry = ScriptableObject.CreateInstance<AssetRegistry>();
+                AssetDatabase.CreateAsset(registry, RegistryPath);
+            }
+
+            registry.Set(new AssetRegistry.Entry
+            {
+                Id = AssetRegistry.PlayerCharacterId,
+                Prefab = prefab,
+                Controller = controller,
+                Avatar = avatar,
+                Scale = 1f,
+            });
+            EditorUtility.SetDirty(registry);
+            AssetDatabase.SaveAssets();
+            AssetRegistry.ResetLocalOverrideCache();
+
+            Debug.Log($"{Tag} {RegistryPath}: {AssetRegistry.PlayerCharacterId} -> {character.name} " +
+                      $"(trimmed copy {PlayerPrefabPath}, controller {ControllerPath}, avatar {(avatar != null ? avatar.name : "none")}; " +
+                      $"run ring at {motor.WalkSpeed} m/s, sprint at {motor.SprintSpeed} m/s). All of it is git-ignored.");
+        }
+
+        /// <summary>True for paths inside the git-ignored paid-asset folders (<see cref="LocalAssetBuildRules.PaidAssetRoots"/>).</summary>
+        public static bool IsPaidAsset(string assetPath) => LocalAssetBuildRules.IsPaidAsset(assetPath);
+
+        /// <summary>
+        /// The Base Locomotion clip names (Polygon, masculine, the "strafe forwards" sets Synty's own controller
+        /// uses for a character that keeps facing the camera). Names only: the clips are looked up locally.
+        /// </summary>
+        private static List<string> FillFromBaseLocomotion(CharacterAnimationClipSet set)
+        {
+            var missing = new List<string>();
+            AnimationClip Clip(string name)
+            {
+                var clip = FindClip(name);
+                if (clip == null)
+                {
+                    missing.Add(name);
+                }
+
+                return clip;
+            }
+
+            void Ring(CharacterAnimationClipSet.Directional ring, string gait)
+            {
+                ring.Forward = Clip($"A_{gait}_FwdStrafeF_Masc");
+                ring.ForwardRight = Clip($"A_{gait}_FwdStrafeFR_Masc");
+                ring.Right = Clip($"A_{gait}_FwdStrafeR_Masc");
+                ring.BackRight = Clip($"A_{gait}_FwdStrafeBR_Masc");
+                ring.Back = Clip($"A_{gait}_BckStrafeB_Masc");
+                ring.BackLeft = Clip($"A_{gait}_BckStrafeBL_Masc");
+                ring.Left = Clip($"A_{gait}_FwdStrafeL_Masc");
+                ring.ForwardLeft = Clip($"A_{gait}_FwdStrafeFL_Masc");
+                ring.NaturalSpeed = NaturalSpeed($"A_{gait}_FwdStrafeF_RootMotion_Masc", gait == "Walk" ? 1.4f : 2.5f);
+            }
+
+            set.Idle = Clip("A_Idle_Standing_Masc");
+            Ring(set.Walk, "Walk");
+            Ring(set.Run, "Run");
+            set.SprintForward = Clip("A_Sprint_F_Masc");
+            set.SprintNaturalSpeed = NaturalSpeed("A_Sprint_F_RootMotion_Masc", 7f);
+            set.JumpStart = Clip("A_Jump_Running_Masc");
+            set.Fall = Clip("A_InAir_FallShort_Masc");
+            set.Land = Clip("A_Land_IdleSoft_Masc");
+            set.CrouchIdle = Clip("A_Idle_Crouching_Masc");
+            Ring(set.Crouch, "Crouch");
+            return missing;
+        }
+
+        /// <summary>Horizontal root-motion speed of a RootMotion variant (m/s), or <paramref name="fallback"/>.</summary>
+        private static float NaturalSpeed(string rootMotionClip, float fallback)
+        {
+            var clip = FindClip(rootMotionClip);
+            if (clip == null)
+            {
+                return fallback;
+            }
+
+            var v = clip.averageSpeed;
+            var speed = new Vector2(v.x, v.z).magnitude;
+            return speed > 0.1f ? speed : fallback;
+        }
+
+        private static AnimationClip FindClip(string clipName)
+        {
+            foreach (var guid in AssetDatabase.FindAssets(clipName, ExistingPaidFolders()))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path))
+                {
+                    if (o is AnimationClip clip && clip.name == clipName)
+                    {
+                        return clip;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static T FindByName<T>(string name, string typeFilter, string extension) where T : Object
+        {
+            foreach (var guid in AssetDatabase.FindAssets($"{name} {typeFilter}", ExistingPaidFolders()))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                if (Path.GetFileName(path) == name + extension)
+                {
+                    return AssetDatabase.LoadAssetAtPath<T>(path);
+                }
+            }
+
+            return null;
+        }
+
+        private static string[] ExistingPaidFolders()
+        {
+            // Only searched, never referenced from committed files.
+            var projectRoot = Path.GetDirectoryName(Application.dataPath) ?? ".";
+            var folders = LocalAssetBuildRules.ExistingRootFolders(projectRoot, includeLocal: false)
+                .FindAll(AssetDatabase.IsValidFolder);
+            if (folders.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"None of {string.Join(", ", LocalAssetBuildRules.PaidAssetRoots)} exists on this machine.");
+            }
+
+            return folders.ToArray();
+        }
+
+        /// <summary>
+        /// Saves an unpacked, trimmed copy of <paramref name="source"/> at <see cref="PlayerPrefabPath"/>: inactive
+        /// branches that hold no bone of a visible skinned mesh are removed (Synty character prefabs carry every
+        /// character of the pack, switched off), colliders and rigid bodies too; the root gets an Animator with
+        /// <paramref name="controller"/>. Returns the avatar (from the source's Animator).
+        /// </summary>
+        private static Avatar CreateTrimmedPrefab(GameObject source, RuntimeAnimatorController controller, out GameObject prefab)
+        {
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(source);
+            try
+            {
+                PrefabUtility.UnpackPrefabInstance(instance, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                instance.name = source.name;
+                instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+                var keep = new HashSet<Transform>();
+                foreach (var skinned in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    if (!skinned.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    if (skinned.rootBone != null)
+                    {
+                        keep.Add(skinned.rootBone);
+                    }
+
+                    foreach (var bone in skinned.bones)
+                    {
+                        if (bone != null)
+                        {
+                            keep.Add(bone);
+                        }
+                    }
+                }
+
+                var removed = 0;
+                RemoveInactive(instance.transform, keep, ref removed);
+                foreach (var c in instance.GetComponentsInChildren<Collider>(true))
+                {
+                    Object.DestroyImmediate(c);
+                }
+
+                foreach (var r in instance.GetComponentsInChildren<Rigidbody>(true))
+                {
+                    Object.DestroyImmediate(r);
+                }
+
+                var animator = instance.GetComponent<Animator>();
+                if (animator == null)
+                {
+                    animator = instance.GetComponentInChildren<Animator>(true);
+                }
+
+                if (animator == null)
+                {
+                    animator = instance.AddComponent<Animator>();
+                }
+
+                var avatar = animator.avatar;
+                animator.runtimeAnimatorController = controller;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+
+                prefab = PrefabUtility.SaveAsPrefabAsset(instance, PlayerPrefabPath, out var saved);
+                if (!saved || prefab == null)
+                {
+                    throw new InvalidOperationException($"Could not save {PlayerPrefabPath}.");
+                }
+
+                Debug.Log($"{Tag} {PlayerPrefabPath}: removed {removed} inactive object(s); " +
+                          $"{prefab.GetComponentsInChildren<Renderer>(true).Length} renderer(s) kept");
+                return avatar;
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
+        private static void RemoveInactive(Transform t, HashSet<Transform> keep, ref int removed)
+        {
+            for (var i = t.childCount - 1; i >= 0; i--)
+            {
+                var child = t.GetChild(i);
+                if (!child.gameObject.activeSelf && !ContainsAny(child, keep))
+                {
+                    Object.DestroyImmediate(child.gameObject);
+                    removed++;
+                    continue;
+                }
+
+                RemoveInactive(child, keep, ref removed);
+            }
+        }
+
+        private static bool ContainsAny(Transform t, HashSet<Transform> set)
+        {
+            if (set.Contains(t))
+            {
+                return true;
+            }
+
+            for (var i = 0; i < t.childCount; i++)
+            {
+                if (ContainsAny(t.GetChild(i), set))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Points the override's character entry and the trimmed prefab at a regenerated controller.</summary>
+        private static void Relink(RuntimeAnimatorController controller)
+        {
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(RegistryPath);
+            if (registry != null && registry.TryGet(AssetRegistry.PlayerCharacterId, out var entry))
+            {
+                entry.Controller = controller;
+                EditorUtility.SetDirty(registry);
+            }
+
+            var root = PrefabUtility.LoadPrefabContents(PlayerPrefabPath);
+            try
+            {
+                var animator = root.GetComponentInChildren<Animator>(true);
+                if (animator != null)
+                {
+                    animator.runtimeAnimatorController = controller;
+                    PrefabUtility.SaveAsPrefabAsset(root, PlayerPrefabPath);
+                }
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetRegistry.ResetLocalOverrideCache();
+        }
+
+        private static PlayerMotorSettings MotorSettings()
+        {
+            var movement = AssetDatabase.LoadAssetAtPath<CharacterMovementDefinition>(NetSceneSetup.MovementDefinitionPath);
+            return movement != null ? movement.Bake() : PlayerMotorSettings.Default;
+        }
+
+        private static string CommandLineValue(string flag)
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (var i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return args[i + 1];
+                }
+            }
+
+            return null;
+        }
+
+        private static string Dir(string assetPath) => Path.GetDirectoryName(assetPath)?.Replace('\\', '/');
+
+        private static void EnsureFolder(string assetFolder)
+        {
+            if (string.IsNullOrEmpty(assetFolder) || AssetDatabase.IsValidFolder(assetFolder))
+            {
+                return;
+            }
+
+            var parent = Dir(assetFolder);
+            EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, Path.GetFileName(assetFolder));
+        }
+    }
+}

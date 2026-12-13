@@ -153,8 +153,10 @@ namespace Game.DevTools.Editor
 
     /// <summary>
     /// Dev tool for <see cref="ThirdPersonCameraDefinition"/> (client-only): the default inspector plus validation,
-    /// reset, and Scene-view gizmos of the orbit pivot, the camera position at zero pitch and yaw (facing +Z), its
-    /// collision sphere and the minimum distance. Live tuning arrives with the "Character Tuning" window.
+    /// reset, and Scene-view gizmos at zero pitch and yaw (facing +Z), with the pivot at the default standing eye height:
+    /// the pivot, both shoulders, the camera normal (right shoulder) and aiming, its collision sphere, the closest the
+    /// camera comes to the shoulder, and the sphere inside which the local character is hidden. Edits apply in play mode
+    /// at once (the rig reads the asset every frame). Live tuning arrives with the "Character Tuning" window.
     /// </summary>
     [CustomEditor(typeof(ThirdPersonCameraDefinition))]
     public sealed class ThirdPersonCameraDefinitionEditor : UnityEditor.Editor
@@ -167,7 +169,8 @@ namespace Game.DevTools.Editor
             var definition = (ThirdPersonCameraDefinition)target;
             EditorGUILayout.HelpBox(
                 "Client-only feel: not part of the character settings hash, the server never reads it. Read every " +
-                "frame, so edits during play mode apply at once.", MessageType.Info);
+                "frame by ThirdPersonCameraRig, so edits during play mode apply at once. Q swaps the shoulder, right " +
+                "mouse aims (camera only in this round).", MessageType.Info);
             EditorGUI.BeginChangeCheck();
             var visible = EditorGUILayout.Toggle("Show in Scene view", CharacterPreview.Visible);
             if (EditorGUI.EndChangeCheck())
@@ -184,9 +187,14 @@ namespace Game.DevTools.Editor
                 SceneView.RepaintAll();
             }
 
+            var s = definition.Settings;
+            EditorGUILayout.LabelField(
+                $"Aim sensitivity x{CameraRigMath.SensitivityScale(s.AimFieldOfView, s.FieldOfView):0.###} " +
+                $"({s.MouseDegreesPerPixel * CameraRigMath.SensitivityScale(s.AimFieldOfView, s.FieldOfView):0.####} deg/px)",
+                EditorStyles.miniLabel);
             CharacterPreview.Problems(definition.Validate());
             CharacterPreview.Footer(definition, () => definition.Settings = ThirdPersonCameraSettings.Default,
-                new Bounds(new Vector3(0.3f, 1.5f, -1.8f), new Vector3(3f, 3f, 6f)));
+                new Bounds(new Vector3(0f, 1.6f, -2f), new Vector3(3f, 3f, 6f)));
         }
 
         private void OnSceneGui(SceneView view)
@@ -199,9 +207,12 @@ namespace Game.DevTools.Editor
 
             var s = definition.Settings;
             var feet = CharacterPreview.Origin(view);
-            var pivot = feet + s.PivotOffset;
-            var camera = pivot + s.CameraOffset;
-            var toCamera = camera - pivot;
+            var pivot = feet + Vector3.up * HitboxLayoutSettings.DefaultStand.EyeHeight;
+            var right = CameraRigMath.ShoulderPoint(pivot, 0f, CameraRigMath.ShoulderOffset(s, 1f, 0f));
+            var left = CameraRigMath.ShoulderPoint(pivot, 0f, CameraRigMath.ShoulderOffset(s, -1f, 0f));
+            var aimShoulder = CameraRigMath.ShoulderPoint(pivot, 0f, CameraRigMath.ShoulderOffset(s, 1f, 1f));
+            var camera = right + Vector3.back * CameraRigMath.Distance(s, 0f);
+            var aimCamera = aimShoulder + Vector3.back * CameraRigMath.Distance(s, 1f);
 
             // The standing capsule for scale.
             Handles.color = new Color(0.3f, 0.9f, 0.4f, 0.5f);
@@ -210,22 +221,81 @@ namespace Game.DevTools.Editor
 
             Handles.color = new Color(1f, 0.85f, 0.3f);
             Handles.DrawWireDisc(pivot, Vector3.up, 0.08f);
-            Handles.Label(pivot + Vector3.up * 0.12f, "pivot");
-            Handles.DrawDottedLine(pivot, camera, 4f);
+            Handles.Label(pivot + Vector3.up * 0.12f + Vector3.left * 0.3f, "pivot (eye)");
+            Handles.DrawLine(pivot, right);
+            Handles.DrawDottedLine(pivot, left, 3f);
+            Handles.DrawWireDisc(left, Vector3.up, 0.05f);
+            Handles.Label(left + Vector3.up * 0.1f, "left shoulder (Q)");
+            Handles.DrawDottedLine(right, camera, 4f);
+
+            // Hidden-character sphere around the pivot.
+            Handles.color = new Color(1f, 1f, 1f, 0.35f);
+            Handles.DrawWireDisc(pivot, Vector3.right, s.HideCharacterDistance);
+            Handles.DrawWireDisc(pivot, Vector3.up, s.HideCharacterDistance);
 
             Handles.color = new Color(0.4f, 0.8f, 1f);
-            Handles.DrawWireDisc(camera, Vector3.up, s.CollisionRadius);
-            Handles.DrawWireDisc(camera, Vector3.right, s.CollisionRadius);
-            Handles.DrawLine(camera, camera + Vector3.forward * 0.5f);
+            DrawCamera(camera, s.CollisionRadius, s.FieldOfView);
             Handles.Label(camera + Vector3.up * (s.CollisionRadius + 0.1f),
-                $"camera {toCamera.magnitude:0.##} m, collision r{s.CollisionRadius:0.##}");
+                $"camera {s.Distance:0.##} m, fov {s.FieldOfView:0}, collision r{s.CollisionRadius:0.##}");
 
-            if (toCamera.sqrMagnitude > 0f)
+            Handles.color = new Color(1f, 0.5f, 0.9f);
+            Handles.DrawDottedLine(aimShoulder, aimCamera, 4f);
+            DrawCamera(aimCamera, s.CollisionRadius, s.AimFieldOfView);
+            Handles.Label(aimCamera + Vector3.down * (s.CollisionRadius + 0.1f),
+                $"aim {s.AimDistance:0.##} m, fov {s.AimFieldOfView:0}");
+
+            var closest = right + Vector3.back * s.MinDistance;
+            Handles.color = new Color(1f, 0.4f, 0.4f);
+            Handles.DrawWireDisc(closest, Vector3.forward, 0.06f);
+            Handles.Label(closest + Vector3.down * 0.15f, $"min {s.MinDistance:0.##}");
+        }
+
+        private static void DrawCamera(Vector3 position, float radius, float fov)
+        {
+            Handles.DrawWireDisc(position, Vector3.up, radius);
+            Handles.DrawWireDisc(position, Vector3.right, radius);
+            // Vertical field of view as two lines 1 m long.
+            var half = 0.5f * fov;
+            Handles.DrawLine(position, position + Quaternion.Euler(-half, 0f, 0f) * Vector3.forward);
+            Handles.DrawLine(position, position + Quaternion.Euler(half, 0f, 0f) * Vector3.forward);
+        }
+    }
+
+    /// <summary>
+    /// Dev tool for <see cref="CharacterAnimationDefinition"/> (client-only): the default inspector plus validation and
+    /// reset. Edits apply in play mode at once (the driver reads the asset every frame). The remote airborne estimate's
+    /// fixed limits (free-fall tolerance, take-off speed) are shown read-only: they follow from the pose quantization
+    /// and the tick rate (<see cref="CharacterAnimationMath"/>).
+    /// </summary>
+    [CustomEditor(typeof(CharacterAnimationDefinition))]
+    public sealed class CharacterAnimationDefinitionEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            var definition = (CharacterAnimationDefinition)target;
+            EditorGUILayout.HelpBox(
+                "Client-only feel: not part of the character settings hash, the server never reads it. Read every frame " +
+                "by PlayerAnimationDriver (and the remote falling speed by FishNetPredictedMotor), so edits during play " +
+                "mode apply at once. The generated NetPlayer prefab references this asset; regenerating the scene keeps " +
+                "its values.", MessageType.Info);
+            EditorGUILayout.Space();
+            DrawDefaultInspector();
+
+            var motor = PlayerMotorSettings.Default;
+            var rate = NetworkTimings.ServerTickRate;
+            EditorGUILayout.LabelField(
+                $"Remote estimate (fixed): free fall = gravity +-{CharacterAnimationMath.FreeFallTolerance:P0}, " +
+                $"take-off above {CharacterAnimationMath.TakeOffSpeed(rate, motor.Gravity):0.00} m/s " +
+                $"(at the default gravity {motor.Gravity} m/s² and {rate} Hz)", EditorStyles.miniLabel);
+            CharacterPreview.Problems(definition.Validate());
+
+            EditorGUILayout.Space();
+            if (GUILayout.Button("Reset to defaults") &&
+                EditorUtility.DisplayDialog("Reset to defaults", $"Reset {definition.name} to the code defaults?", "Reset", "Cancel"))
             {
-                var closest = pivot + toCamera.normalized * s.MinDistance;
-                Handles.color = new Color(1f, 0.4f, 0.4f);
-                Handles.DrawWireDisc(closest, toCamera.normalized, 0.06f);
-                Handles.Label(closest + Vector3.down * 0.15f, $"min {s.MinDistance:0.##}");
+                Undo.RecordObject(definition, "Reset to defaults");
+                definition.Settings = CharacterAnimationSettings.Default;
+                EditorUtility.SetDirty(definition);
             }
         }
     }

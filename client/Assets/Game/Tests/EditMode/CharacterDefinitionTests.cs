@@ -75,12 +75,51 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void CommittedCameraAsset_HasThePhase1Values()
+        public void CommittedCameraAsset_HasTheDefaults()
         {
             var camera = AssetDatabase.LoadAssetAtPath<ThirdPersonCameraDefinition>(Folder + "/PlayerCamera.asset");
             Assert.That(camera, Is.Not.Null, "regenerate with Tools > Setup > Create Grey-Box Scene");
             Assert.That(camera.Settings, Is.EqualTo(ThirdPersonCameraSettings.Default));
             Assert.That(camera.Validate(), Is.Empty);
+        }
+
+        [Test]
+        public void CommittedAnimationAsset_HasTheDefaults_AndThePlayerPrefabUsesIt()
+        {
+            var animation = AssetDatabase.LoadAssetAtPath<CharacterAnimationDefinition>(Folder + "/PlayerAnimation.asset");
+            Assert.That(animation, Is.Not.Null, "regenerate with Tools > Setup > Create Grey-Box Scene");
+            Assert.That(animation.Settings, Is.EqualTo(CharacterAnimationSettings.Default));
+            Assert.That(animation.Validate(), Is.Empty);
+
+            // The generator wires the asset, so regenerating the prefab keeps tuned values.
+            var player = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Game/Prefabs/Net/NetPlayer.prefab");
+            Assert.That(player, Is.Not.Null, "regenerate with Tools > Setup > Create Grey-Box Scene");
+            var driver = player.GetComponentInChildren<PlayerAnimationDriver>(true);
+            Assert.That(driver, Is.Not.Null);
+            var so = new SerializedObject(driver);
+            Assert.That(so.FindProperty("_definition").objectReferenceValue, Is.SameAs(animation),
+                "NetPlayer.prefab is stale: regenerate with Tools > Setup > Create Grey-Box Scene");
+        }
+
+        [Test]
+        public void AnimationValidate_ReportsBrokenValues()
+        {
+            var animation = ScriptableObject.CreateInstance<CharacterAnimationDefinition>();
+            try
+            {
+                Assert.That(animation.Validate(), Is.Empty);
+                animation.Settings.MoveSmoothTime = -1f;
+                animation.Settings.JumpDetectSpeed = 0f;
+                animation.Settings.RemoteFallingSpeed = 4f;
+                var problems = animation.Validate();
+                Assert.That(problems, Has.Some.Contains("Move smooth time"));
+                Assert.That(problems, Has.Some.Contains("Jump detect speed"));
+                Assert.That(problems, Has.Some.Contains("Remote falling speed"));
+            }
+            finally
+            {
+                Object.DestroyImmediate(animation);
+            }
         }
 
         [Test]
@@ -225,8 +264,17 @@ namespace Game.Tests.EditMode
                 Assert.That(problems, Has.Some.Contains("Min distance"));
 
                 camera.Settings = ThirdPersonCameraSettings.Default;
-                camera.Settings.MinDistance = 10f;
-                Assert.That(camera.Validate(), Has.Some.Contains("beyond the camera offset"));
+                camera.Settings.MinDistance = 2f; // beyond the aim distance (1.6 m)
+                Assert.That(camera.Validate(), Has.Some.Contains("beyond the camera distance"));
+
+                camera.Settings = ThirdPersonCameraSettings.Default;
+                camera.Settings.AimFieldOfView = 70f;
+                camera.Settings.AimDistance = 5f;
+                camera.Settings.MinPitch = 80f;
+                problems = camera.Validate();
+                Assert.That(problems, Has.Some.Contains("Aim field of view is wider"));
+                Assert.That(problems, Has.Some.Contains("Aim distance"));
+                Assert.That(problems, Has.Some.Contains("Pitch limits"));
             }
             finally
             {

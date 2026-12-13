@@ -26,6 +26,13 @@ namespace Game.DevTools.Editor
     /// restores the project setting afterwards (ADR 001 spike M7; the project default stays off).
     /// Every build gets a <c>licenses/</c> folder with the notices of the redistributed netcode packages
     /// (<see cref="LicenseFiles"/>); a missing file fails the build.
+    /// Paid art: the git-ignored local asset registry override (<see cref="LocalAssetRegistrySetup"/>) is packed into
+    /// client builds made on this PC and kept out of the Linux server build (<see cref="LocalAssetBuildRules"/>: its
+    /// Resources folder is moved aside during the build, and the build report is checked; any packed asset from
+    /// the paid roots (<see cref="LocalAssetBuildRules.PaidAssetRoots"/>) or the local folder fails the server build).
+    /// A build that fails after Unity wrote its player (build error, a packed paid asset, a missing licence file)
+    /// leaves no output folder: it is deleted (renamed to <c>&lt;folder&gt;.REJECTED</c> if it cannot be), so
+    /// <c>infra/scripts/deploy-gameserver.ps1</c>, which only checks that the folder holds a player, can never upload it.
     /// </summary>
     public static class BuildTools
     {
@@ -88,6 +95,7 @@ namespace Game.DevTools.Editor
                 Subtarget = (int)StandaloneBuildSubtarget.Server,
                 OutputFolder = LinuxServerFolder,
                 ExecutableName = LinuxServerExecutable,
+                Server = true,
                 Configure = () => LogScriptingBackend(NamedBuildTarget.Server),
             }));
 
@@ -175,6 +183,7 @@ namespace Game.DevTools.Editor
             public int Subtarget;
             public string OutputFolder;
             public string ExecutableName;
+            public bool Server; // dedicated server: no local-only (paid) assets
             public Action Configure;
         }
 
@@ -242,17 +251,32 @@ namespace Game.DevTools.Editor
             Debug.Log($"{tag} {GameInfo.ProductId} {PlayerSettings.bundleVersion}, " +
                       $"{(development ? "development" : "release")}, scenes: {string.Join(", ", scenes)} → {location}");
 
-            var report = BuildPipeline.BuildPlayer(options);
-            var summary = report.summary;
-
-            if (summary.result != BuildResult.Succeeded)
+            BuildReport report;
+            LocalAssetBuildRules.RestoreAfterServerBuild();
+            using (job.Server ? LocalAssetBuildRules.ExcludeForServerBuild() : null)
             {
-                throw new InvalidOperationException(
-                    $"{job.Label} build {summary.result} with {summary.totalErrors} error(s) after {summary.totalTime:g}. " +
-                    "See the errors above in the log.");
+                report = BuildPipeline.BuildPlayer(options);
             }
 
-            CopyLicenses(outputDir, tag);
+            var summary = report.summary;
+            try
+            {
+                if (summary.result != BuildResult.Succeeded)
+                {
+                    throw new InvalidOperationException(
+                        $"{job.Label} build {summary.result} with {summary.totalErrors} error(s) after {summary.totalTime:g}. " +
+                        "See the errors above in the log.");
+                }
+
+                LocalAssetBuildRules.CheckReport(report, job.Server, tag);
+                CopyLicenses(outputDir, tag);
+            }
+            catch
+            {
+                DiscardOutput(outputDir, tag);
+                throw;
+            }
+
             var sizeOnDisk = DirectorySize(outputDir);
             Debug.Log($"{tag} SUCCEEDED in {summary.totalTime:g}: {outputDir} " +
                       $"({FormatBytes(sizeOnDisk)} on disk, report size {FormatBytes((long)summary.totalSize)}, " +
@@ -300,6 +324,46 @@ namespace Game.DevTools.Editor
 
             Directory.CreateDirectory(outputDir);
             return outputDir;
+        }
+
+        /// <summary>
+        /// Removes the output of a failed build (it may hold paid art or lack the licence notices). Falls back to
+        /// renaming it to <c>&lt;folder&gt;.REJECTED</c> when a file is locked; logs an error when both fail.
+        /// </summary>
+        private static void DiscardOutput(string outputDir, string tag)
+        {
+            if (!Directory.Exists(outputDir))
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.Delete(outputDir, recursive: true);
+                Debug.LogError($"{tag} build rejected: deleted its output {outputDir}");
+                return;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"{tag} could not delete {outputDir} ({e.Message}); renaming it");
+            }
+
+            var rejected = outputDir + ".REJECTED";
+            try
+            {
+                if (Directory.Exists(rejected))
+                {
+                    Directory.Delete(rejected, recursive: true);
+                }
+
+                Directory.Move(outputDir, rejected);
+                Debug.LogError($"{tag} build rejected: its output was moved to {rejected}. Do not deploy it.");
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogError($"{tag} build rejected, but its output {outputDir} could not be deleted or renamed " +
+                               $"({e.Message}). Delete it by hand before any deploy.");
+            }
         }
 
         private static long DirectorySize(string path) =>

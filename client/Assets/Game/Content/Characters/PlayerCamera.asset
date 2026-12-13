@@ -13,7 +13,20 @@ MonoBehaviour:
   m_Name: PlayerCamera
   m_EditorClassIdentifier: Game.Player::Game.Player.ThirdPersonCameraDefinition
   Settings:
-    PivotOffset: {x: 0, y: 1.6, z: 0}
-    CameraOffset: {x: 0.6, y: 0.3, z: -4}
+    ShoulderOffset: {x: 0.6, y: 0.3}
+    Distance: 4
+    FieldOfView: 60
+    EyeHeightSmoothTime: 0.2
+    ShoulderSwapTime: 0.15
+    AimShoulderOffset: {x: 0.45, y: 0.3}
+    AimDistance: 1.6
+    AimFieldOfView: 45
+    AimBlendTime: 0.15
+    MouseDegreesPerPixel: 0.12
+    MinPitch: -60
+    MaxPitch: 70
     CollisionRadius: 0.2
     MinDistance: 0.3
+    CollisionRecoveryTime: 0.4
+    HideCharacterDistance: 0.5
+    CrosshairSize: 4

@@ -17,6 +17,7 @@ using FishNet.Observing;
 using FishNet.Transporting;
 using FishNet.Transporting.Multipass;
 using FishNet.Transporting.Tugboat;
+using Game.Core;
 using Game.Net;
 using Game.Player;
 using UnityEditor;
@@ -37,6 +38,11 @@ namespace Game.Net.FishNet.Editor
     /// <item>the shared character definitions (<see cref="CharacterContentFolder"/>), created with the code defaults
     /// when missing and never overwritten (they are tuned in the inspector): the player prefab's CharacterController is
     /// built from the movement definition, and the bootstrap gets both (hitbox layout, settings hash).</item>
+    /// <item>the committed asset registry (<see cref="AssetRegistryPath"/>), created when missing with the
+    /// <c>character.player</c> ID mapped to nothing (the capsule stays); the player's graphics get a
+    /// <see cref="CharacterVisual"/> for that ID (the git-ignored local override can map it to a Synty character) and a
+    /// <see cref="PlayerAnimationDriver"/> with the client-only animation definition (<see cref="AnimationDefinitionPath"/>,
+    /// created with the defaults when missing, never overwritten). The prefab references only committed assets.</item>
     /// </list>
     /// Physics layers (<see cref="GameLayers"/>): the player prefab is on Player, the load dummy on Zombie.
     /// Called by <c>GreyBoxSceneGenerator</c>; safe to run again (assets are updated in place, GUIDs kept).
@@ -60,6 +66,10 @@ namespace Game.Net.FishNet.Editor
         public const string CharacterContentFolder = "Assets/Game/Content/Characters";
         public const string MovementDefinitionPath = CharacterContentFolder + "/PlayerMovement.asset";
         public const string HitboxDefinitionPath = CharacterContentFolder + "/PlayerHitboxes.asset";
+        public const string AnimationDefinitionPath = CharacterContentFolder + "/PlayerAnimation.asset";
+
+        /// <summary>The committed asset registry (IDs to placeholders; see <see cref="AssetRegistry"/>).</summary>
+        public const string AssetRegistryPath = "Assets/Game/Content/AssetRegistry.asset";
 
         /// <summary>
         /// Creates or updates the net prefabs, then adds a configured NetworkManager to the open scene.
@@ -70,7 +80,10 @@ namespace Game.Net.FishNet.Editor
             CheckLayers();
             var movement = LoadOrCreateDefinition<CharacterMovementDefinition>(MovementDefinitionPath);
             var hitboxes = LoadOrCreateDefinition<HitboxLayoutDefinition>(HitboxDefinitionPath);
-            var prefabs = GeneratePrefabs(playerMaterial, dummyMaterial, movement, out var player, out var dummy);
+            var animation = LoadOrCreateDefinition<CharacterAnimationDefinition>(AnimationDefinitionPath);
+            var registry = LoadOrCreateAssetRegistry();
+            var prefabs = GeneratePrefabs(playerMaterial, dummyMaterial, movement, animation, registry, out var player,
+                out var dummy);
             return CreateNetworkManager(prefabs, player, dummy, spawnPoints, movement, hitboxes);
         }
 
@@ -88,6 +101,24 @@ namespace Game.Net.FishNet.Editor
             AssetDatabase.CreateAsset(asset, path);
             Debug.Log($"[Net Setup] created {path} with the default values");
             return asset;
+        }
+
+        /// <summary>
+        /// The committed registry; created when missing. Makes sure it lists <see cref="AssetRegistry.PlayerCharacterId"/>
+        /// (added without a prefab: the capsule placeholder is built into the player prefab). Existing entries are kept.
+        /// </summary>
+        public static AssetRegistry LoadOrCreateAssetRegistry()
+        {
+            var registry = LoadOrCreateDefinition<AssetRegistry>(AssetRegistryPath);
+            if (!registry.TryGet(AssetRegistry.PlayerCharacterId, out _))
+            {
+                registry.Set(new AssetRegistry.Entry { Id = AssetRegistry.PlayerCharacterId, Scale = 1f });
+                EditorUtility.SetDirty(registry);
+                AssetDatabase.SaveAssets();
+                Debug.Log($"[Net Setup] {AssetRegistryPath}: added {AssetRegistry.PlayerCharacterId} (no prefab: capsule)");
+            }
+
+            return registry;
         }
 
         /// <summary>The layers the generated content uses must exist with our names (ProjectSettings/TagManager.asset).</summary>
@@ -114,7 +145,8 @@ namespace Game.Net.FishNet.Editor
 
         /// <summary>Creates or updates the observer conditions, the prefabs and the prefab list. Returns the list.</summary>
         private static SinglePrefabObjects GeneratePrefabs(Material playerMaterial, Material dummyMaterial,
-            CharacterMovementDefinition movement, out NetworkObject player, out NetworkObject dummy)
+            CharacterMovementDefinition movement, CharacterAnimationDefinition animation, AssetRegistry registry,
+            out NetworkObject player, out NetworkObject dummy)
         {
             EnsureFolder(PrefabFolder);
             EnsureFolder(ObserverFolder);
@@ -130,7 +162,7 @@ namespace Game.Net.FishNet.Editor
             // Crowds: a hash grid (cheap for many objects); the cell size lives on the HashGrid component.
             var crowdGrid = CreateOrLoadAsset<GridCondition>(CrowdGridConditionPath);
 
-            player = GeneratePlayerPrefab(playerMaterial, playerDistance, movement);
+            player = GeneratePlayerPrefab(playerMaterial, playerDistance, movement, animation, registry);
             dummy = GenerateDummyPrefab(dummyMaterial, crowdGrid, movement.StandCapsule);
 
             var prefabs = AssetDatabase.LoadAssetAtPath<SinglePrefabObjects>(PrefabObjectsPath);
@@ -151,7 +183,7 @@ namespace Game.Net.FishNet.Editor
         }
 
         private static NetworkObject GeneratePlayerPrefab(Material material, ObserverCondition interest,
-            CharacterMovementDefinition movement)
+            CharacterMovementDefinition movement, CharacterAnimationDefinition animation, AssetRegistry registry)
         {
             var shape = movement.StandCapsule;
             var root = new GameObject(Path.GetFileNameWithoutExtension(PlayerPrefabPath));
@@ -177,10 +209,26 @@ namespace Game.Net.FishNet.Editor
                 // Graphics: the owner's are smoothed between ticks; the visible meshes have no colliders.
                 var graphics = new GameObject("Graphics").transform;
                 graphics.SetParent(root.transform, false);
-                Visual(PrimitiveType.Capsule, "Body", graphics, new Vector3(0f, shape.Height / 2f, 0f),
+                var body = Visual(PrimitiveType.Capsule, "Body", graphics, new Vector3(0f, shape.Height / 2f, 0f),
                     new Vector3(shape.Radius * 2f, shape.Height / 2f, shape.Radius * 2f), material);
-                Visual(PrimitiveType.Cube, "Visor", graphics, new Vector3(0f, shape.Height - 0.3f, shape.Radius - 0.05f),
+                var visor = Visual(PrimitiveType.Cube, "Visor", graphics,
+                    new Vector3(0f, shape.Height - 0.3f, shape.Radius - 0.05f),
                     new Vector3(0.4f, 0.12f, 0.2f), material); // shows which way the player faces
+
+                // Client-only model by asset ID (the capsule above is the committed placeholder) and its animation.
+                var driver = graphics.gameObject.AddComponent<PlayerAnimationDriver>();
+                Set(driver, so => so.FindProperty("_definition").objectReferenceValue = animation);
+                var visual = graphics.gameObject.AddComponent<CharacterVisual>();
+                Set(visual, so =>
+                {
+                    so.FindProperty("_registry").objectReferenceValue = registry;
+                    so.FindProperty("_assetId").stringValue = AssetRegistry.PlayerCharacterId;
+                    so.FindProperty("_driver").objectReferenceValue = driver;
+                    var placeholder = so.FindProperty("_placeholder");
+                    placeholder.arraySize = 2;
+                    placeholder.GetArrayElementAtIndex(0).objectReferenceValue = body;
+                    placeholder.GetArrayElementAtIndex(1).objectReferenceValue = visor;
+                });
 
                 // Only the owner uses it: other clients place the root at the interpolated server state every frame
                 // and stop this smoother (FishNetPredictedMotor.StopSpectatorSmoothing), so its spectator settings
@@ -198,6 +246,8 @@ namespace Game.Net.FishNet.Editor
                 {
                     so.FindProperty("_graphics").objectReferenceValue = graphics;
                     so.FindProperty("_movement").objectReferenceValue = movement;
+                    so.FindProperty("_visual").objectReferenceValue = visual;
+                    so.FindProperty("_animation").objectReferenceValue = driver;
                 });
                 root.AddComponent<FishNetDebugFire>(); // debug hitscan for the lag-compensation test (M6)
 
@@ -409,7 +459,7 @@ namespace Game.Net.FishNet.Editor
             return asset;
         }
 
-        private static void Visual(PrimitiveType type, string name, Transform parent, Vector3 localPosition,
+        private static GameObject Visual(PrimitiveType type, string name, Transform parent, Vector3 localPosition,
             Vector3 localScale, Material material)
         {
             var go = GameObject.CreatePrimitive(type);
@@ -422,6 +472,8 @@ namespace Game.Net.FishNet.Editor
             {
                 go.GetComponent<MeshRenderer>().sharedMaterial = material;
             }
+
+            return go;
         }
 
         private static void EnsureFolder(string assetFolder)

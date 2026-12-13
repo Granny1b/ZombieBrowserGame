@@ -10,12 +10,16 @@ namespace Game.Player
     /// the mouse turns while the cursor is locked, left mouse fires. Click into the game to lock the cursor,
     /// Escape to free it (for the connect panel). Mouse look is read every frame; buttons pressed between two
     /// ticks are kept until the next tick reads them, so short presses are never lost.
+    /// Camera-only state (not in <see cref="PlayerInput"/>): right mouse held = <see cref="AimHeld"/> (round 3 adds Aim
+    /// to the input), Q toggles <see cref="ShoulderLeft"/> (never sent, ADR 003 D5). Sensitivity and pitch limits come
+    /// from the camera rig (<see cref="SetLook"/>, from <see cref="ThirdPersonCameraDefinition"/>, scaled while aiming);
+    /// without a rig the code defaults apply.
     /// </summary>
     public sealed class PlayerInputSampler : MonoBehaviour, IPlayerInputSource
     {
-        [SerializeField] private float _mouseDegreesPerPixel = 0.12f;
-        [SerializeField] private float _minPitch = -60f;
-        [SerializeField] private float _maxPitch = 70f;
+        private float _mouseDegreesPerPixel = ThirdPersonCameraSettings.Default.MouseDegreesPerPixel;
+        private float _minPitch = ThirdPersonCameraSettings.Default.MinPitch;
+        private float _maxPitch = ThirdPersonCameraSettings.Default.MaxPitch;
 
         private bool _jumpLatched;
         private bool _fireLatched;
@@ -28,7 +32,21 @@ namespace Game.Player
 
         public bool LookActive => Cursor.lockState == CursorLockMode.Locked;
 
+        /// <summary>Right mouse held while the mouse is captured. Camera zoom only in this round; not sent.</summary>
+        public bool AimHeld { get; private set; }
+
+        /// <summary>Over the left shoulder (Q toggles). Client-only camera choice; never sent.</summary>
+        public bool ShoulderLeft { get; private set; }
+
         public void SetYaw(float yaw) => Yaw = yaw;
+
+        /// <summary>Mouse look tuning, set by the camera rig every frame (degrees per pixel already scaled for the zoom).</summary>
+        public void SetLook(float degreesPerPixel, float minPitch, float maxPitch)
+        {
+            _mouseDegreesPerPixel = degreesPerPixel;
+            _minPitch = minPitch;
+            _maxPitch = Mathf.Max(minPitch, maxPitch);
+        }
 
         private void Update()
         {
@@ -43,9 +61,11 @@ namespace Game.Player
 
             if (mouse == null)
             {
+                AimHeld = false;
                 return;
             }
 
+            AimHeld = LookActive && mouse.rightButton.isPressed;
             if (!LookActive)
             {
                 // The first click only captures the mouse (browsers require a click for pointer lock).
@@ -65,6 +85,11 @@ namespace Game.Player
             if (keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
             {
                 _jumpLatched = true;
+            }
+
+            if (keyboard != null && keyboard.qKey.wasPressedThisFrame)
+            {
+                ShoulderLeft = !ShoulderLeft;
             }
 
             if (mouse.leftButton.wasPressedThisFrame)
@@ -105,6 +130,7 @@ namespace Game.Player
 
         private void OnDisable()
         {
+            AimHeld = false;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
         }

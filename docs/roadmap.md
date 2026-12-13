@@ -96,7 +96,7 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 │   │   │   ├── Scenes/          # GreyBox.unity (Tools → Setup → Create Grey-Box Scene)
 │   │   │   └── Placeholders/    # grey-box meshes/materials (committed)
 │   │   ├── Synty/, ThirdParty/  # ⚠ NOT committed (.gitignore)
-│   │   └── AssetRegistry/       # (not created yet) ID → prefab mapping; local override not committed
+│   │   └── AssetRegistry/       # README only; Local/ = git-ignored override (ID → Synty prefab); committed registry in Game/Content/
 │   └── ProjectSettings/
 ├── backend/                     # VM side
 │   ├── CLAUDE.md                # rules for Claude Code on the API
@@ -201,7 +201,7 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 - **Milestone:** 20 (bot + real) players moving smoothly in the browser against the VM. **Met 2026-12-13** (19 bots + one browser client).
 
 ### Phase 2 — Third-person character
-Design: [ADR 003](decisions/003-third-person-character.md) (input/state, posture, aim, fire origin, animation) and [ADR 004](decisions/004-player-collision.md) (player collision). Round 1 done: physics layers, server-side soft separation, character definitions with inspectors and a settings hash.
+Design: [ADR 003](decisions/003-third-person-character.md) (input/state, posture, aim, fire origin, animation) and [ADR 004](decisions/004-player-collision.md) (player collision). Round 1 done: physics layers, server-side soft separation, character definitions with inspectors and a settings hash. Round 2: own third-person camera rig (`ThirdPersonCameraRig`: shoulder swap Q, aim zoom on right mouse, two-cast level collision, crosshair; ADR 003 D3) implemented, feel check in a WebGL playtest pending. Also in round 2: a first `AssetRegistry` (committed `character.player` = capsule; git-ignored local override = Synty `SM_Chr_Hunter_Male_01`, kept out of the server build) and a state-driven Animator (`CharacterVisual`, `PlayerAnimationDriver`, controller generated from Synty Base Locomotion clips: idle, 8-way walk/run, sprint, jump/fall/land); playtest pending, crouch, aim layer and pitch in round 3.
 - [ ] Over-the-shoulder camera, shoulder swap, aim zoom, collision handling
 - [ ] Movement: walk / run / sprint / crouch / prone (optional), stamina, jump/vault (simple)
 - [ ] Placeholder Humanoid + Animator Controller (locomotion blend tree, aim offsets, upper-body layer)
@@ -293,7 +293,7 @@ Design: [ADR 003](decisions/003-third-person-character.md) (input/state, posture
 | Net debug overlay | In-game (F3) | 1 |
 | Bot clients / load tester | CLI + headless Unity | 1 |
 | Character definition inspectors (movement, hitboxes: validation, settings hash, Scene-view capsule/hitbox/eye gizmos) | Unity inspector | 2 (done, ADR 003 S3) |
-| **Character Tuning window** (ticket): edits movement, hitbox and camera definitions live in Play Mode, shows the settings hash, warns that shared values need a server restart | Unity editor window | 2 |
+| **Character Tuning window** (ticket): edits movement, hitbox, camera and animation definitions live in Play Mode, shows the settings hash, warns that shared values need a server restart | Unity editor window | 2 |
 | **Weapon Creator** | Unity editor window → API | 3 |
 | Firing range + TTK/recoil readouts | Scene | 3 |
 | Item Editor | Unity editor window → API | 4 |

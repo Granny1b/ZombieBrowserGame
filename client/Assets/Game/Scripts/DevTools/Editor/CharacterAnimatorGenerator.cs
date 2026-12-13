@@ -1,0 +1,257 @@
+using System;
+using System.Collections.Generic;
+using Game.Player;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+namespace Game.DevTools.Editor
+{
+    /// <summary>
+    /// Builds the character's Animator Controller from a <see cref="CharacterAnimationClipSet"/> with the
+    /// <see cref="CharacterAnimatorParameters"/> names (ADR 003, "Animation"), so it can be regenerated at any time
+    /// instead of being edited by hand. Layer 0:
+    /// <list type="bullet">
+    /// <item><b>Locomotion</b> (default): a 2D freeform directional blend tree on MoveX/MoveZ (m/s, local): idle at
+    /// 0, the walk ring at its natural speed, the run ring at the movement definition's WalkSpeed, sprint forward at
+    /// SprintSpeed (<see cref="LocomotionPoints"/>). With <see cref="CharacterAnimationClipSet.MatchClipSpeed"/> each
+    /// clip plays at placement speed / natural speed.</item>
+    /// <item><b>Jump</b> (Jump trigger), <b>Fall</b> (Grounded false, or the jump clip ends), <b>Land</b> (Land trigger;
+    /// back to Locomotion at its end, or at once when moving faster than 1.5 m/s).</item>
+    /// </list>
+    /// Root motion is not used (in-place clips, the instance's Animator has applyRootMotion off). Posture and AimPitch
+    /// are declared but not used yet (crouch: step S8, upper-body pitch: round 3).
+    /// The controller references the clips it is built from, so for Synty clips it is written into the git-ignored
+    /// local folder (<see cref="LocalAssetRegistrySetup"/>), never into Assets/Game.
+    /// </summary>
+    public static class CharacterAnimatorGenerator
+    {
+        public const string LocomotionState = "Locomotion";
+        public const string JumpState = "Jump";
+        public const string FallState = "Fall";
+        public const string LandState = "Land";
+
+        /// <summary>Clip playback speed limits when matching the clip's natural speed to its placement.</summary>
+        public const float MinTimeScale = 0.5f;
+        public const float MaxTimeScale = 2f;
+
+        /// <summary>One child of the locomotion blend tree.</summary>
+        public readonly struct Point
+        {
+            public readonly Vector2 Position;
+            public readonly AnimationClip Clip;
+            public readonly float TimeScale;
+
+            public Point(Vector2 position, AnimationClip clip, float timeScale)
+            {
+                Position = position;
+                Clip = clip;
+                TimeScale = timeScale;
+            }
+        }
+
+        /// <summary>
+        /// Deletes and recreates the controller at <paramref name="path"/> (references to the old one, such as the
+        /// local registry's, must be set again; <see cref="LocalAssetRegistrySetup"/> does).
+        /// </summary>
+        public static AnimatorController CreateAt(string path, CharacterAnimationClipSet clips, PlayerMotorSettings motor)
+        {
+            if (AssetDatabase.LoadMainAssetAtPath(path) != null)
+            {
+                AssetDatabase.DeleteAsset(path);
+            }
+
+            var controller = AnimatorController.CreateAnimatorControllerAtPath(path);
+            Populate(controller, clips, motor);
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            return controller;
+        }
+
+        /// <summary>
+        /// Fills <paramref name="controller"/> (which has one empty base layer: a new asset, or an in-memory controller
+        /// in tests) with the parameters and layer 0. Missing clips are skipped (an empty set still gives every
+        /// parameter and state).
+        /// </summary>
+        public static void Populate(AnimatorController controller, CharacterAnimationClipSet clips, PlayerMotorSettings motor)
+        {
+            if (controller == null)
+            {
+                throw new ArgumentNullException(nameof(controller));
+            }
+
+            if (controller.layers.Length == 0)
+            {
+                controller.AddLayer("Base Layer");
+            }
+
+            AddParameters(controller);
+
+            var machine = controller.layers[0].stateMachine;
+            var locomotion = machine.AddState(LocomotionState, new Vector3(300f, 100f, 0f));
+            locomotion.motion = BuildLocomotionTree(controller, clips, motor);
+            machine.defaultState = locomotion;
+
+            var jumpClip = clips != null ? (clips.JumpStart != null ? clips.JumpStart : clips.Fall) : null;
+            var fallClip = clips != null ? (clips.Fall != null ? clips.Fall : clips.JumpStart) : null;
+            var jump = machine.AddState(JumpState, new Vector3(550f, 0f, 0f));
+            jump.motion = jumpClip;
+            var fall = machine.AddState(FallState, new Vector3(800f, 100f, 0f));
+            fall.motion = fallClip;
+            var land = machine.AddState(LandState, new Vector3(550f, 220f, 0f));
+            land.motion = clips != null ? clips.Land : null;
+
+            // Order matters where two can fire in the same frame: Jump before Fall (a jump also clears Grounded).
+            Transition(locomotion, jump, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Jump));
+            Transition(locomotion, fall, 0.2f, null, (AnimatorConditionMode.IfNot, 0f, CharacterAnimatorParameters.Grounded));
+            Transition(jump, land, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Land));
+            Transition(jump, fall, 0.2f, 0.9f);
+            Transition(fall, land, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Land));
+            // Safety net: grounded again without a Land trigger (a trigger reset by a later jump).
+            Transition(fall, locomotion, 0.2f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Grounded));
+            Transition(land, jump, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Jump));
+            Transition(land, locomotion, 0.15f, null, (AnimatorConditionMode.Greater, 1.5f, CharacterAnimatorParameters.Speed));
+            Transition(land, locomotion, 0.25f, 0.7f);
+        }
+
+        /// <summary>
+        /// The locomotion blend tree's children, pure: idle at 0; walk ring at its natural speed (kept below 80% of the
+        /// run ring); run ring at <see cref="PlayerMotorSettings.WalkSpeed"/>; sprint forward at
+        /// <see cref="PlayerMotorSettings.SprintSpeed"/>. Missing clips are left out.
+        /// </summary>
+        public static List<Point> LocomotionPoints(CharacterAnimationClipSet clips, PlayerMotorSettings motor)
+        {
+            var points = new List<Point>();
+            if (clips == null)
+            {
+                return points;
+            }
+
+            var runSpeed = motor.WalkSpeed;
+            if (clips.Idle != null)
+            {
+                points.Add(new Point(Vector2.zero, clips.Idle, 1f));
+            }
+
+            var walkSpeed = clips.Walk.NaturalSpeed > 0f ? clips.Walk.NaturalSpeed : 1.4f;
+            walkSpeed = Mathf.Min(walkSpeed, 0.8f * runSpeed);
+            AddRing(points, clips.Walk, walkSpeed, clips.MatchClipSpeed);
+            AddRing(points, clips.Run, runSpeed, clips.MatchClipSpeed);
+
+            if (clips.SprintForward != null && motor.SprintSpeed > runSpeed)
+            {
+                points.Add(new Point(new Vector2(0f, motor.SprintSpeed), clips.SprintForward,
+                    TimeScale(motor.SprintSpeed, clips.SprintNaturalSpeed, clips.MatchClipSpeed)));
+            }
+
+            return points;
+        }
+
+        /// <summary>placement / natural, clamped to [<see cref="MinTimeScale"/>, <see cref="MaxTimeScale"/>]; 1 when unknown or off.</summary>
+        public static float TimeScale(float placementSpeed, float naturalSpeed, bool match)
+        {
+            if (!match || !(naturalSpeed > 0f) || !(placementSpeed > 0f))
+            {
+                return 1f;
+            }
+
+            return Mathf.Clamp(placementSpeed / naturalSpeed, MinTimeScale, MaxTimeScale);
+        }
+
+        private static void AddRing(List<Point> points, CharacterAnimationClipSet.Directional ring, float speed, bool match)
+        {
+            if (ring == null || !(speed > 0f))
+            {
+                return;
+            }
+
+            var scale = TimeScale(speed, ring.NaturalSpeed, match);
+            foreach (var (direction, clip) in ring.All())
+            {
+                if (clip != null)
+                {
+                    points.Add(new Point(direction * speed, clip, scale));
+                }
+            }
+        }
+
+        private static void AddParameters(AnimatorController controller)
+        {
+            Add(controller, CharacterAnimatorParameters.MoveX, AnimatorControllerParameterType.Float);
+            Add(controller, CharacterAnimatorParameters.MoveZ, AnimatorControllerParameterType.Float);
+            Add(controller, CharacterAnimatorParameters.Speed, AnimatorControllerParameterType.Float);
+            Add(controller, CharacterAnimatorParameters.Grounded, AnimatorControllerParameterType.Bool, defaultBool: true);
+            Add(controller, CharacterAnimatorParameters.Jump, AnimatorControllerParameterType.Trigger);
+            Add(controller, CharacterAnimatorParameters.Land, AnimatorControllerParameterType.Trigger);
+            Add(controller, CharacterAnimatorParameters.Posture, AnimatorControllerParameterType.Int);
+            Add(controller, CharacterAnimatorParameters.AimPitch, AnimatorControllerParameterType.Float);
+        }
+
+        private static void Add(AnimatorController controller, string name, AnimatorControllerParameterType type,
+            bool defaultBool = false)
+        {
+            foreach (var existing in controller.parameters)
+            {
+                if (existing.name == name)
+                {
+                    return;
+                }
+            }
+
+            controller.AddParameter(new AnimatorControllerParameter { name = name, type = type, defaultBool = defaultBool });
+        }
+
+        private static BlendTree BuildLocomotionTree(AnimatorController controller, CharacterAnimationClipSet clips,
+            PlayerMotorSettings motor)
+        {
+            var tree = new BlendTree
+            {
+                name = "Locomotion",
+                blendType = BlendTreeType.FreeformDirectional2D,
+                blendParameter = CharacterAnimatorParameters.MoveX,
+                blendParameterY = CharacterAnimatorParameters.MoveZ,
+                useAutomaticThresholds = false,
+                hideFlags = HideFlags.HideInHierarchy,
+            };
+
+            if (!string.IsNullOrEmpty(AssetDatabase.GetAssetPath(controller)))
+            {
+                AssetDatabase.AddObjectToAsset(tree, controller);
+            }
+
+            var children = new List<ChildMotion>();
+            foreach (var point in LocomotionPoints(clips, motor))
+            {
+                children.Add(new ChildMotion
+                {
+                    motion = point.Clip,
+                    position = point.Position,
+                    timeScale = point.TimeScale,
+                    directBlendParameter = CharacterAnimatorParameters.MoveX,
+                });
+            }
+
+            tree.children = children.ToArray();
+            return tree;
+        }
+
+        private static void Transition(AnimatorState from, AnimatorState to, float duration, float? exitTime,
+            params (AnimatorConditionMode Mode, float Threshold, string Parameter)[] conditions)
+        {
+            var t = from.AddTransition(to);
+            t.duration = duration;
+            t.hasFixedDuration = true;
+            t.hasExitTime = exitTime.HasValue;
+            if (exitTime.HasValue)
+            {
+                t.exitTime = exitTime.Value;
+            }
+
+            t.interruptionSource = TransitionInterruptionSource.None;
+            foreach (var (mode, threshold, parameter) in conditions)
+            {
+                t.AddCondition(mode, threshold, parameter);
+            }
+        }
+    }
+}
