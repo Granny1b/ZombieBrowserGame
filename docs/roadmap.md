@@ -176,15 +176,15 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 ### Phase 0 — Foundations
 - [x] GitHub repo, `.gitignore` (Unity + Synty + local registry + `.env`), root + per-folder `CLAUDE.md` files
 - [x] PC: full clone, Unity MCP (CoplayDev) connected to Claude Code
-- [ ] VM: sparse clone (`backend infra shared docs .github .config`), Docker, .NET SDK, Claude Code, SSH key access from the PC. Script ready: `infra/scripts/setup-vm.sh` (see `infra/README.md`)
+- [ ] VM: sparse clone (`backend infra shared docs .github .config`), Docker, .NET SDK, Claude Code, SSH key access from the PC. Done on the one.com VM (Ubuntu 26.04) with `infra/scripts/setup-vm.sh`; only Claude Code on the VM is left
 - [x] `shared/Contracts` referenced by both the API (ProjectReference) and Unity (local package)
 - [ ] `Tools → Build → Linux Server` editor menu + `deploy-gameserver` script (PC → VM). Menu done and verified; `infra/scripts/deploy-gameserver.ps1` written and dry-run tested, waiting for the first real deploy to the VM
-- [ ] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured
+- [x] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured
 - [x] Claude Code via MCP can open scenes, create prefabs, and run play mode
 - [ ] Netcode spike: FishNet vs NGO with WebSocket transport → write ADR, pick one. [ADR 001](decisions/001-netcode-library.md) drafted (Proposed: FishNet + Bayou); the spike in its section 9 still has to run
-- [ ] Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint
+- [x] Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint
 - [ ] CI (GitHub Actions): API build + tests; Unity build optional (license needed) or local build script
-- **Milestone:** a browser build loads a grey-box scene; the API responds; the DB migrates.
+- **Milestone:** a browser build loads a grey-box scene; the API responds; the DB migrates. **Met 2026-12-13** on the VM (WebGL served by the proxy, `/api/health` 200, `InitialCreate` applied).
 
 ### Phase 1 — Netcode vertical slice
 - [ ] Headless server build runs in Docker on the VM, reachable via `wss://`
