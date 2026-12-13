@@ -1,0 +1,23 @@
+{
+    "name": "Game.DevTools",
+    "rootNamespace": "Game.DevTools",
+    "references": [
+        "Game.Contracts",
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Weapons",
+        "Game.Inventory",
+        "Game.Zombies",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,20 @@
+<Project>
+  <!--
+    shared/Contracts is also a Unity package (com.game.contracts, see package.json).
+    Unity imports every file and folder inside a package EXCEPT folders whose names end in "~".
+    So all MSBuild output (restore files, generated AssemblyInfo.cs, compiled dlls) goes to
+    obj~/ and bin~/ instead of obj/ and bin/. Otherwise Unity would try to compile the
+    generated *.cs files and import the dlls, producing duplicate-type errors.
+
+    BaseIntermediateOutputPath must be set before Microsoft.Common.props runs, which is why
+    it lives here (Directory.Build.props is imported first) and not in Contracts.csproj.
+  -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj~\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)bin~\</BaseOutputPath>
+  </PropertyGroup>
+
+  <!-- Keep any repo-level Directory.Build.props working (MSBuild stops at the first one it finds). -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))"
+          Condition="'$([MSBuild]::GetPathOfFileAbove(`Directory.Build.props`, `$(MSBuildThisFileDirectory)..`))' != ''" />
+</Project>

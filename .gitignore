@@ -49,6 +49,10 @@ backend/**/bin/
 backend/**/obj/
 shared/**/bin/
 shared/**/obj/
+# Contracts build output uses "~" folders so Unity ignores them inside the local package
+shared/**/bin~/
+shared/**/obj~/
+**/TestResults/
 *.user
 .vs/
 
@@ -56,6 +60,8 @@ shared/**/obj/
 .env
 infra/.env
 infra/gameserver/builds/
+infra/webgl/*
+!infra/webgl/.gitkeep
 *.pem
 *.key
 

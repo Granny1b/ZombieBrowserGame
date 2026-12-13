@@ -1,0 +1,36 @@
+# Docker build context = repo root (backend/Api/Dockerfile needs backend/ AND shared/Contracts).
+# Keep the context small and free of local build output, Unity data and secrets.
+
+# Unity project (huge, and paid assets must never end up in an image)
+client/
+**/Library/
+**/Temp/
+**/Logs/
+**/UserSettings/
+
+# Git and editor state
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+.claude/
+**/*.user
+
+# .NET build output (also the "~" folders shared/Contracts uses so Unity ignores them)
+**/bin/
+**/obj/
+**/bin~/
+**/obj~/
+**/TestResults/
+
+# Secrets and runtime data
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+infra/gameserver/
+
+# Docs are not needed in images
+docs/

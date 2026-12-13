@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>Game.Api</RootNamespace>
+    <AssemblyName>Api</AssemblyName>
+    <Version>0.1.0</Version>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <!-- Needed by "dotnet ef" (migrations). PrivateAssets keeps it out of the published app's dependencies. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\shared\Contracts\Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Docker build files are not app content. -->
+    <Content Remove="Dockerfile" />
+    <None Include="Dockerfile" />
+  </ItemGroup>
+
+</Project>

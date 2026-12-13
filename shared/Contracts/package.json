@@ -1,0 +1,11 @@
+{
+  "name": "com.game.contracts",
+  "version": "0.1.0",
+  "displayName": "Game Contracts",
+  "description": "Shared DTOs, enums and route constants used by both the ASP.NET Core API and the Unity client/server. Source of truth: shared/Contracts in the game repository.",
+  "unity": "6000.3",
+  "keywords": [
+    "contracts",
+    "dto"
+  ]
+}
