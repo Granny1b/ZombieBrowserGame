@@ -19,5 +19,10 @@ Everything runs on one Linux VM with Docker Compose.
 - Changes to ports, env vars or service names must be mirrored in `.env.example` and noted in the PR.
 - Destructive actions (dropping volumes, deleting backups, resetting the DB) need an explicit OK from Sam first.
 
+## Dev stack today (until Phase 9 TLS)
+- The proxy serves plain HTTP on `PROXY_HTTP_PORT` (default 8000; 8080 is taken by Unity MCP on the PC). Firewall that port to trusted hosts on the VM.
+- `/api/*` → `api:8080`; everything else is the WebGL build from `WEBGL_BUILD_DIR`, served with `Content-Encoding: br` for `*.br`. Browsers only accept Brotli over HTTPS or on localhost.
+- Keep `API_ENVIRONMENT=Production` in compose: Development turns on the developer exception page.
+
 ## Checks after a change
-- `docker compose config` is valid, `docker compose ps` shows everything healthy, `curl https://<host>/api/health` returns OK, and a test client can connect to a game server over wss.
+- `docker compose config` is valid, `docker compose ps` shows everything healthy, `curl http://localhost:${PROXY_HTTP_PORT}/api/health` (later `https://<host>/api/health`) returns OK, and (from Phase 1) a test client can connect to a game server over wss.

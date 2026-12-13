@@ -1,0 +1,17 @@
+{
+    "name": "Game.Zombies",
+    "rootNamespace": "Game.Zombies",
+    "references": [
+        "Game.Core",
+        "Game.Net"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

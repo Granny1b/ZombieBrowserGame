@@ -6,8 +6,8 @@ The API is the **only** component that talks to PostgreSQL. It serves:
 - **Dev tools** (admin JWT): publish weapon/item/loot/zombie definitions as new content versions.
 
 ## Stack
-- .NET 8+, ASP.NET Core minimal APIs or controllers (stay consistent with what exists).
-- EF Core with Npgsql, migrations in `backend/Migrations`. Never change the schema by hand in the database.
+- .NET 10 (`net10.0`), ASP.NET Core minimal APIs on the `/api` route group (`ApiRoutes.Prefix`), see `docs/decisions/002-backend-stack.md`. Route paths come from `shared/Contracts/Api/ApiRoutes.cs`.
+- EF Core with Npgsql (snake_case names), migrations in `backend/Api/Migrations`. Never change the schema by hand in the database.
 - Contracts come from `shared/Contracts`. Don't duplicate DTOs here.
 
 ## Rules
@@ -19,9 +19,9 @@ The API is the **only** component that talks to PostgreSQL. It serves:
 - Config and secrets come from environment variables (`infra/.env`), never from committed files.
 
 ## Running
-- `cd infra && docker compose up -d postgres api` for the dev stack.
-- `dotnet test backend/Api.Tests` before every push. Integration tests use a throwaway Postgres (Testcontainers or the compose DB with a test database).
-- Add a migration: `dotnet ef migrations add <Name> -p backend/Api -o ../Migrations` (adjust to the real layout), then review the generated SQL.
+- Dev stack: `cd infra && cp -n .env.example .env && docker compose up -d --build`. Only the proxy publishes a port, so the API is at `http://localhost:${PROXY_HTTP_PORT:-8000}/api/health` (starting only `postgres api` leaves the API unreachable from the host). Stop with `docker compose down`, never `down -v` without an explicit OK (it deletes the database volume).
+- `dotnet test backend/Backend.sln` before every push. The integration tests use a throwaway PostgreSQL in Testcontainers, so Docker must be running. On a machine without Docker run `dotnet test backend/Backend.sln --filter "Category!=Docker"` and say in the PR that the Docker tests were not run locally (CI runs them).
+- Add a migration (from the repo root): `dotnet tool restore`, then `dotnet ef migrations add <Name> --project backend/Api --output-dir Migrations`. Review the SQL with `dotnet ef migrations script --project backend/Api --idempotent`, and check nothing is missing with `dotnet ef migrations has-pending-model-changes --project backend/Api`.
 
 ## Before finishing a task
 - Tests pass, migration included if the schema changed, `.env.example` updated for new settings, and the PR notes any Unity-side follow-up under "Other side".

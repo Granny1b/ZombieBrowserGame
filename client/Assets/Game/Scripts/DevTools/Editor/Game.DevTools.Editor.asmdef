@@ -1,0 +1,20 @@
+{
+    "name": "Game.DevTools.Editor",
+    "rootNamespace": "Game.DevTools.Editor",
+    "references": [
+        "Game.Contracts",
+        "Game.Core",
+        "Game.DevTools"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

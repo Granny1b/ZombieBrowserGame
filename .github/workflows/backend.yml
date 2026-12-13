@@ -1,0 +1,107 @@
+name: backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "shared/**"
+      - "infra/**"
+      - ".config/dotnet-tools.json"
+      - ".dockerignore"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "shared/**"
+      - "infra/**"
+      - ".config/dotnet-tools.json"
+      - ".dockerignore"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  build-test:
+    name: API build + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: |
+          dotnet restore backend/Backend.sln
+          dotnet tool restore
+
+      - name: Build
+        run: dotnet build backend/Backend.sln --configuration Release --no-restore
+
+      - name: Migrations match the model
+        run: dotnet ef migrations has-pending-model-changes --project backend/Api --configuration Release --no-build
+
+      # Integration tests start PostgreSQL with Testcontainers (Docker is preinstalled on ubuntu runners).
+      - name: Test
+        run: >
+          dotnet test backend/Backend.sln --configuration Release --no-build
+          --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults
+          if-no-files-found: ignore
+
+  compose:
+    name: Docker Compose stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Create infra/.env from the example
+        run: cp infra/.env.example infra/.env
+
+      - name: Validate compose file
+        run: docker compose -f infra/docker-compose.yml config --quiet
+
+      - name: Build API image
+        run: docker compose -f infra/docker-compose.yml build api
+
+      - name: Start stack and wait until healthy
+        run: docker compose -f infra/docker-compose.yml up -d --wait --wait-timeout 180
+
+      - name: Smoke test through the proxy
+        run: |
+          set -a; . infra/.env; set +a
+          body="$(curl -fsS "http://localhost:${PROXY_HTTP_PORT}/api/health")"
+          echo "$body"
+          echo "$body" | jq -e '.status == "ok" and .database == true' >/dev/null
+          table="$(docker compose -f infra/docker-compose.yml exec -T postgres \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT to_regclass('public.content_versions')")"
+          echo "content_versions table: ${table}"
+          test "$table" = "content_versions"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f infra/docker-compose.yml logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose -f infra/docker-compose.yml down

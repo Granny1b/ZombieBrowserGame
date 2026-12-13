@@ -1,0 +1,66 @@
+# Architecture Decision Records (ADRs)
+
+An ADR records one significant architecture decision: its context, the options we considered, the choice, and the consequences. The roadmap (`docs/roadmap.md`, section 12) and the root `CLAUDE.md` require an ADR for each architecture decision.
+
+## Index
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [001](001-netcode-library.md) | Netcode library: FishNet vs Netcode for GameObjects | Proposed | 2026-12-13 |
+| [002](002-backend-stack.md) | Backend stack (ASP.NET Core API + PostgreSQL) | Proposed | 2026-12-13 |
+
+Keep this table up to date whenever an ADR is added or changes status.
+
+## Rules
+
+- **One decision per file.** Name it `NNN-kebab-case-title.md`, using the next free three-digit number. Never reuse a number.
+- **Statuses:** `Proposed` → `Accepted`, or `Rejected`. Later, a decision can become `Deprecated` or `Superseded by NNN`.
+- **Accepted ADRs are not rewritten.** To change a decision, write a new ADR and set the old one to `Superseded by NNN`. You may still fix typos and links, and append results such as spike measurements.
+- **Facts need sources.** Link every factual claim, and give the date you checked it. Mark opinions as **Judgement:**.
+- **The owner decides.** Claude Code may draft ADRs and leave them as `Proposed`. Only the project owner sets `Accepted`.
+- **Link back.** When an ADR completes a roadmap item, mention the ADR next to that roadmap checkbox. If an ADR changes the rules in a `CLAUDE.md`, update that file in the same PR.
+
+## Template
+
+Copy this into `NNN-title.md`:
+
+```markdown
+# ADR NNN: <Title>
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date** | YYYY-MM-DD |
+| **Deciders** | <who makes the call> |
+| **Roadmap item** | <phase + checkbox text, if any> |
+| **Supersedes / superseded by** | none |
+
+## Context
+What problem are we solving? Which constraints apply (roadmap, CLAUDE.md rules, budgets)?
+
+## Requirements
+| # | Requirement | Weight (1-5 or Gate) |
+|---|---|---|
+
+## Options
+### Option A: ...
+Facts, each with a link. Versions and dates.
+
+### Option B: ...
+
+## Comparison
+Table of options vs requirements. Scores are judgement; say so.
+
+## Decision
+What we will do, stated precisely (versions, configuration).
+
+## Consequences
+Positive, negative and risks. Follow-up work. Triggers for revisiting this decision.
+
+## Validation
+How we confirm the decision (spike, test, measurement), with pass/fail criteria.
+Append results here once available.
+
+## Sources
+Links, with access date.
+```

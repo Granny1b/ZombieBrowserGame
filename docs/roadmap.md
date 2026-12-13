@@ -28,7 +28,7 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 | Client targets | **WebGL** (browser) + **Windows desktop** build from the same project |
 | Game server | **Headless Unity Linux build** (dedicated server), authoritative |
 | Transport | **WebSockets (wss://)**. Browsers can't do raw UDP. Desktop may later use UDP via a multi-transport. |
-| Backend API | **ASP.NET Core** (.NET 8+) REST API |
+| Backend API | **ASP.NET Core** (.NET 10 LTS) REST API, minimal APIs under `/api` ([ADR 002](decisions/002-backend-stack.md)) |
 | Database | **PostgreSQL**, accessed only through the backend API (never by clients, never directly by game servers) |
 | Persistence model | **Persistent, Infestation-style.** The account keeps a global stash. Characters carry a backpack/loadout that drops on death. |
 | Hosting | Self-hosted **Linux VM** + Docker Compose. nginx/Caddy reverse proxy for TLS. |
@@ -100,8 +100,8 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 ├── backend/                     # VM side
 │   ├── CLAUDE.md                # rules for Claude Code on the API
 │   ├── Api/                     # ASP.NET Core
-│   ├── Api.Tests/
-│   └── Migrations/              # EF Core or plain SQL migrations
+│   ├── Api/Migrations/          # EF Core migrations (ADR 002)
+│   └── Api.Tests/
 ├── shared/                      # used on both machines
 │   └── Contracts/               # DTOs shared between API and Unity (netstandard2.1)
 │       └── package.json         # makes it a local Unity package too
@@ -127,7 +127,7 @@ Two machines, one repo. Each machine owns its own folders.
 |---|---|---|
 | Works on | `client/` (Unity: client **and** game-server code), `shared/` | `backend/`, `infra/`, `shared/` |
 | Tools | Unity 6 + Unity MCP (CoplayDev) + Claude Code | Claude Code over SSH (or VS Code Remote-SSH), Docker, .NET SDK |
-| Checkout | Full clone | Sparse: `git sparse-checkout set backend infra shared docs` |
+| Checkout | Full clone | Sparse: `git sparse-checkout set backend infra shared docs .github .config` |
 | Runs | Unity editor, local server builds, optionally a local `docker compose` for offline work | PostgreSQL, API, proxy, game-server containers (dev environment) |
 
 **Why the game server lives on the PC side:** it is a headless Linux build of the Unity project. It is *written and built* on the PC and *run* on the VM.
@@ -174,14 +174,14 @@ Two machines, one repo. Each machine owns its own folders.
 Each phase ends with a **playable or testable milestone**. Dev tools are built **alongside** the system they serve, not at the end.
 
 ### Phase 0 — Foundations
-- [ ] GitHub repo, `.gitignore` (Unity + Synty + local registry + `.env`), root + per-folder `CLAUDE.md` files
-- [ ] PC: full clone, Unity MCP (CoplayDev) connected to Claude Code
-- [ ] VM: sparse clone (`backend infra shared docs`), Docker, .NET SDK, Claude Code, SSH key access from the PC
-- [ ] `shared/Contracts` referenced by both the API (ProjectReference) and Unity (local package)
-- [ ] `Tools → Build → Linux Server` editor menu + `deploy-gameserver` script (PC → VM)
+- [x] GitHub repo, `.gitignore` (Unity + Synty + local registry + `.env`), root + per-folder `CLAUDE.md` files
+- [x] PC: full clone, Unity MCP (CoplayDev) connected to Claude Code
+- [ ] VM: sparse clone (`backend infra shared docs .github .config`), Docker, .NET SDK, Claude Code, SSH key access from the PC. Script ready: `infra/scripts/setup-vm.sh` (see `infra/README.md`)
+- [x] `shared/Contracts` referenced by both the API (ProjectReference) and Unity (local package)
+- [ ] `Tools → Build → Linux Server` editor menu + `deploy-gameserver` script (PC → VM). Menu done and verified; `infra/scripts/deploy-gameserver.ps1` written and dry-run tested, waiting for the first real deploy to the VM
 - [ ] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured
-- [ ] Claude Code via MCP can open scenes, create prefabs, and run play mode
-- [ ] Netcode spike: FishNet vs NGO with WebSocket transport → write ADR, pick one
+- [x] Claude Code via MCP can open scenes, create prefabs, and run play mode
+- [ ] Netcode spike: FishNet vs NGO with WebSocket transport → write ADR, pick one. [ADR 001](decisions/001-netcode-library.md) drafted (Proposed: FishNet + Bayou); the spike in its section 9 still has to run
 - [ ] Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint
 - [ ] CI (GitHub Actions): API build + tests; Unity build optional (license needed) or local build script
 - **Milestone:** a browser build loads a grey-box scene; the API responds; the DB migrates.

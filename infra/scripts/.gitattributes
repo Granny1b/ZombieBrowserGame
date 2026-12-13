@@ -1,0 +1,4 @@
+# Shell scripts run on the Linux VM: always check them out with LF line endings,
+# even on a Windows clone with core.autocrlf=true (deploy-gameserver.ps1 sends
+# gameserver-release.sh to the VM as-is).
+*.sh text eol=lf

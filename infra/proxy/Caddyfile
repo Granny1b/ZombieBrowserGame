@@ -1,0 +1,69 @@
+# Caddy reverse proxy (mounted at /etc/caddy/Caddyfile by infra/docker-compose.yml).
+#
+# Dev (Phase 0): plain HTTP on container port 80, published on the host as ${PROXY_HTTP_PORT}.
+# /api and /api/* go to the API unchanged (the API itself maps every route under /api).
+# Everything else is the static WebGL build.
+# Later: /play/<server-id> -> game servers (WebSocket), desktop download.
+
+{
+	# Plain HTTP for local/dev use. TLS (Let's Encrypt) is configured in Phase 9; see below.
+	auto_https off
+	admin off
+}
+
+:80 {
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy api:8080
+	}
+
+	# Everything else: the WebGL client build (Tools > Build > WebGL), mounted read-only at /srv/webgl
+	# from ${WEBGL_BUILD_DIR} (infra/.env). Unity writes pre-compressed Brotli files (*.br) and the
+	# loader requests them directly, so they must go out with "Content-Encoding: br" and the real type.
+	# Browsers only accept br over HTTPS or on localhost, so a dev test from another machine needs Phase 9 TLS.
+	handle {
+		root * /srv/webgl
+
+		@br path *.br
+		header @br Content-Encoding br
+		header @br Vary Accept-Encoding
+		@wasmbr path *.wasm.br
+		header @wasmbr Content-Type application/wasm
+		@jsbr path *.js.br
+		header @jsbr Content-Type application/javascript
+		@databr path *.data.br
+		header @databr Content-Type application/octet-stream
+
+		file_server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# ---------------------------------------------------------------------------------------------
+# Production (Phase 9): TLS via Let's Encrypt. Remove "auto_https off" above, publish 80 and 443
+# in docker-compose.yml, set PUBLIC_HOST and ACME_EMAIL in infra/.env, and replace the :80 block
+# with something like:
+#
+# {
+# 	email {$ACME_EMAIL}
+# }
+#
+# {$PUBLIC_HOST} {
+# 	encode zstd gzip
+#
+# 	@api path /api /api/*
+# 	handle @api {
+# 		reverse_proxy api:8080
+# 	}
+#
+# 	# handle_path /play/* { ... game servers (WebSocket upgrade) ... }
+# 	# handle { root * /srv/webgl; file_server }   # WebGL build (Brotli precompressed)
+#
+# 	handle {
+# 		respond "Not found" 404
+# 	}
+# }
