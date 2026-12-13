@@ -46,9 +46,6 @@ namespace Game.Net.FishNet.Editor
         public const string PlayerDistanceConditionPath = ObserverFolder + "/PlayerDistance.asset";
         public const string CrowdGridConditionPath = ObserverFolder + "/CrowdGrid.asset";
 
-        /// <summary>FishNet's PredictionManager default: spectator states are buffered this many ticks.</summary>
-        private const int PredictionStateInterpolationTicks = 2;
-
         /// <summary>
         /// Seconds without traffic before the server drops a client (and a client its server). FishNet's default;
         /// see the ServerManager setup for why it is not lower (hidden browser tabs).
@@ -118,7 +115,10 @@ namespace Game.Net.FishNet.Editor
                 {
                     so.FindProperty("_enablePrediction").boolValue = true;
                     so.FindProperty("_predictionType").intValue = 0; // Other (CharacterController, not a Rigidbody)
-                    so.FindProperty("_enableStateForwarding").boolValue = true; // spectators run forwarded inputs
+                    // Off: only the owner predicts. FishNet then sends reconciles to the owner only, forwards no inputs,
+                    // and never runs the replicate on other clients; FishNetPredictedMotor sends observers the
+                    // authoritative state per tick instead, and they interpolate it (exact lag compensation, ADR 001 M6).
+                    so.FindProperty("_enableStateForwarding").boolValue = false;
                 });
                 AddObserver(root, interest);
 
@@ -131,7 +131,7 @@ namespace Game.Net.FishNet.Editor
                 controller.skinWidth = 0.04f;
                 controller.minMoveDistance = 0f; // tiny per-tick moves must not be dropped (prediction replays)
 
-                // Graphics: smoothed between ticks; the visible meshes have no colliders.
+                // Graphics: the owner's are smoothed between ticks; the visible meshes have no colliders.
                 var graphics = new GameObject("Graphics").transform;
                 graphics.SetParent(root.transform, false);
                 Visual(PrimitiveType.Capsule, "Body", graphics, new Vector3(0f, PlayerHeight / 2f, 0f),
@@ -139,15 +139,15 @@ namespace Game.Net.FishNet.Editor
                 Visual(PrimitiveType.Cube, "Visor", graphics, new Vector3(0f, 1.5f, PlayerRadius - 0.05f),
                     new Vector3(0.4f, 0.12f, 0.2f), material); // shows which way the player faces
 
+                // Only the owner uses it: other clients place the root at the interpolated server state every frame
+                // and stop this smoother (FishNetPredictedMotor.StopSpectatorSmoothing), so its spectator settings
+                // are unused.
                 var smoother = graphics.gameObject.AddComponent<NetworkTickSmoother>();
-                var spectatorTicks = Mathf.Max(1,
-                    Mathf.RoundToInt(NetworkTimings.InterpolationDelaySeconds * NetworkTimings.ServerTickRate) -
-                    PredictionStateInterpolationTicks);
                 Set(smoother, so =>
                 {
                     so.FindProperty("_initializationSettings.TargetTransform").objectReferenceValue = root.transform;
                     so.FindProperty("_controllerMovementSettings.InterpolationValue").intValue = 1;
-                    so.FindProperty("_spectatorMovementSettings.InterpolationValue").intValue = spectatorTicks;
+                    so.FindProperty("_spectatorMovementSettings.InterpolationValue").intValue = 1;
                 });
 
                 var motor = root.AddComponent<FishNetPredictedMotor>();
@@ -160,8 +160,8 @@ namespace Game.Net.FishNet.Editor
                     throw new InvalidOperationException($"Could not save {PlayerPrefabPath}.");
                 }
 
-                Debug.Log($"[Net Setup] {PlayerPrefabPath}: spectator smoothing {spectatorTicks} tick(s) " +
-                          $"+ {PredictionStateInterpolationTicks} state ticks");
+                Debug.Log($"[Net Setup] {PlayerPrefabPath}: owner prediction, no state forwarding; remote players " +
+                          $"interpolated {NetworkTimings.InterpolationDelayTicks} tick(s) behind the newest state");
                 return prefab.GetComponent<NetworkObject>();
             }
             finally
@@ -183,8 +183,7 @@ namespace Game.Net.FishNet.Editor
                 AddObserver(root, interest);
 
                 var networkTransform = root.AddComponent<NetworkTransform>();
-                var interpolationTicks = Mathf.Max(1,
-                    Mathf.RoundToInt(NetworkTimings.InterpolationDelaySeconds * NetworkTimings.ServerTickRate));
+                var interpolationTicks = NetworkTimings.InterpolationDelayTicks;
                 Set(networkTransform, so =>
                 {
                     so.FindProperty("_clientAuthoritative").boolValue = false; // the server moves it

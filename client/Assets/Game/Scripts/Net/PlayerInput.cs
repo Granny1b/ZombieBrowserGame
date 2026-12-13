@@ -54,9 +54,16 @@ namespace Game.Net
         public Vector3 Direction;
 
         /// <summary>
-        /// The server tick whose state the client was showing for other players when it fired (in the FishNet adapter:
-        /// the last received server tick); the server rewinds the hitboxes to it.
+        /// The view time the client drew other players at when it fired: the states of <see cref="Tick"/> and
+        /// <see cref="Tick"/> + 1 blended by <see cref="Alpha"/> (<see cref="Net.ViewTime"/>). The server rewinds the
+        /// hitboxes to exactly that blend, within its lag-compensation window.
         /// </summary>
         public uint Tick;
+
+        /// <summary>0 (inclusive) to 1 (exclusive); anything else is rejected.</summary>
+        public float Alpha;
+
+        /// <remarks>A method, not a property, so the netcode serializer only sees the fields.</remarks>
+        public ViewTime GetViewTime() => new ViewTime(Tick, Alpha);
     }
 }

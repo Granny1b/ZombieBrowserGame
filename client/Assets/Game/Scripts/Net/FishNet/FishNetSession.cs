@@ -19,7 +19,8 @@ namespace Game.Net.FishNet
     /// Bayou (WebSocket, <see cref="ServerStartOptions.Port"/>, browsers, the proxy and bots) and
     /// Tugboat (UDP, <see cref="ServerStartOptions.UdpPort"/>, desktop clients).
     /// Traffic numbers come from <see cref="FishNetCountingMultipass"/>; the server stats line is written by
-    /// <see cref="FishNetServerStats"/>.
+    /// <see cref="FishNetServerStats"/>. Also wires up the remote-player state stream (<see cref="FishNetPlayerStates"/>):
+    /// the server sends it after every tick, the client handles the broadcast.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetSession : MonoBehaviour, INetworkSession, INetworkClock, INetStats
@@ -35,6 +36,8 @@ namespace Game.Net.FishNet
         private Tugboat _tugboat;
         private Transport _clientTransport;
 
+        private bool _sendingPlayerStates;
+        private bool _broadcastRegistered;
         private bool _clientStopRequested;
         private bool _clientReachedStarted;
         private readonly TrafficRateMeter _clientTraffic = new TrafficRateMeter();
@@ -113,6 +116,16 @@ namespace Game.Net.FishNet
             _serverManager.OnRemoteConnectionState += OnRemoteConnectionState;
         }
 
+        private void Start()
+        {
+            // In Start, not OnEnable: the ClientManager needs its NetworkManager (set in NetworkManager.Awake).
+            if (_clientManager != null)
+            {
+                _clientManager.RegisterBroadcast<PlayerStatesBroadcast>(FishNetPlayerStates.OnReceived);
+                _broadcastRegistered = true;
+            }
+        }
+
         private void OnDisable()
         {
             if (_clientManager == null || _serverManager == null)
@@ -123,9 +136,18 @@ namespace Game.Net.FishNet
             _clientManager.OnClientConnectionState -= OnClientConnectionState;
             _serverManager.OnServerConnectionState -= OnServerConnectionState;
             _serverManager.OnRemoteConnectionState -= OnRemoteConnectionState;
+            SetSendingPlayerStates(false);
         }
 
-        private void OnDestroy() => NetServices.Unregister(this);
+        private void OnDestroy()
+        {
+            if (_broadcastRegistered && _clientManager != null)
+            {
+                _clientManager.UnregisterBroadcast<PlayerStatesBroadcast>(FishNetPlayerStates.OnReceived);
+            }
+
+            NetServices.Unregister(this);
+        }
 
         // ------------------------------------------------------------------ INetworkSession
 
@@ -214,6 +236,7 @@ namespace Game.Net.FishNet
                 _clientReachedStarted = true;
                 LastDisconnectReason = DisconnectReason.None;
                 _prediction.Reset();
+                FishNetRemoteView.Reset(); // the new server's ticks may start again at 0
                 if (_counting != null)
                 {
                     _clientTraffic.Restart(_counting.ClientTotals, Time.unscaledTime);
@@ -252,10 +275,38 @@ namespace Game.Net.FishNet
                 // FishNet's tick clock restarts at 0 with every server start in this process; recorded hitbox
                 // poses from a previous server would be newer than the new ticks (and are stale anyway).
                 NetServices.HitValidation?.Reset();
+                SetSendingPlayerStates(state == NetConnectionState.Started);
             }
 
             ServerStateChanged?.Invoke(state);
         }
+
+        /// <summary>
+        /// Server: send the player states after every tick. Subscribed when the server starts, before any player spawns,
+        /// so it runs before the players' own post-tick; it reads <see cref="FishNetPredictedMotor.State"/>, which is
+        /// final once the tick was simulated, so the order does not change what is sent.
+        /// </summary>
+        private void SetSendingPlayerStates(bool send)
+        {
+            var timeManager = _networkManager != null ? _networkManager.TimeManager : null;
+            if (send == _sendingPlayerStates || timeManager == null)
+            {
+                return;
+            }
+
+            if (send)
+            {
+                timeManager.OnPostTick += SendPlayerStates;
+            }
+            else
+            {
+                timeManager.OnPostTick -= SendPlayerStates;
+            }
+
+            _sendingPlayerStates = send;
+        }
+
+        private void SendPlayerStates() => FishNetPlayerStates.Send(_serverManager, _networkManager.TimeManager.Tick);
 
         private void OnRemoteConnectionState(NetworkConnection connection, RemoteConnectionStateArgs args)
         {

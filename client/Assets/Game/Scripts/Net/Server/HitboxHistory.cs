@@ -5,13 +5,15 @@ namespace Game.Net.Server
 {
     /// <summary>
     /// Server-side lag compensation (ADR 001 section 9.1 point 5): a ring buffer of every player's hitbox pose for
-    /// the last <see cref="Capacity"/> ticks (16 at 30 Hz = 533 ms, twice the 250 ms rewind limit).
-    /// Use it as rewind, raycast, restore:
+    /// the last <see cref="Capacity"/> ticks (16 at 30 Hz = 533 ms; <see cref="HitValidationService.MaxRewindTicks"/>
+    /// explains what has to fit). Use it as rewind, raycast, restore:
     /// <code>
-    /// using (var scope = history.Rewind(clientViewTick)) { history.Raycast(origin, dir, range, shooterId, out var hit); }
+    /// using (var scope = history.Rewind(clientViewTime)) { history.Raycast(origin, dir, range, shooterId, out var hit); }
     /// </code>
     /// The hitboxes are the <see cref="HitboxLayout"/> capsules placed at the recorded poses (pure maths, no physics
-    /// colliders to move), so "rewind" selects the frame of that tick and "restore" goes back to the newest frame.
+    /// colliders to move). "Rewind" to a whole tick selects that tick's frame; to a fraction between two ticks it
+    /// blends the two frames with <see cref="PoseInterpolation"/>, the same interpolation the client draws remote
+    /// players with, so the server tests exactly the poses the client saw. "Restore" goes back to the newest frame.
     /// </summary>
     public sealed class HitboxHistory
     {
@@ -24,10 +26,15 @@ namespace Game.Net.Server
             public HitboxPose[] Poses = new HitboxPose[8];
         }
 
+        private const int Newest = -1;
+        private const int Blended = -2;
+
         private readonly Frame[] _frames;
+        private readonly Frame _blend = new Frame(); // interpolated poses of a fractional rewind
         private int _newest = -1; // index of the newest frame
         private int _frameCount;
-        private int _active = -1; // frame used by Raycast; -1 = newest
+        private int _active = Newest; // frame used by Raycast: an index, Newest or Blended
+        private ViewTime _activeView; // the view time of the active poses (for the target filter)
 
         public HitboxHistory(int capacity = DefaultCapacity)
         {
@@ -45,16 +52,20 @@ namespace Game.Net.Server
 
         public int Capacity => _frames.Length;
         public int FrameCount => _frameCount;
-        public bool IsRewound => _active >= 0;
+        public bool IsRewound => _active != Newest;
 
         public NetTick NewestTick => _frameCount > 0 ? new NetTick(_frames[_newest].Tick) : default;
         public NetTick OldestTick => _frameCount > 0 ? new NetTick(_frames[OldestIndex].Tick) : default;
 
-        /// <summary>The tick <see cref="Raycast"/> currently tests against.</summary>
-        public NetTick ActiveTick => _frameCount > 0 ? new NetTick(_frames[ActiveIndex].Tick) : default;
+        /// <summary>The tick <see cref="Raycast"/> currently tests against (the earlier one of a blend).</summary>
+        public NetTick ActiveTick => _frameCount > 0 ? new NetTick(ActiveFrame.Tick) : default;
+
+        /// <summary>The view time of the poses <see cref="Raycast"/> currently tests against.</summary>
+        public ViewTime ActiveView => _active == Newest ? new ViewTime(NewestTick.Value, 0f) : _activeView;
 
         private int OldestIndex => (_newest - _frameCount + 1 + _frames.Length) % _frames.Length;
-        private int ActiveIndex => _active >= 0 ? _active : _newest;
+
+        private Frame ActiveFrame => _active == Blended ? _blend : _frames[_active >= 0 ? _active : _newest];
 
         /// <summary>How often <see cref="Record"/> saw the tick go backwards and started over (a server restart).</summary>
         public int Restarts { get; private set; }
@@ -100,41 +111,129 @@ namespace Game.Net.Server
         }
 
         /// <summary>
-        /// Makes <see cref="Raycast"/> use the poses of <paramref name="tick"/>, clamped to the recorded range
+        /// Makes <see cref="Raycast"/> use the poses of a whole <paramref name="tick"/>, clamped to the recorded range
         /// (<see cref="RewindScope.Exact"/> tells whether it was). Dispose the scope to restore the newest poses.
         /// </summary>
-        public RewindScope Rewind(NetTick tick)
+        public RewindScope Rewind(NetTick tick) => Rewind(new ViewTime(tick.Value, 0f));
+
+        /// <summary>
+        /// Makes <see cref="Raycast"/> use the poses at <paramref name="view"/>: the frame of <c>view.Tick</c>, blended
+        /// towards the next tick's frame by <c>view.Alpha</c>. Outside the recorded range it clamps to the oldest or
+        /// newest frame (<see cref="RewindScope.Exact"/> is then false). Dispose the scope to restore the newest poses.
+        /// A player recorded in only one of the two frames (spawned or despawned in between) keeps that pose.
+        /// </summary>
+        public RewindScope Rewind(ViewTime view)
         {
             if (_frameCount == 0)
             {
                 return new RewindScope(this, default, false);
             }
 
-            // Walk back from the newest frame to the newest one at or before the tick.
+            // Walk back from the newest frame to the newest one at or before the view tick.
             var index = _newest;
-            for (var i = 0; i < _frameCount; i++)
+            var stepsBack = 0;
+            for (; stepsBack < _frameCount; stepsBack++)
             {
-                var candidate = (_newest - i + _frames.Length) % _frames.Length;
-                index = candidate;
-                if (_frames[candidate].Tick <= tick.Value)
+                index = (_newest - stepsBack + _frames.Length) % _frames.Length;
+                if (_frames[index].Tick <= view.Tick)
                 {
                     break;
                 }
             }
 
-            _active = index;
-            return new RewindScope(this, new NetTick(_frames[index].Tick), _frames[index].Tick == tick.Value);
+            var from = _frames[index];
+            if (stepsBack == _frameCount)
+            {
+                // Older than the oldest frame: clamp to it.
+                return Activate(index, new ViewTime(from.Tick, 0f), false);
+            }
+
+            var onTick = from.Tick == view.Tick;
+            if (view.Alpha <= 0f || index == _newest)
+            {
+                // A whole tick, or newer than the newest frame (clamped).
+                return Activate(index, new ViewTime(from.Tick, 0f), onTick && view.Alpha <= 0f);
+            }
+
+            var to = _frames[(index + 1) % _frames.Length];
+            float alpha;
+            bool exact;
+            if (onTick && to.Tick == view.Tick + 1u)
+            {
+                alpha = view.Alpha; // the normal case: the client's alpha, bit for bit
+                exact = true;
+            }
+            else
+            {
+                // A tick is missing from the history (the server skipped it): bridge the gap like the client does.
+                alpha = (float)((view.Value - from.Tick) / (to.Tick - (double)from.Tick));
+                exact = false;
+            }
+
+            Blend(from, to, alpha);
+            return Activate(Blended, onTick ? view : ViewTime.FromTicks(from.Tick + (double)alpha), exact);
+        }
+
+        private RewindScope Activate(int active, ViewTime view, bool exact)
+        {
+            _active = active;
+            _activeView = view;
+            return new RewindScope(this, view, exact);
+        }
+
+        private void Blend(Frame from, Frame to, float alpha)
+        {
+            _blend.Tick = from.Tick;
+            _blend.Count = 0;
+            if (_blend.Poses.Length < from.Count)
+            {
+                Array.Resize(ref _blend.Poses, Math.Max(from.Count, _blend.Poses.Length * 2));
+            }
+
+            for (var i = 0; i < from.Count; i++)
+            {
+                var pose = from.Poses[i];
+                if (TryFindPose(to, pose.EntityId, i, out var next))
+                {
+                    pose.Feet = PoseInterpolation.Feet(pose.Feet, next.Feet, alpha);
+                    pose.Yaw = PoseInterpolation.Yaw(pose.Yaw, next.Yaw, alpha);
+                }
+
+                _blend.Poses[_blend.Count++] = pose;
+            }
+        }
+
+        /// <summary>Players are recorded in the same order every tick, so <paramref name="hint"/> is usually right.</summary>
+        private static bool TryFindPose(Frame frame, int entityId, int hint, out HitboxPose pose)
+        {
+            if (hint < frame.Count && frame.Poses[hint].EntityId == entityId)
+            {
+                pose = frame.Poses[hint];
+                return true;
+            }
+
+            for (var p = 0; p < frame.Count; p++)
+            {
+                if (frame.Poses[p].EntityId == entityId)
+                {
+                    pose = frame.Poses[p];
+                    return true;
+                }
+            }
+
+            pose = default;
+            return false;
         }
 
         /// <summary>Back to the newest poses (what <see cref="RewindScope.Dispose"/> calls).</summary>
-        public void Restore() => _active = -1;
+        public void Restore() => _active = Newest;
 
         /// <summary>Forgets every recorded frame (server start/stop). The pose arrays are kept for reuse.</summary>
         public void Clear()
         {
             _newest = -1;
             _frameCount = 0;
-            _active = -1;
+            _active = Newest;
         }
 
         public bool TryGetPose(NetTick tick, int entityId, out HitboxPose pose)
@@ -161,6 +260,18 @@ namespace Game.Net.Server
 
             pose = default;
             return false;
+        }
+
+        /// <summary>The pose <see cref="Raycast"/> currently uses for <paramref name="entityId"/> (rewound or newest).</summary>
+        public bool TryGetActivePose(int entityId, out HitboxPose pose)
+        {
+            if (_frameCount == 0)
+            {
+                pose = default;
+                return false;
+            }
+
+            return TryFindPose(ActiveFrame, entityId, 0, out pose);
         }
 
         /// <summary>
@@ -197,7 +308,11 @@ namespace Game.Net.Server
 
         /// <summary>Nearest hitbox along the ray in the active (rewound or newest) frame, ignoring the shooter.</summary>
         /// <param name="direction">Normalised.</param>
-        public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, int ignoreEntityId, out HitboxHit hit)
+        /// <param name="targets">
+        /// Only these players can be hit (those the shooter's client was sent at <see cref="ActiveView"/>); null = all.
+        /// </param>
+        public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, int ignoreEntityId, out HitboxHit hit,
+            IHitTargetFilter targets = null)
         {
             hit = HitboxHit.Miss;
             if (_frameCount == 0)
@@ -205,12 +320,13 @@ namespace Game.Net.Server
                 return false;
             }
 
-            var frame = _frames[ActiveIndex];
+            var frame = ActiveFrame;
+            var view = ActiveView;
             var nearest = maxDistance;
             for (var i = 0; i < frame.Count; i++)
             {
                 var pose = frame.Poses[i];
-                if (pose.EntityId == ignoreEntityId)
+                if (pose.EntityId == ignoreEntityId || (targets != null && !targets.CanHit(pose.EntityId, view)))
                 {
                     continue;
                 }
@@ -226,23 +342,29 @@ namespace Game.Net.Server
         }
     }
 
-    /// <summary>Restores the newest hitbox poses when disposed (see <see cref="HitboxHistory.Rewind"/>).</summary>
+    /// <summary>Restores the newest hitbox poses when disposed (see <see cref="HitboxHistory.Rewind(ViewTime)"/>).</summary>
     public readonly struct RewindScope : IDisposable
     {
         private readonly HitboxHistory _history;
 
-        /// <summary>The tick whose poses are active.</summary>
-        public readonly NetTick Tick;
+        /// <summary>The view time whose poses are active.</summary>
+        public readonly ViewTime View;
 
-        /// <summary>False when the requested tick was not recorded and a neighbour was used.</summary>
+        /// <summary>
+        /// False when the requested time was outside the recorded range (clamped) or a recorded tick it needed was
+        /// missing (bridged).
+        /// </summary>
         public readonly bool Exact;
 
-        public RewindScope(HitboxHistory history, NetTick tick, bool exact)
+        public RewindScope(HitboxHistory history, ViewTime view, bool exact)
         {
             _history = history;
-            Tick = tick;
+            View = view;
             Exact = exact;
         }
+
+        /// <summary>The (earlier) tick whose poses are active.</summary>
+        public NetTick Tick => new NetTick(View.Tick);
 
         public void Dispose() => _history?.Restore();
     }

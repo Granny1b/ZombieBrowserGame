@@ -1,3 +1,4 @@
+using FishNet.Connection;
 using FishNet.Object;
 using UnityEngine;
 
@@ -5,13 +6,17 @@ namespace Game.Net.FishNet
 {
     /// <summary>
     /// Debug hitscan for the lag-compensation test (ADR 001 M6). The owner sends a <see cref="FireRequest"/>
-    /// (origin, direction, the server tick it was looking at) plus, for the log only, what it believes it hit
-    /// (<see cref="FireClaim"/>: a raycast against the hitboxes of the players it draws). The server hands both to
-    /// <see cref="NetServices.HitValidation"/>, which rewinds, raycasts, restores and logs client vs server.
+    /// (origin, direction, and the exact view time other players were drawn at: <see cref="FishNetRemoteView.Current"/>,
+    /// tick + alpha) plus, for the log only, what it believes it hit (<see cref="FireClaim"/>: a raycast against the
+    /// hitboxes of the other players at exactly the interpolated poses it draws). The server hands both to
+    /// <see cref="NetServices.HitValidation"/>, which rewinds to the same interpolation, raycasts, restores and logs
+    /// client vs server.
     /// Players aim with the camera centre; bots aim at the nearest player they see, with a little spread.
+    /// The server pings the owner every <see cref="PingIntervalTicks"/> ticks to measure its round trip
+    /// (<see cref="RoundTripEstimate"/>), which bounds how old a view time it may claim.
     /// </summary>
     [RequireComponent(typeof(FishNetPredictedMotor))]
-    public sealed class FishNetDebugFire : NetworkBehaviour
+    public sealed class FishNetDebugFire : NetworkBehaviour, IHitTargetFilter
     {
         [Tooltip("Bots: random aim error, degrees (each axis), so some shots miss.")]
         [SerializeField] private float _botSpreadDegrees = 0.5f;
@@ -21,21 +26,61 @@ namespace Game.Net.FishNet
         private uint _lastServerFireTick;
         private bool _warnedNoValidation;
 
+        /// <summary>Server: the owner's round trip, ticks, from pings (bounds the rewind of its shots).</summary>
+        private readonly RoundTripEstimate _roundTrip = new RoundTripEstimate();
+        private bool _pinging;
+
+        /// <summary>Server: ping the owner every this many ticks (0.5 s at 30 Hz).</summary>
+        public const uint PingIntervalTicks = 15;
+
         /// <summary>Owner: shots sent, and how many of them the client saw as hits.</summary>
         public int ShotsFired { get; private set; }
 
         public int ClaimedHits { get; private set; }
 
-        /// <summary>
-        /// Ticks between the newest server state a client has and what it shows of other players. 0: with state
-        /// forwarding FishNet replays other players' forwarded inputs up to the newest received server tick, and the
-        /// smoothing only follows that. Measured in the U4 smoke test (server log "closest tick"): with a 3-tick delay
-        /// the client's view was +2..+4 ticks (mode +3) ahead of the rewound pose. Re-measure when prediction or
-        /// smoothing settings change.
-        /// </summary>
-        public const int ViewDelayTicks = 0;
-
         private void Awake() => _motor = GetComponent<FishNetPredictedMotor>();
+
+        public override void OnStartServer()
+        {
+            _roundTrip.Reset();
+            _lastServerFireTick = 0;
+            TimeManager.OnTick += ServerPing;
+            _pinging = true;
+            // JIT the target filter (and the send log it reads) now, not inside the first timed rewind.
+            _ = ((IHitTargetFilter)this).CanHit(ObjectId, default);
+        }
+
+        public override void OnStopServer()
+        {
+            if (_pinging && TimeManager != null)
+            {
+                TimeManager.OnTick -= ServerPing;
+            }
+
+            _pinging = false;
+        }
+
+        /// <summary>The server's estimate of the owner's round trip, ticks (0 for a host's own player or before a pong).</summary>
+        public double RoundTripTicks => Owner.IsValid && !Owner.IsLocalClient ? _roundTrip.Ticks : 0d;
+
+        private void ServerPing()
+        {
+            var tick = TimeManager.Tick;
+            if (tick % PingIntervalTicks != 0u || !IsSpawned || !Owner.IsActive || Owner.IsLocalClient)
+            {
+                return;
+            }
+
+            _roundTrip.OnPingSent(tick);
+            PingTargetRpc(Owner, tick);
+        }
+
+        /// <summary>Owner: echo the ping at once (reliable, like the pong).</summary>
+        [TargetRpc]
+        private void PingTargetRpc(NetworkConnection target, uint serverTick) => PongServerRpc(serverTick);
+
+        [ServerRpc]
+        private void PongServerRpc(uint serverTick) => _roundTrip.OnPong(serverTick, TimeManager.Tick);
 
         /// <summary>Owner, once per tick with Fire pressed (called by the motor before it simulates the tick).</summary>
         public void Fire(PlayerInput input)
@@ -48,7 +93,8 @@ namespace Game.Net.FishNet
             var origin = _motor.State.Position + Vector3.up * HitboxLayout.EyeHeight;
             var direction = Aim(origin, input.Yaw);
             var claim = ClaimHit(origin, direction);
-            var request = new FireRequest { Origin = origin, Direction = direction, Tick = ViewTick() };
+            var view = CurrentViewTime();
+            var request = new FireRequest { Origin = origin, Direction = direction, Tick = view.Tick, Alpha = view.Alpha };
 
             ShotsFired++;
             if (claim.IsHit)
@@ -81,14 +127,58 @@ namespace Game.Net.FishNet
             }
 
             _lastServerFireTick = tick;
-            service.ValidateFire(ObjectId, OwnerId, _motor.State.Position, new NetTick(tick), request, claim);
+            service.ValidateFire(ObjectId, OwnerId, _motor.State.Position, new NetTick(tick), RoundTripTicks, request,
+                claim, this);
         }
 
-        /// <summary>The server tick whose state the client shows for other players right now.</summary>
-        private uint ViewTick()
+        /// <summary>
+        /// Server: a shot can only hit a player at a view time whose states the shooter's client was sent, i.e. where it
+        /// could have drawn it (<see cref="FishNetPredictedMotor.SentStates"/>). Not the observer set when the shot
+        /// arrives: interest may have changed since the view time (up to 14 ticks ago). Called for each recorded
+        /// player during the rewound raycast, with the rewound view time.
+        /// </summary>
+        bool IHitTargetFilter.CanHit(int entityId, ViewTime view)
         {
-            var newest = IsServerStarted ? TimeManager.Tick : TimeManager.LastPacketTick.LastRemoteTick;
-            return newest > ViewDelayTicks ? newest - ViewDelayTicks : 0u;
+            if (!Owner.IsValid)
+            {
+                return true;
+            }
+
+            if (!FishNetPredictedMotor.TryGetSpawned(entityId, out var target))
+            {
+                return false;
+            }
+
+            // A host's own client is sent no states: it shows the live server state of the players it observes.
+            return Owner.IsLocalClient
+                ? target.Observers.Contains(Owner)
+                : target.SentStates.WasSent(Owner.ClientId, view);
+        }
+
+        /// <summary>
+        /// The view time other players are drawn at right now. Fire runs in the owner's tick, before this frame's
+        /// LateUpdate, so the remote players still stand where the last frame drew them, at this view time.
+        /// </summary>
+        private ViewTime CurrentViewTime()
+        {
+            if (IsServerStarted)
+            {
+                // Host: other players are shown at their live server state; the newest recorded tick is the last one.
+                var tick = TimeManager.Tick;
+                return new ViewTime(tick > 0u ? tick - 1u : 0u, 0f);
+            }
+
+            if (FishNetRemoteView.Clock.IsRunning && FishNetPredictedMotor.AnyDrawnRemotePlayer)
+            {
+                return FishNetRemoteView.Current;
+            }
+
+            // No other player is drawn (nothing to hit, and the view clock stands still without their states; a player
+            // spawned this frame is not drawn yet and the clock is still where it stopped): any recent tick keeps the
+            // request inside the server's window.
+            var newest = TimeManager.LastPacketTick.LastRemoteTick;
+            var delay = (uint)NetworkTimings.InterpolationDelayTicks;
+            return new ViewTime(newest > delay ? newest - delay : 0u, 0f);
         }
 
         private Vector3 Aim(Vector3 origin, float yaw)
@@ -127,7 +217,7 @@ namespace Game.Net.FishNet
             var best = NetInterest.PlayerViewDistance * NetInterest.PlayerViewDistance;
             foreach (var other in FishNetPredictedMotor.Spawned)
             {
-                if (other == _motor)
+                if (other == _motor || !other.IsDrawn)
                 {
                     continue;
                 }
@@ -143,14 +233,17 @@ namespace Game.Net.FishNet
             return nearest;
         }
 
-        /// <summary>What this client sees: the hitboxes of the other players where they are drawn.</summary>
+        /// <summary>
+        /// What this client sees: the hitboxes of the other players where they are drawn. For remote players that is
+        /// the interpolated server state at the reported view time, i.e. exactly the pose the server rewinds to.
+        /// </summary>
         private FireClaim ClaimHit(Vector3 origin, Vector3 direction)
         {
             var claim = FireClaim.Miss;
             var nearest = FireRequest.DebugRange;
             foreach (var other in FishNetPredictedMotor.Spawned)
             {
-                if (other == _motor)
+                if (other == _motor || !other.IsDrawn) // hidden: the view is before its first state
                 {
                     continue;
                 }

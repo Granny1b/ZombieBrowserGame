@@ -5,11 +5,17 @@ using UnityEngine;
 
 namespace Game.Tests.EditMode
 {
-    /// <summary>Lag compensation: hitbox shapes, the 16-tick history (rewind, raycast, restore) and shot validation.</summary>
+    /// <summary>
+    /// Lag compensation: hitbox shapes, the 16-tick history (rewind to whole and fractional view times, raycast,
+    /// restore) and shot validation (window, clamping, rejections).
+    /// </summary>
     public sealed class HitboxHistoryTests
     {
         private const int Target = 7;
         private const int Shooter = 3;
+
+        /// <summary>A shooter at the round-trip cap (250 ms): its window is the hard limit MaxRewindTicks.</summary>
+        private const double SlowRoundTrip = 8d;
 
         /// <summary>The target walks +X at 1 m per tick, standing at x = tick.</summary>
         private static HitboxHistory WalkingTarget(uint firstTick, uint lastTick, int capacity = HitboxHistory.DefaultCapacity)
@@ -102,7 +108,7 @@ namespace Game.Tests.EditMode
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
             var shot = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = 109 };
-            service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(109), shot, FireClaim.Miss);
+            service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(109), SlowRoundTrip, shot, FireClaim.Miss);
             Assert.That(service.Stats.Shots, Is.EqualTo(1));
 
             service.Reset();
@@ -176,6 +182,144 @@ namespace Game.Tests.EditMode
             Assert.That(hit.EntityId, Is.EqualTo(Shooter));
         }
 
+        private sealed class OnlyEntity : IHitTargetFilter
+        {
+            private readonly int _id;
+            public OnlyEntity(int id) => _id = id;
+            public ViewTime LastView { get; private set; }
+
+            public bool CanHit(int entityId, ViewTime view)
+            {
+                LastView = view;
+                return entityId == _id;
+            }
+        }
+
+        [Test]
+        public void Raycast_PassesTheRewoundViewTimeToTheFilter()
+        {
+            var history = WalkingTarget(1, 20);
+            var filter = new OnlyEntity(Target);
+            using (history.Rewind(new ViewTime(14, 0.6f)))
+            {
+                history.Raycast(new Vector3(14.6f, 1.2f, -5f), Vector3.forward, 50f, Shooter, out _, filter);
+                Assert.That(filter.LastView, Is.EqualTo(new ViewTime(14, 0.6f)));
+            }
+
+            history.Raycast(new Vector3(20f, 1.2f, -5f), Vector3.forward, 50f, Shooter, out _, filter);
+            Assert.That(filter.LastView, Is.EqualTo(new ViewTime(20, 0f)), "not rewound: the newest tick");
+        }
+
+        [Test]
+        public void Validate_TheWindowFollowsTheShootersRoundTrip()
+        {
+            var service = new HitValidationService { LogShots = false };
+            for (uint tick = 100; tick <= 120; tick++)
+            {
+                service.RecordPose(new NetTick(tick), Shooter, Vector3.zero, 0f);
+            }
+
+            var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
+            FireResult Check(double roundTrip, uint viewTick, float alpha) => service.ValidateFire(Shooter, 1, Vector3.zero,
+                new NetTick(121), roundTrip, new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
+                FireClaim.Miss);
+
+            // 10 ms (0.3 ticks): 0.3 + 3 interpolation + 3 alignment = 6.3 ticks.
+            Assert.That(HitValidationService.MaxAgeTicks(0.3d), Is.EqualTo(6.3d).Within(1e-9));
+            Assert.That(Check(0.3d, 115, 0f).Verdict, Is.EqualTo(FireVerdict.Evaluated)); // age 6
+            var old = Check(0.3d, 114, 0.5f); // age 6.5
+            Assert.That(old.Verdict, Is.EqualTo(FireVerdict.RejectedTooOld));
+            Assert.That(old.MaxAgeTicks, Is.EqualTo(6.3d).Within(1e-9));
+            // A cheater on that connection asking for 13 ticks back is refused; a 250 ms shooter may.
+            Assert.That(Check(0.3d, 108, 0f).Verdict, Is.EqualTo(FireVerdict.RejectedTooOld));
+            Assert.That(Check(SlowRoundTrip, 108, 0f).Verdict, Is.EqualTo(FireVerdict.Evaluated));
+            // The round trip is capped at 250 ms; unknown or invalid counts as 0.
+            Assert.That(HitValidationService.MaxAgeTicks(100d), Is.EqualTo(HitValidationService.MaxRewindTicks));
+            Assert.That(HitValidationService.MaxAgeTicks(-1d), Is.EqualTo(6d));
+            Assert.That(HitValidationService.MaxAgeTicks(double.NaN), Is.EqualTo(6d));
+        }
+
+        [Test]
+        public void RoundTripEstimate_TakesTheLargestRecentPong_AndOnlyRealPings()
+        {
+            var rtt = new RoundTripEstimate();
+            Assert.That(rtt.HasSample, Is.False);
+            Assert.That(rtt.Ticks, Is.EqualTo(0d));
+
+            rtt.OnPingSent(100);
+            Assert.That(rtt.OnPong(100, 105), Is.True);
+            Assert.That(rtt.Ticks, Is.EqualTo(5d));
+            Assert.That(rtt.OnPong(100, 130), Is.False, "answered already");
+            Assert.That(rtt.OnPong(50, 130), Is.False, "never sent: a client cannot invent an old ping");
+            Assert.That(rtt.Ticks, Is.EqualTo(5d));
+
+            rtt.OnPingSent(115);
+            rtt.OnPingSent(130);
+            Assert.That(rtt.OnPong(130, 133), Is.True, "a later pong also settles the earlier, lost one");
+            Assert.That(rtt.OnPong(115, 140), Is.False);
+            Assert.That(rtt.Ticks, Is.EqualTo(5d), "largest of the recent samples");
+
+            // Older samples drop out after SampleCount newer ones.
+            for (uint i = 0; i < RoundTripEstimate.SampleCount; i++)
+            {
+                var sent = 200u + i * 15u;
+                rtt.OnPingSent(sent);
+                rtt.OnPong(sent, sent + 2u);
+            }
+
+            Assert.That(rtt.Ticks, Is.EqualTo(2d));
+            rtt.Reset();
+            Assert.That(rtt.HasSample, Is.False);
+        }
+
+        [Test]
+        public void SentStateLog_CoversOnlyTicksSentInOneRun()
+        {
+            const int client = 4;
+            var log = new SentStateLog();
+            Assert.That(log.WasSent(client, new ViewTime(10, 0f)), Is.False);
+
+            for (uint tick = 10; tick <= 20; tick++)
+            {
+                log.OnSent(client, tick);
+            }
+
+            Assert.That(log.WasSent(client, new ViewTime(10, 0f)), Is.True);
+            Assert.That(log.WasSent(client, new ViewTime(19, 0.5f)), Is.True);
+            Assert.That(log.WasSent(client, new ViewTime(20, 0f)), Is.True);
+            Assert.That(log.WasSent(client, new ViewTime(20, 0.5f)), Is.False, "21 was not sent (yet)");
+            Assert.That(log.WasSent(client, new ViewTime(9, 0.5f)), Is.False, "before it came into view");
+            Assert.That(log.WasSent(5, new ViewTime(15, 0f)), Is.False, "another client");
+
+            // Out of interest for 21-29, back from 30: both runs count, the gap does not.
+            for (uint tick = 30; tick <= 35; tick++)
+            {
+                log.OnSent(client, tick);
+            }
+
+            Assert.That(log.WasSent(client, new ViewTime(15, 0f)), Is.True, "left interest after the view time");
+            Assert.That(log.WasSent(client, new ViewTime(25, 0f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(29, 0.5f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(30, 0.5f)), Is.True);
+
+            log.Prune(35);
+            Assert.That(log.ConnectionCount, Is.EqualTo(1), "still sent at 35");
+            log.Prune(40);
+            Assert.That(log.ConnectionCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Raycast_OnlyHitsPlayersTheShooterCanSee()
+        {
+            var history = new HitboxHistory();
+            history.Record(new NetTick(1), Target, new Vector3(0f, 0f, 10f), 0f);
+            history.Record(new NetTick(1), 9, new Vector3(0f, 0f, 20f), 0f); // behind the target, same line
+            var origin = new Vector3(0f, 1.2f, 0f);
+            Assert.That(history.Raycast(origin, Vector3.forward, 50f, Shooter, out var hit, new OnlyEntity(9)), Is.True);
+            Assert.That(hit.EntityId, Is.EqualTo(9), "the unseen target in front does not block or take the shot");
+            Assert.That(history.Raycast(origin, Vector3.forward, 50f, Shooter, out _, new OnlyEntity(42)), Is.False);
+        }
+
         [Test]
         public void Validate_ConfirmsAClientHitOnTheRewoundPose()
         {
@@ -194,10 +338,10 @@ namespace Game.Tests.EditMode
                 Tick = 15,
             };
             var claim = new FireClaim { TargetId = Target, Region = HitboxRegion.Torso, TargetFeet = new Vector3(15f, 0f, 10f) };
-            var result = service.ValidateFire(Shooter, 1, new Vector3(15f, 0f, -20f), new NetTick(20), request, claim);
+            var result = service.ValidateFire(Shooter, 1, new Vector3(15f, 0f, -20f), new NetTick(20), SlowRoundTrip, request, claim);
 
             Assert.That(result.Verdict, Is.EqualTo(FireVerdict.Evaluated));
-            Assert.That(result.RewoundTick.Value, Is.EqualTo(15u));
+            Assert.That(result.Rewound, Is.EqualTo(new ViewTime(15, 0f)));
             Assert.That(result.Hit.EntityId, Is.EqualTo(Target));
             Assert.That(result.Hit.Region, Is.EqualTo(HitboxRegion.Torso));
             Assert.That(result.RewindMicroseconds, Is.GreaterThanOrEqualTo(0d));
@@ -213,19 +357,173 @@ namespace Game.Tests.EditMode
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
 
             var old = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = (uint)(100 - HitValidationService.MaxRewindTicks - 1) };
-            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), old, FireClaim.Miss).Verdict,
+            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), SlowRoundTrip, old, FireClaim.Miss).Verdict,
                 Is.EqualTo(FireVerdict.RejectedTooOld));
 
             var far = new FireRequest { Origin = eye + Vector3.right * 10f, Direction = Vector3.forward, Tick = 100 };
-            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), far, FireClaim.Miss).Verdict,
+            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), SlowRoundTrip, far, FireClaim.Miss).Verdict,
                 Is.EqualTo(FireVerdict.RejectedOrigin));
 
             var zero = new FireRequest { Origin = eye, Direction = Vector3.zero, Tick = 100 };
-            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), zero, FireClaim.Miss).Verdict,
+            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), SlowRoundTrip, zero, FireClaim.Miss).Verdict,
                 Is.EqualTo(FireVerdict.RejectedInvalid));
 
             Assert.That(service.Stats.Shots, Is.EqualTo(3));
             Assert.That(service.Stats.Rejected, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void Rewind_Fractional_BlendsTheTwoTicks()
+        {
+            var history = WalkingTarget(1, 40);
+
+            // View 33 + 0.25: the target stood at x = 33.25.
+            using (var scope = history.Rewind(new ViewTime(33, 0.25f)))
+            {
+                Assert.That(scope.Exact, Is.True);
+                Assert.That(scope.View, Is.EqualTo(new ViewTime(33, 0.25f)));
+                Assert.That(history.TryGetActivePose(Target, out var pose), Is.True);
+                Assert.That(pose.Feet, Is.EqualTo(new Vector3(33.25f, 0f, 10f)));
+                Assert.That(ShootAt(history, 33.25f, 1.2f, out var hit), Is.True);
+                Assert.That(hit.EntityId, Is.EqualTo(Target));
+                // Half a metre beside the blended pose is outside every capsule (torso radius 0.25 m).
+                Assert.That(ShootAt(history, 33.75f, 1.2f, out _), Is.False);
+            }
+
+            Assert.That(history.IsRewound, Is.False);
+            Assert.That(history.TryGetActivePose(Target, out var newest), Is.True);
+            Assert.That(newest.Feet.x, Is.EqualTo(40f));
+        }
+
+        [Test]
+        public void Rewind_Fractional_MatchesTheClientPoseBufferExactly()
+        {
+            // The client draws from the same states with the same interpolation: bit-identical poses.
+            var history = new HitboxHistory();
+            var buffer = new PoseBuffer();
+            var random = new System.Random(5);
+            for (uint tick = 100; tick < 116; tick++)
+            {
+                var feet = new Vector3((float)random.NextDouble() * 50f, (float)random.NextDouble(), (float)random.NextDouble() * 50f);
+                var yaw = (float)random.NextDouble() * 360f;
+                history.Record(new NetTick(tick), Target, feet, yaw);
+                buffer.Add(tick, feet, yaw);
+            }
+
+            foreach (var view in new[] { new ViewTime(104, 0f), new ViewTime(104, 0.37f), new ViewTime(110, 0.999f), new ViewTime(114, 0.5f) })
+            {
+                Assert.That(buffer.TrySample(view, out var drawn, out _, out var exact), Is.True);
+                Assert.That(exact, Is.True);
+                using (history.Rewind(view))
+                {
+                    Assert.That(history.TryGetActivePose(Target, out var rewound), Is.True);
+                    Assert.That(rewound.Feet.x, Is.EqualTo(drawn.x), view.ToString());
+                    Assert.That(rewound.Feet.y, Is.EqualTo(drawn.y), view.ToString());
+                    Assert.That(rewound.Feet.z, Is.EqualTo(drawn.z), view.ToString());
+                }
+            }
+        }
+
+        [Test]
+        public void Rewind_Fractional_PlayerMissingFromTheNextTick_KeepsItsPose()
+        {
+            var history = new HitboxHistory();
+            history.Record(new NetTick(10), Target, new Vector3(1f, 0f, 0f), 0f);
+            history.Record(new NetTick(10), Shooter, new Vector3(5f, 0f, 0f), 0f);
+            history.Record(new NetTick(11), Shooter, new Vector3(6f, 0f, 0f), 0f); // the target despawned
+            using (history.Rewind(new ViewTime(10, 0.5f)))
+            {
+                Assert.That(history.TryGetActivePose(Target, out var target), Is.True);
+                Assert.That(target.Feet.x, Is.EqualTo(1f));
+                Assert.That(history.TryGetActivePose(Shooter, out var shooter), Is.True);
+                Assert.That(shooter.Feet.x, Is.EqualTo(5.5f));
+            }
+        }
+
+        [Test]
+        public void Rewind_Fractional_ClampsOutsideTheRecordedRange()
+        {
+            var history = WalkingTarget(1, 40);
+            using (var future = history.Rewind(new ViewTime(40, 0.5f)))
+            {
+                Assert.That(future.Exact, Is.False);
+                Assert.That(future.View, Is.EqualTo(new ViewTime(40, 0f)));
+            }
+
+            using (var old = history.Rewind(new ViewTime(10, 0.5f)))
+            {
+                Assert.That(old.Exact, Is.False);
+                Assert.That(old.View, Is.EqualTo(new ViewTime(25, 0f)));
+            }
+        }
+
+        [Test]
+        public void Validate_ConfirmsAHitAtAFractionalViewTime()
+        {
+            var service = new HitValidationService { LogShots = false };
+            for (uint tick = 1; tick <= 20; tick++)
+            {
+                service.RecordPose(new NetTick(tick), Target, new Vector3(tick, 0f, 10f), 0f);
+                service.RecordPose(new NetTick(tick), Shooter, new Vector3(15f, 0f, -20f), 0f);
+            }
+
+            // Drawn at 14.6: the target stood at x = 14.6, 0.4 m from tick 15 and 0.6 m from tick 14, so only an exact
+            // fractional rewind hits the torso (radius 0.25 m) of a shot aimed at x = 14.6.
+            var origin = new Vector3(14.6f, 1.2f, -20f);
+            var request = new FireRequest { Origin = origin + Vector3.up * 0.4f, Direction = Vector3.forward, Tick = 14, Alpha = 0.6f };
+            var claim = new FireClaim { TargetId = Target, Region = HitboxRegion.Torso, TargetFeet = new Vector3(14.6f, 0f, 10f) };
+            var result = service.ValidateFire(Shooter, 1, new Vector3(15f, 0f, -20f), new NetTick(21), SlowRoundTrip, request, claim);
+            Assert.That(result.Verdict, Is.EqualTo(FireVerdict.Evaluated));
+            Assert.That(result.Rewound, Is.EqualTo(new ViewTime(14, 0.6f)));
+            Assert.That(result.AgeTicks, Is.EqualTo(21d - 14.6d).Within(1e-5));
+            Assert.That(result.Hit.EntityId, Is.EqualTo(Target));
+            Assert.That(service.Stats.Confirmed, Is.EqualTo(1));
+
+            var wholeTick = request;
+            wholeTick.Alpha = 0f; // tick 14: the target stood 0.6 m to the left
+            Assert.That(service.ValidateFire(Shooter, 1, new Vector3(15f, 0f, -20f), new NetTick(21), SlowRoundTrip, wholeTick, FireClaim.Miss).Hit.IsHit,
+                Is.False);
+        }
+
+        [Test]
+        public void Validate_ClampsTheViewTime_ToTheRecordedWindow()
+        {
+            var service = new HitValidationService { LogShots = false };
+            for (uint tick = 100; tick <= 120; tick++)
+            {
+                service.RecordPose(new NetTick(tick), Shooter, Vector3.zero, 0f);
+            }
+
+            var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
+            FireVerdict Check(uint viewTick, float alpha) => service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(121),
+                SlowRoundTrip, new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
+                FireClaim.Miss).Verdict;
+
+            // Newest recorded tick is 120 (121 is being simulated): 120 + 0 is the newest possible view.
+            Assert.That(Check(120, 0f), Is.EqualTo(FireVerdict.Evaluated));
+            Assert.That(Check(120, 0.1f), Is.EqualTo(FireVerdict.RejectedFuture));
+            Assert.That(Check(121, 0f), Is.EqualTo(FireVerdict.RejectedFuture));
+
+            // Oldest accepted view for a 250 ms shooter: MaxRewindTicks before the server tick.
+            var oldest = (uint)(121 - HitValidationService.MaxRewindTicks);
+            Assert.That(Check(oldest, 0f), Is.EqualTo(FireVerdict.Evaluated));
+            Assert.That(Check(oldest - 1, 0.5f), Is.EqualTo(FireVerdict.RejectedTooOld));
+
+            Assert.That(Check(110, 1f), Is.EqualTo(FireVerdict.RejectedInvalid));
+            Assert.That(Check(110, -0.1f), Is.EqualTo(FireVerdict.RejectedInvalid));
+            Assert.That(Check(110, float.NaN), Is.EqualTo(FireVerdict.RejectedInvalid));
+
+            Assert.That(service.Stats.Shots, Is.EqualTo(8));
+            Assert.That(service.Stats.Rejected, Is.EqualTo(6));
+        }
+
+        [Test]
+        public void Window_FitsTheHistory()
+        {
+            // A view MaxRewindTicks old needs its tick and the next one; the current tick is not recorded yet.
+            Assert.That(HitboxHistory.DefaultCapacity, Is.GreaterThanOrEqualTo(HitValidationService.MaxRewindTicks + 2));
+            // 250 ms round trip + interpolation delay + alignment at 30 Hz.
+            Assert.That(HitValidationService.MaxRewindTicks, Is.EqualTo(14));
         }
 
         [Test]

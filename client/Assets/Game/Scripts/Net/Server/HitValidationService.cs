@@ -9,8 +9,9 @@ namespace Game.Net.Server
 {
     /// <summary>
     /// Debug-fire hit validation (ADR 001 M6): checks a <see cref="FireRequest"/>, rewinds the
-    /// <see cref="HitboxHistory"/> to the tick the client saw, raycasts, restores, and logs the client's claim next to
-    /// the server result with the rewind cost. Phase 3 adds damage on top of the same result.
+    /// <see cref="HitboxHistory"/> to the view time the client drew (tick + alpha, interpolated exactly like the
+    /// client), raycasts, restores, and logs the client's claim next to the server result with the rewind cost.
+    /// Phase 3 adds damage on top of the same result.
     /// </summary>
     public sealed class HitValidationService : IHitValidationService
     {
@@ -20,13 +21,47 @@ namespace Game.Net.Server
         /// <summary>How far the shot origin may be from the shooter's eye on the server (prediction runs ahead).</summary>
         public const float MaxOriginOffset = 3f;
 
-        /// <summary>Oldest view tick that is still rewound: <see cref="NetworkTimings.MaxLagCompensationSeconds"/> in ticks.</summary>
-        public static readonly int MaxRewindTicks =
+        /// <summary>
+        /// Ticks allowed on top of the shooter's measured round trip and the interpolation delay: the view clock
+        /// averages a little behind its 3-tick target and jitters (measured 3.0-3.8 ticks behind the newest state), and
+        /// the shot and the ping it is compared with each wait up to a tick for a send or a read.
+        /// </summary>
+        public const int AlignmentTicks = 3;
+
+        /// <summary>
+        /// The longest round trip lag compensation covers, ticks: ceil(<see cref="NetworkTimings.MaxLagCompensationSeconds"/>
+        /// x 30) = 8 for 250 ms.
+        /// </summary>
+        public static readonly int MaxRoundTripTicks =
             Mathf.CeilToInt(NetworkTimings.MaxLagCompensationSeconds * NetworkTimings.ServerTickRate);
+
+        /// <summary>
+        /// Hard limit for any shooter: the oldest view time that is ever rewound, in ticks before the server tick that
+        /// processes the shot. <see cref="MaxRoundTripTicks"/> (8) + <see cref="NetworkTimings.InterpolationDelayTicks"/>
+        /// (3) + <see cref="AlignmentTicks"/> (3) = 14 (<see cref="MaxAgeTicks"/> at the round-trip cap). The history
+        /// needs this many ticks plus the interpolation partner, so 16 frames
+        /// (<see cref="HitboxHistory.DefaultCapacity"/>) suffice.
+        /// </summary>
+        public static readonly int MaxRewindTicks =
+            MaxRoundTripTicks + NetworkTimings.InterpolationDelayTicks + AlignmentTicks;
+
+        /// <summary>
+        /// The oldest view time accepted from a shooter, in ticks before the server tick: its measured round trip
+        /// (the state travels to the client, the shot back; capped at <see cref="MaxRoundTripTicks"/>) plus the
+        /// interpolation delay plus <see cref="AlignmentTicks"/>. A client on a 10 ms connection therefore gets about
+        /// 6-7 ticks, not 14. Older shots are rejected (<see cref="FireVerdict.RejectedTooOld"/>).
+        /// </summary>
+        public static double MaxAgeTicks(double roundTripTicks)
+        {
+            var roundTrip = roundTripTicks > 0d ? Math.Min(roundTripTicks, MaxRoundTripTicks) : 0d; // also NaN
+            return roundTrip + NetworkTimings.InterpolationDelayTicks + AlignmentTicks;
+        }
 
         private readonly HitboxHistory _history;
         private readonly StringBuilder _line = new StringBuilder(256);
         private FireStats _stats;
+        private bool _hasClaimedPose;
+        private HitboxPose _claimedPose;
 
         /// <summary>Used by <see cref="NetServices.HitValidation"/> (created by type name).</summary>
         public HitValidationService() : this(HitboxHistory.DefaultCapacity)
@@ -36,6 +71,33 @@ namespace Game.Net.Server
         public HitValidationService(int historyCapacity)
         {
             _history = new HitboxHistory(historyCapacity);
+            WarmUp();
+        }
+
+        /// <summary>
+        /// Runs a rewind once on a throw-away history, so the JIT compiles that code before the first real shot (the
+        /// first shot of a server otherwise took about 1 ms instead of a few microseconds).
+        /// </summary>
+        private static void WarmUp()
+        {
+            var history = new HitboxHistory(2);
+            history.Record(new NetTick(1), 1, Vector3.zero, 0f);
+            history.Record(new NetTick(2), 1, Vector3.right, 0f);
+            var start = Stopwatch.GetTimestamp();
+            using (history.Rewind(new ViewTime(1, 0.5f)))
+            {
+                history.Raycast(new Vector3(0f, 1f, -5f), Vector3.forward, 10f, -1, out _);
+                history.Raycast(new Vector3(0f, 1f, -5f), Vector3.forward, 10f, -1, out _, WarmUpFilter.Instance);
+                history.TryGetActivePose(1, out _);
+            }
+
+            _ = (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
+        }
+
+        private sealed class WarmUpFilter : IHitTargetFilter
+        {
+            public static readonly WarmUpFilter Instance = new WarmUpFilter();
+            public bool CanHit(int entityId, ViewTime view) => true;
         }
 
         public FireStats Stats => _stats;
@@ -63,17 +125,28 @@ namespace Game.Net.Server
         }
 
         public FireResult ValidateFire(int shooterId, int shooterClientId, Vector3 shooterFeet, NetTick serverTick,
-            in FireRequest request, in FireClaim claim)
+            double shooterRoundTripTicks, in FireRequest request, in FireClaim claim, IHitTargetFilter targets = null)
         {
             var result = new FireResult { Hit = HitboxHit.Miss };
-            var age = serverTick.Value >= request.Tick ? (long)serverTick.Value - request.Tick : 0L;
+            var view = request.GetViewTime();
+            result.AgeTicks = serverTick.Value - view.Value;
+            result.MaxAgeTicks = MaxAgeTicks(shooterRoundTripTicks);
             var direction = request.Direction;
 
-            if (!IsFinite(request.Origin) || !IsFinite(direction) || direction.sqrMagnitude < 1e-6f)
+            if (!IsFinite(request.Origin) || !IsFinite(direction) || direction.sqrMagnitude < 1e-6f || !view.IsValid)
             {
                 result.Verdict = FireVerdict.RejectedInvalid;
             }
-            else if (age > MaxRewindTicks)
+            else if (_history.FrameCount == 0)
+            {
+                result.Verdict = FireVerdict.NoHistory;
+            }
+            else if (view.Tick > _history.NewestTick.Value || (view.Tick == _history.NewestTick.Value && view.Alpha > 0f))
+            {
+                // Newer than anything recorded: no client can have drawn it (the current tick is not recorded yet).
+                result.Verdict = FireVerdict.RejectedFuture;
+            }
+            else if (result.AgeTicks > result.MaxAgeTicks || view.Tick < _history.OldestTick.Value)
             {
                 result.Verdict = FireVerdict.RejectedTooOld;
             }
@@ -81,29 +154,28 @@ namespace Game.Net.Server
             {
                 result.Verdict = FireVerdict.RejectedOrigin;
             }
-            else if (_history.FrameCount == 0)
-            {
-                result.Verdict = FireVerdict.NoHistory;
-            }
             else
             {
                 // Rewind, raycast, restore: the part that must stay well under 0.2 ms per shot (M6).
                 direction.Normalize();
                 var start = Stopwatch.GetTimestamp();
-                using (var scope = _history.Rewind(new NetTick(request.Tick)))
+                using (var scope = _history.Rewind(view))
                 {
-                    _history.Raycast(request.Origin, direction, MaxRange, shooterId, out result.Hit);
-                    result.RewoundTick = scope.Tick;
+                    _history.Raycast(request.Origin, direction, MaxRange, shooterId, out result.Hit, targets);
+                    result.Rewound = scope.View;
+                    result.RewindMicroseconds = (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
+
+                    // Diagnostics only (not timed): the rewound pose of the player the client claims it hit.
+                    _hasClaimedPose = claim.IsHit && _history.TryGetActivePose(claim.TargetId, out _claimedPose);
                 }
 
-                result.RewindMicroseconds = (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
                 result.Verdict = FireVerdict.Evaluated;
             }
 
             Count(result, claim);
             if (LogShots)
             {
-                Log(shooterId, shooterClientId, request, claim, result, age);
+                Log(shooterId, shooterClientId, request, claim, result);
             }
 
             return result;
@@ -154,12 +226,14 @@ namespace Game.Net.Server
         }
 
         private void Log(int shooterId, int shooterClientId, in FireRequest request, in FireClaim claim,
-            in FireResult result, long age)
+            in FireResult result)
         {
             var c = CultureInfo.InvariantCulture;
             _line.Clear();
             _line.Append("[Fire] shooter obj ").Append(shooterId).Append(" (client ").Append(shooterClientId)
-                .Append(") view tick ").Append(request.Tick).Append(", age ").Append(age).Append(" tick(s)");
+                .Append(") view ").Append(request.Tick).Append('+').Append(request.Alpha.ToString("0.00", c))
+                .Append(", age ").Append(result.AgeTicks.ToString("0.00", c)).Append(" of max ")
+                .Append(result.MaxAgeTicks.ToString("0.00", c)).Append(" tick(s)");
             if (result.Verdict != FireVerdict.Evaluated)
             {
                 _line.Append(" | ").Append(result.Verdict);
@@ -167,19 +241,19 @@ namespace Game.Net.Server
                 return;
             }
 
-            _line.Append(", rewound to ").Append(result.RewoundTick.Value)
+            _line.Append(", rewound to ").Append(result.Rewound.ToString())
                 .Append(" | client: ").Append(Describe(claim.IsHit, claim.TargetId, claim.Region, claim.Distance))
                 .Append(" | server: ").Append(Describe(result.Hit.IsHit, result.Hit.EntityId, result.Hit.Region, result.Hit.Distance))
                 .Append(" | ").Append(Verdict(claim, result.Hit));
 
-            // How far the client's view of the target was from the rewound pose: the tick-alignment error.
-            if (claim.IsHit && _history.TryGetPose(result.RewoundTick, claim.TargetId, out var pose))
+            // How far the client's view of the target was from the rewound pose: the view-time alignment error.
+            if (claim.IsHit && _hasClaimedPose)
             {
-                _line.Append(" | target offset ").Append(Vector3.Distance(claim.TargetFeet, pose.Feet).ToString("0.00", c)).Append(" m");
+                _line.Append(" | target offset ").Append(Vector3.Distance(claim.TargetFeet, _claimedPose.Feet).ToString("0.000", c)).Append(" m");
                 if (_history.TryFindClosestTick(claim.TargetId, claim.TargetFeet, out var closest, out var closestDistance))
                 {
                     _line.Append(" (closest tick ").Append(closest.Value).Append(", ")
-                        .Append(((long)closest.Value - result.RewoundTick.Value).ToString("+0;-0;0", c)).Append(", ")
+                        .Append(((long)closest.Value - result.Rewound.Tick).ToString("+0;-0;0", c)).Append(", ")
                         .Append(closestDistance.ToString("0.00", c)).Append(" m)");
                 }
             }

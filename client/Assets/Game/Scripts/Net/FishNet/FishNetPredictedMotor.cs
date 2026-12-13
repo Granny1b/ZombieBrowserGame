@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using FishNet.Component.Transforming.Beta;
 using FishNet.Object;
 using FishNet.Object.Prediction;
 using FishNet.Transporting;
@@ -11,10 +12,14 @@ namespace Game.Net.FishNet
     /// <summary>
     /// Thin FishNet adapter around <see cref="PlayerMotorSimulation"/>: client-side prediction with server
     /// reconciliation. Every tick the owner samples input and simulates it locally ([Replicate]); the server runs
-    /// the same step with the received input and sends back the resulting state ([Reconcile]). When the client's
-    /// prediction disagrees, FishNet resets it to the server state and replays the newer inputs.
-    /// Other clients (spectators) run the forwarded inputs, and the "Graphics" child's NetworkTickSmoother
-    /// interpolates the visuals between ticks.
+    /// the same step with the received input and sends back the resulting state ([Reconcile], to the owner only).
+    /// When the client's prediction disagrees, FishNet resets it to the server state and replays the newer inputs.
+    /// The owner's "Graphics" child is smoothed between ticks by its NetworkTickSmoother.
+    /// Other clients do not predict this player (state forwarding is off on the prefab): the server sends every
+    /// observer its authoritative state each tick (<see cref="FishNetPlayerStates"/>, one message per client for all
+    /// players it observes), and the client draws it interpolated at <see cref="FishNetRemoteView"/>'s view time, a
+    /// fixed delay behind the newest received tick, never extrapolated, and hidden until the view reaches its first
+    /// state. A shot reports that view time, and the server rewinds to the same interpolation.
     /// Also: the owner's Fire button triggers <see cref="FishNetDebugFire"/>; the server records each player's pose
     /// per tick for lag compensation (<see cref="NetServices.HitValidation"/>); the owning client measures how far
     /// each reconcile moved it (<see cref="INetStats.Prediction"/>).
@@ -62,13 +67,28 @@ namespace Game.Net.FishNet
         [SerializeField] private Transform _graphics;
 
         private static readonly List<FishNetPredictedMotor> SpawnedList = new List<FishNetPredictedMotor>();
+        private static readonly Dictionary<int, FishNetPredictedMotor> SpawnedById = new Dictionary<int, FishNetPredictedMotor>();
 
         private CharacterControllerBody _body;
         private MotorState _state;
         private IPlayerInputSource _input;
-        private ReplicateData _lastTickedInput;
         private bool _subscribed;
         private FishNetDebugFire _fire;
+
+        // Server: false until the first input of the (remote) owner has been simulated. See WaitsForOwnerInput.
+        private bool _ownerInputStarted;
+        private int _loggedCorrections;
+
+        // Remote view (a client that neither owns this player nor runs the server).
+        private bool _isRemoteView;
+        private PoseBuffer _remoteStates;
+        private Vector3 _drawnFeet;
+        private bool _smootherStopped;
+        private bool _drawn = true; // false while a remote player's view time is before its first received state
+        private Renderer[] _renderers;
+
+        // Server: which ticks of this player's state went to which client (lag compensation's target filter).
+        private readonly SentStateLog _sentStates = new SentStateLog();
 
         // Prediction error measurement (owning client only).
         private PredictionErrorStats _predictionStats;
@@ -79,25 +99,76 @@ namespace Game.Net.FishNet
 
         public MotorState State => _state;
 
-        /// <summary>Where this player is drawn (the smoothed graphics), which is what a client aims at.</summary>
-        public Vector3 VisualPosition => _graphics != null ? _graphics.position : transform.position;
+        /// <summary>
+        /// Where this player is drawn, which is what a client aims at: for a remote player the interpolated server
+        /// state at <see cref="FishNetRemoteView.Current"/> (exactly what the server rewinds to), else the smoothed
+        /// graphics.
+        /// </summary>
+        public Vector3 VisualPosition => _isRemoteView ? _drawnFeet : _graphics != null ? _graphics.position : transform.position;
+
+        /// <summary>True on a client that draws this player from received server states (not owner, not host).</summary>
+        public bool IsRemoteView => _isRemoteView;
+
+        /// <summary>
+        /// False while this client's view time is before the first state it received for this remote player: it is
+        /// hidden then (and cannot be aimed at or claimed hit), because the server would not let a shot hit it there
+        /// (<see cref="SentStates"/>).
+        /// </summary>
+        public bool IsDrawn => !_isRemoteView || _drawn;
+
+        /// <summary>Server: the ticks of this player's state sent to each client (<see cref="FishNetPlayerStates"/>).</summary>
+        public SentStateLog SentStates => _sentStates;
+
+        /// <summary>The spawned player motor with this network object id in this process.</summary>
+        public static bool TryGetSpawned(int objectId, out FishNetPredictedMotor motor) =>
+            SpawnedById.TryGetValue(objectId, out motor) && motor != null;
+
+        /// <summary>
+        /// True when this client draws at least one remote player, so the view clock was advanced to it. A player that
+        /// just spawned does not count: it stays hidden until the clock (advanced in LateUpdate) reaches its first
+        /// state, and until then the clock may still stand where it stopped when the last remote player left.
+        /// </summary>
+        public static bool AnyDrawnRemotePlayer
+        {
+            get
+            {
+                foreach (var motor in SpawnedList)
+                {
+                    if (motor._isRemoteView && motor._drawn)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => SpawnedList.Clear();
+        private static void ResetStatics()
+        {
+            SpawnedList.Clear();
+            SpawnedById.Clear();
+        }
 
         private void Awake()
         {
             _body = new CharacterControllerBody(GetComponent<CharacterController>());
             _fire = GetComponent<FishNetDebugFire>();
+            _renderers = GetComponentsInChildren<Renderer>(true);
         }
 
         public override void OnStartNetwork()
         {
             _state = new MotorState { Position = transform.position, Yaw = transform.eulerAngles.y };
+            _ownerInputStarted = false;
+            _loggedCorrections = 0;
+            _sentStates.Clear();
             TimeManager.OnTick += OnTick;
             TimeManager.OnPostTick += OnPostTick;
             _subscribed = true;
             SpawnedList.Add(this);
+            SpawnedById[ObjectId] = this;
         }
 
         public override void OnStopNetwork()
@@ -117,12 +188,28 @@ namespace Game.Net.FishNet
             _predictionStats = null;
             _subscribed = false;
             SpawnedList.Remove(this);
+            if (SpawnedById.TryGetValue(ObjectId, out var registered) && registered == this)
+            {
+                SpawnedById.Remove(ObjectId);
+            }
+
+            SetDrawn(true); // a pooled object comes back visible
         }
 
         public override void OnStartClient()
         {
             if (!IsOwner)
             {
+                if (!IsServerStarted) // a host draws other players at their live server state
+                {
+                    _remoteStates ??= new PoseBuffer();
+                    _remoteStates.Clear();
+                    _drawnFeet = transform.position;
+                    _smootherStopped = false;
+                    _isRemoteView = true;
+                    SetDrawn(false); // until the view reaches its first state
+                }
+
                 return;
             }
 
@@ -157,6 +244,8 @@ namespace Game.Net.FishNet
 
         public override void OnStopClient()
         {
+            _isRemoteView = false;
+            SetDrawn(true);
             if (IsOwner && NetServices.LocalPlayer == transform)
             {
                 NetServices.LocalPlayer = null;
@@ -182,44 +271,173 @@ namespace Game.Net.FishNet
 
         private void OnPostTick()
         {
-            // Server and clients both build the reconcile: the server sends it, the client keeps it as a fallback.
+            // Server and clients both build the reconcile: the server sends it (to the owner), the owning client keeps
+            // it as a fallback.
             CreateReconcile();
 
             if (IsServerStarted)
             {
+                // The same state, under the same tick, goes into the hitbox history and to the observers
+                // (FishNetPlayerStates, sent in this post-tick too): a client that draws this player at view time T + a
+                // is shown exactly the poses the server rewinds to for T + a.
                 NetServices.HitValidation?.RecordPose(new NetTick(TimeManager.Tick), ObjectId, _state.Position, _state.Yaw);
             }
+        }
+
+        /// <summary>
+        /// Client: the server state of <paramref name="tick"/> for this player arrived (<see cref="FishNetPlayerStates"/>).
+        /// Returns false when this client does not draw the player from states (owner, host).
+        /// </summary>
+        internal bool AddRemoteState(uint tick, Vector3 feet, float yaw)
+        {
+            if (!_isRemoteView)
+            {
+                return false;
+            }
+
+            _remoteStates.Add(tick, feet, yaw);
+            return true;
+        }
+
+        private void LateUpdate()
+        {
+            if (!_isRemoteView)
+            {
+                return;
+            }
+
+            if (!_smootherStopped)
+            {
+                StopSpectatorSmoothing();
+            }
+
+            // After this frame's network messages (read in Update): place the player at the view time.
+            var view = FishNetRemoteView.Advance();
+            SetDrawn(_remoteStates.Count > 0 && view.Tick >= _remoteStates.OldestTick);
+            if (_remoteStates.TrySample(view, out var feet, out var yaw, out _))
+            {
+                _drawnFeet = feet;
+                transform.SetPositionAndRotation(feet, Quaternion.Euler(0f, yaw, 0f));
+            }
+        }
+
+        private void SetDrawn(bool drawn)
+        {
+            if (_drawn == drawn)
+            {
+                return;
+            }
+
+            _drawn = drawn;
+            if (_renderers == null)
+            {
+                return;
+            }
+
+            foreach (var r in _renderers)
+            {
+                if (r != null)
+                {
+                    r.enabled = drawn;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The graphics child's tick smoother only serves the owner. For a remote player it would add its own delay
+        /// on top of the interpolation, so it is stopped and the graphics sit exactly on the interpolated root.
+        /// </summary>
+        private void StopSpectatorSmoothing()
+        {
+            if (_graphics == null)
+            {
+                _smootherStopped = true;
+                return;
+            }
+
+            var smoother = _graphics.GetComponent<NetworkTickSmoother>();
+            if (smoother != null && smoother.SmootherController == null)
+            {
+                return; // not started yet; try again next frame
+            }
+
+            smoother?.SmootherController.StopSmoother();
+            _graphics.localPosition = Vector3.zero;
+            _graphics.localRotation = Quaternion.identity;
+            _smootherStopped = true;
         }
 
         // Reconcile resets the owner to the server state and replays its newer inputs; the distance between the
         // position before and after is the prediction error.
         private void OnPreReconcile(uint clientTick, uint serverTick) => _positionBeforeReconcile = transform.position;
 
-        private void OnPostReconcile(uint clientTick, uint serverTick) =>
-            _predictionStats?.Report(Vector3.Distance(_positionBeforeReconcile, transform.position));
+        private void OnPostReconcile(uint clientTick, uint serverTick)
+        {
+            var error = Vector3.Distance(_positionBeforeReconcile, transform.position);
+            _predictionStats?.Report(error);
 
-        public override void CreateReconcile() => Reconcile(new ReconcileData(_state));
+            // Bots log their first few real corrections with the ticks, so a load test shows when they happen.
+            if (error > 0.05f && _loggedCorrections < 10 && NetServices.Launch?.Mode == LaunchMode.Bot)
+            {
+                _loggedCorrections++;
+                Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "[Bot] correction {0:0.000} m at reconcile {1} (client tick {2}, server tick {3}, local tick {4}); " +
+                    "nearest other player {5:0.00} m",
+                    error, _predictionStats?.Reconciles ?? 0, clientTick, serverTick, TimeManager.LocalTick,
+                    NearestOtherPlayerDistance()));
+            }
+        }
+
+        private float NearestOtherPlayerDistance()
+        {
+            var nearest = float.PositiveInfinity;
+            foreach (var other in SpawnedList)
+            {
+                if (other != this)
+                {
+                    nearest = Mathf.Min(nearest, Vector3.Distance(other.VisualPosition, transform.position));
+                }
+            }
+
+            return nearest;
+        }
+
+        /// <summary>
+        /// Server, for a player owned by a remote client, until its first input arrived: the player stands exactly
+        /// at its spawn state (no gravity step) and no reconcile is sent. Without this the server simulated a few
+        /// "no input" ticks at spawn and reconciled them under FishNet's estimate of the client's tick
+        /// (NetworkBehaviour.Replicate_NonAuthoritative, ReplicateDefaultData: <c>Owner.PacketTick.Value() +
+        /// StateInterpolation</c>), a tick for which the client had already predicted real input; the client was reset
+        /// to the standing state and dropped those inputs: one correction of 3-4 ticks of walking (0.45-0.6 m) on
+        /// spawn. The owner's prediction starts from the same spawn state, so the first reconcile now matches.
+        /// </summary>
+        private bool WaitsForOwnerInput => IsServerStarted && !IsOwner && Owner.IsValid && !_ownerInputStarted;
+
+        public override void CreateReconcile()
+        {
+            if (WaitsForOwnerInput)
+            {
+                return;
+            }
+
+            Reconcile(new ReconcileData(_state));
+        }
 
         [Replicate]
         private void Simulate(ReplicateData data, ReplicateState state = ReplicateState.Invalid, Channel channel = Channel.Unreliable)
         {
+            // Runs on the owner (prediction and replays) and on the server. Never on other clients: with state
+            // forwarding off FishNet does not call it there (NetworkBehaviour.Replicate_NonAuthoritative).
             var input = data.Input;
             var known = state.ContainsCreated(); // false: no input for this tick (not received yet, or lost)
-
-            // Spectators: keep moving with the last known input for one tick past what we have received,
-            // which hides most of the delay; anything further ahead stands still until real input arrives.
-            if (!IsServerStarted && !IsOwner)
+            if (IsServerStarted && !IsOwner && Owner.IsValid && !_ownerInputStarted)
             {
-                if (state.ContainsTicked())
+                if (!known)
                 {
-                    _lastTickedInput = data;
+                    return; // stay exactly at the spawn state until the owner's first input (WaitsForOwnerInput)
                 }
-                else if (state.IsFuture() && data.GetTick() - _lastTickedInput.GetTick() <= 1)
-                {
-                    input = _lastTickedInput.Input;
-                    input.Buttons &= ~PlayerButtons.Jump; // do not guess one-shot actions
-                    known = true;
-                }
+
+                _ownerInputStarted = true;
             }
 
             if (!known)
