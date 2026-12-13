@@ -127,8 +127,8 @@ the Postgres volume. Destructive actions need Sam's explicit OK (see `CLAUDE.md`
 Offline on the PC: Docker Desktop can run the same stack (`cd infra; docker compose up -d --build`)
 after you create `infra/.env` from `.env.example` by hand (`copy .env.example .env`, then
 replace the `change-me-*` values). An `.env` made from the Phase 0 example still has
-`PUBLIC_HOST=game.example.com` and `ACME_EMAIL=admin@example.com`: empty those two lines, or Caddy
-keeps trying (and failing) to get a Let's Encrypt certificate for game.example.com. Leave `PUBLIC_HOST`, `ACME_EMAIL`, `PROXY_HTTPS_BIND`,
+`PUBLIC_HOST=game.example.com` and `ACME_EMAIL=admin@example.com`: empty `PUBLIC_HOST` (`ACME_EMAIL` is no longer used), or Caddy
+keeps trying (and failing) to get a Let's Encrypt certificate for game.example.com. Leave `PUBLIC_HOST`, `PROXY_HTTPS_BIND`,
 `PROXY_ACME_BIND` and `COMPOSE_PROFILES` empty there: the TLS site then becomes
 `https://zgz.localhost:8443/` with a certificate from Caddy's own local CA (the browser warns;
 there is no Let's Encrypt traffic from the PC).
@@ -143,12 +143,11 @@ next start hits Let's Encrypt rate limits).
 1. one.com cloud panel firewall: allow TCP **80 and 443 from everyone** (Let's Encrypt validates
    over port 80; players use 443). Keep 8000 restricted to the owner's IP. Do not open 7770/7771.
 2. In `~/ZombieGrandZ/infra/.env` on the VM (an existing `.env` is never rewritten by
-   `setup-vm.sh`, so set these by hand, replacing the Phase 0 placeholders `game.example.com` /
-   `admin@example.com`; keep a single line per variable):
+   `setup-vm.sh`, so set these by hand, replacing the Phase 0 placeholder `game.example.com` and deleting the
+   unused `ACME_EMAIL` line; keep a single line per variable):
 
    ```
    PUBLIC_HOST=<vm-ip-with-dashes>.sslip.io
-   ACME_EMAIL=<a real address you read>
    PROXY_HTTPS_BIND=443
    PROXY_ACME_BIND=80
    ```
@@ -160,8 +159,7 @@ next start hits Let's Encrypt rate limits).
    `gameserver-1:7770`.
 
 If the certificate fails: check that 80 is open to everyone (`curl -I http://<PUBLIC_HOST>/`
-from outside must answer with a redirect), that `ACME_EMAIL` is a real address (Let's Encrypt
-rejects the PC placeholder), and the proxy log. Caddy retries by itself with back-off.
+from outside must answer with a redirect) and the proxy log. Caddy retries by itself with back-off.
 
 ### WebGL client through the proxy
 
@@ -419,4 +417,4 @@ A recreate (deploy, `up -d`) also removes it.
 | proxy fails with `address already in use` on 80/443 (or 8443 on the PC) | Another web server holds it (`ss -ltnp \| grep -E ':(80\|443) '`). On the PC, set `PROXY_HTTPS_BIND=127.0.0.1:<free port>` in `.env`. |
 | `bind source path does not exist: .../gameserver/builds/current` | No game-server build deployed yet: run `deploy-gameserver.ps1` (section 3), then `docker compose up -d gameserver-1`. |
 | `wss://.../play/1` gives 502 | `gameserver-1` is not running or not listening yet: `docker compose ps gameserver-1`, `docker compose logs gameserver-1`. |
-| No certificate, `https://` fails | Section 2.1: 80 must be open to everyone, `ACME_EMAIL` must be real; see `docker compose logs proxy`. |
+| No certificate, `https://` fails | Section 2.1: 80 must be open to everyone; see `docker compose logs proxy`. |

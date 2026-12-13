@@ -8,7 +8,7 @@
 #                     challenge + redirect to HTTPS), published by PROXY_HTTPS_BIND / PROXY_ACME_BIND.
 #                     On the PC compose defaults PUBLIC_HOST to zgz.localhost: Caddy then uses its
 #                     own local CA (no ACME traffic) and the ports stay on 127.0.0.1.
-# PUBLIC_HOST and ACME_EMAIL come from the proxy service's "environment:" in docker-compose.yml.
+# PUBLIC_HOST comes from the proxy service's "environment:" in docker-compose.yml.
 #
 # Routes:
 #   /api, /api/*        -> api:8080 (the API itself maps every route under /api)
@@ -20,8 +20,7 @@
 # An upstream that is not running (e.g. no gameserver-1 on the PC) gives 502 for that route only.
 {
 	admin off
-	# Let's Encrypt account e-mail (ACME_EMAIL in infra/.env). Must be a real address on the VM.
-	email {$ACME_EMAIL}
+	# No "email": the ACME account is registered without one (Let's Encrypt sends no expiry mails).
 	# The local CA used for *.localhost cannot be installed into a container's trust store.
 	skip_install_trust
 	servers {

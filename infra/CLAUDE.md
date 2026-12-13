@@ -33,7 +33,7 @@ Everything runs on one Linux VM with Docker Compose.
 - Destructive actions (dropping volumes, deleting backups, resetting the DB) need an explicit OK from Sam first.
 
 ## Checks after a change
-- `docker compose config --quiet` is valid (also with a VM-like env file: `--env-file <tmp>`, never by editing `infra/.env` for a test); `caddy validate` passes for both a public `PUBLIC_HOST` and `zgz.localhost` (`docker run --rm -e PUBLIC_HOST=... -e ACME_EMAIL=... -v <Caddyfile>:/etc/caddy/Caddyfile:ro caddy:2 caddy validate --config /etc/caddy/Caddyfile`); new shell scripts pass `shellcheck`.
+- `docker compose config --quiet` is valid (also with a VM-like env file: `--env-file <tmp>`, never by editing `infra/.env` for a test); `caddy validate` passes for both a public `PUBLIC_HOST` and `zgz.localhost` (`docker run --rm -e PUBLIC_HOST=... -v <Caddyfile>:/etc/caddy/Caddyfile:ro caddy:2 caddy validate --config /etc/caddy/Caddyfile`); new shell scripts pass `shellcheck`.
 - `docker compose ps` shows postgres and api `(healthy)`, proxy `Up` (no healthcheck), and on the VM gameserver-1 `(healthy)` (it listens on 7770).
 - `curl -fsS http://localhost:8000/api/health` (the `PROXY_HTTP_PORT` value) returns 200; on the VM also `curl -fsS https://<PUBLIC_HOST>/api/health`. A 503 means the API cannot reach postgres.
 - The WebGL client at `https://<PUBLIC_HOST>/` connects to `wss://<PUBLIC_HOST>/play/1`; `docker compose logs gameserver-1` shows the connect and the JSON stats lines.

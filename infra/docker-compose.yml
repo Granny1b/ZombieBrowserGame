@@ -110,8 +110,6 @@ services:
       # Host name of the HTTPS site. VM: the public name (<vm-ip-with-dashes>.sslip.io, e.g. 203-0-113-10.sslip.io), certificate from
       # Let's Encrypt. Unset (PC/CI): zgz.localhost, served with Caddy's local CA, no ACME traffic.
       PUBLIC_HOST: ${PUBLIC_HOST:-zgz.localhost}
-      # Let's Encrypt account e-mail. The default is only a placeholder for the PC (no ACME there).
-      ACME_EMAIL: ${ACME_EMAIL:-dev@zgz.localhost}
     ports:
       # Plain-HTTP dev site (Caddyfile "http://:8000").
       - "${PROXY_HTTP_PORT:-8000}:8000"
