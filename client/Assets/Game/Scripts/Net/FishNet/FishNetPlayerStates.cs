@@ -47,6 +47,20 @@ namespace Game.Net.FishNet
     }
 
     /// <summary>
+    /// Client to server, reliable: this client despawned the player <see cref="ObjectId"/> (it left the client's
+    /// interest) and draws it nowhere any more. The client draws a few ticks behind the newest state, so it never drew
+    /// the last states it was sent; without this report a later shot (claimed miss) at such a view time could still
+    /// hit the player there. The server forgets the client's acknowledgements of the player
+    /// (<see cref="SentStateLog.OnStoppedDrawing"/>). On the reliable channel like the shots: every shot fired while the
+    /// player was still drawn reaches the server before it.
+    /// </summary>
+    [UseGlobalCustomSerializer]
+    public struct PlayerStatesStopBroadcast : IBroadcast
+    {
+        public int ObjectId;
+    }
+
+    /// <summary>
     /// Custom serializers. States: 4 bytes tick, packed count, the first entry's feet as packed grid coordinates (the
     /// origin), then per player the object id (2 bytes: FishNet object ids are below <c>ushort.MaxValue</c>,
     /// NetworkObject.UNSET_OBJECTID_VALUE), the feet offset from the origin (x and z 2 bytes each, y packed: 1 byte
@@ -159,6 +173,12 @@ namespace Game.Net.FishNet
 
             return new PlayerStatesAckBroadcast { Tick = tick, ObjectIds = ids };
         }
+
+        public static void WritePlayerStatesStopBroadcast(this Writer writer, PlayerStatesStopBroadcast value) =>
+            writer.WriteUInt16Unpacked((ushort)value.ObjectId);
+
+        public static PlayerStatesStopBroadcast ReadPlayerStatesStopBroadcast(this Reader reader) =>
+            new PlayerStatesStopBroadcast { ObjectId = reader.ReadUInt16Unpacked() };
     }
 
     /// <summary>
@@ -166,7 +186,8 @@ namespace Game.Net.FishNet
     /// (<see cref="PlayerStatesBroadcast"/>) and logs per player which ticks went to which client
     /// (<see cref="FishNetPredictedMotor.SentStates"/>, used by lag compensation). Client: hands each state to the
     /// player's <see cref="FishNetPredictedMotor"/>, which draws it interpolated at <see cref="FishNetRemoteView"/>, and
-    /// acknowledges the first state it keeps of each player (<see cref="PlayerStatesAckBroadcast"/>).
+    /// acknowledges the first state it keeps of each player (<see cref="PlayerStatesAckBroadcast"/>) and reports when
+    /// it despawns one (<see cref="PlayerStatesStopBroadcast"/>).
     /// Wired up by <see cref="FishNetSession"/>.
     /// </summary>
     public static class FishNetPlayerStates
@@ -303,6 +324,28 @@ namespace Game.Net.FishNet
                 {
                     player.SentStates.OnAcknowledged(connection.ClientId, message.Tick);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Client: it despawned a remote player whose states it had acknowledged; tell the server it draws it nowhere
+        /// any more (<see cref="PlayerStatesStopBroadcast"/>). Nothing is sent while the client is stopping.
+        /// </summary>
+        public static void SendStoppedDrawing(ClientManager client, int objectId)
+        {
+            if (client != null && client.Started)
+            {
+                client.Broadcast(new PlayerStatesStopBroadcast { ObjectId = objectId }, Channel.Reliable);
+            }
+        }
+
+        /// <summary>Server: a client despawned a player (<see cref="PlayerStatesStopBroadcast"/>).</summary>
+        public static void OnStoppedDrawing(NetworkConnection connection, PlayerStatesStopBroadcast message)
+        {
+            if (connection != null && FishNetPredictedMotor.TryGetSpawned(message.ObjectId, out var player) &&
+                player.IsSpawned)
+            {
+                player.SentStates.OnStoppedDrawing(connection.ClientId);
             }
         }
     }

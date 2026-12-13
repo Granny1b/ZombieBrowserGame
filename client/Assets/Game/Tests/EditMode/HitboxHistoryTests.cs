@@ -389,6 +389,51 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void SentStateLog_ForgetsAcknowledgementsWhenTheClientStopsDrawing()
+        {
+            // Sent and acknowledged 50-100; the client draws 3 ticks behind, so it despawned the player (left its
+            // interest) while its view was about 97: 98-100 were received but never drawn, and from then on nothing is.
+            const int client = 4;
+            var log = new SentStateLog();
+            for (uint tick = 50; tick <= 100; tick++)
+            {
+                log.OnSent(client, tick);
+            }
+
+            log.OnAcknowledged(client, 50);
+            Assert.That(log.WasSent(client, new ViewTime(97, 0.5f)), Is.True, "drawn, before the despawn report");
+            Assert.That(log.WasSent(client, new ViewTime(99, 0f)), Is.True);
+
+            log.OnStoppedDrawing(client);
+            Assert.That(log.WasSent(client, new ViewTime(98, 0f)), Is.False, "sent, never drawn");
+            Assert.That(log.WasSent(client, new ViewTime(100, 0f)), Is.False, "sent, never drawn");
+            Assert.That(log.WasSent(client, new ViewTime(97, 0f)), Is.False, "no longer drawn at all");
+            log.OnStoppedDrawing(7); // another client, nothing recorded: ignored
+
+            // Back in interest at once: the old run is the previous one and stays forgotten; the new one counts from
+            // its own acknowledgement.
+            for (uint tick = 102; tick <= 110; tick++)
+            {
+                log.OnSent(client, tick);
+            }
+
+            Assert.That(log.WasSent(client, new ViewTime(99, 0f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(105, 0f)), Is.False, "re-spawned, not acknowledged yet");
+            log.OnAcknowledged(client, 104);
+            Assert.That(log.WasSent(client, new ViewTime(99, 0f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(103, 0.5f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(104, 0f)), Is.True);
+
+            // Despawned again: both runs forgotten. A run that is acknowledged again (same run, re-spawned) counts only
+            // from the new acknowledgement, not from the forgotten one.
+            log.OnStoppedDrawing(client);
+            Assert.That(log.WasSent(client, new ViewTime(106, 0f)), Is.False);
+            log.OnAcknowledged(client, 108);
+            Assert.That(log.WasSent(client, new ViewTime(106, 0f)), Is.False);
+            Assert.That(log.WasSent(client, new ViewTime(108, 0.5f)), Is.True);
+        }
+
+        [Test]
         public void Rewind_QuantizedStates_MatchTheClientPoseBufferExactly()
         {
             // The server records the quantized states it sends; the client rebuilds them from the grid values it

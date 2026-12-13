@@ -281,6 +281,14 @@ namespace Game.Net.FishNet
 
         public override void OnStopClient()
         {
+            if (_isRemoteView && _hasEarliestState)
+            {
+                // Drawn a few ticks behind the newest state, so the last ones were never drawn, and from now on not at
+                // all: the server must stop counting this player's acknowledged states for this client's shots.
+                FishNetPlayerStates.SendStoppedDrawing(ClientManager, ObjectId);
+            }
+
+            _hasEarliestState = false;
             _isRemoteView = false;
             _isHostView = false;
             SetDrawn(true);

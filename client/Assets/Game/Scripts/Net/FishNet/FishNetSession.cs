@@ -20,8 +20,8 @@ namespace Game.Net.FishNet
     /// Tugboat (UDP, <see cref="ServerStartOptions.UdpPort"/>, desktop clients).
     /// Traffic numbers come from <see cref="FishNetCountingMultipass"/>; the server stats line is written by
     /// <see cref="FishNetServerStats"/>. Also wires up the remote-player state stream (<see cref="FishNetPlayerStates"/>):
-    /// the server sends it after every tick, the client handles the broadcast and acknowledges first states, the server
-    /// handles the acknowledgements.
+    /// the server sends it after every tick, the client handles the broadcast, acknowledges first states and reports
+    /// despawned players, the server handles the acknowledgements and the reports.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetSession : MonoBehaviour, INetworkSession, INetworkClock, INetStats
@@ -130,6 +130,7 @@ namespace Game.Net.FishNet
             if (_serverManager != null)
             {
                 _serverManager.RegisterBroadcast<PlayerStatesAckBroadcast>(OnPlayerStatesAck, requireAuthentication: true);
+                _serverManager.RegisterBroadcast<PlayerStatesStopBroadcast>(OnPlayerStatesStop, requireAuthentication: true);
                 _ackBroadcastRegistered = true;
             }
         }
@@ -139,6 +140,9 @@ namespace Game.Net.FishNet
 
         private void OnPlayerStatesAck(NetworkConnection connection, PlayerStatesAckBroadcast message, Channel channel) =>
             FishNetPlayerStates.OnAcknowledged(connection, message);
+
+        private void OnPlayerStatesStop(NetworkConnection connection, PlayerStatesStopBroadcast message, Channel channel) =>
+            FishNetPlayerStates.OnStoppedDrawing(connection, message);
 
         private void OnDisable()
         {
@@ -163,6 +167,7 @@ namespace Game.Net.FishNet
             if (_ackBroadcastRegistered && _serverManager != null)
             {
                 _serverManager.UnregisterBroadcast<PlayerStatesAckBroadcast>(OnPlayerStatesAck);
+                _serverManager.UnregisterBroadcast<PlayerStatesStopBroadcast>(OnPlayerStatesStop);
             }
 
             NetServices.Unregister(this);

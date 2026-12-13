@@ -215,7 +215,9 @@ namespace Game.Net.FishNet
             // spawned this frame is not drawn yet and the clock is still where it stopped). A recent tick keeps the
             // request inside the server's window, but it must be before the earliest state of every hidden player:
             // the server lets a shot hit a player from the earliest state this client acknowledged on, and this client
-            // has not drawn any of them. Players without a stored state were not acknowledged, so they cannot be hit.
+            // has not drawn any of them. Players without a stored state were not acknowledged, so they cannot be hit, and
+            // for despawned players the client reported that it stopped drawing them (PlayerStatesStopBroadcast, sent
+            // before this shot on the same reliable channel), so the server no longer counts their acknowledged states.
             var newest = TimeManager.LastPacketTick.LastRemoteTick;
             var delay = (uint)NetworkTimings.InterpolationDelayTicks;
             var view = newest > delay ? newest - delay : 0u;

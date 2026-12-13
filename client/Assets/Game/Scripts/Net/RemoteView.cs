@@ -366,6 +366,8 @@ namespace Game.Net
     /// Sent is not enough on its own: a client skips the states of a player it has not spawned yet (the reliable spawn
     /// can arrive after the first unreliable states, e.g. resent after a loss on UDP) and hides the player until its view
     /// reaches the first state it kept; it acknowledges that tick, and earlier ticks of the run never count.
+    /// It also reports when it despawns the player (<see cref="OnStoppedDrawing"/>): it keeps drawing a few ticks behind
+    /// the newest state, so the last states it was sent were never drawn, and from then on it draws the player nowhere.
     /// </summary>
     public sealed class SentStateLog
     {
@@ -457,6 +459,24 @@ namespace Game.Net
                 return;
             }
 
+            _entries[connectionId] = entry;
+        }
+
+        /// <summary>
+        /// <paramref name="connectionId"/> despawned the player: it no longer draws it at any view time, so no later
+        /// shot of it may hit the player. Forgets the acknowledgements of both runs (a run that is acknowledged again
+        /// later, after a re-spawn, counts from that acknowledgement only). Reported on the reliable channel like the
+        /// shots, so every shot fired while the client still drew the player is validated before this arrives.
+        /// </summary>
+        public void OnStoppedDrawing(int connectionId)
+        {
+            if (!_entries.TryGetValue(connectionId, out var entry))
+            {
+                return;
+            }
+
+            entry.Current.Acknowledged = false;
+            entry.Previous.Acknowledged = false;
             _entries[connectionId] = entry;
         }
 
