@@ -4,7 +4,8 @@
     "references": [
         "Game.Contracts",
         "Game.Core",
-        "Game.DevTools"
+        "Game.DevTools",
+        "Game.Net.FishNet.Editor"
     ],
     "includePlatforms": [
         "Editor"

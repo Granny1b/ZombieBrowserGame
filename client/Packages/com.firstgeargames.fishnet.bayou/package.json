@@ -1,0 +1,26 @@
+{
+    "name": "com.firstgeargames.fishnet.bayou",
+    "version": "4.1.5-zgz.2",
+    "displayName": "Bayou",
+    "description": "A WebGL transport for Fish-Networking. Bayou 4.1.5 vendored by ZombieGrandZ with local patches: client WebSocket path, makeDynCall in SimpleWeb.jslib, package metadata, thread-safe server handshake (see CHANGELOG.txt).",
+    "unity": "2021.3",
+    "documentationUrl": "https://fish-networking.gitbook.io/docs/",
+    "licensesUrl": "https://github.com/FirstGearGames/Bayou/blob/main/LICENSE",
+    "license": "MIT",
+    "keywords": [
+      "FishNetworking",
+      "Networking",
+      "FishNet",
+      "Unity Networking",
+      "WebGL",
+      "Transport",
+      "WebSocket"
+    ],
+    "author": {
+      "name": "FirstGearGames",
+      "url": "http://www.firstgeargames.com"
+    },
+    "dependencies": {
+      "com.firstgeargames.fishnet": "4.7.5"
+    }
+}

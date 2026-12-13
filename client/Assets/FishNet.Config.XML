@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FishNet editor configuration. FishNet reads it from this fixed path (Assets/FishNet.Config.XML).
+  We turn the DefaultPrefabObjects generator off: it would create Assets/DefaultPrefabObjects.asset on
+  every import and rewrite prefab hashes. Our spawnable prefabs are registered explicitly by our own
+  editor script (a SinglePrefabObjects asset under Assets/Game/), so batch-mode builds are deterministic.
+  Changing Project Settings > Fish-Networking rewrites this file; keep PrefabGenerator.Enabled false.
+-->
+<ConfigurationData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <PrefabGenerator>
+    <Enabled>false</Enabled>
+  </PrefabGenerator>
+</ConfigurationData>

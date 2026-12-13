@@ -1,0 +1,21 @@
+{
+    "name": "Game.Net.FishNet",
+    "rootNamespace": "Game.Net.FishNet",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "FishNet.Runtime",
+        "GameKit.Dependencies",
+        "Bayou"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

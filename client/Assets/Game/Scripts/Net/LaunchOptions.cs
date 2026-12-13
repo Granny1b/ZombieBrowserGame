@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Game.Net
+{
+    /// <summary>What this process does after start-up. Decided once, explicitly, by <see cref="LaunchOptions.Parse"/>.</summary>
+    public enum LaunchMode : byte
+    {
+        /// <summary>Editor/desktop without arguments: the connect panel decides.</summary>
+        Interactive = 0,
+
+        /// <summary>Dedicated server (the Linux server build's default).</summary>
+        Server = 1,
+
+        /// <summary>A player client connecting to <see cref="LaunchOptions.ConnectUrl"/> (or, in WebGL, the page's server).</summary>
+        Client = 2,
+
+        /// <summary>A headless load-test client that drives its player with generated input (<c>-bot</c>).</summary>
+        Bot = 3,
+    }
+
+    /// <summary>Settings for <see cref="INetworkSession.StartServer"/>.</summary>
+    public sealed class ServerStartOptions
+    {
+        /// <summary>WebSocket (Bayou) port: browsers, the proxy route /play/&lt;id&gt; and bots use it.</summary>
+        public const ushort DefaultPort = 7770;
+
+        /// <summary>UDP (Tugboat) port for desktop clients.</summary>
+        public const ushort DefaultUdpPort = 7771;
+
+        public ushort Port = DefaultPort;
+        public ushort UdpPort = DefaultUdpPort;
+        public int ServerId = 1;
+
+        /// <summary>Server-owned random-walking load dummies to spawn.</summary>
+        public int Dummies;
+
+        /// <summary>Seconds between server status/stats log lines (0 = off).</summary>
+        public float StatsIntervalSeconds = 5f;
+    }
+
+    /// <summary>
+    /// Start-up options from the command line, with environment variables as fallback (the game-server container
+    /// passes both). Unknown arguments (Unity's own, like <c>-batchmode</c>) are ignored.
+    /// <code>
+    /// -server  -port 7770  -udpPort 7771  -serverId 1  -dummies 50  -statsInterval 5
+    /// -connect ws://host:7770/play/1      (client)
+    /// -bot -connect ws://gameserver-1:7770 [-strafe]
+    /// env: GAMESERVER_PORT, GAMESERVER_UDP_PORT, GAMESERVER_ID, GAMESERVER_DUMMIES, GAMESERVER_STATS_INTERVAL, GAMESERVER_CONNECT
+    /// </code>
+    /// The mode is explicit: <c>-bot</c> wins, then <c>-server</c>, then <c>-connect</c>; without any of them the
+    /// dedicated server build is a server and everything else is <see cref="LaunchMode.Interactive"/>.
+    /// </summary>
+    public sealed class LaunchOptions
+    {
+        public const string DefaultBotConnectUrl = "ws://localhost:7770";
+
+        public LaunchMode Mode = LaunchMode.Interactive;
+        public ServerStartOptions Server = new ServerStartOptions();
+
+        /// <summary>Client/bot target address (see <see cref="NetEndpoint.TryParse"/>), or null.</summary>
+        public string ConnectUrl;
+
+        /// <summary>Bot only: strafe left/right as a shooting target instead of walking around.</summary>
+        public bool Strafe;
+
+        /// <summary>Problems found while parsing (bad numbers); the defaults were kept.</summary>
+        public readonly List<string> Warnings = new List<string>();
+
+        public bool IsClientMode => Mode == LaunchMode.Client || Mode == LaunchMode.Bot;
+
+        public static LaunchOptions Parse(IReadOnlyList<string> args, Func<string, string> getEnvironment,
+            bool isDedicatedServerBuild)
+        {
+            args ??= Array.Empty<string>();
+            getEnvironment ??= _ => null;
+            var options = new LaunchOptions();
+
+            var server = HasFlag(args, "-server");
+            var bot = HasFlag(args, "-bot");
+            options.Strafe = HasFlag(args, "-strafe");
+            options.ConnectUrl = Value(args, "-connect") ?? NullIfEmpty(getEnvironment("GAMESERVER_CONNECT"));
+            var connectArg = Value(args, "-connect") != null;
+
+            var s = options.Server;
+            s.Port = ReadUShort(options, args, getEnvironment, "-port", "GAMESERVER_PORT", s.Port);
+            s.UdpPort = ReadUShort(options, args, getEnvironment, "-udpPort", "GAMESERVER_UDP_PORT", s.UdpPort);
+            s.ServerId = ReadInt(options, args, getEnvironment, "-serverId", "GAMESERVER_ID", s.ServerId, 1);
+            s.Dummies = ReadInt(options, args, getEnvironment, "-dummies", "GAMESERVER_DUMMIES", s.Dummies, 0);
+            s.StatsIntervalSeconds = ReadFloat(options, args, getEnvironment, "-statsInterval",
+                "GAMESERVER_STATS_INTERVAL", s.StatsIntervalSeconds);
+
+            if (bot)
+            {
+                options.Mode = LaunchMode.Bot;
+                options.ConnectUrl ??= DefaultBotConnectUrl;
+            }
+            else if (server)
+            {
+                options.Mode = LaunchMode.Server;
+            }
+            else if (connectArg)
+            {
+                options.Mode = LaunchMode.Client;
+            }
+            else
+            {
+                options.Mode = isDedicatedServerBuild ? LaunchMode.Server : LaunchMode.Interactive;
+            }
+
+            return options;
+        }
+
+        public string Describe()
+        {
+            switch (Mode)
+            {
+                case LaunchMode.Server:
+                    return $"server id={Server.ServerId} port={Server.Port} udpPort={Server.UdpPort} " +
+                           $"dummies={Server.Dummies} statsInterval={Server.StatsIntervalSeconds.ToString(CultureInfo.InvariantCulture)}s";
+                case LaunchMode.Bot:
+                    return $"bot connect={ConnectUrl}{(Strafe ? " strafe" : string.Empty)}";
+                case LaunchMode.Client:
+                    return $"client connect={ConnectUrl}";
+                default:
+                    return "interactive";
+            }
+        }
+
+        // ------------------------------------------------------------------ parsing helpers
+
+        private static bool HasFlag(IReadOnlyList<string> args, string flag)
+        {
+            for (var i = 0; i < args.Count; i++)
+            {
+                if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// The argument after the last <paramref name="flag"/> that has one, or null. The last occurrence wins, so
+        /// extra arguments appended by the container scripts (GAMESERVER_ARGS, BOT_ARGS) override their defaults.
+        /// </summary>
+        private static string Value(IReadOnlyList<string> args, string flag)
+        {
+            for (var i = args.Count - 2; i >= 0; i--)
+            {
+                if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return NullIfEmpty(args[i + 1]);
+                }
+            }
+
+            return null;
+        }
+
+        private static string NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        private static string Raw(IReadOnlyList<string> args, Func<string, string> env, string flag, string envName,
+            out string source)
+        {
+            var value = Value(args, flag);
+            source = flag;
+            if (value != null)
+            {
+                return value;
+            }
+
+            source = envName;
+            return NullIfEmpty(env(envName));
+        }
+
+        private static ushort ReadUShort(LaunchOptions o, IReadOnlyList<string> args, Func<string, string> env,
+            string flag, string envName, ushort fallback)
+        {
+            var raw = Raw(args, env, flag, envName, out var source);
+            if (raw == null)
+            {
+                return fallback;
+            }
+
+            if (ushort.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0)
+            {
+                return value;
+            }
+
+            o.Warnings.Add($"{source}: '{raw}' is not a valid port, using {fallback}");
+            return fallback;
+        }
+
+        private static int ReadInt(LaunchOptions o, IReadOnlyList<string> args, Func<string, string> env,
+            string flag, string envName, int fallback, int minimum)
+        {
+            var raw = Raw(args, env, flag, envName, out var source);
+            if (raw == null)
+            {
+                return fallback;
+            }
+
+            if (int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value >= minimum)
+            {
+                return value;
+            }
+
+            o.Warnings.Add($"{source}: '{raw}' is not a whole number >= {minimum}, using {fallback}");
+            return fallback;
+        }
+
+        private static float ReadFloat(LaunchOptions o, IReadOnlyList<string> args, Func<string, string> env,
+            string flag, string envName, float fallback)
+        {
+            var raw = Raw(args, env, flag, envName, out var source);
+            if (raw == null)
+            {
+                return fallback;
+            }
+
+            if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value >= 0f &&
+                !float.IsInfinity(value))
+            {
+                return value;
+            }
+
+            o.Warnings.Add($"{source}: '{raw}' is not a number of seconds >= 0, using {fallback}");
+            return fallback;
+        }
+    }
+}

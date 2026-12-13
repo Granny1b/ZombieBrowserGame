@@ -22,6 +22,8 @@ namespace Game.DevTools.Editor
     /// </code>
     /// Other methods: <see cref="BuildWebGL"/>, <see cref="BuildWindows"/>.
     /// <c>-devBuild</c> makes a Development build (BuildOptions.Development: dev player, profiler connection, full stack traces).
+    /// Every build gets a <c>licenses/</c> folder with the notices of the redistributed netcode packages
+    /// (<see cref="LicenseFiles"/>); a missing file fails the build.
     /// </summary>
     public static class BuildTools
     {
@@ -45,6 +47,25 @@ namespace Game.DevTools.Editor
         public const string DevBuildFlag = "-devBuild";
 
         private const string MenuRoot = "Tools/Build/";
+
+        /// <summary>Folder inside every build output that holds third-party licence notices.</summary>
+        public const string LicensesFolder = "licenses";
+
+        /// <summary>
+        /// Licence files copied into <see cref="LicensesFolder"/>: (package name, file in the package, target subfolder).
+        /// The copy keeps only the file name. FishNet is Apache-2.0 and its NOTICE must ship with any redistribution
+        /// (section 4(d)); Bayou is MIT, and so is the SimpleWebTransport inside it (Mirror Networking and James
+        /// Frowen copyright lines, which Bayou's own notice does not fully repeat).
+        /// </summary>
+        public static readonly (string Package, string File, string Folder)[] LicenseFiles =
+        {
+            ("com.firstgeargames.fishnet", "NOTICE.txt", "FishNet"),
+            ("com.firstgeargames.fishnet", "LICENSE.txt", "FishNet"),
+            ("com.firstgeargames.fishnet", "THIRD PARTY NOTICE.md", "FishNet"),
+            ("com.firstgeargames.fishnet.bayou", "LICENSE.txt", "Bayou"),
+            ("com.firstgeargames.fishnet.bayou", "THIRD PARTY NOTICE.txt", "Bayou"),
+            ("com.firstgeargames.fishnet.bayou", "SimpleWebTransport/LICENSE.txt", "Bayou/SimpleWebTransport"),
+        };
 
         [MenuItem(MenuRoot + "Linux Server", priority = 1)]
         public static void BuildLinuxServer() =>
@@ -196,10 +217,33 @@ namespace Game.DevTools.Editor
                     "See the errors above in the log.");
             }
 
+            CopyLicenses(outputDir, tag);
             var sizeOnDisk = DirectorySize(outputDir);
             Debug.Log($"{tag} SUCCEEDED in {summary.totalTime:g}: {outputDir} " +
                       $"({FormatBytes(sizeOnDisk)} on disk, report size {FormatBytes((long)summary.totalSize)}, " +
                       $"{summary.totalWarnings} warning(s))");
+        }
+
+        /// <summary>Copies <see cref="LicenseFiles"/> from the installed packages into <c>&lt;output&gt;/licenses/</c>.</summary>
+        private static void CopyLicenses(string outputDir, string tag)
+        {
+            foreach (var (package, file, folder) in LicenseFiles)
+            {
+                // Resolves embedded packages (Packages/...) and git packages (Library/PackageCache/...).
+                var info = UnityEditor.PackageManager.PackageInfo.FindForAssetPath($"Packages/{package}/package.json");
+                var source = info != null ? Path.Combine(info.resolvedPath, file) : null;
+                if (source == null || !File.Exists(source))
+                {
+                    throw new InvalidOperationException(
+                        $"Licence file '{file}' of package {package} not found ({source ?? "package not installed"}).");
+                }
+
+                var targetDir = Path.Combine(outputDir, LicensesFolder, folder);
+                Directory.CreateDirectory(targetDir);
+                File.Copy(source, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+            }
+
+            Debug.Log($"{tag} copied {LicenseFiles.Length} licence file(s) to {Path.Combine(outputDir, LicensesFolder)}");
         }
 
         /// <summary>Deletes the previous output of this build target and returns the absolute, empty folder.</summary>
