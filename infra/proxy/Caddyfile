@@ -24,14 +24,27 @@
 	handle {
 		root * /srv/webgl
 
-		@br path *.br
+		# "file" = only when the file exists, so a 404 is not labelled as Brotli.
+		@br {
+			path *.br
+			file
+		}
 		header @br Content-Encoding br
 		header @br Vary Accept-Encoding
-		@wasmbr path *.wasm.br
+		@wasmbr {
+			path *.wasm.br
+			file
+		}
 		header @wasmbr Content-Type application/wasm
-		@jsbr path *.js.br
+		@jsbr {
+			path *.js.br
+			file
+		}
 		header @jsbr Content-Type application/javascript
-		@databr path *.data.br
+		@databr {
+			path *.data.br
+			file
+		}
 		header @databr Content-Type application/octet-stream
 
 		file_server

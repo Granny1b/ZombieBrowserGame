@@ -60,7 +60,8 @@ shared/**/obj~/
 .env
 infra/.env
 infra/gameserver/builds/
-infra/webgl/
+infra/webgl/*
+!infra/webgl/.gitkeep
 *.pem
 *.key
 
