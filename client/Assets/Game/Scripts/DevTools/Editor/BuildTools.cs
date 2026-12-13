@@ -22,6 +22,10 @@ namespace Game.DevTools.Editor
     /// </code>
     /// Other methods: <see cref="BuildWebGL"/>, <see cref="BuildWindows"/>.
     /// <c>-devBuild</c> makes a Development build (BuildOptions.Development: dev player, profiler connection, full stack traces).
+    /// <c>-wasm2023</c> (WebGL only) builds with "Target WebAssembly 2023" on, into <c>Builds/WebGL-wasm2023/</c>, and
+    /// restores the project setting afterwards (ADR 001 spike M7; the project default stays off).
+    /// Every build gets a <c>licenses/</c> folder with the notices of the redistributed netcode packages
+    /// (<see cref="LicenseFiles"/>); a missing file fails the build.
     /// </summary>
     public static class BuildTools
     {
@@ -31,6 +35,9 @@ namespace Game.DevTools.Editor
         public const string LinuxServerFolder = BuildsFolder + "/LinuxServer";
         public const string WebGLFolder = BuildsFolder + "/WebGL";
         public const string WindowsFolder = BuildsFolder + "/Windows";
+
+        /// <summary>Output of a WebGL build with <see cref="Wasm2023Flag"/>; kept apart from the deployable <see cref="WebGLFolder"/>.</summary>
+        public const string WebGLWasm2023Folder = BuildsFolder + "/WebGL-wasm2023";
 
         /// <summary>
         /// Fixed name of the server executable inside <see cref="LinuxServerFolder"/>.
@@ -44,7 +51,32 @@ namespace Game.DevTools.Editor
         /// <summary>Command-line flag that turns any of the builds into a Development build.</summary>
         public const string DevBuildFlag = "-devBuild";
 
+        /// <summary>
+        /// WebGL only: build with PlayerSettings.WebGL.wasm2023 ("Target WebAssembly 2023") on, for this build only.
+        /// Unity's WebAssembly 2023 feature set includes WebAssembly.Table and BigInt, whatever their own settings say.
+        /// </summary>
+        public const string Wasm2023Flag = "-wasm2023";
+
         private const string MenuRoot = "Tools/Build/";
+
+        /// <summary>Folder inside every build output that holds third-party licence notices.</summary>
+        public const string LicensesFolder = "licenses";
+
+        /// <summary>
+        /// Licence files copied into <see cref="LicensesFolder"/>: (package name, file in the package, target subfolder).
+        /// The copy keeps only the file name. FishNet is Apache-2.0 and its NOTICE must ship with any redistribution
+        /// (section 4(d)); Bayou is MIT, and so is the SimpleWebTransport inside it (Mirror Networking and James
+        /// Frowen copyright lines, which Bayou's own notice does not fully repeat).
+        /// </summary>
+        public static readonly (string Package, string File, string Folder)[] LicenseFiles =
+        {
+            ("com.firstgeargames.fishnet", "NOTICE.txt", "FishNet"),
+            ("com.firstgeargames.fishnet", "LICENSE.txt", "FishNet"),
+            ("com.firstgeargames.fishnet", "THIRD PARTY NOTICE.md", "FishNet"),
+            ("com.firstgeargames.fishnet.bayou", "LICENSE.txt", "Bayou"),
+            ("com.firstgeargames.fishnet.bayou", "THIRD PARTY NOTICE.txt", "Bayou"),
+            ("com.firstgeargames.fishnet.bayou", "SimpleWebTransport/LICENSE.txt", "Bayou/SimpleWebTransport"),
+        };
 
         [MenuItem(MenuRoot + "Linux Server", priority = 1)]
         public static void BuildLinuxServer() =>
@@ -60,17 +92,37 @@ namespace Game.DevTools.Editor
             }));
 
         [MenuItem(MenuRoot + "WebGL", priority = 2)]
-        public static void BuildWebGL() =>
-            EditorTaskRunner.Run("Build WebGL", () => Build(new BuildJob
+        public static void BuildWebGL()
+        {
+            var wasm2023 = EditorTaskRunner.HasCommandLineFlag(Wasm2023Flag);
+            EditorTaskRunner.Run("Build WebGL", () =>
             {
-                Label = "WebGL",
-                Target = BuildTarget.WebGL,
-                Group = BuildTargetGroup.WebGL,
-                Subtarget = 0,
-                OutputFolder = WebGLFolder,
-                ExecutableName = null, // WebGL builds into a folder (index.html + Build/ + TemplateData/)
-                Configure = ConfigureWebGL,
-            }));
+                // Changed for this build only: restored even when the build fails, so ProjectSettings.asset keeps
+                // the project default (off) on disk.
+                var previousWasm2023 = PlayerSettings.WebGL.wasm2023;
+                try
+                {
+                    Build(new BuildJob
+                    {
+                        Label = wasm2023 ? "WebGL wasm2023" : "WebGL",
+                        Target = BuildTarget.WebGL,
+                        Group = BuildTargetGroup.WebGL,
+                        Subtarget = 0,
+                        OutputFolder = wasm2023 ? WebGLWasm2023Folder : WebGLFolder,
+                        ExecutableName = null, // WebGL builds into a folder (index.html + Build/ + TemplateData/)
+                        Configure = () => ConfigureWebGL(wasm2023),
+                    });
+                }
+                finally
+                {
+                    if (PlayerSettings.WebGL.wasm2023 != previousWasm2023)
+                    {
+                        PlayerSettings.WebGL.wasm2023 = previousWasm2023;
+                        Debug.Log($"[Build WebGL] restored wasm2023={previousWasm2023}");
+                    }
+                }
+            });
+        }
 
         [MenuItem(MenuRoot + "Windows", priority = 3)]
         public static void BuildWindows() =>
@@ -98,12 +150,16 @@ namespace Game.DevTools.Editor
         /// <c>Content-Encoding: br</c> for <c>*.br</c> (browsers only accept br over HTTPS or localhost).
         /// No decompression fallback: it adds a JS decompressor and slower startup; the proxy config is the fix instead.
         /// </summary>
-        private static void ConfigureWebGL()
+        private static void ConfigureWebGL(bool wasm2023)
         {
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
             PlayerSettings.WebGL.decompressionFallback = false;
+            PlayerSettings.WebGL.wasm2023 = wasm2023;
             Debug.Log($"[Build WebGL] compression={PlayerSettings.WebGL.compressionFormat}, " +
-                      $"decompressionFallback={PlayerSettings.WebGL.decompressionFallback}");
+                      $"decompressionFallback={PlayerSettings.WebGL.decompressionFallback}, " +
+                      $"wasm2023={PlayerSettings.WebGL.wasm2023} (webAssemblyTable={PlayerSettings.WebGL.webAssemblyTable}, " +
+                      $"webAssemblyBigInt={PlayerSettings.WebGL.webAssemblyBigInt}, " +
+                      $"exceptionSupport={PlayerSettings.WebGL.exceptionSupport})");
         }
 
         private static void LogScriptingBackend(NamedBuildTarget target)
@@ -196,10 +252,33 @@ namespace Game.DevTools.Editor
                     "See the errors above in the log.");
             }
 
+            CopyLicenses(outputDir, tag);
             var sizeOnDisk = DirectorySize(outputDir);
             Debug.Log($"{tag} SUCCEEDED in {summary.totalTime:g}: {outputDir} " +
                       $"({FormatBytes(sizeOnDisk)} on disk, report size {FormatBytes((long)summary.totalSize)}, " +
                       $"{summary.totalWarnings} warning(s))");
+        }
+
+        /// <summary>Copies <see cref="LicenseFiles"/> from the installed packages into <c>&lt;output&gt;/licenses/</c>.</summary>
+        private static void CopyLicenses(string outputDir, string tag)
+        {
+            foreach (var (package, file, folder) in LicenseFiles)
+            {
+                // Resolves embedded packages (Packages/...) and git packages (Library/PackageCache/...).
+                var info = UnityEditor.PackageManager.PackageInfo.FindForAssetPath($"Packages/{package}/package.json");
+                var source = info != null ? Path.Combine(info.resolvedPath, file) : null;
+                if (source == null || !File.Exists(source))
+                {
+                    throw new InvalidOperationException(
+                        $"Licence file '{file}' of package {package} not found ({source ?? "package not installed"}).");
+                }
+
+                var targetDir = Path.Combine(outputDir, LicensesFolder, folder);
+                Directory.CreateDirectory(targetDir);
+                File.Copy(source, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+            }
+
+            Debug.Log($"{tag} copied {LicenseFiles.Length} licence file(s) to {Path.Combine(outputDir, LicensesFolder)}");
         }
 
         /// <summary>Deletes the previous output of this build target and returns the absolute, empty folder.</summary>

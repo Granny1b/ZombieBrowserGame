@@ -1,14 +1,48 @@
-# Dev stack (Phase 0): PostgreSQL + ASP.NET Core API + Caddy reverse proxy.
+# Stack: PostgreSQL + ASP.NET Core API + Caddy reverse proxy, and (Phase 1) the game server and load-test bots.
 #
 #   cp .env.example .env        # once; on the VM scripts/setup-vm.sh does this with real secrets
 #   docker compose up -d --build
 #   curl http://localhost:${PROXY_HTTP_PORT}/api/health
 #
-# Only the proxy publishes a port. postgres and api are reachable only on the internal
-# network (infra/CLAUDE.md). All values come from infra/.env (git-ignored).
+# Only the proxy publishes ports: PROXY_HTTP_PORT (plain-HTTP dev site) and, for the TLS site,
+# PROXY_HTTPS_BIND (443) / PROXY_ACME_BIND (80), which default to 127.0.0.1 so a PC never exposes them.
+# postgres, api and the game servers are reachable only on the internal network (infra/CLAUDE.md).
+# All values come from infra/.env (git-ignored).
+#
+# Compose profiles (services that a plain "docker compose up" leaves alone):
+#   gameserver  gameserver-1. On the VM enable it with COMPOSE_PROFILES=gameserver in infra/.env once a
+#               build is deployed (infra/gameserver/builds/current); without a build it cannot start.
+#   bots        headless bot clients: "docker compose up -d bots" (also starts gameserver-1).
+# "docker compose down" only stops services of enabled profiles: stop the bots with
+# "docker compose stop bots", or use "docker compose --profile '*' down".
 # Never run "docker compose down -v" without an explicit OK: it deletes the database volume.
 
 name: zgz
+
+# Shared by gameserver-1 and bots: same image, same mounted build.
+x-gameserver-common: &gameserver-common
+  build:
+    context: ./gameserver
+  image: zgz-gameserver:dev
+  # tini as PID 1: forwards "docker stop"'s SIGTERM and reaps child processes.
+  init: true
+  stop_grace_period: 15s
+  volumes:
+    - type: bind
+      source: ./gameserver/builds/current
+      target: /srv/gameserver/current
+      read_only: true
+      bind:
+        # Without a deployed build the container is not created ("bind source path does not exist"),
+        # instead of Docker creating an empty root-owned builds/current that would block the next deploy.
+        create_host_path: false
+  logging:
+    # The server writes a stats line every few seconds: rotate so the VM disk cannot fill up.
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+  networks: [backend]
 
 services:
   postgres:
@@ -72,16 +106,76 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    environment:
+      # Host name of the HTTPS site. VM: the public name (<vm-ip-with-dashes>.sslip.io, e.g. 203-0-113-10.sslip.io), certificate from
+      # Let's Encrypt. Unset (PC/CI): zgz.localhost, served with Caddy's local CA, no ACME traffic.
+      PUBLIC_HOST: ${PUBLIC_HOST:-zgz.localhost}
     ports:
-      - "${PROXY_HTTP_PORT:-8000}:80"
+      # Plain-HTTP dev site (Caddyfile "http://:8000").
+      - "${PROXY_HTTP_PORT:-8000}:8000"
+      # HTTPS site, "[ip:]host-port". VM: 443 (all interfaces). Default: 127.0.0.1:8443 (PC only).
+      - "${PROXY_HTTPS_BIND:-127.0.0.1:8443}:443"
+      # ACME HTTP-01 challenge + HTTP->HTTPS redirect. VM: 80. Default "127.0.0.1:" = a random free
+      # port on 127.0.0.1 (nothing on the PC uses it).
+      - "${PROXY_ACME_BIND:-127.0.0.1:}:80"
     volumes:
       - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       # WebGL client build served at "/". On the PC point WEBGL_BUILD_DIR at ../client/Builds/WebGL;
-      # on the VM copy the build into infra/webgl (git-ignored).
+      # on the VM copy the whole build (index.html, Build/, TemplateData/, licenses/) into infra/webgl (git-ignored).
       - ${WEBGL_BUILD_DIR:-./webgl}:/srv/webgl:ro
+      # Certificates, the ACME account and the local CA. Keep it: re-issuing on every start would hit
+      # Let's Encrypt rate limits.
       - caddy-data:/data
       - caddy-config:/config
     networks: [backend]
+
+  # Game server 1: the headless Unity Linux Dedicated Server build (image: infra/gameserver/Dockerfile).
+  # The build is bind-mounted from gameserver/builds/current; scripts/deploy-gameserver.ps1 puts it there
+  # and recreates the running gameserver*/bots containers. Port 7770 (Bayou WebSocket) is reachable only
+  # on the internal network; players come in through the proxy at /play/1. (The API service token is
+  # added here in Phase 5, when the server starts calling the API.)
+  gameserver-1:
+    <<: *gameserver-common
+    profiles: [gameserver, bots]
+    restart: unless-stopped
+    command: ["server"]
+    environment:
+      GAMESERVER_ID: "1"
+      GAMESERVER_PORT: "7770"
+      # Server-owned load dummies (random-walking capsules) spawned at start.
+      GAMESERVER_DUMMIES: ${GAMESERVER_DUMMIES:-0}
+      # Seconds between the JSON stats lines on stdout (docker compose logs gameserver-1).
+      GAMESERVER_STATS_INTERVAL: ${GAMESERVER_STATS_INTERVAL:-5}
+      # Extra command-line arguments for the server, split on spaces.
+      GAMESERVER_ARGS: ${GAMESERVER_ARGS:-}
+    expose: ["7770"]
+    # Latency/loss tests: docker compose exec -u root gameserver-1 tc qdisc add dev eth0 root netem delay 100ms
+    cap_add: [NET_ADMIN]
+    healthcheck:
+      # Healthy once the server listens on its port ("ss" from iproute2; opens no connection).
+      test: ["CMD-SHELL", "ss -Hltn \"sport = :$${GAMESERVER_PORT}\" | grep -q LISTEN"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  # Headless bot clients for load tests: the same build started with -bot -connect <BOT_CONNECT>.
+  # Profile "bots" only:  docker compose up -d bots   /   docker compose stop bots
+  bots:
+    <<: *gameserver-common
+    profiles: [bots]
+    # run-bots.sh restarts a crashed bot process itself. The container comes back after a failure,
+    # but not after a VM reboot (bots are started by hand).
+    restart: on-failure
+    command: ["bots"]
+    depends_on:
+      gameserver-1:
+        condition: service_healthy
+    environment:
+      BOT_COUNT: ${BOT_COUNT:-3}
+      BOT_STRAFE_COUNT: ${BOT_STRAFE_COUNT:-0}
+      BOT_CONNECT: ${BOT_CONNECT:-ws://gameserver-1:7770}
+      BOT_ARGS: ${BOT_ARGS:-}
 
 networks:
   backend: {}

@@ -20,7 +20,7 @@
 #                                            extract, switch current/previous, prune, restart
 #   rollback                                 swap current <-> previous, restart
 #   status                                   show current/previous/releases/game-server services
-#   restart                                  recreate running gameserver* services only
+#   restart                                  recreate running gameserver* (and bots) services only
 #
 # Options (before the command):
 #   --repo <path>   repo root on the VM (default: two levels above this script; '~/' is expanded)
@@ -29,6 +29,8 @@ set -euo pipefail
 
 readonly RELEASE_RE='^[0-9]{8}-[0-9]{6}$'
 readonly EXE_RE='^[A-Za-z0-9._-]+$'
+# Compose services that run the game-server build and are recreated after a deploy/rollback.
+readonly GAMESERVER_SERVICES_RE='^(gameserver.*|bots)$'
 
 log()  { printf '[gameserver-release] %s\n' "$*"; }
 warn() { printf '[gameserver-release] WARNING: %s\n' "$*" >&2; }
@@ -106,7 +108,8 @@ find_compose_file() {
 }
 
 restart_gameservers() {
-  # Recreate (not just restart) every *running* gameserver* compose service.
+  # Recreate (not just restart) every *running* gameserver* compose service, and the
+  # "bots" service (profile "bots"), which runs the same build.
   # Recreate matters: Docker resolves a bind-mounted symlink (builds/current)
   # when the container is created, so a plain restart would keep the old build.
   if ! command -v docker >/dev/null 2>&1; then
@@ -124,17 +127,18 @@ restart_gameservers() {
 $out
 Is this user in the docker group (log out/in after setup-vm.sh)? Does infra/.env exist?"
   fi
-  mapfile -t running < <(printf '%s\n' "$out" | grep -E '^gameserver' || true)
+  mapfile -t running < <(printf '%s\n' "$out" | grep -E "$GAMESERVER_SERVICES_RE" || true)
 
   if [[ ${#running[@]} -eq 0 ]]; then
-    if out="$(cd "$INFRA" && docker compose config --services </dev/null 2>/dev/null)"; then
+    if out="$(cd "$INFRA" && docker compose --profile '*' config --services </dev/null 2>/dev/null)"; then
       mapfile -t defined < <(printf '%s\n' "$out" | grep -E '^gameserver' || true)
     fi
     if [[ ${#defined[@]} -gt 0 ]]; then
       log "Game-server services are defined but none is running: ${defined[*]}"
       log "Start them with: cd $INFRA && docker compose up -d ${defined[*]}"
+      log "(To start them with every 'docker compose up', set COMPOSE_PROFILES=gameserver in infra/.env.)"
     else
-      log "No game-server containers exist yet (Phase 1 adds the gameserver-<n> compose services)."
+      log "No game-server services are defined in the compose file."
       log "The build is staged at $BUILDS/current and will be used once they exist."
     fi
     return 0
@@ -275,7 +279,7 @@ cmd_status() {
     log "  $r$mark"
   done < <(list_releases)
   if command -v docker >/dev/null 2>&1 && find_compose_file >/dev/null; then
-    (cd "$INFRA" && docker compose ps </dev/null 2>&1 | grep -E '^(NAME|.*gameserver)' ) || log "no game-server containers running"
+    (cd "$INFRA" && docker compose ps </dev/null 2>&1 | grep -E '^(NAME|.*(gameserver|bots))' ) || log "no game-server containers running"
   fi
 }
 

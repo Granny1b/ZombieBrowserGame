@@ -1,0 +1,323 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using FishNet.Managing.Server;
+using FishNet.Managing.Timing;
+using FishNet.Transporting;
+using Unity.Profiling;
+using UnityEngine;
+using UnityEngine.Profiling;
+using Debug = UnityEngine.Debug;
+
+namespace Game.Net.FishNet
+{
+    /// <summary>
+    /// Server only: every <see cref="ServerStartOptions.StatsIntervalSeconds"/> (<c>-statsInterval</c>) one JSON line on
+    /// stdout, for load tests and the M3/M4 numbers. Grep for <c>{"type":"server-stats"</c>. Fields:
+    /// <list type="bullet">
+    /// <item><c>players</c>, <c>dummies</c>, <c>clients</c>, <c>objects</c> (all spawned network objects).</item>
+    /// <item><c>tickMs</c>: cost of each server tick (incoming data, simulation, physics, outgoing data) as p50/p99/max/mean
+    /// over the interval; <c>ticksPerS</c>: ticks actually run per second (30 when keeping up).</item>
+    /// <item><c>net</c>: transport payload bytes and messages per second, all clients; <c>perClient</c>: the same per client
+    /// plus its player position and how many objects it observes (<c>sees</c>, interest management).</item>
+    /// <item><c>gc</c>: managed allocation per second and gen-0 collections in the interval. In editor/Development builds the
+    /// allocation comes from the profiler counter "GC Allocated In Frame" (<c>"allocSource":"profiler"</c>); release
+    /// builds do not have that counter and Unity's Mono does not implement <c>GC.GetAllocatedBytesForCurrentThread</c>,
+    /// so there it is estimated from Mono heap growth sampled every frame (<c>"heapGrowth"</c>, a lower bound);
+    /// <c>memMB</c>: Mono heap used/reserved and Unity's total allocated/reserved memory.</item>
+    /// <item><c>fire</c>: debug-fire validation totals since start (see <c>HitValidationService</c>).</item>
+    /// </list>
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class FishNetServerStats : MonoBehaviour
+    {
+        private readonly DurationSamples _tickMs = new DurationSamples();
+        private readonly Dictionary<int, TrafficTotals> _lastPerClient = new Dictionary<int, TrafficTotals>();
+        private readonly Dictionary<int, int> _observed = new Dictionary<int, int>();
+        private readonly StringBuilder _json = new StringBuilder(2048);
+
+        private FishNetSession _session;
+        private ServerManager _serverManager;
+        private TimeManager _timeManager;
+        private FishNetCountingMultipass _multipass;
+        private FishNetLoadDummies _dummies;
+
+        private long _tickStart = -1; // Stopwatch timestamp of the open tick measurement
+        private int _ticks;
+        private float _intervalStart;
+        private TrafficTotals _lastServerTotals;
+        private int _lastGen0Collections;
+        private ProfilerRecorder _allocRecorder;
+        private bool _allocRecorderStarted;
+        private long _allocatedBytes; // in the current interval
+        private long _lastMonoUsed;
+
+        private static CultureInfo C => CultureInfo.InvariantCulture;
+
+        private void Awake()
+        {
+            // From the object: NetworkManager's properties are only set in its own Awake.
+            _session = GetComponent<FishNetSession>();
+            _serverManager = GetComponent<ServerManager>();
+            _timeManager = GetComponent<TimeManager>();
+            _multipass = GetComponent<FishNetCountingMultipass>();
+            _dummies = GetComponent<FishNetLoadDummies>();
+        }
+
+        private void OnEnable()
+        {
+            if (_timeManager != null)
+            {
+                _timeManager.OnPreTick += OnPreTick;
+                _timeManager.OnTick += OnTick;
+            }
+
+            if (_multipass != null)
+            {
+                _multipass.ServerOutgoingIterated += OnServerOutgoingIterated;
+            }
+
+            if (_serverManager != null)
+            {
+                _serverManager.OnServerConnectionState += OnServerConnectionState;
+            }
+
+            if (Debug.isDebugBuild && !_allocRecorderStarted)
+            {
+                _allocRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+                _allocRecorderStarted = true;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (_timeManager != null)
+            {
+                _timeManager.OnPreTick -= OnPreTick;
+                _timeManager.OnTick -= OnTick;
+            }
+
+            if (_multipass != null)
+            {
+                _multipass.ServerOutgoingIterated -= OnServerOutgoingIterated;
+            }
+
+            if (_serverManager != null)
+            {
+                _serverManager.OnServerConnectionState -= OnServerConnectionState;
+            }
+
+            if (_allocRecorderStarted)
+            {
+                _allocRecorder.Dispose();
+                _allocRecorderStarted = false;
+            }
+        }
+
+        private bool UseAllocRecorder => _allocRecorderStarted && _allocRecorder.Valid;
+
+        /// <summary>Adds this frame's managed allocation to the interval (see the class summary for the sources).</summary>
+        private void SampleAllocation()
+        {
+            if (UseAllocRecorder)
+            {
+                _allocatedBytes += _allocRecorder.LastValue;
+                return;
+            }
+
+            var used = Profiler.GetMonoUsedSizeLong();
+            if (used > _lastMonoUsed)
+            {
+                _allocatedBytes += used - _lastMonoUsed; // drops are collections, not negative allocation
+            }
+
+            _lastMonoUsed = used;
+        }
+
+        private void OnServerConnectionState(ServerConnectionStateArgs args)
+        {
+            if (args.ConnectionState == LocalConnectionState.Started)
+            {
+                StartInterval(); // Multipass reports each transport; restarting twice at start-up is harmless
+            }
+        }
+
+        // ------------------------------------------------------------------ tick cost: OnPreTick .. server outgoing done
+
+        private void OnPreTick()
+        {
+            if (!_serverManager.Started)
+            {
+                return;
+            }
+
+            CloseTick(); // the previous tick of this frame had no outgoing iteration
+            _tickStart = Stopwatch.GetTimestamp();
+        }
+
+        private void OnTick()
+        {
+            if (_serverManager.Started)
+            {
+                _ticks++;
+            }
+        }
+
+        private void OnServerOutgoingIterated() => CloseTick();
+
+        private void CloseTick()
+        {
+            if (_tickStart < 0)
+            {
+                return;
+            }
+
+            _tickMs.Add((float)((Stopwatch.GetTimestamp() - _tickStart) * 1000d / Stopwatch.Frequency));
+            _tickStart = -1;
+        }
+
+        // ------------------------------------------------------------------ interval line
+
+        private void StartInterval()
+        {
+            _intervalStart = Time.realtimeSinceStartup;
+            _ticks = 0;
+            _tickMs.Clear();
+            _lastServerTotals = _multipass != null ? _multipass.ServerTotals : default;
+            _lastPerClient.Clear();
+            if (_multipass != null)
+            {
+                foreach (var pair in _multipass.PerClientTotals)
+                {
+                    _lastPerClient[pair.Key] = pair.Value;
+                }
+            }
+
+            _allocatedBytes = 0;
+            _lastMonoUsed = Profiler.GetMonoUsedSizeLong();
+            _lastGen0Collections = GC.CollectionCount(0);
+        }
+
+        private void Update()
+        {
+            if (_serverManager != null && _serverManager.Started)
+            {
+                SampleAllocation();
+            }
+
+            var interval = _session != null ? _session.ServerOptions.StatsIntervalSeconds : 0f;
+            if (interval <= 0f || _serverManager == null || !_serverManager.Started ||
+                Time.realtimeSinceStartup - _intervalStart < interval)
+            {
+                return;
+            }
+
+            Debug.Log(BuildLine(Time.realtimeSinceStartup - _intervalStart));
+            StartInterval();
+        }
+
+        private string BuildLine(float seconds)
+        {
+            // Players and load dummies, and how many objects each client observes.
+            var players = 0;
+            _observed.Clear();
+            foreach (var networkObject in _serverManager.Objects.Spawned.Values)
+            {
+                if (networkObject.Owner.IsValid)
+                {
+                    players++;
+                }
+
+                foreach (var observer in networkObject.Observers)
+                {
+                    _observed.TryGetValue(observer.ClientId, out var count);
+                    _observed[observer.ClientId] = count + 1;
+                }
+            }
+
+            var tick = _tickMs.Summarize();
+            var serverTotals = _multipass != null ? _multipass.ServerTotals : default;
+            var net = TrafficTotals.Rate(_lastServerTotals, serverTotals, seconds);
+            var allocated = _allocatedBytes;
+
+            var j = _json.Clear();
+            j.Append("{\"type\":\"server-stats\",\"serverId\":").Append(_session.ServerOptions.ServerId)
+                .Append(",\"uptimeS\":").Append(F(Time.realtimeSinceStartup, "0.0"))
+                .Append(",\"tick\":").Append(_timeManager.Tick)
+                .Append(",\"intervalS\":").Append(F(seconds, "0.00"))
+                .Append(",\"clients\":").Append(_serverManager.Clients.Count)
+                .Append(",\"players\":").Append(players)
+                .Append(",\"dummies\":").Append(_dummies != null ? _dummies.Count : 0)
+                .Append(",\"objects\":").Append(_serverManager.Objects.Spawned.Count)
+                .Append(",\"ticksPerS\":").Append(F(_ticks / seconds, "0.0"))
+                .Append(",\"tickMs\":{\"p50\":").Append(F(tick.P50, "0.000"))
+                .Append(",\"p99\":").Append(F(tick.P99, "0.000"))
+                .Append(",\"max\":").Append(F(tick.Max, "0.000"))
+                .Append(",\"mean\":").Append(F(tick.Mean, "0.000"))
+                .Append(",\"n\":").Append(tick.Count).Append('}');
+            AppendRates(j.Append(",\"net\":"), net);
+
+            j.Append(",\"perClient\":[");
+            var first = true;
+            foreach (var client in _serverManager.Clients.Values)
+            {
+                j.Append(first ? "" : ",").Append("{\"id\":").Append(client.ClientId);
+                first = false;
+                var player = client.FirstObject;
+                if (player != null)
+                {
+                    var p = player.transform.position;
+                    j.Append(",\"pos\":[").Append(F(p.x, "0.0")).Append(',').Append(F(p.y, "0.0")).Append(',')
+                        .Append(F(p.z, "0.0")).Append(']');
+                }
+
+                _observed.TryGetValue(client.ClientId, out var sees);
+                j.Append(",\"sees\":").Append(sees);
+                if (_multipass != null && _multipass.PerClientTotals.TryGetValue(client.ClientId, out var totals))
+                {
+                    _lastPerClient.TryGetValue(client.ClientId, out var previous);
+                    AppendRates(j.Append(",\"net\":"), TrafficTotals.Rate(previous, totals, seconds));
+                }
+
+                j.Append('}');
+            }
+
+            j.Append("],\"gc\":{\"allocKBPerS\":").Append(F(allocated / 1024f / seconds, "0.0"))
+                .Append(",\"allocSource\":\"").Append(UseAllocRecorder ? "profiler" : "heapGrowth").Append('"')
+                .Append(",\"gen0\":").Append(GC.CollectionCount(0) - _lastGen0Collections)
+                .Append("},\"memMB\":{\"monoUsed\":").Append(Mb(Profiler.GetMonoUsedSizeLong()))
+                .Append(",\"monoHeap\":").Append(Mb(Profiler.GetMonoHeapSizeLong()))
+                .Append(",\"unityAllocated\":").Append(Mb(Profiler.GetTotalAllocatedMemoryLong()))
+                .Append(",\"unityReserved\":").Append(Mb(Profiler.GetTotalReservedMemoryLong())).Append('}');
+
+            var hitValidation = NetServices.HitValidation;
+            if (hitValidation != null)
+            {
+                var fire = hitValidation.Stats;
+                j.Append(",\"fire\":{\"shots\":").Append(fire.Shots)
+                    .Append(",\"rejected\":").Append(fire.Rejected)
+                    .Append(",\"clientHits\":").Append(fire.ClientHits)
+                    .Append(",\"serverHits\":").Append(fire.ServerHits)
+                    .Append(",\"confirmed\":").Append(fire.Confirmed)
+                    .Append(",\"clientOnly\":").Append(fire.ClientOnly)
+                    .Append(",\"serverOnly\":").Append(fire.ServerOnly)
+                    .Append(",\"mismatched\":").Append(fire.Mismatched)
+                    .Append(",\"rewindUsMean\":").Append(F((float)fire.RewindMicrosecondsMean, "0.0"))
+                    .Append(",\"rewindUsMax\":").Append(F((float)fire.RewindMicrosecondsMax, "0.0")).Append('}');
+            }
+
+            return j.Append('}').ToString();
+        }
+
+        private static void AppendRates(StringBuilder j, in NetTrafficRates r) =>
+            j.Append("{\"inBps\":").Append(F(r.BytesInPerSecond, "0"))
+                .Append(",\"outBps\":").Append(F(r.BytesOutPerSecond, "0"))
+                .Append(",\"inMsgPerS\":").Append(F(r.PacketsInPerSecond, "0.0"))
+                .Append(",\"outMsgPerS\":").Append(F(r.PacketsOutPerSecond, "0.0")).Append('}');
+
+        private static string F(float value, string format) => value.ToString(format, C);
+        private static string Mb(long bytes) => (bytes / (1024d * 1024d)).ToString("0.0", C);
+    }
+}

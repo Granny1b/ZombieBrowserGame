@@ -1,0 +1,132 @@
+using System.Collections.Generic;
+using Game.Net;
+using NUnit.Framework;
+
+namespace Game.Tests.EditMode
+{
+    /// <summary>Start-up mode selection and endpoint derivation (command line, environment, WebGL page URL).</summary>
+    public sealed class LaunchOptionsTests
+    {
+        private static LaunchOptions Parse(string args, bool dedicated = false, Dictionary<string, string> env = null) =>
+            LaunchOptions.Parse(args.Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries),
+                name => env != null && env.TryGetValue(name, out var v) ? v : null, dedicated);
+
+        [Test]
+        public void DedicatedBuild_WithoutArguments_IsServerWithDefaults()
+        {
+            var o = Parse("GameServer.x86_64 -batchmode -nographics -logFile -", dedicated: true);
+            Assert.That(o.Mode, Is.EqualTo(LaunchMode.Server));
+            Assert.That(o.Server.Port, Is.EqualTo(7770));
+            Assert.That(o.Server.UdpPort, Is.EqualTo(7771));
+            Assert.That(o.Server.ServerId, Is.EqualTo(1));
+            Assert.That(o.Warnings, Is.Empty);
+        }
+
+        [Test]
+        public void Client_WithoutArguments_IsInteractive() =>
+            Assert.That(Parse("ZombieGrandZ.exe").Mode, Is.EqualTo(LaunchMode.Interactive));
+
+        [Test]
+        public void ServerArguments_AreRead()
+        {
+            var o = Parse("x -server -port 7780 -udpPort 7781 -serverId 2 -dummies 50 -statsInterval 2.5");
+            Assert.That(o.Mode, Is.EqualTo(LaunchMode.Server));
+            Assert.That(o.Server.Port, Is.EqualTo(7780));
+            Assert.That(o.Server.UdpPort, Is.EqualTo(7781));
+            Assert.That(o.Server.ServerId, Is.EqualTo(2));
+            Assert.That(o.Server.Dummies, Is.EqualTo(50));
+            Assert.That(o.Server.StatsIntervalSeconds, Is.EqualTo(2.5f));
+        }
+
+        [Test]
+        public void Environment_IsFallback_ArgumentsWin()
+        {
+            var env = new Dictionary<string, string> { ["GAMESERVER_PORT"] = "7790", ["GAMESERVER_ID"] = "3", ["GAMESERVER_DUMMIES"] = "9" };
+            var o = Parse("x -dummies 4", dedicated: true, env: env);
+            Assert.That(o.Server.Port, Is.EqualTo(7790));
+            Assert.That(o.Server.ServerId, Is.EqualTo(3));
+            Assert.That(o.Server.Dummies, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void RepeatedFlag_LastOneWins()
+        {
+            // infra/gameserver/entrypoint.sh and run-bots.sh append GAMESERVER_ARGS / BOT_ARGS after their defaults.
+            var server = Parse("x -server -port 7770 -serverId 1 -dummies 0 -statsInterval 5 -statsInterval 1 -dummies 200",
+                dedicated: true);
+            Assert.That(server.Server.StatsIntervalSeconds, Is.EqualTo(1f));
+            Assert.That(server.Server.Dummies, Is.EqualTo(200));
+            Assert.That(server.Server.Port, Is.EqualTo(7770));
+
+            var bot = Parse("x -bot -connect ws://gameserver-1:7770 -connect wss://example.test/play/1", dedicated: true);
+            Assert.That(bot.ConnectUrl, Is.EqualTo("wss://example.test/play/1"));
+        }
+
+        [Test]
+        public void Bot_InDedicatedBuild_IsBotNotServer()
+        {
+            var o = Parse("GameServer.x86_64 -batchmode -nographics -logFile - -bot -connect ws://gameserver-1:7770 -strafe", dedicated: true);
+            Assert.That(o.Mode, Is.EqualTo(LaunchMode.Bot));
+            Assert.That(o.ConnectUrl, Is.EqualTo("ws://gameserver-1:7770"));
+            Assert.That(o.Strafe, Is.True);
+            Assert.That(o.IsClientMode, Is.True);
+        }
+
+        [Test]
+        public void Bot_WithoutConnect_UsesLocalhost() =>
+            Assert.That(Parse("x -bot", dedicated: true).ConnectUrl, Is.EqualTo(LaunchOptions.DefaultBotConnectUrl));
+
+        [Test]
+        public void Connect_MakesAClient() =>
+            Assert.That(Parse("x -connect wss://example.test/play/1").Mode, Is.EqualTo(LaunchMode.Client));
+
+        [Test]
+        public void BadNumbers_KeepDefaults_AndWarn()
+        {
+            var o = Parse("x -server -port 99999 -dummies -3 -statsInterval abc");
+            Assert.That(o.Server.Port, Is.EqualTo(7770));
+            Assert.That(o.Server.Dummies, Is.EqualTo(0));
+            Assert.That(o.Server.StatsIntervalSeconds, Is.EqualTo(5f));
+            Assert.That(o.Warnings, Has.Count.EqualTo(3));
+        }
+
+        [TestCase("https://203-0-113-10.sslip.io/", "wss://203-0-113-10.sslip.io:443/play/1")]
+        [TestCase("https://example.test:8443/index.html?x=1", "wss://example.test:8443/play/1")]
+        [TestCase("http://localhost:8000/", "ws://localhost:8000/play/1")]
+        [TestCase("http://localhost/", "ws://localhost:80/play/1")]
+        public void PageUrl_MapsToPlayEndpoint(string page, string expected)
+        {
+            Assert.That(NetEndpoint.TryFromPageUrl(page, 1, out var endpoint), Is.True);
+            Assert.That(endpoint.Url, Is.EqualTo(expected));
+            Assert.That(endpoint.Transport, Is.EqualTo(NetTransportKind.WebSocket));
+        }
+
+        [TestCase("")]
+        [TestCase("file:///C:/build/index.html")]
+        public void PageUrl_WithoutServer_IsRejected(string page) =>
+            Assert.That(NetEndpoint.TryFromPageUrl(page, 1, out _), Is.False);
+
+        [TestCase("ws://gameserver-1:7770", "ws://gameserver-1:7770/")]
+        [TestCase("localhost", "ws://localhost:7770/")]
+        [TestCase("127.0.0.1:7775", "ws://127.0.0.1:7775/")]
+        [TestCase("wss://example.test/play/2", "wss://example.test:443/play/2")]
+        [TestCase("ws://localhost:8000/play/1?t=abc", "ws://localhost:8000/play/1?t=abc")]
+        [TestCase("http://localhost:8000/play/1", "ws://localhost:8000/play/1")]
+        [TestCase("udp://10.0.0.5", "udp://10.0.0.5:7771")]
+        [TestCase("udp://10.0.0.5:9000", "udp://10.0.0.5:9000")]
+        public void ConnectAddress_IsParsed(string address, string expected)
+        {
+            Assert.That(NetEndpoint.TryParse(address, out var endpoint, out var error), Is.True, error);
+            Assert.That(endpoint.Url, Is.EqualTo(expected));
+        }
+
+        [TestCase("")]
+        [TestCase("ftp://example.test")]
+        [TestCase("ws://")]
+        public void BadConnectAddress_IsRejected(string address)
+        {
+            Assert.That(NetEndpoint.TryParse(address, out _, out var error), Is.False);
+            Assert.That(error, Is.Not.Empty);
+        }
+    }
+}

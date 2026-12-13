@@ -1,0 +1,4 @@
+# These scripts are copied into a Linux image: always LF, even on a Windows clone
+# with core.autocrlf=true (a CRLF shebang line fails with "no such file or directory").
+*.sh text eol=lf
+Dockerfile text eol=lf

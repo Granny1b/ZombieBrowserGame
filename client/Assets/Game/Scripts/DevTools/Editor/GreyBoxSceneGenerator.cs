@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Game.Net.FishNet.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -10,10 +11,13 @@ using UnityEngine.SceneManagement;
 namespace Game.DevTools.Editor
 {
     /// <summary>
-    /// Generates the Phase 0 grey-box test level entirely from code, so it can be regenerated at any time:
-    /// a 100 m × 100 m ground, boundary walls, crates / low walls / a container as cover, two ramps onto a platform,
-    /// player spawn markers, a directional light and a main camera. Materials are plain URP Lit greys in
+    /// Generates the grey-box test level entirely from code, so it can be regenerated at any time:
+    /// a 400 m × 400 m ground (room for interest-management tests), boundary walls, crates / low walls / a container
+    /// as cover, two ramps onto a platform, player spawn markers, a directional light and a main camera.
+    /// Phase 1 adds the netcode: the networked player and load-dummy prefabs, their interest conditions, the
+    /// spawnable-prefab list and a configured NetworkManager object (<see cref="NetSceneSetup"/>). Materials are plain URP Lit colours in
     /// <c>Assets/Game/Placeholders/Materials</c>. The scene becomes the first (boot) scene of the build scene list.
+    /// Running it again regenerates the scene and updates the generated assets in place (same GUIDs).
     ///
     /// Command line (exit code 0 = success, 1 = failure):
     /// <code>
@@ -27,6 +31,8 @@ namespace Game.DevTools.Editor
         public const string MaterialsFolder = "Assets/Game/Placeholders/Materials";
         public const string GroundMaterialPath = MaterialsFolder + "/GreyBox_Ground.mat";
         public const string BlockMaterialPath = MaterialsFolder + "/GreyBox_Block.mat";
+        public const string PlayerMaterialPath = MaterialsFolder + "/GreyBox_Player.mat";
+        public const string DummyMaterialPath = MaterialsFolder + "/GreyBox_Dummy.mat";
 
         /// <summary>Unity's template scene. It is kept in the project but removed from the build list (see <see cref="UpdateBuildSettings"/>).</summary>
         public const string TemplateSampleScenePath = "Assets/Scenes/SampleScene.unity";
@@ -34,7 +40,7 @@ namespace Game.DevTools.Editor
         private const string UrpLitShaderName = "Universal Render Pipeline/Lit";
         private const string UrpLitShaderAssetPath = "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader";
 
-        private const float GroundSize = 100f; // metres, square
+        private const float GroundSize = 400f; // metres, square
         private const StaticEditorFlags LevelStaticFlags =
             StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic;
 
@@ -69,13 +75,16 @@ namespace Game.DevTools.Editor
             var lit = FindUrpLitShader();
             var groundMaterial = CreateOrUpdateMaterial(GroundMaterialPath, lit, new Color(0.32f, 0.33f, 0.34f));
             var blockMaterial = CreateOrUpdateMaterial(BlockMaterialPath, lit, new Color(0.62f, 0.62f, 0.62f));
+            var playerMaterial = CreateOrUpdateMaterial(PlayerMaterialPath, lit, new Color(0.85f, 0.45f, 0.15f));
+            var dummyMaterial = CreateOrUpdateMaterial(DummyMaterialPath, lit, new Color(0.35f, 0.55f, 0.3f));
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             BuildLighting();
             BuildCamera();
             BuildLevel(groundMaterial, blockMaterial);
-            BuildSpawnPoints();
+            var spawnPoints = BuildSpawnPoints();
+            NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, spawnPoints);
 
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {
@@ -209,7 +218,7 @@ namespace Game.DevTools.Editor
             Ramp("Ramp_North", platform, platformCenter, platformHeight, 8f, 4f, 0f, blockMaterial);
         }
 
-        private static void BuildSpawnPoints()
+        private static Transform[] BuildSpawnPoints()
         {
             var spawns = Group("SpawnPoints", null);
             var positions = new[]
@@ -217,13 +226,17 @@ namespace Game.DevTools.Editor
                 new Vector3(-40f, 0f, -40f), new Vector3(40f, 0f, -40f),
                 new Vector3(-40f, 0f, 40f), new Vector3(40f, 0f, 40f),
             };
+            var result = new Transform[positions.Length];
             for (var i = 0; i < positions.Length; i++)
             {
                 var spawn = new GameObject($"PlayerSpawn_{i + 1:00}").transform;
                 spawn.SetParent(spawns, false);
                 spawn.position = positions[i];
                 spawn.rotation = Quaternion.LookRotation(-positions[i].normalized, Vector3.up); // face the centre
+                result[i] = spawn;
             }
+
+            return result;
         }
 
         // ---------------------------------------------------------------- helpers

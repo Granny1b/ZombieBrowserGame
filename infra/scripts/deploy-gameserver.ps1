@@ -16,7 +16,7 @@
          extracts into builds/<timestamp>, chmod +x the executable, points
          'previous' at the old 'current' and 'current' at the new build
          (atomic ln -sfn + mv -T), keeps the newest -Keep builds (never deleting
-         current or previous) and recreates running gameserver* compose services.
+         current or previous) and recreates running gameserver* and bots compose services.
 
     -Rollback swaps 'current' back to 'previous' and recreates the game servers.
     Running -Rollback twice rolls forward again.
@@ -247,7 +247,7 @@ function Invoke-Main {
         Write-Host "    2. $tar -czf `"$archive`" -C `"$buildDir`" ."
         Write-Host "    3. $scp `"$archive`" ${target}:$remoteUpload"
         Write-Host "    4. ssh ${target}: gameserver-release.sh --repo $RemoteRepoPath activate $remoteUpload $releaseId $exeName $Keep"
-        Write-Host "       -> builds/$releaseId, current -> $releaseId, previous -> old current, keep $Keep, recreate gameserver* services"
+        Write-Host "       -> builds/$releaseId, current -> $releaseId, previous -> old current, keep $Keep, recreate running gameserver*/bots services"
         return
     }
 

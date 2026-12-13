@@ -3,32 +3,37 @@
 Everything runs on one Linux VM with Docker Compose.
 
 ## Services (`docker-compose.yml`)
-- `proxy`: Caddy (`proxy/Caddyfile`). Today: plain HTTP, `/api` and the static WebGL build (see "Dev stack today" below). Later: TLS via Let's Encrypt (Phase 9, template commented at the end of the Caddyfile), `/play/<server-id>` → the matching game server (WebSocket upgrade, Phase 1), desktop download.
+- `proxy`: Caddy (`proxy/Caddyfile`). Two sites with the same routes: the plain-HTTP dev site `http://:8000` (host port `PROXY_HTTP_PORT`) and the HTTPS site `{$PUBLIC_HOST}` (Let's Encrypt on the VM, Caddy's local CA for `zgz.localhost` on the PC). Routes: `/api*` → `api:8080`, `/play/1` and `/play/1/*` → `gameserver-1:7770` (WebSocket), everything else → the static WebGL build. Later: desktop download.
 - `api`: the ASP.NET Core backend.
 - `postgres`: data on a named volume. **Never** `docker compose down -v` without an explicit request.
-- `gameserver-<n>` (Phase 1, not in `docker-compose.yml` yet): headless Unity Linux build mounted from `infra/gameserver/builds/current`. Each instance gets its own port, server ID and service token via env.
+- `gameserver-1` (profiles `gameserver`, `bots`): the headless Unity Linux build (`GameServer.x86_64`), image `zgz-gameserver:dev` from `gameserver/Dockerfile`, build bind-mounted read-only from `infra/gameserver/builds/current`. Port 7770 (Bayou WebSocket) is internal only. `GAMESERVER_ID=1`, dummies and stats interval from `.env`. `cap_add: NET_ADMIN` for `tc netem` tests. A future `gameserver-<n>` gets its own service, `GAMESERVER_ID`, and `/play/<n>` handle in the Caddyfile.
+- `bots` (profile `bots`, started by hand): `BOT_COUNT` headless bot clients from the same build against `ws://gameserver-1:7770` (`gameserver/run-bots.sh`, log lines prefixed `[bot-NN]`).
+- Profiles: `.env.example` has `COMPOSE_PROFILES=` empty, so the PC and CI start only postgres, api, proxy. The VM sets `COMPOSE_PROFILES=gameserver` once a build is deployed. Without a deployed build `gameserver-1` cannot be created ("bind source path does not exist"; `create_host_path: false`, so Docker never creates a root-owned `builds/current`).
 
 ## Files
-- `.env` is git-ignored and holds secrets. Keep `.env.example` complete, with dummy values.
+- `.env` is git-ignored and holds secrets. Keep `.env.example` complete, with dummy values (PC/CI defaults; the VM values are in its comments).
 - `scripts/setup-vm.sh`: one-time, re-runnable VM setup (packages, sparse clone, `.env` with generated secrets). On this VM run it with `--skip-docker`; `--backup-cron` installs the nightly backup.
-- `scripts/deploy-gameserver.ps1` (runs on the PC): packs `client/Builds/LinuxServer`, copies it to the VM, switches `builds/current`, restarts game-server containers.
+- `scripts/deploy-gameserver.ps1` (runs on the PC): packs `client/Builds/LinuxServer`, copies it to the VM, switches `builds/current`, recreates running `gameserver*` and `bots` containers.
 - `scripts/gameserver-release.sh`: the VM half of the deploy. By hand: `bash infra/scripts/gameserver-release.sh status|rollback|restart`.
 - `scripts/backup-db.sh`: `pg_dump` with rotation; nightly once the cron job is installed (`setup-vm.sh --backup-cron`). `scripts/restore-db.sh`: restore into a scratch DB first.
-- `proxy/Caddyfile`: proxy routes (dev HTTP block + commented Phase 9 TLS block).
-- `webgl/`: the WebGL build served at `/` on the VM (contents git-ignored, copied from the PC).
+- `gameserver/`: `Dockerfile` (ubuntu:24.04, non-root uid 10001), `entrypoint.sh` (`server` | `bots`; fails clearly when the build is missing), `run-bots.sh`. `builds/` is git-ignored (deploy target). Rebuild the image after changing these files: `docker compose build gameserver-1`.
+- `proxy/Caddyfile`: proxy sites and routes.
+- `webgl/`: the WebGL build served at `/` on the VM (contents git-ignored, copied from the PC: `index.html`, `Build/`, `TemplateData/` and `licenses/`, which must ship with the public build).
 - Commands and details: `README.md`.
 
 ## Rules
-- Within the `zgz` compose project only the proxy publishes a port (today `PROXY_HTTP_PORT`, default 8000; from Phase 9 80/443). SSH is the only other open port for this project. Postgres and the API's internal endpoints stay on the internal Docker network.
+- Within the `zgz` compose project only the proxy publishes ports. On the VM: 80 and 443 (open to everyone in the one.com firewall; 80 only answers ACME challenges and redirects to HTTPS), and `PROXY_HTTP_PORT` 8000 (plain-HTTP dev site, open to the owner's IP only). SSH is the only other open port. Postgres, the API's internal endpoints and the game-server ports (7770 ws, 7771 udp) stay on the internal Docker network: Bayou trusts `X-Forwarded-For`, so 7770 must never be published.
+- The one.com cloud panel firewall is the only firewall: ufw on the VM is inactive, and Docker-published ports bypass ufw anyway.
+- On the PC the defaults keep 443/80 on 127.0.0.1 (`PROXY_HTTPS_BIND` default `127.0.0.1:8443`, `PROXY_ACME_BIND` default a random 127.0.0.1 port). Never default them to all interfaces.
 - The VM also runs unrelated RustDesk containers (Docker was installed for them first). They are not part of this project: never stop, change or remove them.
 - Keep game-server deploys rollback-able: keep the previous build next to `current`.
-- Changes to ports, env vars or service names must be mirrored in `.env.example` and noted in the PR.
+- Changes to ports, env vars or service names must be mirrored in `.env.example` and noted in the PR. A new service that runs the game-server build must match `^(gameserver.*|bots)$` (`GAMESERVER_SERVICES_RE` in `gameserver-release.sh`) so deploys recreate it.
+- CI (`.github/workflows/backend.yml`, job "Docker Compose stack") runs `docker compose up -d --wait` with `.env.example`: it must keep working without a game-server build, so game-server services stay behind profiles.
+- Keep `API_ENVIRONMENT=Production` in compose: Development turns on the developer exception page.
 - Destructive actions (dropping volumes, deleting backups, resetting the DB) need an explicit OK from Sam first.
 
-## Dev stack today (until Phase 9 TLS)
-- The proxy serves plain HTTP on `PROXY_HTTP_PORT` (default 8000; 8080 is taken by Unity MCP on the PC). The only firewall is the one.com cloud panel firewall, where that port is open to the owner's IP only. Restrict it there: ufw on the VM is inactive, and Docker-published ports bypass ufw anyway.
-- `/api/*` → `api:8080`; everything else is the WebGL build from `WEBGL_BUILD_DIR`, served with `Content-Encoding: br` for `*.br`. Browsers only accept Brotli over HTTPS or on localhost.
-- Keep `API_ENVIRONMENT=Production` in compose: Development turns on the developer exception page.
-
 ## Checks after a change
-- `docker compose config --quiet` is valid; `docker compose ps` shows postgres and api `(healthy)` and proxy `Up` (the proxy has no healthcheck); `curl -fsS http://localhost:8000/api/health` (use the `PROXY_HTTP_PORT` value from `infra/.env`; later `https://<host>/api/health`) returns 200. A 503 means the API cannot reach postgres. From Phase 1, a test client can connect to a game server over wss.
+- `docker compose config --quiet` is valid (also with a VM-like env file: `--env-file <tmp>`, never by editing `infra/.env` for a test); `caddy validate` passes for both a public `PUBLIC_HOST` and `zgz.localhost` (`docker run --rm -e PUBLIC_HOST=... -v <Caddyfile>:/etc/caddy/Caddyfile:ro caddy:2 caddy validate --config /etc/caddy/Caddyfile`); new shell scripts pass `shellcheck`.
+- `docker compose ps` shows postgres and api `(healthy)`, proxy `Up` (no healthcheck), and on the VM gameserver-1 `(healthy)` (it listens on 7770).
+- `curl -fsS http://localhost:8000/api/health` (the `PROXY_HTTP_PORT` value) returns 200; on the VM also `curl -fsS https://<PUBLIC_HOST>/api/health`. A 503 means the API cannot reach postgres.
+- The WebGL client at `https://<PUBLIC_HOST>/` connects to `wss://<PUBLIC_HOST>/play/1`; `docker compose logs gameserver-1` shows the connect and the JSON stats lines.

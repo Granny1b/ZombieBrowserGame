@@ -1,0 +1,24 @@
+{
+    "name": "Game.Net.FishNet.Editor",
+    "rootNamespace": "Game.Net.FishNet.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Net.FishNet",
+        "FishNet.Runtime",
+        "GameKit.Dependencies",
+        "Bayou"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
