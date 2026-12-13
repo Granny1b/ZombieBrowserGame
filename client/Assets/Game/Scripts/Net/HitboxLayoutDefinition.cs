@@ -44,7 +44,7 @@ namespace Game.Net
     {
         public PostureHitboxes Stand = HitboxLayoutSettings.DefaultStand;
 
-        [Tooltip("Not simulated yet (crouch arrives with ADR 003 step S8); starting values for tuning.")]
+        [Tooltip("Hitboxes and eye height while crouched (ADR 003 steps S8/S9).")]
         public PostureHitboxes Crouch = HitboxLayoutSettings.DefaultCrouch;
 
         public HitboxLayoutSettings Bake() => new HitboxLayoutSettings(Stand, Crouch);

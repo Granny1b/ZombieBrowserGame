@@ -13,8 +13,22 @@ MonoBehaviour:
   m_Name: PlayerMovement
   m_EditorClassIdentifier: Game.Player::Game.Player.CharacterMovementDefinition
   Motor:
-    WalkSpeed: 4.5
+    WalkSpeed: 2
+    RunSpeed: 4.5
     SprintSpeed: 7
+    CrouchSpeed: 2.2
+    AimSpeedMultiplier: 0.6
+    BackStrafeMultiplier: 0.75
+    AccelerationTime: 0.12
+    DecelerationTime: 0.12
+    SprintMinForward: 0.5
+    SprintMaxAngle: 45
+    StaminaMax: 10000
+    SprintDrainPerTick: 50
+    JumpStaminaCost: 1000
+    StaminaRegenPerTick: 40
+    StaminaRegenDelayTicks: 30
+    SprintRestartStamina: 2000
     JumpSpeed: 5.5
     Gravity: -20
     MaxFallSpeed: 40
@@ -22,6 +36,13 @@ MonoBehaviour:
     PushRadius: 0.9
     MaxPushSpeed: 1.2
     PushHeightRange: 1.8
+    InputRepeatTicks: 4
+    StandPitch:
+      Min: -60
+      Max: 70
+    CrouchPitch:
+      Min: -60
+      Max: 70
   StandCapsule:
     Height: 1.8
     Radius: 0.35

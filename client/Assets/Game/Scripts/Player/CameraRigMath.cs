@@ -37,6 +37,12 @@ namespace Game.Player
         public float AimBlend; // 0 .. 1, linear in time (eased when applied)
 
         /// <summary>
+        /// Collision limit of the pivot's rise from <see cref="CameraRigMath.PivotCastStart"/> in metres (a ceiling right
+        /// above the head; <see cref="CameraRigMath.Unlimited"/> = free).
+        /// </summary>
+        public float PivotLimit, PivotLimitVelocity;
+
+        /// <summary>
         /// Collision limit of pivot -> shoulder in metres (<see cref="CameraRigMath.Unlimited"/> = nothing in the way).
         /// A length, not a share of the segment: the segment itself changes with the aim blend and the shoulder swap.
         /// </summary>
@@ -64,7 +70,11 @@ namespace Game.Player
 
     /// <summary>
     /// Pure maths of <see cref="ThirdPersonCameraRig"/> (ADR 003, D3), so it can be unit-tested without a scene.
-    /// pivot = feet + smoothed eye height; shoulder = pivot + yaw * (side * x, y, 0); camera = shoulder + look rotation *
+    /// pivot = feet + smoothed eye height, but never into a ceiling: a sphere cast rises from low inside the character
+    /// (<see cref="PivotCastStart"/>, free because the character's capsule is) to the pivot, and the pivot stops below
+    /// what it hits, so every later cast starts in free space (a sphere cast does not report colliders it starts in:
+    /// crouched under a 1.3 m ceiling the 1.1 m eye's sphere would touch it, and the shoulder 0.3 m higher would be
+    /// inside it); shoulder = pivot + yaw * (side * x, y, 0); camera = shoulder + look rotation *
     /// (0, 0, -distance). Aiming blends shoulder, distance and field of view (eased, <see cref="ThirdPersonCameraSettings.AimBlendTime"/>).
     /// Collision: one sphere cast pivot -> shoulder (a wall at the shoulder bends the rig in) and one shoulder -> camera.
     /// Each gives a limit in metres along its segment (the hit distance minus <see cref="CollisionSkin"/>, so the next
@@ -135,6 +145,13 @@ namespace Game.Player
         /// in contact with (PhysX tolerance decides), so the camera could end up behind that wall.
         /// </summary>
         public const float CollisionSkin = 0.05f;
+
+        /// <summary>
+        /// Where the pivot's ceiling cast starts: <paramref name="feet"/> + up x (radius + <see cref="CollisionSkin"/>),
+        /// low inside the character's capsule (the controller keeps that free of level geometry, and the cast radius is
+        /// below the capsule radius). A cast that starts touching the ground there is harmless: it rises away from it.
+        /// </summary>
+        public static Vector3 PivotCastStart(Vector3 feet, float radius) => feet + Vector3.up * (radius + CollisionSkin);
 
         /// <summary>Within this of the desired length, an easing limit counts as reached and is dropped (metres).</summary>
         public const float LimitReachedEpsilon = 1e-3f;
@@ -228,6 +245,7 @@ namespace Game.Player
                     EyeHeight = input.EyeHeight,
                     Side = targetSide,
                     AimBlend = input.Aiming ? 1f : 0f,
+                    PivotLimit = Unlimited,
                     ShoulderLimit = Unlimited,
                     CameraLimit = Unlimited,
                 };
@@ -240,7 +258,25 @@ namespace Game.Player
             }
 
             var rotation = Quaternion.Euler(input.Pitch, input.Yaw, 0f);
+
+            // Pivot: below any ceiling right above the head (instant down, eased back up like the other limits).
             var pivot = input.Feet + Vector3.up * state.EyeHeight;
+            var pivotStart = PivotCastStart(input.Feet, s.CollisionRadius);
+            var rise = pivot.y - pivotStart.y;
+            if (rise > 1e-4f)
+            {
+                state.PivotLimit = StepLimit(state.PivotLimit, ref state.PivotLimitVelocity, rise,
+                    FreeLength(cast, pivotStart, pivot, s.CollisionRadius), s.CollisionRecoveryTime, dt);
+                if (state.PivotLimit < rise)
+                {
+                    pivot = pivotStart + Vector3.up * state.PivotLimit;
+                }
+            }
+            else
+            {
+                state.PivotLimit = Unlimited;
+                state.PivotLimitVelocity = 0f;
+            }
 
             // Pivot -> shoulder: a wall right at the shoulder pulls the shoulder in instead of putting the camera in it.
             var desiredShoulder = ShoulderPoint(pivot, input.Yaw, ShoulderOffset(s, state.Side, state.AimBlend));

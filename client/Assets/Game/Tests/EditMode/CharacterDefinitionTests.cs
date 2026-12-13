@@ -7,8 +7,9 @@ using UnityEngine;
 namespace Game.Tests.EditMode
 {
     /// <summary>
-    /// The character definitions (ADR 003 step S3): the defaults are the Phase 1 values, the committed assets bake to
-    /// what the simulation and hit validation used before, and the settings hash sees every change.
+    /// The character definitions (ADR 003 step S3): the defaults are the ADR 003 starting values (jump, gravity, push,
+    /// stand hitboxes and pitch limits are still the Phase 1 values), the committed assets bake to them, and the settings
+    /// hash sees every change.
     /// </summary>
     public sealed class CharacterDefinitionTests
     {
@@ -18,17 +19,38 @@ namespace Game.Tests.EditMode
         public void RestoreLayout() => HitboxLayout.SetActive(null);
 
         [Test]
-        public void MotorDefaults_AreThePhase1Values()
+        public void MotorDefaults_AreTheAdr003StartingValues()
         {
             var d = PlayerMotorSettings.Default;
-            Assert.That(d.WalkSpeed, Is.EqualTo(4.5f));
+            // Gait, acceleration, sprint and stamina: the ADR 003 starting values (step S7). Run is the Phase 1 walk.
+            Assert.That(d.WalkSpeed, Is.EqualTo(2f));
+            Assert.That(d.RunSpeed, Is.EqualTo(4.5f));
             Assert.That(d.SprintSpeed, Is.EqualTo(7f));
+            Assert.That(d.CrouchSpeed, Is.EqualTo(2.2f));
+            Assert.That(d.AimSpeedMultiplier, Is.EqualTo(0.6f));
+            Assert.That(d.BackStrafeMultiplier, Is.EqualTo(0.75f));
+            Assert.That(d.AccelerationTime, Is.EqualTo(0.12f));
+            Assert.That(d.DecelerationTime, Is.EqualTo(0.12f));
+            Assert.That(d.SprintMinForward, Is.EqualTo(0.5f));
+            Assert.That(d.SprintMaxAngle, Is.EqualTo(45f));
+            Assert.That(d.StaminaMax, Is.EqualTo(10000));
+            Assert.That(d.SprintDrainPerTick, Is.EqualTo(50));
+            Assert.That(d.JumpStaminaCost, Is.EqualTo(1000));
+            Assert.That(d.StaminaRegenPerTick, Is.EqualTo(40));
+            Assert.That(d.StaminaRegenDelayTicks, Is.EqualTo(30));
+            Assert.That(d.SprintRestartStamina, Is.EqualTo(2000));
             Assert.That(d.JumpSpeed, Is.EqualTo(5.5f));
             Assert.That(d.Gravity, Is.EqualTo(-20f));
             Assert.That(d.MaxFallSpeed, Is.EqualTo(40f));
             Assert.That(d.GroundStickSpeed, Is.EqualTo(2f));
             Assert.That(d.PushRadius, Is.EqualTo(0.9f));
             Assert.That(d.MaxPushSpeed, Is.EqualTo(1.2f));
+            Assert.That(d.InputRepeatTicks, Is.EqualTo(4), "D8: missing inputs in a row the server fills before it stops the player");
+
+            // The camera's Phase 1 limits, now shared with the server (step S4).
+            Assert.That(d.StandPitch, Is.EqualTo(new PitchLimits(-60f, 70f)));
+            Assert.That(d.CrouchPitch, Is.EqualTo(new PitchLimits(-60f, 70f)));
+            Assert.That(d.Pitch(Posture.Prone), Is.EqualTo(d.StandPitch), "prone is reserved and falls back to stand");
         }
 
         [Test]
@@ -110,11 +132,15 @@ namespace Game.Tests.EditMode
                 Assert.That(animation.Validate(), Is.Empty);
                 animation.Settings.MoveSmoothTime = -1f;
                 animation.Settings.JumpDetectSpeed = 0f;
-                animation.Settings.RemoteFallingSpeed = 4f;
+                animation.Settings.ChestPitchWeight = -0.1f;
                 var problems = animation.Validate();
                 Assert.That(problems, Has.Some.Contains("Move smooth time"));
                 Assert.That(problems, Has.Some.Contains("Jump detect speed"));
-                Assert.That(problems, Has.Some.Contains("Remote falling speed"));
+                Assert.That(problems, Has.Some.Contains("pitch weights must each lie within 0..1"));
+
+                animation.Settings = CharacterAnimationSettings.Default;
+                animation.Settings.SpinePitchWeight = animation.Settings.ChestPitchWeight = animation.Settings.UpperChestPitchWeight = 0.6f;
+                Assert.That(animation.Validate(), Has.Some.Contains("add up to"));
             }
             finally
             {
@@ -138,6 +164,26 @@ namespace Game.Tests.EditMode
                 Assert.That(pushChanged, Is.Not.EqualTo(original));
 
                 movement.Motor.MaxPushSpeed -= 0.1f;
+                movement.Motor.CrouchPitch.Max = 60f;
+                Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original), "pitch limits are shared");
+
+                movement.Motor.CrouchPitch.Max = 70f;
+                Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.EqualTo(original));
+
+                // Gait, acceleration and stamina are simulated on both sides, so they are hashed too.
+                movement.Motor.SprintRestartStamina += 1;
+                Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original), "stamina is shared");
+                movement.Motor.SprintRestartStamina -= 1;
+                movement.Motor.AccelerationTime = 0.2f;
+                Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original), "acceleration is shared");
+                movement.Motor.AccelerationTime = PlayerMotorSettings.Default.AccelerationTime;
+                movement.Motor.WalkSpeed = 2.5f;
+                Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original), "gaits are shared");
+                movement.Motor.WalkSpeed = PlayerMotorSettings.Default.WalkSpeed;
+                movement.Motor.InputRepeatTicks = 2;
+                Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original), "the server's lost-input limit is hashed");
+                movement.Motor.InputRepeatTicks = PlayerMotorSettings.Default.InputRepeatTicks;
+                Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.EqualTo(original));
                 hitboxes.Stand.Head.Radius = 0.14f;
                 Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original));
             }
@@ -158,10 +204,10 @@ namespace Game.Tests.EditMode
                 hitboxes.Stand.Head.Top = 1.9f;
                 hitboxes.Stand.EyeHeight = 1.7f;
                 var origin = new Vector3(0f, 1.85f, -10f);
-                Assert.That(HitboxLayout.Raycast(Vector3.zero, origin, Vector3.forward, 50f, out _, out _), Is.False);
+                Assert.That(HitboxLayout.Raycast(default(HitboxPose), origin, Vector3.forward, 50f, out _, out _), Is.False);
 
                 HitboxLayout.SetActive(hitboxes.Bake());
-                Assert.That(HitboxLayout.Raycast(Vector3.zero, origin, Vector3.forward, 50f, out var region, out _), Is.True);
+                Assert.That(HitboxLayout.Raycast(default(HitboxPose), origin, Vector3.forward, 50f, out var region, out _), Is.True);
                 Assert.That(region, Is.EqualTo(HitboxRegion.Head));
                 Assert.That(HitboxLayout.EyeHeight, Is.EqualTo(1.7f));
 
@@ -270,11 +316,9 @@ namespace Game.Tests.EditMode
                 camera.Settings = ThirdPersonCameraSettings.Default;
                 camera.Settings.AimFieldOfView = 70f;
                 camera.Settings.AimDistance = 5f;
-                camera.Settings.MinPitch = 80f;
                 problems = camera.Validate();
                 Assert.That(problems, Has.Some.Contains("Aim field of view is wider"));
                 Assert.That(problems, Has.Some.Contains("Aim distance"));
-                Assert.That(problems, Has.Some.Contains("Pitch limits"));
             }
             finally
             {
@@ -293,16 +337,61 @@ namespace Game.Tests.EditMode
                 Assert.That(hitboxes.Validate(), Is.Empty);
                 movement.Motor.Gravity = 5f;
                 movement.StandCapsule.Height = 0.5f;
+                movement.Motor.CrouchPitch = new PitchLimits(80f, 10f);
+                movement.Motor.StandPitch = new PitchLimits(-95f, 70f);
                 hitboxes.Crouch.Torso.Radius = 0f;
+                movement.Motor.RunSpeed = 1f; // below walk (2)
+                movement.Motor.AimSpeedMultiplier = 1.5f;
+                movement.Motor.AccelerationTime = -0.1f;
+                movement.Motor.SprintMaxAngle = 90f;
+                movement.Motor.StaminaMax = 70000;
+                movement.Motor.SprintRestartStamina = 0;
+                movement.Motor.StaminaRegenDelayTicks = 300;
+                movement.Motor.StaminaRegenPerTick = 0;
+                movement.Controller.StepOffset = 1.5f; // above the crouched capsule (1.2)
+                movement.Motor.InputRepeatTicks = -1;
                 var problems = movement.Validate();
+                Assert.That(problems, Has.Some.Contains("Input repeat ticks"));
+                Assert.That(problems, Has.Some.Contains("Run speed is below walk speed"));
+                Assert.That(problems, Has.Some.Contains("Aim speed multiplier"));
+                Assert.That(problems, Has.Some.Contains("Acceleration and deceleration"));
+                Assert.That(problems, Has.Some.Contains("Sprint max angle"));
+                Assert.That(problems, Has.Some.Contains("Stamina max"));
+                Assert.That(problems, Has.Some.Contains("Sprint restart stamina"));
+                Assert.That(problems, Has.Some.Contains("regen delay"));
+                Assert.That(problems, Has.Some.Contains("regen per tick"));
                 Assert.That(problems, Has.Some.Contains("Gravity"));
                 Assert.That(problems, Has.Some.Contains("Stand capsule"));
+                Assert.That(problems, Has.Some.Contains("Crouch pitch limits"));
+                Assert.That(problems, Has.Some.Contains("Stand pitch limits"));
+                Assert.That(problems, Has.Some.Contains("Step offset is higher than the crouched capsule"));
                 Assert.That(hitboxes.Validate(), Is.Not.Empty);
             }
             finally
             {
                 Object.DestroyImmediate(movement);
                 Object.DestroyImmediate(hitboxes);
+            }
+        }
+
+        [Test]
+        public void Validate_RejectsACrouchCapsuleWiderThanTheStandingOne()
+        {
+            // Crouching is never fit-checked (going down is always allowed), so a wider crouch capsule could start a move
+            // inside a wall the standing capsule was touching.
+            var movement = ScriptableObject.CreateInstance<CharacterMovementDefinition>();
+            try
+            {
+                movement.CrouchCapsule.Radius = movement.StandCapsule.Radius;
+                Assert.That(movement.Validate(), Is.Empty, "as wide as standing is fine");
+                movement.CrouchCapsule.Radius = movement.StandCapsule.Radius + 0.1f;
+                Assert.That(movement.Validate(), Has.Some.Contains("Crouch capsule is wider than the standing one"));
+                movement.CrouchCapsule.Radius = movement.StandCapsule.Radius - 0.05f;
+                Assert.That(movement.Validate(), Is.Empty, "narrower is fine");
+            }
+            finally
+            {
+                Object.DestroyImmediate(movement);
             }
         }
     }

@@ -55,6 +55,41 @@ namespace Game.Tests.EditMode
             };
         }
 
+        /// <summary>
+        /// A fake ceiling: an endless horizontal slab from <paramref name="bottom"/> to <paramref name="top"/> (the grey
+        /// box's crouch tunnel roof, 1.3-1.6 m). Like Physics.SphereCast, a cast whose sphere starts touching or
+        /// overlapping it (within PhysX's default contact offset) misses it.
+        /// </summary>
+        private static CameraSphereCast Slab(float bottom, float top) =>
+            (Vector3 origin, Vector3 direction, float radius, float maxDistance, out float hitDistance) =>
+            {
+                hitDistance = maxDistance;
+                if (origin.y + radius > bottom - 0.01f && origin.y - radius < top + 0.01f)
+                {
+                    return false; // starts in contact or inside
+                }
+
+                float t;
+                if (origin.y < bottom)
+                {
+                    if (direction.y <= 0f) return false;
+                    t = (bottom - radius - origin.y) / direction.y;
+                }
+                else
+                {
+                    if (direction.y >= 0f) return false;
+                    t = (top + radius - origin.y) / direction.y;
+                }
+
+                if (t < 0f || t > maxDistance)
+                {
+                    return false;
+                }
+
+                hitDistance = t;
+                return true;
+            };
+
         private static readonly CameraSphereCast Nothing =
             (Vector3 origin, Vector3 direction, float radius, float maxDistance, out float hitDistance) =>
             {
@@ -396,6 +431,50 @@ namespace Game.Tests.EditMode
 
             pose = Run(ref state, Input(eye: 1.1f), Nothing, 2f);
             Assert.That(pose.Pivot.y, Is.EqualTo(1.1f).Within(1e-3f));
+        }
+
+        [TestCase(0f)]
+        [TestCase(20f)]
+        [TestCase(45f)]
+        [TestCase(-30f)]
+        [TestCase(70f)]
+        public void CrouchedUnderALowCeiling_NoPointOfTheRigEndsInsideIt(float pitch)
+        {
+            // The grey box's crouch tunnel: ceiling underside 1.3 m, the crouched eye 1.1 m, cast radius 0.2 m, so the
+            // pivot's sphere would touch the ceiling and the shoulder (0.3 m higher) would be inside it, and every cast
+            // starting there would miss it. The pivot stops below the ceiling first, so pivot, shoulder and camera all
+            // stay below it, every frame, while the eye height is still coming down from standing and once settled.
+            const float ceiling = 1.3f;
+            var slab = Slab(ceiling, 1.6f);
+            var state = default(CameraRigState);
+            Run(ref state, Input(pitch: pitch, eye: 1.6f), Nothing, 1f); // standing in the open
+            for (var frame = 0; frame < 120; frame++)
+            {
+                var pose = CameraRigMath.Step(ref state, S, Input(pitch: pitch, eye: 1.1f), slab, Dt);
+                var limit = ceiling - S.CollisionRadius + 1e-4f;
+                Assert.That(pose.Pivot.y, Is.LessThanOrEqualTo(limit), $"pivot, frame {frame}");
+                Assert.That(pose.Shoulder.y, Is.LessThanOrEqualTo(limit), $"shoulder, frame {frame}");
+                Assert.That(pose.Position.y, Is.LessThanOrEqualTo(limit), $"camera, frame {frame}");
+                Assert.That(pose.Pivot.y, Is.GreaterThan(1f), "the pivot only stops below the ceiling, it does not drop");
+                if (frame == 119 && pitch == 0f)
+                {
+                    Assert.That(BackDistance(pose), Is.EqualTo(S.Distance).Within(1e-3f), "looking level, the full distance");
+                }
+            }
+
+            // Out of the tunnel the pivot eases back up to the eye (no jump), and the limit is dropped.
+            var previous = CameraRigMath.Step(ref state, S, Input(pitch: pitch, eye: 1.1f), Nothing, Dt).Pivot.y;
+            Assert.That(previous, Is.LessThan(1.1f - 1e-3f));
+            var pivot = Run(ref state, Input(pitch: pitch, eye: 1.1f), Nothing, 2f).Pivot.y;
+            Assert.That(pivot, Is.EqualTo(1.1f).Within(1e-4f));
+            Assert.That(state.PivotLimit, Is.EqualTo(CameraRigMath.Unlimited));
+        }
+
+        [Test]
+        public void PivotCastStart_IsLowInsideTheCharacter()
+        {
+            Assert.That(CameraRigMath.PivotCastStart(new Vector3(1f, 2f, 3f), 0.2f),
+                Is.EqualTo(new Vector3(1f, 2f + 0.2f + CameraRigMath.CollisionSkin, 3f)));
         }
 
         private static void AssertNear(Vector3 actual, Vector3 expected, float tolerance = 1e-4f)

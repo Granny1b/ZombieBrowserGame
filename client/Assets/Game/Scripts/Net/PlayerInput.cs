@@ -3,14 +3,50 @@ using UnityEngine;
 
 namespace Game.Net
 {
-    /// <summary>Buttons of one input sample.</summary>
+    /// <summary>
+    /// Buttons of one input sample (ADR 003, "Input"). Jump and Fire are edges (pressed since the last tick); the others
+    /// are held states. 16 bits on the wire, so later buttons do not change the format.
+    /// </summary>
     [Flags]
-    public enum PlayerButtons : byte
+    public enum PlayerButtons : ushort
     {
         None = 0,
         Jump = 1,
         Sprint = 2,
         Fire = 4,
+
+        /// <summary>Walk gait (a toggle in the sampler, sent as a held state): <c>PlayerMotorSettings.WalkSpeed</c> instead of run.</summary>
+        Walk = 8,
+
+        /// <summary>Aim (right mouse held): the camera zoom, the broadcast's aiming flag, the aim speed multiplier, no sprint.</summary>
+        Aim = 16,
+    }
+
+    /// <summary>
+    /// What the server simulates for a tick whose input did not arrive (late or lost; ADR 003, D8). Chosen at start-up
+    /// with <c>-inputFallback repeat|stand|hold</c> (<see cref="LaunchOptions.InputFallback"/>), so they can be measured
+    /// against each other with the <c>[Bot] correction</c> lines. Whatever the mode, only the first
+    /// <c>PlayerMotorSettings.InputRepeatTicks</c> missing ticks in a row use it; after that the player stops (the
+    /// <see cref="Stand"/> input, keeping aim), so a client that stops sending while still connected (a frozen window, a
+    /// background browser tab) does not keep walking on the server.
+    /// </summary>
+    public enum LostInputFallback : byte
+    {
+        /// <summary>
+        /// Repeat the player's last known input without its edge buttons (Jump, Fire). The default (D8). Ends exactly on
+        /// the owner's prediction when the input is lost, but one step ahead of it when the input is only late (FishNet
+        /// still simulates the late input on a later tick).
+        /// </summary>
+        Repeat = 0,
+
+        /// <summary>The Phase 1 behaviour: stand still, keep facing (and pitch and posture).</summary>
+        Stand = 1,
+
+        /// <summary>
+        /// Skip the step: the state stays exactly as it was (no move, no gravity). A late input then catches up exactly;
+        /// a lost one costs the player that tick. For the D8 A/B measurement.
+        /// </summary>
+        Hold = 2,
     }
 
     /// <summary>
@@ -25,7 +61,21 @@ namespace Game.Net
         /// <summary>Absolute facing (degrees around +Y, 0 = +Z). Movement is relative to it.</summary>
         public float Yaw;
 
+        /// <summary>
+        /// Camera pitch, degrees (positive looks down, the camera's convention). The simulation clamps it to the current
+        /// posture's limits (<c>PlayerMotorSettings.Pitch</c>); a non-finite value keeps the state's pitch.
+        /// </summary>
+        public float Pitch;
+
         public PlayerButtons Buttons;
+
+        /// <summary>
+        /// The absolute posture the player wants (the sampler turns its toggle keys into this value): never a toggle edge,
+        /// so a lost, late or repeated input cannot flip the posture. Unknown values (and the reserved Prone, D4) are
+        /// treated as Stand. The simulation changes <see cref="MotorState.Posture"/> towards it (step S8: down always, up
+        /// only where the standing capsule fits, never in the air); Sprint or Jump also ask to stand up.
+        /// </summary>
+        public Posture RequestedPosture;
 
         public bool Has(PlayerButtons button) => (Buttons & button) != 0;
     }
@@ -42,6 +92,34 @@ namespace Game.Net
         public float VerticalVelocity;
 
         public bool Grounded;
+
+        /// <summary>
+        /// Horizontal velocity the player moves at (world x and z, m/s), without the server's soft-separation push: the
+        /// acceleration state (ADR 003, D7). Reconciled, so replays accelerate exactly as before; also the owner's
+        /// correction-free animation velocity.
+        /// </summary>
+        public Vector2 HorizontalVelocity;
+
+        /// <summary>Pitch the player looks at, degrees (positive down), clamped to the posture's limits. Broadcast for aim poses.</summary>
+        public float Pitch;
+
+        /// <summary>The simulated posture (Stand or Crouch; Prone is reserved). Sets the controller capsule, speed, pitch limits, hitboxes and eye height.</summary>
+        public Posture Posture;
+
+        /// <summary>Ticks since the last posture change, saturating at 255 (the deterministic transition counter; nothing reads it yet).</summary>
+        public byte PostureTicks;
+
+        /// <summary>The Aim button was held in this step's input (broadcast flag; aim speed multiplier, no sprint).</summary>
+        public bool Aiming;
+
+        /// <summary>This step sprinted (the sprint rules and stamina allowed it). Broadcast flag; a running sprint goes on to 0 stamina.</summary>
+        public bool Sprinting;
+
+        /// <summary>Stamina, milli-units (integer, so replays and the server agree exactly). Full = <c>PlayerMotorSettings.StaminaMax</c>.</summary>
+        public ushort Stamina;
+
+        /// <summary>Ticks left before stamina regenerates (restarted by every sprint tick and jump).</summary>
+        public byte RegenDelayTicks;
     }
 
     /// <summary>A shot request from a client: the server decides whether it hit (ADR 001, M6).</summary>

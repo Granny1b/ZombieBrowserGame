@@ -5,8 +5,7 @@ using UnityEngine;
 namespace Game.Player
 {
     /// <summary>
-    /// Values of <see cref="PlayerAnimationDriver"/> and the remote airborne estimate. Client-only feel: they never reach
-    /// the simulation or the hitboxes.
+    /// Values of <see cref="PlayerAnimationDriver"/>. Client-only feel: they never reach the simulation or the hitboxes.
     /// </summary>
     [Serializable]
     public struct CharacterAnimationSettings
@@ -21,17 +20,29 @@ namespace Game.Player
         [Tooltip("Upward speed (m/s) at which leaving the ground counts as a jump (Jump trigger at once).")]
         public float JumpDetectSpeed;
 
-        [Tooltip("Remote players: falling faster than this (m/s) counts as airborne even without free-fall acceleration " +
-                 "(terminal fall speed). Keep it above any downhill walk or sprint.")]
-        public float RemoteFallingSpeed;
+        [Header("Upper-body aim pitch (ADR 003 D6, procedural, humanoid rigs only)")]
+        [Tooltip("Share of the aim pitch the Spine bone turns by (0..1).")]
+        public float SpinePitchWeight;
+
+        [Tooltip("Share of the aim pitch the Chest bone turns by (0..1; also takes UpperChest's share on rigs without one).")]
+        public float ChestPitchWeight;
+
+        [Tooltip("Share of the aim pitch the UpperChest bone turns by (0..1). The three shares add up to how far the " +
+                 "upper body follows the look pitch (1 = all of it).")]
+        public float UpperChestPitchWeight;
 
         public static CharacterAnimationSettings Default => new CharacterAnimationSettings
         {
             MoveSmoothTime = 0.1f,
             UngroundedDelay = 0.12f,
             JumpDetectSpeed = 1f,
-            RemoteFallingSpeed = 12f,
+            SpinePitchWeight = 0.3f,
+            ChestPitchWeight = 0.3f,
+            UpperChestPitchWeight = 0.4f,
         };
+
+        /// <summary>How far the upper body follows the aim pitch in total (the three bone shares).</summary>
+        public float TotalPitchWeight => SpinePitchWeight + ChestPitchWeight + UpperChestPitchWeight;
     }
 
     /// <summary>
@@ -49,6 +60,8 @@ namespace Game.Player
         /// <summary>Problems that make the values unusable or suspicious (empty when fine).</summary>
         public List<string> Validate() => Validate(Settings);
 
+        private static bool InUnitRange(float value) => value >= 0f && value <= 1f;
+
         public static List<string> Validate(in CharacterAnimationSettings s)
         {
             var problems = new List<string>();
@@ -57,8 +70,15 @@ namespace Game.Player
             if (s.UngroundedDelay < 0f) problems.Add("Ungrounded delay must not be negative.");
             else if (s.UngroundedDelay > 0.5f) problems.Add($"Ungrounded delay {s.UngroundedDelay} s is long: short drops will never show the fall animation.");
             if (s.JumpDetectSpeed <= 0f) problems.Add("Jump detect speed must be positive (walking down a slope would count as a jump).");
-            if (s.RemoteFallingSpeed <= 0f) problems.Add("Remote falling speed must be positive.");
-            else if (s.RemoteFallingSpeed < 8f) problems.Add($"Remote falling speed {s.RemoteFallingSpeed} m/s is low: running down a steep ramp could count as falling.");
+            if (!InUnitRange(s.SpinePitchWeight) || !InUnitRange(s.ChestPitchWeight) || !InUnitRange(s.UpperChestPitchWeight))
+            {
+                problems.Add("Spine, chest and upper chest pitch weights must each lie within 0..1.");
+            }
+            else if (s.TotalPitchWeight > 1.25f)
+            {
+                problems.Add($"The pitch weights add up to {s.TotalPitchWeight:0.##}: the upper body would bend further than the look pitch.");
+            }
+
             return problems;
         }
     }

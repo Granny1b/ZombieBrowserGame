@@ -45,14 +45,9 @@ namespace Game.Player
         public float AimBlendTime;
 
         [Header("Look")]
-        [Tooltip("Mouse look at the normal field of view, degrees per pixel.")]
+        [Tooltip("Mouse look at the normal field of view, degrees per pixel. (The pitch limits are shared with the server " +
+                 "and live in the movement definition, per posture.)")]
         public float MouseDegreesPerPixel;
-
-        [Tooltip("Highest the camera looks (negative pitch = up), degrees.")]
-        public float MinPitch;
-
-        [Tooltip("Lowest the camera looks (positive pitch = down), degrees.")]
-        public float MaxPitch;
 
         [Header("Collision (level geometry only)")]
         [Tooltip("Radius of the sphere casts pivot -> shoulder and shoulder -> camera, metres.")]
@@ -84,8 +79,6 @@ namespace Game.Player
             AimFieldOfView = 45f,
             AimBlendTime = 0.15f,
             MouseDegreesPerPixel = 0.12f,
-            MinPitch = -60f,
-            MaxPitch = 70f,
             CollisionRadius = 0.2f,
             MinDistance = 0.3f,
             CollisionRecoveryTime = 0.4f,
@@ -125,8 +118,6 @@ namespace Game.Player
             if (s.EyeHeightSmoothTime < 0f || s.ShoulderSwapTime < 0f || s.AimBlendTime < 0f || s.CollisionRecoveryTime < 0f)
                 problems.Add("Smoothing and blend times must not be negative.");
             if (s.MouseDegreesPerPixel <= 0f) problems.Add("Mouse degrees per pixel must be positive.");
-            if (s.MinPitch < -89f || s.MaxPitch > 89f || s.MinPitch >= s.MaxPitch)
-                problems.Add($"Pitch limits {s.MinPitch}..{s.MaxPitch} must lie within -89..89 with min below max.");
             if (s.HideCharacterDistance < 0f) problems.Add("Hide character distance must not be negative.");
             if (s.CrosshairSize < 0f) problems.Add("Crosshair size must not be negative.");
             return problems;

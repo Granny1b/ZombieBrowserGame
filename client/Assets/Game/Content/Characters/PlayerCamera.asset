@@ -23,8 +23,6 @@ MonoBehaviour:
     AimFieldOfView: 45
     AimBlendTime: 0.15
     MouseDegreesPerPixel: 0.12
-    MinPitch: -60
-    MaxPitch: 70
     CollisionRadius: 0.2
     MinDistance: 0.3
     CollisionRecoveryTime: 0.4

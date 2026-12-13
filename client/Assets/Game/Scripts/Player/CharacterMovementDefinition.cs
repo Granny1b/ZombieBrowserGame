@@ -32,8 +32,10 @@ namespace Game.Player
     }
 
     /// <summary>
-    /// How a player character moves (static content data, rule 5): motor tuning, the controller capsule per posture,
-    /// the CharacterController values and the soft-separation push (ADR 004). Server and clients must load the same
+    /// How a player character moves (static content data, rule 5): motor tuning (gaits, acceleration, sprint rules,
+    /// integer stamina, jump and gravity, the server's lost-input repeat limit), the controller capsule per posture,
+    /// the CharacterController values, the soft-separation push (ADR 004) and the pitch limits per posture (the camera
+    /// rig and the server's input sanitizing clamp to the same values). Server and clients must load the same
     /// values (the owner predicts with them, the server simulates with them), so the asset is part of the character
     /// settings hash logged at server start and client connect. The player prefab references it, and every spawned
     /// player applies it at start-up: <see cref="Bake"/> gives the plain <see cref="PlayerMotorSettings"/> the
@@ -47,7 +49,7 @@ namespace Game.Player
         /// <summary>The Phase 1 grey-box capsule.</summary>
         public static readonly CapsuleShape DefaultStandCapsule = new CapsuleShape(1.8f, 0.35f);
 
-        /// <summary>Starting value for crouch (ADR 003); not simulated yet.</summary>
+        /// <summary>Starting value for crouch (ADR 003): 1.2 m fits under the grey box's 1.3 m crouch tunnel.</summary>
         public static readonly CapsuleShape DefaultCrouchCapsule = new CapsuleShape(1.2f, 0.35f);
 
         public static readonly CharacterControllerValues DefaultController = new CharacterControllerValues
@@ -58,18 +60,24 @@ namespace Game.Player
             MinMoveDistance = 0f,
         };
 
-        [Tooltip("Speeds, jump, gravity and the soft-separation push.")]
+        [Tooltip("Gaits, acceleration, sprint rules, stamina, jump, gravity, the soft-separation push and the pitch limits per posture.")]
         public PlayerMotorSettings Motor = PlayerMotorSettings.Default;
 
         public CapsuleShape StandCapsule = DefaultStandCapsule;
 
-        [Tooltip("Not simulated yet (crouch arrives with ADR 003 step S8); starting value for tuning.")]
+        [Tooltip("Controller capsule while crouched (ADR 003 step S8). Standing up needs the standing capsule to fit.")]
         public CapsuleShape CrouchCapsule = DefaultCrouchCapsule;
 
         public CharacterControllerValues Controller = DefaultController;
 
-        /// <summary>The motor settings the simulation runs with.</summary>
-        public PlayerMotorSettings Bake() => Motor;
+        /// <summary>The motor settings the simulation runs with, including the capsule per posture (step S8).</summary>
+        public PlayerMotorSettings Bake()
+        {
+            var motor = Motor;
+            motor.StandCapsule = StandCapsule;
+            motor.CrouchCapsule = CrouchCapsule;
+            return motor;
+        }
 
         /// <summary>The controller capsule of <paramref name="posture"/> (Prone is reserved and falls back to Stand).</summary>
         public CapsuleShape Capsule(Posture posture) => posture == Posture.Crouch ? CrouchCapsule : StandCapsule;
@@ -143,7 +151,21 @@ namespace Game.Player
         {
             var h = StableHash.Begin();
             h = StableHash.Add(h, motor.WalkSpeed);
+            h = StableHash.Add(h, motor.RunSpeed);
             h = StableHash.Add(h, motor.SprintSpeed);
+            h = StableHash.Add(h, motor.CrouchSpeed);
+            h = StableHash.Add(h, motor.AimSpeedMultiplier);
+            h = StableHash.Add(h, motor.BackStrafeMultiplier);
+            h = StableHash.Add(h, motor.AccelerationTime);
+            h = StableHash.Add(h, motor.DecelerationTime);
+            h = StableHash.Add(h, motor.SprintMinForward);
+            h = StableHash.Add(h, motor.SprintMaxAngle);
+            h = StableHash.Add(h, motor.StaminaMax);
+            h = StableHash.Add(h, motor.SprintDrainPerTick);
+            h = StableHash.Add(h, motor.JumpStaminaCost);
+            h = StableHash.Add(h, motor.StaminaRegenPerTick);
+            h = StableHash.Add(h, motor.StaminaRegenDelayTicks);
+            h = StableHash.Add(h, motor.SprintRestartStamina);
             h = StableHash.Add(h, motor.JumpSpeed);
             h = StableHash.Add(h, motor.Gravity);
             h = StableHash.Add(h, motor.MaxFallSpeed);
@@ -151,6 +173,11 @@ namespace Game.Player
             h = StableHash.Add(h, motor.PushRadius);
             h = StableHash.Add(h, motor.MaxPushSpeed);
             h = StableHash.Add(h, motor.PushHeightRange);
+            h = StableHash.Add(h, motor.InputRepeatTicks);
+            h = StableHash.Add(h, motor.StandPitch.Min);
+            h = StableHash.Add(h, motor.StandPitch.Max);
+            h = StableHash.Add(h, motor.CrouchPitch.Min);
+            h = StableHash.Add(h, motor.CrouchPitch.Max);
             h = StableHash.Add(h, stand.Height);
             h = StableHash.Add(h, stand.Radius);
             h = StableHash.Add(h, crouch.Height);
@@ -166,8 +193,30 @@ namespace Game.Player
         {
             var problems = new List<string>();
             var m = Motor;
-            if (m.WalkSpeed <= 0f) problems.Add("Walk speed must be positive.");
-            if (m.SprintSpeed < m.WalkSpeed) problems.Add("Sprint speed is below walk speed.");
+            if (!(m.WalkSpeed > 0f)) problems.Add("Walk speed must be positive.");
+            if (!(m.RunSpeed >= m.WalkSpeed)) problems.Add("Run speed is below walk speed.");
+            if (!(m.SprintSpeed >= m.RunSpeed)) problems.Add("Sprint speed is below run speed.");
+            if (!(m.CrouchSpeed > 0f)) problems.Add("Crouch speed must be positive.");
+            if (m.CrouchSpeed > m.RunSpeed) problems.Add("Crouch speed is above run speed.");
+            if (!(m.AimSpeedMultiplier > 0f && m.AimSpeedMultiplier <= 1f)) problems.Add("Aim speed multiplier must be above 0 and at most 1.");
+            if (!(m.BackStrafeMultiplier > 0f && m.BackStrafeMultiplier <= 1f)) problems.Add("Back/strafe multiplier must be above 0 and at most 1.");
+            if (!(m.AccelerationTime >= 0f && m.AccelerationTime <= 1f) || !(m.DecelerationTime >= 0f && m.DecelerationTime <= 1f))
+            {
+                problems.Add("Acceleration and deceleration times must lie within 0..1 s (0 = instant).");
+            }
+
+            if (!(m.SprintMinForward >= 0f && m.SprintMinForward < 1f)) problems.Add("Sprint min forward must lie within 0..1 (below 1).");
+            if (!(m.SprintMaxAngle > 0f && m.SprintMaxAngle < 90f)) problems.Add("Sprint max angle must lie between 0 and 90 degrees.");
+            if (m.StaminaMax < 1 || m.StaminaMax > ushort.MaxValue) problems.Add($"Stamina max must lie within 1..{ushort.MaxValue} (a ushort in the motor state).");
+            if (m.SprintDrainPerTick < 1) problems.Add("Sprint drain per tick must be at least 1 (sprint would never run out).");
+            if (m.JumpStaminaCost < 0 || m.JumpStaminaCost > m.StaminaMax) problems.Add("Jump stamina cost must lie within 0..stamina max.");
+            if (m.StaminaRegenPerTick < 1) problems.Add("Stamina regen per tick must be at least 1 (stamina would never come back).");
+            if (m.StaminaRegenDelayTicks < 0 || m.StaminaRegenDelayTicks > byte.MaxValue) problems.Add($"Stamina regen delay must lie within 0..{byte.MaxValue} ticks.");
+            if (m.SprintRestartStamina < 1 || m.SprintRestartStamina > m.StaminaMax)
+            {
+                problems.Add("Sprint restart stamina must lie within 1..stamina max (the hysteresis after exhaustion).");
+            }
+
             if (m.Gravity >= 0f) problems.Add("Gravity must be negative.");
             if (m.MaxFallSpeed <= 0f) problems.Add("Max fall speed must be positive.");
             if (m.GroundStickSpeed < 0f) problems.Add("Ground stick speed must not be negative.");
@@ -177,12 +226,32 @@ namespace Game.Player
                 problems.Add($"Push radius {m.PushRadius} m is smaller than two capsule radii ({2f * StandCapsule.Radius} m): touching players would not be pushed.");
             }
 
+            if (m.InputRepeatTicks < 0 || m.InputRepeatTicks > 30)
+            {
+                problems.Add("Input repeat ticks must lie within 0..30 (missing inputs in a row the server fills before it stops the player).");
+            }
+
+            CheckPitch(problems, "Stand", m.StandPitch);
+            CheckPitch(problems, "Crouch", m.CrouchPitch);
             CheckShape(problems, "Stand", StandCapsule);
             CheckShape(problems, "Crouch", CrouchCapsule);
             if (CrouchCapsule.Height > StandCapsule.Height) problems.Add("Crouch capsule is taller than the standing one.");
-            if (Controller.StepOffset > StandCapsule.Height) problems.Add("Step offset is higher than the capsule.");
+            if (CrouchCapsule.Radius > StandCapsule.Radius)
+            {
+                problems.Add("Crouch capsule is wider than the standing one (crouching is never fit-checked, so it could start a move inside a wall).");
+            }
+
+            if (Controller.StepOffset > CrouchCapsule.Height) problems.Add("Step offset is higher than the crouched capsule.");
             if (Controller.SkinWidth <= 0f) problems.Add("Skin width must be positive.");
             return problems;
+        }
+
+        private static void CheckPitch(List<string> problems, string name, in PitchLimits limits)
+        {
+            if (!(limits.Min >= -89f) || !(limits.Max <= 89f) || !(limits.Min < limits.Max))
+            {
+                problems.Add($"{name} pitch limits {limits.Min}..{limits.Max} must lie within -89..89 with min below max.");
+            }
         }
 
         private static void CheckShape(List<string> problems, string name, in CapsuleShape shape)

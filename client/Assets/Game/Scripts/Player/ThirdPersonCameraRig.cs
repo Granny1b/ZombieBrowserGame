@@ -15,12 +15,14 @@ namespace Game.Player
     /// Update, and this rig places the camera in LateUpdate from the smoothed graphics position and the sampler's yaw and
     /// pitch of the same frame.
     ///
-    /// Features: pivot at the eye height it is given (<see cref="EyeHeight"/>; Stand for now, posture later), shoulder
+    /// Features: pivot at the eye height it is given (<see cref="EyeHeight"/>, the predicted posture's), shoulder
     /// swap (Q, smoothed), aim zoom while right mouse is held (distance, shoulder and FOV; mouse sensitivity scaled by
     /// tan(fov/2)), collision with two sphere casts on level geometry only (<see cref="GameLayers.LevelMask"/>, never
     /// players), instant in and eased out, hides the local character when the camera is inside it, and a crosshair dot
-    /// at the screen centre. Aim and shoulder side are client-only camera state: neither goes on the wire. Disabled on
-    /// the dedicated server, which boots the same scene.
+    /// at the screen centre. Aiming is the sampler's Aim button (also sent in the input, so the server and other players
+    /// see it); the shoulder side is client-only and never goes on the wire (D5). Pitch limits come from the movement
+    /// definition (<see cref="PitchLimits"/>, shared with the server). Disabled on the dedicated server, which boots the
+    /// same scene.
     /// </summary>
     [RequireComponent(typeof(Camera))]
     public sealed class ThirdPersonCameraRig : MonoBehaviour
@@ -43,15 +45,23 @@ namespace Game.Player
         /// <summary>Eye height above the target's feet the pivot moves to (smoothed), metres. Set it when the posture changes.</summary>
         public float EyeHeight { get; set; } = 1.6f;
 
+        /// <summary>
+        /// Pitch limits of the followed player's posture, from its <see cref="CharacterMovementDefinition"/> (shared with
+        /// the server, which clamps the input's pitch to the same values, so prediction and server agree). Handed to the
+        /// input sampler every frame. Set it when the posture changes.
+        /// </summary>
+        public PitchLimits PitchLimits { get; set; } = PlayerMotorSettings.Default.StandPitch;
+
         /// <summary>The pose placed last frame (for aim code and debugging).</summary>
         public CameraRigPose Pose { get; private set; }
 
         /// <summary>
         /// Makes the main camera follow <paramref name="target"/> (the smoothed graphics), looking where
-        /// <paramref name="look"/> points, with the pivot at <paramref name="eyeHeight"/>. Returns the rig, or null
-        /// without a main camera.
+        /// <paramref name="look"/> points, with the pivot at <paramref name="eyeHeight"/> and the look clamped to
+        /// <paramref name="pitchLimits"/>. Returns the rig, or null without a main camera.
         /// </summary>
-        public static ThirdPersonCameraRig Follow(Transform target, PlayerInputSampler look, float eyeHeight)
+        public static ThirdPersonCameraRig Follow(Transform target, PlayerInputSampler look, float eyeHeight,
+            PitchLimits pitchLimits)
         {
             var camera = Camera.main;
             if (camera == null)
@@ -71,6 +81,8 @@ namespace Game.Player
             rig._target = target;
             rig._look = look;
             rig.EyeHeight = eyeHeight;
+            rig.PitchLimits = pitchLimits;
+            look.SetLook(rig.Settings.MouseDegreesPerPixel, pitchLimits); // before the first frame's mouse look
             rig._state = default; // snap on the first frame
             return rig;
         }
@@ -114,7 +126,7 @@ namespace Game.Player
             _camera.fieldOfView = pose.FieldOfView;
 
             // Applies from the next frame's mouse look: the same on-screen turn rate when zoomed in.
-            _look.SetLook(settings.MouseDegreesPerPixel * pose.SensitivityScale, settings.MinPitch, settings.MaxPitch);
+            _look.SetLook(settings.MouseDegreesPerPixel * pose.SensitivityScale, PitchLimits);
 
             if (pose.HideCharacter != _characterHidden)
             {

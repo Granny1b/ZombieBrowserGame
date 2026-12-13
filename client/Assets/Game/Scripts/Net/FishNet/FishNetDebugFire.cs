@@ -107,7 +107,7 @@ namespace Game.Net.FishNet
                 return;
             }
 
-            var origin = _motor.State.Position + Vector3.up * HitboxLayout.EyeHeight;
+            var origin = HitboxLayout.Eye(_motor.State.Position, _motor.State.Posture);
             var direction = Aim(origin, input.Yaw);
             var claim = ClaimHit(origin, direction);
             var view = CurrentViewTime();
@@ -239,7 +239,7 @@ namespace Game.Net.FishNet
             {
                 var target = NearestOtherPlayer(origin);
                 var direction = target != null
-                    ? (target.VisualPosition + Vector3.up * 1.2f - origin).normalized // torso height
+                    ? (HitboxLayout.TorsoCentre(target.VisualPose) - origin).normalized // the drawn posture's torso
                     : Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
                 var spread = Quaternion.Euler(Spread(), Spread(), 0f);
                 return (spread * direction).normalized;
@@ -299,11 +299,11 @@ namespace Game.Net.FishNet
                     continue;
                 }
 
-                var feet = other.VisualPosition;
-                if (HitboxLayout.Raycast(feet, origin, direction, nearest, out var region, out var distance))
+                var pose = other.VisualPose;
+                if (HitboxLayout.Raycast(pose, origin, direction, nearest, out var region, out var distance))
                 {
                     nearest = distance;
-                    claim = new FireClaim { TargetId = other.ObjectId, Region = region, Distance = distance, TargetFeet = feet };
+                    claim = new FireClaim { TargetId = other.ObjectId, Region = region, Distance = distance, TargetPose = pose };
                 }
             }
 

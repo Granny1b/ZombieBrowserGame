@@ -127,7 +127,7 @@ namespace Game.DevTools.Editor
                 Debug.Log($"{Tag} filled {ClipSetPath} from Base Locomotion (Polygon, masculine)" +
                           (missing.Count > 0 ? $"; not found: {string.Join(", ", missing)}" : string.Empty) +
                           $"; natural speeds walk {clips.Walk.NaturalSpeed:0.00}, run {clips.Run.NaturalSpeed:0.00}, " +
-                          $"sprint {clips.SprintNaturalSpeed:0.00} m/s");
+                          $"sprint {clips.SprintNaturalSpeed:0.00}, crouch {clips.Crouch.NaturalSpeed:0.00} m/s");
             }
 
             AssetDatabase.SaveAssets();
@@ -156,7 +156,8 @@ namespace Game.DevTools.Editor
 
             Debug.Log($"{Tag} {RegistryPath}: {AssetRegistry.PlayerCharacterId} -> {character.name} " +
                       $"(trimmed copy {PlayerPrefabPath}, controller {ControllerPath}, avatar {(avatar != null ? avatar.name : "none")}; " +
-                      $"run ring at {motor.WalkSpeed} m/s, sprint at {motor.SprintSpeed} m/s). All of it is git-ignored.");
+                      $"walk ring at {motor.WalkSpeed} m/s, run ring at {motor.RunSpeed} m/s, sprint at {motor.SprintSpeed} m/s, " +
+                      $"crouch ring at {motor.CrouchSpeed} m/s, IK pass on for the spine pitch). All of it is git-ignored.");
         }
 
         /// <summary>True for paths inside the git-ignored paid-asset folders (<see cref="LocalAssetBuildRules.PaidAssetRoots"/>).</summary>
@@ -190,7 +191,7 @@ namespace Game.DevTools.Editor
                 ring.BackLeft = Clip($"A_{gait}_BckStrafeBL_Masc");
                 ring.Left = Clip($"A_{gait}_FwdStrafeL_Masc");
                 ring.ForwardLeft = Clip($"A_{gait}_FwdStrafeFL_Masc");
-                ring.NaturalSpeed = NaturalSpeed($"A_{gait}_FwdStrafeF_RootMotion_Masc", gait == "Walk" ? 1.4f : 2.5f);
+                ring.NaturalSpeed = NaturalSpeed($"A_{gait}_FwdStrafeF_RootMotion_Masc", gait == "Run" ? 2.5f : 1.4f);
             }
 
             set.Idle = Clip("A_Idle_Standing_Masc");

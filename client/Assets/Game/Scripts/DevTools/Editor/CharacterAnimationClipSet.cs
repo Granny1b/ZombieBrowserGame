@@ -44,10 +44,10 @@ namespace Game.DevTools.Editor
         [Header("Standing locomotion (layer 0)")]
         public AnimationClip Idle;
 
-        [Tooltip("Placed at its natural speed (the motor has no walk gait yet, step S7): used while speeding up and slowing down.")]
+        [Tooltip("Placed at the movement definition's WalkSpeed (the Walk toggle; also blended while speeding up and slowing down).")]
         public Directional Walk = new Directional();
 
-        [Tooltip("Placed at the movement definition's WalkSpeed (the normal gait).")]
+        [Tooltip("Placed at the movement definition's RunSpeed (the default gait).")]
         public Directional Run = new Directional();
 
         [Tooltip("Forward only; placed at the movement definition's SprintSpeed.")]
@@ -65,8 +65,11 @@ namespace Game.DevTools.Editor
         [Tooltip("Scale each clip's playback by placement speed / natural speed (clamped 0.5-2), so the feet match the ground.")]
         public bool MatchClipSpeed = true;
 
-        [Header("Crouch (wired in round 3, step S8)")]
+        [Header("Crouch (the Crouch state, Posture = 1)")]
+        [Tooltip("At 0 in the crouch tree.")]
         public AnimationClip CrouchIdle;
+
+        [Tooltip("Placed at the movement definition's CrouchSpeed.")]
         public Directional Crouch = new Directional();
     }
 }

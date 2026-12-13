@@ -28,6 +28,8 @@ namespace Game.Net.FishNet
     /// so there it is estimated from Mono heap growth sampled every frame (<c>"heapGrowth"</c>, a lower bound);
     /// <c>memMB</c>: Mono heap used/reserved and Unity's total allocated/reserved memory.</item>
     /// <item><c>fire</c>: debug-fire validation totals since start (see <c>HitValidationService</c>).</item>
+    /// <item><c>inputFallbackTicks</c>: player ticks the server simulated without the client's input since start
+    /// (<see cref="FishNetPredictedMotor.ServerFallbackTicks"/>, ADR 003 D8).</item>
     /// </list>
     /// </summary>
     [DisallowMultipleComponent]
@@ -290,7 +292,8 @@ namespace Game.Net.FishNet
                 .Append("},\"memMB\":{\"monoUsed\":").Append(Mb(Profiler.GetMonoUsedSizeLong()))
                 .Append(",\"monoHeap\":").Append(Mb(Profiler.GetMonoHeapSizeLong()))
                 .Append(",\"unityAllocated\":").Append(Mb(Profiler.GetTotalAllocatedMemoryLong()))
-                .Append(",\"unityReserved\":").Append(Mb(Profiler.GetTotalReservedMemoryLong())).Append('}');
+                .Append(",\"unityReserved\":").Append(Mb(Profiler.GetTotalReservedMemoryLong())).Append('}')
+                .Append(",\"inputFallbackTicks\":").Append(FishNetPredictedMotor.ServerFallbackTicks);
 
             var hitValidation = NetServices.HitValidation;
             if (hitValidation != null)

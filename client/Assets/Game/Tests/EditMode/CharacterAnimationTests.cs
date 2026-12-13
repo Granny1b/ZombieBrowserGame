@@ -10,8 +10,8 @@ using UnityEngine;
 namespace Game.Tests.EditMode
 {
     /// <summary>
-    /// Animation from gameplay state (ADR 003, round 2): velocity to MoveX/MoveZ/Speed, the remote airborne estimate
-    /// from interpolated poses, Jump/Land edges, and the generated controller's parameters and blend tree layout.
+    /// Animation from gameplay state (ADR 003): velocity to MoveX/MoveZ/Speed, remote players from the interpolated poses
+    /// and the broadcast's flags (step S5), Jump/Land edges, and the generated controller's parameters and blend tree layout.
     /// No paid clips are needed: the generator tests use empty in-memory clips.
     /// </summary>
     public sealed class CharacterAnimationTests
@@ -61,22 +61,6 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void IsFreeFall_SeesGravity_NotGroundRampsOrSteps()
-        {
-            const float g = -20f;
-            var y0 = 1f;
-            var y1 = y0 + 3f * Dt;
-            var y2 = y1 + (3f + g * Dt) * Dt;
-            Assert.That(CharacterAnimationMath.IsFreeFall(y0, y1, y2, TickRate, g), Is.True, "parabola");
-            Assert.That(CharacterAnimationMath.IsFreeFall(0f, 0f, 0f, TickRate, g), Is.False, "flat");
-            Assert.That(CharacterAnimationMath.IsFreeFall(0f, 0.1f, 0.2f, TickRate, g), Is.False, "ramp");
-            Assert.That(CharacterAnimationMath.IsFreeFall(0f, 0.3f, 0.3f, TickRate, g), Is.False, "step up");
-            Assert.That(CharacterAnimationMath.IsFreeFall(0f, 0f, 0f, TickRate, 0f), Is.False, "no gravity");
-            var half = y1 + (3f + 0.5f * g * Dt) * Dt; // half of gravity: outside the tolerance
-            Assert.That(CharacterAnimationMath.IsFreeFall(y0, y1, half, TickRate, g), Is.False, "half gravity");
-        }
-
-        [Test]
         public void SampleRemote_WalkingGivesTheWalkVelocity_OnTheGround()
         {
             var poses = new PoseBuffer();
@@ -87,185 +71,99 @@ namespace Game.Tests.EditMode
                 poses.Add(t, PoseQuantization.Quantize(step * (t - 100)), yaw);
             }
 
-            Assert.That(CharacterAnimationMath.SampleRemote(poses, new ViewTime(105, 0.4f), TickRate, -20f, 12f,
-                out var velocity, out var airborne), Is.True);
-            Assert.That(airborne, Is.EqualTo(AirborneEstimate.Grounded));
+            Assert.That(CharacterAnimationMath.SampleRemote(poses, new ViewTime(105, 0.4f), TickRate,
+                out var velocity, out var pose), Is.True);
+            Assert.That(pose.Airborne, Is.False);
             var local = CharacterAnimationMath.LocalPlanarVelocity(velocity, yaw);
             Assert.That(local.y, Is.EqualTo(4.5f).Within(0.25f), "1/128 m per tick = 0.23 m/s resolution");
             Assert.That(local.x, Is.EqualTo(0f).Within(0.25f));
+            Assert.That(CharacterAnimationMath.SampleRemote(new PoseBuffer(), new ViewTime(3, 0f), TickRate, out _, out _),
+                Is.False);
         }
 
-        /// <summary>The real simulation on flat ground, quantized like the broadcast: walking forward, jump on tick 20.</summary>
-        private static PoseBuffer JumpPoses(out uint firstAir, out uint landed, params uint[] lost)
+        /// <summary>
+        /// The real simulation on flat ground, quantized like the broadcast (QuantizedPose, then dequantized as the
+        /// client stores it): walking forward, jump on tick 20.
+        /// </summary>
+        private static PoseBuffer JumpPoses(out Dictionary<uint, bool> grounded, params uint[] lost)
         {
             var settings = PlayerMotorSettings.Default;
             var state = new MotorState { Grounded = true };
             var poses = new PoseBuffer(64);
-            var grounded = new Dictionary<uint, bool>();
+            grounded = new Dictionary<uint, bool>();
             for (uint t = 0; t < 60; t++)
             {
                 var input = new PlayerInput { Move = Vector2.up, Buttons = t == 20 ? PlayerButtons.Jump : PlayerButtons.None };
                 state = PlayerMotorSimulation.Step(state, input, Dt, settings, FlatGround.Instance);
-                if (!lost.Contains(t))
+                grounded[t] = state.Grounded;
+                if (lost.Contains(t))
                 {
-                    poses.Add(t, PoseQuantization.Quantize(state.Position), 0f);
+                    continue;
                 }
 
-                grounded[t] = state.Grounded;
+                var wire = new QuantizedPose
+                {
+                    Feet = PoseQuantization.ToGrid(state.Position),
+                    Yaw = PoseQuantization.PackYaw(state.Yaw),
+                    Pitch = PoseQuantization.PackPitch(state.Pitch),
+                    Flags = PoseFlagBits.Pack(state.Posture, state.Aiming, !state.Grounded, false, state.Sprinting),
+                };
+                poses.Add(PoseQuantization.Dequantize(t, wire));
             }
 
-            firstAir = grounded.Where(p => !p.Value).Min(p => p.Key);
-            var air = firstAir;
-            landed = grounded.Where(p => p.Key > air && p.Value).Min(p => p.Key);
             return poses;
         }
 
-        private static AirborneEstimate Estimate(PoseBuffer poses, uint tick, float alpha = 0f)
+        [Test]
+        public void SampleRemote_AirborneIsTheBroadcastFlag_SwitchingHalfWayBetweenTicks()
         {
-            CharacterAnimationMath.SampleRemote(poses, new ViewTime(tick, alpha), TickRate, PlayerMotorSettings.Default.Gravity,
-                12f, out _, out var airborne);
-            return airborne;
+            // Round 2 estimated this from the heights; the flag is exact: airborne at view tick t exactly when the
+            // server state of t was airborne (alpha < 0.5), or of t + 1 (alpha >= 0.5).
+            var poses = JumpPoses(out var grounded);
+            for (uint t = 2; t < 58; t++)
+            {
+                foreach (var alpha in new[] { 0f, 0.49f, 0.51f })
+                {
+                    Assert.That(CharacterAnimationMath.SampleRemote(poses, new ViewTime(t, alpha), TickRate, out _, out var pose),
+                        Is.True);
+                    var expected = !(alpha < 0.5f ? grounded[t] : grounded[t + 1]);
+                    Assert.That(pose.Airborne, Is.EqualTo(expected), $"view {t} + {alpha}");
+                }
+            }
+
+            Assert.That(grounded.Values.Count(g => !g), Is.GreaterThan(10), "the jump really left the ground");
         }
 
-        /// <summary>
-        /// What a remote view shows: the estimate held while Unknown (as <c>FishNetPredictedMotor</c> does), fed to the
-        /// edge detector at 60 fps over view ticks [from, to).
-        /// </summary>
-        private static List<GroundedEdge> RemoteEdges(PoseBuffer poses, uint from, uint to)
+        [Test]
+        public void SampleRemote_LostStatesMidAir_BridgeWithTheNeighboursFlags_NeverLandEarly()
         {
-            var detector = new GroundedEdgeDetector { UngroundedDelay = 0.12f, JumpSpeed = 1f };
-            var edges = new List<GroundedEdge>();
-            var held = false;
-            for (var view = (double)from; view < to; view += 0.5d)
+            // States lost in mid-air: the bridged pose takes the flag of a neighbouring (airborne) state.
+            var poses = JumpPoses(out var grounded, 25, 26, 27);
+            Assert.That(grounded[24] || grounded[28], Is.False, "the lost ticks are inside the jump");
+            for (var view = 24d; view < 28d; view += 0.25d)
             {
                 var tick = (uint)view;
-                CharacterAnimationMath.SampleRemote(poses, new ViewTime(tick, (float)(view - tick)), TickRate,
-                    PlayerMotorSettings.Default.Gravity, 12f, out var velocity, out var airborne);
-                if (airborne != AirborneEstimate.Unknown)
-                {
-                    held = airborne == AirborneEstimate.Airborne;
-                }
-
-                var edge = detector.Update(!held, velocity.y, Dt / 2f);
-                if (edge != GroundedEdge.None)
-                {
-                    edges.Add(edge);
-                }
+                CharacterAnimationMath.SampleRemote(poses, new ViewTime(tick, (float)(view - tick)), TickRate, out _, out var pose);
+                Assert.That(pose.Airborne, Is.True, $"view {view}");
             }
-
-            return edges;
         }
 
         [Test]
-        public void SampleRemote_AJumpIsAirborne_FromJustAfterTakeOffToJustBeforeLanding()
+        public void RemoteInput_UsesTheBroadcastFlagsAndPitch()
         {
-            var poses = JumpPoses(out var firstAir, out var landed);
-            Assert.That(firstAir, Is.EqualTo(20u));
-
-            for (uint t = 5; t < 56; t++)
+            var pose = new PoseSample
             {
-                var estimate = Estimate(poses, t);
-                if (t < firstAir || t >= landed)
-                {
-                    Assert.That(estimate, Is.EqualTo(AirborneEstimate.Grounded), $"tick {t} is on the ground");
-                }
-                else if (t >= firstAir + 1 && t <= landed - 3)
-                {
-                    Assert.That(estimate, Is.EqualTo(AirborneEstimate.Airborne), $"tick {t} is in the air");
-                }
-            }
-
-            // Rising right after take-off: the driver turns that into a Jump edge.
-            CharacterAnimationMath.SampleRemote(poses, new ViewTime(firstAir + 1, 0.5f), TickRate,
-                PlayerMotorSettings.Default.Gravity, 12f, out var rising, out _);
-            Assert.That(rising.y, Is.GreaterThan(1f));
-            Assert.That(RemoteEdges(poses, 5, 56), Is.EqualTo(new[] { GroundedEdge.Jump, GroundedEdge.Land }));
-        }
-
-        [Test]
-        public void SampleRemote_LostStatesMidAir_AreUnknown_NeverAMidAirLanding()
-        {
-            // Review finding: two lost states in a row used to report "grounded" in mid-air (Land, then Jump again).
-            // Losses after the take-off was seen (states 25+) and before the last airborne windows; an estimate up to a
-            // tick earlier than without losses at the very end is a slightly early landing, not a mid-air one.
-            for (uint lost = 25; lost <= 31; lost++)
-            {
-                var poses = JumpPoses(out var firstAir, out var landed, lost, lost + 1);
-                for (uint t = firstAir + 1; t <= landed - 4; t++)
-                {
-                    Assert.That(Estimate(poses, t), Is.Not.EqualTo(AirborneEstimate.Grounded), $"lost {lost}-{lost + 1}, tick {t}");
-                }
-
-                Assert.That(RemoteEdges(poses, 5, 56), Is.EqualTo(new[] { GroundedEdge.Jump, GroundedEdge.Land }),
-                    $"lost {lost}-{lost + 1}");
-            }
-
-            // A stall: the newest states have not arrived. Unknown, not grounded.
-            var stalled = JumpPoses(out _, out _, 31, 32, 33, 34, 35, 36, 37, 38, 39);
-            Assert.That(Estimate(stalled, 30), Is.Not.EqualTo(AirborneEstimate.Grounded));
-        }
-
-        [Test]
-        public void SampleRemote_RampCrests_AreNeverAirborne()
-        {
-            // Review finding: the crest of a ramp (rising, then flat) is one kink in the height curve; with a single
-            // window it looked like gravity at sprint speed on the grey-box ramps (14 degrees) and played a jump.
-            foreach (var speed in new[] { 1.5f, 3f, 4.5f, 7f })
-            foreach (var slope in new[] { 5f, 10f, 14.04f, 20f, 25f, 30f, 35f, 40f, 45f })
-            foreach (var crestOffset in new[] { 0f, 0.25f, 0.5f, 0.75f })
-            foreach (var down in new[] { false, true })
-            foreach (var baseHeight in new[] { 0f, 0.0021f, 0.0039f, 0.0057f })
-            {
-                var climb = speed * Mathf.Tan(slope * Mathf.Deg2Rad); // m/s
-                var crest = 20f + crestOffset;
-                var poses = new PoseBuffer(64);
-                for (uint t = 0; t < 45; t++)
-                {
-                    // Up: rise until the crest, then flat. Down: flat until the crest, then descend.
-                    var y = down ? -climb * Mathf.Max(0f, t - crest) / TickRate : -climb * Mathf.Max(0f, crest - t) / TickRate;
-                    poses.Add(t, PoseQuantization.Quantize(new Vector3(0f, baseHeight + 10f + y, speed * t / TickRate)), 0f);
-                }
-
-                for (uint t = 6; t < 41; t++)
-                {
-                    Assert.That(Estimate(poses, t), Is.Not.EqualTo(AirborneEstimate.Airborne),
-                        $"{(down ? "down" : "up")} {slope} deg at {speed} m/s, crest {crest}, base {baseHeight}, tick {t}");
-                }
-
-                Assert.That(RemoteEdges(poses, 6, 41), Is.Empty,
-                    $"{(down ? "down" : "up")} {slope} deg at {speed} m/s, crest {crest}, base {baseHeight}");
-            }
-        }
-
-        [Test]
-        public void RemoteEstimateLimits_HoldForTheDefaultMovement()
-        {
-            var g = Mathf.Abs(PlayerMotorSettings.Default.Gravity);
-            var noise = CharacterAnimationMath.QuantizationNoise(TickRate);
-            var tolerance = CharacterAnimationMath.FreeFallTolerance * g;
-            Assert.That(tolerance, Is.GreaterThan(noise), "a real parabola always passes");
-            Assert.That(tolerance + noise, Is.LessThan(g / 2f), "four windows in a row are kink-proof");
-
-            // The take-off rule needs a jump that rises faster than the kink bound over its first two ticks.
-            var settings = PlayerMotorSettings.Default;
-            var firstTwoTicks = settings.JumpSpeed + settings.Gravity * Dt * 1.5f;
-            Assert.That(CharacterAnimationMath.TakeOffSpeed(TickRate, settings.Gravity), Is.LessThan(firstTwoTicks - 0.3f));
-        }
-
-        [Test]
-        public void SampleRemote_FastFallIsAirborne_AndEmptyBufferFails()
-        {
-            var poses = new PoseBuffer();
-            for (uint t = 0; t < 5; t++)
-            {
-                poses.Add(t, new Vector3(0f, 100f - 40f * Dt * t, 0f), 0f); // terminal speed: no acceleration
-            }
-
-            CharacterAnimationMath.SampleRemote(poses, new ViewTime(3, 0f), TickRate, -20f, 12f, out var v, out var airborne);
-            Assert.That(airborne, Is.EqualTo(AirborneEstimate.Airborne));
-            Assert.That(v.y, Is.EqualTo(-40f).Within(0.5f));
-            Assert.That(CharacterAnimationMath.SampleRemote(new PoseBuffer(), new ViewTime(3, 0f), TickRate, -20f, 12f,
-                out _, out _), Is.False);
+                Yaw = 45f,
+                Pitch = 20f, // looking down
+                Flags = PoseFlagBits.Pack(Posture.Crouch, aiming: true, airborne: true, vaulting: false, sprinting: false),
+            };
+            var input = CharacterAnimationMath.RemoteInput(new Vector3(1f, 2f, 3f), pose);
+            Assert.That(input.Velocity, Is.EqualTo(new Vector3(1f, 2f, 3f)));
+            Assert.That(input.Yaw, Is.EqualTo(45f));
+            Assert.That(input.Grounded, Is.False);
+            Assert.That(input.Posture, Is.EqualTo(Posture.Crouch));
+            Assert.That(input.Aiming, Is.True);
+            Assert.That(input.AimPitch, Is.EqualTo(-20f), "AimPitch is positive up");
         }
 
         [Test]
@@ -301,7 +199,7 @@ namespace Game.Tests.EditMode
         public void ParameterNames_AreTheStableSet()
         {
             Assert.That(CharacterAnimatorParameters.All, Is.EquivalentTo(new[]
-                { "MoveX", "MoveZ", "Speed", "Grounded", "Jump", "Land", "Posture", "AimPitch" }));
+                { "MoveX", "MoveZ", "Speed", "Grounded", "Jump", "Land", "Posture", "AimPitch", "Aiming" }));
         }
 
         [Test]
@@ -319,12 +217,26 @@ namespace Game.Tests.EditMode
 
                 var machine = controller.layers[0].stateMachine;
                 var states = machine.states.Select(s => s.state.name).ToArray();
-                Assert.That(states, Is.EquivalentTo(new[] { "Locomotion", "Jump", "Fall", "Land" }));
+                Assert.That(states, Is.EquivalentTo(new[] { "Locomotion", "Crouch", "Jump", "Fall", "Land" }));
                 Assert.That(machine.defaultState.name, Is.EqualTo("Locomotion"));
                 var tree = (BlendTree)machine.defaultState.motion;
                 Assert.That(tree.blendType, Is.EqualTo(BlendTreeType.FreeformDirectional2D));
                 Assert.That(tree.blendParameter, Is.EqualTo("MoveX"));
                 Assert.That(tree.blendParameterY, Is.EqualTo("MoveZ"));
+
+                // Step S8: Crouch is entered and left on Posture; D6: the IK pass is on for the spine pitch.
+                var crouch = machine.states.Single(s => s.state.name == "Crouch").state;
+                var crouchTree = (BlendTree)crouch.motion;
+                Assert.That(crouchTree.blendType, Is.EqualTo(BlendTreeType.FreeformDirectional2D));
+                var locomotion = machine.defaultState;
+                var enter = locomotion.transitions.Single(t => t.destinationState == crouch);
+                Assert.That(enter.conditions.Single().parameter, Is.EqualTo("Posture"));
+                Assert.That(enter.conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.Equals));
+                Assert.That(enter.conditions.Single().threshold, Is.EqualTo(1f));
+                var leave = crouch.transitions.Single(t => t.destinationState == locomotion);
+                Assert.That(leave.conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.NotEqual));
+                Assert.That(crouch.transitions.Any(t => t.destinationState.name == "Fall"), Is.True, "walking off a ledge crouched");
+                Assert.That(controller.layers[0].iKPass, Is.True);
             }
             finally
             {
@@ -356,15 +268,26 @@ namespace Game.Tests.EditMode
                 clips.SprintForward = Clip("sprint");
                 clips.SprintNaturalSpeed = 7f;
 
-                var motor = PlayerMotorSettings.Default; // walk 4.5, sprint 7
+                var motor = PlayerMotorSettings.Default; // walk 2, run 4.5, sprint 7
                 var points = CharacterAnimatorGenerator.LocomotionPoints(clips, motor);
                 Point(points, "idle", Vector2.zero, 1f);
-                Point(points, "walk_f", new Vector2(0f, 1.4f), 1f);
+                Point(points, "walk_f", new Vector2(0f, 2f), 2f / 1.4f);
                 Point(points, "run_f", new Vector2(0f, 4.5f), 1.5f);
                 Point(points, "run_r", new Vector2(4.5f, 0f), 1.5f);
                 Point(points, "run_bl", new Vector2(-1f, -1f).normalized * 4.5f, 1.5f);
                 Point(points, "sprint", new Vector2(0f, 7f), 1f);
                 Assert.That(points.Count, Is.EqualTo(6), "missing clips are left out");
+
+                // The crouch tree: crouch idle at 0, the crouch ring at CrouchSpeed (2.2).
+                clips.CrouchIdle = Clip("crouch_idle");
+                clips.Crouch.Forward = Clip("crouch_f");
+                clips.Crouch.Left = Clip("crouch_l");
+                clips.Crouch.NaturalSpeed = 1.46f;
+                var crouch = CharacterAnimatorGenerator.CrouchPoints(clips, motor);
+                Point(crouch, "crouch_idle", Vector2.zero, 1f);
+                Point(crouch, "crouch_f", new Vector2(0f, 2.2f), 2.2f / 1.46f);
+                Point(crouch, "crouch_l", new Vector2(-2.2f, 0f), 2.2f / 1.46f);
+                Assert.That(crouch.Count, Is.EqualTo(3));
 
                 clips.MatchClipSpeed = false;
                 Assert.That(CharacterAnimatorGenerator.LocomotionPoints(clips, motor).All(p => p.TimeScale == 1f));

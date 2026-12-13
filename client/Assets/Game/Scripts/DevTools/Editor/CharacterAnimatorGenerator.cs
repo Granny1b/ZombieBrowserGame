@@ -13,20 +13,25 @@ namespace Game.DevTools.Editor
     /// instead of being edited by hand. Layer 0:
     /// <list type="bullet">
     /// <item><b>Locomotion</b> (default): a 2D freeform directional blend tree on MoveX/MoveZ (m/s, local): idle at
-    /// 0, the walk ring at its natural speed, the run ring at the movement definition's WalkSpeed, sprint forward at
+    /// 0, the walk ring at the movement definition's WalkSpeed, the run ring at RunSpeed, sprint forward at
     /// SprintSpeed (<see cref="LocomotionPoints"/>). With <see cref="CharacterAnimationClipSet.MatchClipSpeed"/> each
     /// clip plays at placement speed / natural speed.</item>
-    /// <item><b>Jump</b> (Jump trigger), <b>Fall</b> (Grounded false, or the jump clip ends), <b>Land</b> (Land trigger;
-    /// back to Locomotion at its end, or at once when moving faster than 1.5 m/s).</item>
+    /// <item><b>Crouch</b> (Posture = 1, ADR 003 step S8; back to Locomotion when it is not): the same kind of tree with
+    /// the crouch idle at 0 and the crouch ring at the movement definition's CrouchSpeed (<see cref="CrouchPoints"/>).</item>
+    /// <item><b>Jump</b> (Jump trigger), <b>Fall</b> (Grounded false, or the jump clip ends; also from Crouch),
+    /// <b>Land</b> (Land trigger; back to Locomotion at its end, or at once when moving faster than 1.5 m/s; Locomotion
+    /// goes on to Crouch when the posture says so).</item>
     /// </list>
-    /// Root motion is not used (in-place clips, the instance's Animator has applyRootMotion off). Posture and AimPitch
-    /// are declared but not used yet (crouch: step S8, upper-body pitch: round 3).
+    /// Layer 0 has the IK pass on: <see cref="PlayerAnimationDriver"/> spreads AimPitch over the spine bones in
+    /// OnAnimatorIK (ADR 003 D6, procedural). Aiming is declared but not used by any state (no rifle clips yet).
+    /// Root motion is not used (in-place clips, the instance's Animator has applyRootMotion off).
     /// The controller references the clips it is built from, so for Synty clips it is written into the git-ignored
     /// local folder (<see cref="LocalAssetRegistrySetup"/>), never into Assets/Game.
     /// </summary>
     public static class CharacterAnimatorGenerator
     {
         public const string LocomotionState = "Locomotion";
+        public const string CrouchState = "Crouch";
         public const string JumpState = "Jump";
         public const string FallState = "Fall";
         public const string LandState = "Land";
@@ -89,7 +94,7 @@ namespace Game.DevTools.Editor
 
             var machine = controller.layers[0].stateMachine;
             var locomotion = machine.AddState(LocomotionState, new Vector3(300f, 100f, 0f));
-            locomotion.motion = BuildLocomotionTree(controller, clips, motor);
+            locomotion.motion = BuildTree(controller, "Locomotion", LocomotionPoints(clips, motor));
             machine.defaultState = locomotion;
 
             var jumpClip = clips != null ? (clips.JumpStart != null ? clips.JumpStart : clips.Fall) : null;
@@ -112,12 +117,51 @@ namespace Game.DevTools.Editor
             Transition(land, jump, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Jump));
             Transition(land, locomotion, 0.15f, null, (AnimatorConditionMode.Greater, 1.5f, CharacterAnimatorParameters.Speed));
             Transition(land, locomotion, 0.25f, 0.7f);
+
+            // Crouch (step S8): its own tree, entered and left on the Posture parameter (Stand 0, Crouch 1). The
+            // simulation never jumps while crouched (a jump stands the player up), but a crouched player can walk off
+            // a ledge: Fall, then back through Locomotion.
+            var crouch = machine.AddState(CrouchState, new Vector3(300f, 260f, 0f));
+            crouch.motion = BuildTree(controller, "Crouch", CrouchPoints(clips, motor));
+            Transition(locomotion, crouch, 0.2f, null, (AnimatorConditionMode.Equals, 1f, CharacterAnimatorParameters.Posture));
+            Transition(crouch, fall, 0.2f, null, (AnimatorConditionMode.IfNot, 0f, CharacterAnimatorParameters.Grounded));
+            Transition(crouch, locomotion, 0.2f, null, (AnimatorConditionMode.NotEqual, 1f, CharacterAnimatorParameters.Posture));
+
+            // D6: the driver sets the spine's aim pitch in OnAnimatorIK, which Unity calls only with the IK pass on.
+            var layers = controller.layers;
+            layers[0].iKPass = true;
+            controller.layers = layers;
         }
 
         /// <summary>
-        /// The locomotion blend tree's children, pure: idle at 0; walk ring at its natural speed (kept below 80% of the
-        /// run ring); run ring at <see cref="PlayerMotorSettings.WalkSpeed"/>; sprint forward at
-        /// <see cref="PlayerMotorSettings.SprintSpeed"/>. Missing clips are left out.
+        /// The crouch blend tree's children, pure: the crouch idle at 0 and the crouch ring at
+        /// <see cref="PlayerMotorSettings.CrouchSpeed"/> (step S8; walking or aiming while crouched is slower and blends
+        /// towards idle). Missing clips are left out.
+        /// </summary>
+        public static List<Point> CrouchPoints(CharacterAnimationClipSet clips, PlayerMotorSettings motor)
+        {
+            var points = new List<Point>();
+            if (clips == null)
+            {
+                return points;
+            }
+
+            if (clips.CrouchIdle != null)
+            {
+                points.Add(new Point(Vector2.zero, clips.CrouchIdle, 1f));
+            }
+
+            AddRing(points, clips.Crouch, motor.CrouchSpeed, clips.MatchClipSpeed);
+            return points;
+        }
+
+        /// <summary>
+        /// The locomotion blend tree's children, pure: idle at 0; walk ring at <see cref="PlayerMotorSettings.WalkSpeed"/>
+        /// (the walk gait, step S7; kept below 80% of the run ring so the rings never overlap); run ring at
+        /// <see cref="PlayerMotorSettings.RunSpeed"/>; sprint forward at <see cref="PlayerMotorSettings.SprintSpeed"/>.
+        /// Backward and sideways rings sit at the full gait speed although the motor moves slower there
+        /// (<see cref="PlayerMotorSettings.BackStrafeMultiplier"/>): the blend tree then plays them at the matching
+        /// weight between idle and the ring. Missing clips are left out.
         /// </summary>
         public static List<Point> LocomotionPoints(CharacterAnimationClipSet clips, PlayerMotorSettings motor)
         {
@@ -127,14 +171,13 @@ namespace Game.DevTools.Editor
                 return points;
             }
 
-            var runSpeed = motor.WalkSpeed;
+            var runSpeed = motor.RunSpeed;
             if (clips.Idle != null)
             {
                 points.Add(new Point(Vector2.zero, clips.Idle, 1f));
             }
 
-            var walkSpeed = clips.Walk.NaturalSpeed > 0f ? clips.Walk.NaturalSpeed : 1.4f;
-            walkSpeed = Mathf.Min(walkSpeed, 0.8f * runSpeed);
+            var walkSpeed = Mathf.Min(motor.WalkSpeed, 0.8f * runSpeed);
             AddRing(points, clips.Walk, walkSpeed, clips.MatchClipSpeed);
             AddRing(points, clips.Run, runSpeed, clips.MatchClipSpeed);
 
@@ -185,6 +228,7 @@ namespace Game.DevTools.Editor
             Add(controller, CharacterAnimatorParameters.Land, AnimatorControllerParameterType.Trigger);
             Add(controller, CharacterAnimatorParameters.Posture, AnimatorControllerParameterType.Int);
             Add(controller, CharacterAnimatorParameters.AimPitch, AnimatorControllerParameterType.Float);
+            Add(controller, CharacterAnimatorParameters.Aiming, AnimatorControllerParameterType.Bool);
         }
 
         private static void Add(AnimatorController controller, string name, AnimatorControllerParameterType type,
@@ -201,12 +245,11 @@ namespace Game.DevTools.Editor
             controller.AddParameter(new AnimatorControllerParameter { name = name, type = type, defaultBool = defaultBool });
         }
 
-        private static BlendTree BuildLocomotionTree(AnimatorController controller, CharacterAnimationClipSet clips,
-            PlayerMotorSettings motor)
+        private static BlendTree BuildTree(AnimatorController controller, string name, List<Point> points)
         {
             var tree = new BlendTree
             {
-                name = "Locomotion",
+                name = name,
                 blendType = BlendTreeType.FreeformDirectional2D,
                 blendParameter = CharacterAnimatorParameters.MoveX,
                 blendParameterY = CharacterAnimatorParameters.MoveZ,
@@ -220,7 +263,7 @@ namespace Game.DevTools.Editor
             }
 
             var children = new List<ChildMotion>();
-            foreach (var point in LocomotionPoints(clips, motor))
+            foreach (var point in points)
             {
                 children.Add(new ChildMotion
                 {

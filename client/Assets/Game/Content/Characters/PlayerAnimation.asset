@@ -16,4 +16,6 @@ MonoBehaviour:
     MoveSmoothTime: 0.1
     UngroundedDelay: 0.12
     JumpDetectSpeed: 1
-    RemoteFallingSpeed: 12
+    SpinePitchWeight: 0.3
+    ChestPitchWeight: 0.3
+    UpperChestPitchWeight: 0.4

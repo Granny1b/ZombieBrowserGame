@@ -183,6 +183,10 @@ namespace Game.Tests.EditMode
                 to.x = Mathf.Min(to.x, _x);
                 return to;
             }
+
+            public void SetShape(float height, float radius) { }
+
+            public bool CanOccupy(Vector3 feet, float height, float radius) => true;
         }
     }
 }

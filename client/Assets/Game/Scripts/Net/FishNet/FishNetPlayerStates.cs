@@ -61,91 +61,47 @@ namespace Game.Net.FishNet
     }
 
     /// <summary>
-    /// Custom serializers. States: 4 bytes tick, packed count, the first entry's feet as packed grid coordinates (the
-    /// origin), then per player the object id (2 bytes: FishNet object ids are below <c>ushort.MaxValue</c>,
-    /// NetworkObject.UNSET_OBJECTID_VALUE), the feet offset from the origin (x and z 2 bytes each, y packed: 1 byte
-    /// within 0.5 m, at most 3) and yaw (2 bytes): 9 bytes on level ground, at most <see cref="MaxEntryBytes"/>.
+    /// Custom serializers. States: the byte layout is <see cref="PlayerStateCodec"/> (library-free and covered by
+    /// EditMode tests): tick, count, origin, then per player object id, feet offset, yaw, pitch and flags, 11 bytes on
+    /// level ground, at most <see cref="MaxEntryBytes"/>. This class only adapts FishNet's writer and reader to it.
     /// Reads into one reused list, so receiving allocates nothing.
     /// </summary>
     internal static class PlayerStatesBroadcastSerializers
     {
-        /// <summary>Object id + x + y (packed, at most 3) + z + yaw.</summary>
-        public const int MaxEntryBytes = 11;
-
-        private const int MinEntryBytes = 9;
+        /// <summary>The largest entry (<see cref="PlayerStateCodec.MaxEntryBytes"/>).</summary>
+        public const int MaxEntryBytes = PlayerStateCodec.MaxEntryBytes;
 
         /// <summary>
         /// Upper bound of everything in a states message but the entries: FishNet's broadcast header (packet id 2, key 2,
-        /// packed length up to 5), tick 4, packed count up to 3, origin 3 x up to 4 (grid values up to 2^24).
+        /// packed length up to 5) plus the codec's header (<see cref="PlayerStateCodec.MaxHeaderBytes"/>).
         /// </summary>
-        public const int MaxHeaderBytes = 2 + 2 + 5 + 4 + 3 + 3 * 4;
+        public const int MaxHeaderBytes = 2 + 2 + 5 + PlayerStateCodec.MaxHeaderBytes;
+
+        private struct ByteWriter : IStateByteWriter
+        {
+            public Writer Writer;
+            public void WriteByte(byte value) => Writer.WriteUInt8Unpacked(value);
+        }
+
+        private struct ByteReader : IStateByteReader
+        {
+            public Reader Reader;
+            public int Remaining => Reader.Remaining;
+            public byte ReadByte() => Reader.ReadUInt8Unpacked();
+        }
 
         public static void WritePlayerStatesBroadcast(this Writer writer, PlayerStatesBroadcast value)
         {
-            writer.WriteTickUnpacked(value.Tick);
-            var count = value.States?.Count ?? 0;
-            writer.WriteUnsignedPackedWhole((ulong)count);
-            if (count == 0)
-            {
-                return;
-            }
-
-            var origin = value.States[0].Feet;
-            writer.WriteSignedPackedWhole(origin.x);
-            writer.WriteSignedPackedWhole(origin.y);
-            writer.WriteSignedPackedWhole(origin.z);
-            for (var i = 0; i < count; i++)
-            {
-                var entry = value.States[i];
-                writer.WriteUInt16Unpacked((ushort)entry.ObjectId);
-                // FishNetPlayerStates.Send only puts entries in one message whose offsets fit (PoseQuantization.TakeChunk).
-                writer.WriteInt16Unpacked(Offset(entry.Feet.x, origin.x));
-                writer.WriteSignedPackedWhole(Offset(entry.Feet.y, origin.y));
-                writer.WriteInt16Unpacked(Offset(entry.Feet.z, origin.z));
-                writer.WriteUInt16Unpacked(entry.Yaw);
-            }
+            var adapter = new ByteWriter { Writer = writer };
+            PlayerStateCodec.Write(ref adapter, value.Tick, value.States);
         }
-
-        private static short Offset(int value, int origin) =>
-            (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, (long)value - origin));
 
         public static PlayerStatesBroadcast ReadPlayerStatesBroadcast(this Reader reader)
         {
             var states = FishNetPlayerStates.ReceiveBuffer;
-            states.Clear();
-            var tick = reader.ReadTickUnpacked();
-            var count = (long)reader.ReadUnsignedPackedWhole();
-            if (count > 0)
-            {
-                var origin = new UnityEngine.Vector3Int(ReadGrid(reader), ReadGrid(reader), ReadGrid(reader));
-                if (count * MinEntryBytes > reader.Remaining)
-                {
-                    // Corrupt: read nothing more than is there.
-                    count = reader.Remaining / MaxEntryBytes;
-                }
-
-                for (var i = 0; i < count; i++)
-                {
-                    var objectId = reader.ReadUInt16Unpacked();
-                    var x = origin.x + reader.ReadInt16Unpacked();
-                    var y = origin.y + (int)reader.ReadSignedPackedWhole();
-                    var z = origin.z + reader.ReadInt16Unpacked();
-                    states.Add(new QuantizedPose
-                    {
-                        ObjectId = objectId,
-                        Feet = new UnityEngine.Vector3Int(x, y, z),
-                        Yaw = reader.ReadUInt16Unpacked(),
-                    });
-                }
-            }
-
+            var adapter = new ByteReader { Reader = reader };
+            PlayerStateCodec.Read(ref adapter, states, out var tick); // a corrupt message keeps the entries read completely
             return new PlayerStatesBroadcast { Tick = tick, States = states };
-        }
-
-        private static int ReadGrid(Reader reader)
-        {
-            var value = reader.ReadSignedPackedWhole();
-            return (int)Math.Max(-PoseQuantization.MaxGrid, Math.Min(PoseQuantization.MaxGrid, value));
         }
 
         public static void WritePlayerStatesAckBroadcast(this Writer writer, PlayerStatesAckBroadcast value)
@@ -213,7 +169,7 @@ namespace Game.Net.FishNet
         /// <summary>
         /// Server, after tick <paramref name="tick"/> was simulated: sends every remote client the states of the players
         /// it observes, except its own (it predicts that one). A host's local client gets nothing: it shows the live
-        /// server state. The feet and yaw are quantized exactly as <see cref="FishNetPredictedMotor"/> records them for
+        /// server state. Feet, yaw, pitch and flags are quantized exactly as <see cref="FishNetPredictedMotor"/> records them for
         /// lag compensation.
         /// </summary>
         public static void Send(ServerManager server, uint tick)
@@ -283,8 +239,7 @@ namespace Game.Net.FishNet
             {
                 var entry = states[i];
                 if (!FishNetPredictedMotor.TryGetSpawned(entry.ObjectId, out var player) ||
-                    !player.AddRemoteState(message.Tick, PoseQuantization.FromGrid(entry.Feet),
-                        PoseQuantization.UnpackYaw(entry.Yaw), out var earliest))
+                    !player.AddRemoteState(PoseQuantization.Dequantize(message.Tick, entry), out var earliest))
                 {
                     continue;
                 }

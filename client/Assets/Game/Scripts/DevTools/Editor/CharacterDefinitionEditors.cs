@@ -8,7 +8,7 @@ namespace Game.DevTools.Editor
 {
     /// <summary>
     /// Dev tool for <see cref="CharacterMovementDefinition"/> (definition of done, rule 5): the default inspector plus
-    /// validation, the settings hash, reset, and Scene-view gizmos of the controller capsule per posture, the step
+    /// what the gait and stamina values mean in ticks and seconds, validation, the settings hash, reset, and Scene-view gizmos of the controller capsule per posture, the step
     /// offset and the soft-separation push radius, drawn at the Scene view's pivot (on the ground below it).
     /// </summary>
     [CustomEditor(typeof(CharacterMovementDefinition))]
@@ -34,6 +34,7 @@ namespace Game.DevTools.Editor
                 SceneView.RepaintAll();
             }
 
+            EditorGUILayout.HelpBox(Derived(definition.Motor), MessageType.None);
             CharacterPreview.Problems(definition.Validate());
             CharacterPreview.Footer(definition, () =>
             {
@@ -42,6 +43,26 @@ namespace Game.DevTools.Editor
                 definition.CrouchCapsule = CharacterMovementDefinition.DefaultCrouchCapsule;
                 definition.Controller = CharacterMovementDefinition.DefaultController;
             }, new Bounds(Vector3.up * 0.9f + Vector3.right * 0.6f, new Vector3(4f, 2.5f, 3f)));
+        }
+
+        /// <summary>What the gait and stamina values mean in ticks and seconds (exact for stamina, as simulated).</summary>
+        private static string Derived(PlayerMotorSettings m)
+        {
+            const float tickRate = NetworkTimings.ServerTickRate;
+            var t = PlayerMotorSimulation.Timings(m);
+            string Ticks(int ticks) => $"{ticks} ticks ({ticks / tickRate:0.00} s)";
+            string Ramp(float speed, float time) =>
+                time > 0f && m.RunSpeed > 0f ? $"{speed / (m.RunSpeed / time):0.00} s" : "instant";
+            var max = Mathf.Max(1, m.StaminaMax);
+            return "Derived at " + tickRate + " ticks/s:\n" +
+                   $"Speeds: walk {m.WalkSpeed:0.##}, run {m.RunSpeed:0.##}, sprint {m.SprintSpeed:0.##}, crouch {m.CrouchSpeed:0.##} m/s; " +
+                   $"run backwards/sideways {m.RunSpeed * m.BackStrafeMultiplier:0.##}, run aiming {m.RunSpeed * m.AimSpeedMultiplier:0.##} m/s.\n" +
+                   $"Acceleration: 0 -> run {Ramp(m.RunSpeed, m.AccelerationTime)}, 0 -> sprint {Ramp(m.SprintSpeed, m.AccelerationTime)}, " +
+                   $"run -> 0 {Ramp(m.RunSpeed, m.DecelerationTime)}.\n" +
+                   $"Sprint from full stamina: {Ticks(t.SprintTicksFromFull)} ({m.SprintDrainPerTick * tickRate / max * 100f:0.#}% per s).\n" +
+                   $"Exhausted -> sprint again: {Ticks(t.ExhaustedToRestartTicks)} (regen delay {m.StaminaRegenDelayTicks} ticks, " +
+                   $"restart at {100f * m.SprintRestartStamina / max:0.#}%).\n" +
+                   $"Empty -> full: {Ticks(t.EmptyToFullTicks)}. A jump costs {100f * m.JumpStaminaCost / max:0.#}%.";
         }
 
         private void OnSceneGui(SceneView view)
@@ -65,7 +86,7 @@ namespace Game.DevTools.Editor
             Handles.color = new Color(0.95f, 0.8f, 0.2f);
             CharacterPreview.WireCapsule(feet + right, 0f, crouch.Height, crouch.Radius);
             Handles.Label(feet + right + Vector3.up * (crouch.Height + 0.15f),
-                $"crouch {crouch.Height:0.##} x r{crouch.Radius:0.##}\n(not simulated yet)");
+                $"crouch {crouch.Height:0.##} x r{crouch.Radius:0.##}");
 
             // Step offset: the highest ledge the controller walks up.
             Handles.color = new Color(1f, 1f, 1f, 0.6f);
@@ -129,7 +150,7 @@ namespace Game.DevTools.Editor
 
             var feet = CharacterPreview.Origin(view);
             Draw(feet, definition.Stand, "stand");
-            Draw(feet + Vector3.right * CharacterPreview.PostureSpacing, definition.Crouch, "crouch (not simulated yet)");
+            Draw(feet + Vector3.right * CharacterPreview.PostureSpacing, definition.Crouch, "crouch");
         }
 
         private static void Draw(Vector3 feet, in PostureHitboxes p, string label)
@@ -275,18 +296,11 @@ namespace Game.DevTools.Editor
             var definition = (CharacterAnimationDefinition)target;
             EditorGUILayout.HelpBox(
                 "Client-only feel: not part of the character settings hash, the server never reads it. Read every frame " +
-                "by PlayerAnimationDriver (and the remote falling speed by FishNetPredictedMotor), so edits during play " +
-                "mode apply at once. The generated NetPlayer prefab references this asset; regenerating the scene keeps " +
+                "by PlayerAnimationDriver, so edits during play mode apply at once. Remote players are animated from the " +
+                "broadcast's flags (airborne, posture, aiming) and pitch. The generated NetPlayer prefab references this asset; regenerating the scene keeps " +
                 "its values.", MessageType.Info);
             EditorGUILayout.Space();
             DrawDefaultInspector();
-
-            var motor = PlayerMotorSettings.Default;
-            var rate = NetworkTimings.ServerTickRate;
-            EditorGUILayout.LabelField(
-                $"Remote estimate (fixed): free fall = gravity +-{CharacterAnimationMath.FreeFallTolerance:P0}, " +
-                $"take-off above {CharacterAnimationMath.TakeOffSpeed(rate, motor.Gravity):0.00} m/s " +
-                $"(at the default gravity {motor.Gravity} m/s² and {rate} Hz)", EditorStyles.miniLabel);
             CharacterPreview.Problems(definition.Validate());
 
             EditorGUILayout.Space();

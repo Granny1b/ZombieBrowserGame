@@ -13,7 +13,8 @@ namespace Game.Net.Server
     /// The hitboxes are the <see cref="HitboxLayout"/> capsules placed at the recorded poses (pure maths, no physics
     /// colliders to move). "Rewind" to a whole tick selects that tick's frame; to a fraction between two ticks it
     /// blends the two frames with <see cref="PoseInterpolation"/>, the same interpolation the client draws remote
-    /// players with, so the server tests exactly the poses the client saw. "Restore" goes back to the newest frame.
+    /// players with (feet, yaw, pitch, and the discrete rule for the posture), so the server tests exactly the poses the
+    /// client saw. "Restore" goes back to the newest frame.
     /// </summary>
     public sealed class HitboxHistory
     {
@@ -76,8 +77,16 @@ namespace Game.Net.Server
         /// again (the server was restarted in the same process): the old frames are dropped and recording starts
         /// over. It never throws, because it runs inside the netcode library's tick loop.
         /// </summary>
-        public void Record(NetTick tick, int entityId, Vector3 feet, float yaw)
+        public void Record(NetTick tick, int entityId, Vector3 feet, float yaw) =>
+            Record(tick, new HitboxPose { EntityId = entityId, Feet = feet, Yaw = yaw });
+
+        /// <summary>
+        /// Stores <paramref name="pose"/> for <paramref name="tick"/> (see <see cref="Record(NetTick,int,Vector3,float)"/>,
+        /// which records a standing pose with pitch 0).
+        /// </summary>
+        public void Record(NetTick tick, in HitboxPose pose)
         {
+            var entityId = pose.EntityId;
             if (_frameCount > 0 && tick.Value < _frames[_newest].Tick)
             {
                 Clear();
@@ -97,7 +106,7 @@ namespace Game.Net.Server
             {
                 if (frame.Poses[i].EntityId == entityId)
                 {
-                    frame.Poses[i] = new HitboxPose { EntityId = entityId, Feet = feet, Yaw = yaw };
+                    frame.Poses[i] = pose;
                     return;
                 }
             }
@@ -107,7 +116,7 @@ namespace Game.Net.Server
                 Array.Resize(ref frame.Poses, frame.Poses.Length * 2);
             }
 
-            frame.Poses[frame.Count++] = new HitboxPose { EntityId = entityId, Feet = feet, Yaw = yaw };
+            frame.Poses[frame.Count++] = pose;
         }
 
         /// <summary>
@@ -197,6 +206,8 @@ namespace Game.Net.Server
                 {
                     pose.Feet = PoseInterpolation.Feet(pose.Feet, next.Feet, alpha);
                     pose.Yaw = PoseInterpolation.Yaw(pose.Yaw, next.Yaw, alpha);
+                    pose.Pitch = PoseInterpolation.Pitch(pose.Pitch, next.Pitch, alpha);
+                    pose.Posture = PoseInterpolation.Discrete(pose.Posture, next.Posture, alpha);
                 }
 
                 _blend.Poses[_blend.Count++] = pose;
@@ -331,7 +342,7 @@ namespace Game.Net.Server
                     continue;
                 }
 
-                if (HitboxLayout.Raycast(pose.Feet, origin, direction, nearest, out var region, out var distance))
+                if (HitboxLayout.Raycast(pose, origin, direction, nearest, out var region, out var distance))
                 {
                     nearest = distance;
                     hit = new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance };

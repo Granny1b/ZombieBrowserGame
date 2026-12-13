@@ -90,6 +90,27 @@ namespace Game.Tests.EditMode
             Assert.That(o.Warnings, Has.Count.EqualTo(3));
         }
 
+        [Test]
+        public void InputFallback_DefaultsToRepeat_StandSelectsThePhase1Behaviour_HoldSkipsTheStep()
+        {
+            var defaults = Parse("x -server", dedicated: true);
+            Assert.That(defaults.InputFallback, Is.EqualTo(LostInputFallback.Repeat));
+            Assert.That(defaults.Describe(), Does.Contain("inputFallback=repeat"));
+            var stand = Parse("x -server -inputFallback stand", dedicated: true);
+            Assert.That(stand.InputFallback, Is.EqualTo(LostInputFallback.Stand));
+            Assert.That(stand.Describe(), Does.Contain("inputFallback=stand"));
+            var hold = Parse("x -server -inputFallback Hold", dedicated: true);
+            Assert.That(hold.InputFallback, Is.EqualTo(LostInputFallback.Hold));
+            Assert.That(hold.Describe(), Does.Contain("inputFallback=hold"));
+            Assert.That(hold.Warnings, Is.Empty);
+            Assert.That(Parse("x -server -inputFallback STAND -inputFallback repeat").InputFallback,
+                Is.EqualTo(LostInputFallback.Repeat), "the last one wins");
+
+            var bad = Parse("x -server -inputFallback jump");
+            Assert.That(bad.InputFallback, Is.EqualTo(LostInputFallback.Repeat));
+            Assert.That(bad.Warnings, Has.Count.EqualTo(1));
+        }
+
         [TestCase("https://203-0-113-10.sslip.io/", "wss://203-0-113-10.sslip.io:443/play/1")]
         [TestCase("https://example.test:8443/index.html?x=1", "wss://example.test:8443/play/1")]
         [TestCase("http://localhost:8000/", "ws://localhost:8000/play/1")]

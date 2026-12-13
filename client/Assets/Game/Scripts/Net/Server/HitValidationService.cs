@@ -110,10 +110,14 @@ namespace Game.Net.Server
 
         internal HitboxHistory History => _history;
 
-        public void RecordPose(NetTick tick, int entityId, Vector3 feet, float yaw)
+        /// <summary>A standing pose with pitch 0 (tests and tools).</summary>
+        public void RecordPose(NetTick tick, int entityId, Vector3 feet, float yaw) =>
+            RecordPose(tick, new HitboxPose { EntityId = entityId, Feet = feet, Yaw = yaw });
+
+        public void RecordPose(NetTick tick, in HitboxPose pose)
         {
             var restarts = _history.Restarts;
-            _history.Record(tick, entityId, feet, yaw);
+            _history.Record(tick, pose);
             if (_history.Restarts != restarts)
             {
                 // Normally prevented by Reset() on server start/stop; logged once per restart, never per tick.
@@ -252,8 +256,17 @@ namespace Game.Net.Server
             // How far the client's view of the target was from the rewound pose: the view-time alignment error.
             if (claim.IsHit && _hasClaimedPose)
             {
-                _line.Append(" | target offset ").Append(Vector3.Distance(claim.TargetFeet, _claimedPose.Feet).ToString("0.000", c)).Append(" m");
-                if (_history.TryFindClosestTick(claim.TargetId, claim.TargetFeet, out var closest, out var closestDistance))
+                _line.Append(" | target offset ").Append(Vector3.Distance(claim.TargetPose.Feet, _claimedPose.Feet).ToString("0.000", c)).Append(" m");
+                if (_claimedPose.Posture != Posture.Stand || claim.TargetPose.Posture != _claimedPose.Posture)
+                {
+                    _line.Append(", posture ").Append(_claimedPose.Posture);
+                    if (claim.TargetPose.Posture != _claimedPose.Posture)
+                    {
+                        _line.Append(" (client drew ").Append(claim.TargetPose.Posture).Append(')');
+                    }
+                }
+
+                if (_history.TryFindClosestTick(claim.TargetId, claim.TargetPose.Feet, out var closest, out var closestDistance))
                 {
                     _line.Append(" (closest tick ").Append(closest.Value).Append(", ")
                         .Append(((long)closest.Value - result.Rewound.Tick).ToString("+0;-0;0", c)).Append(", ")

@@ -15,7 +15,8 @@ namespace Game.DevTools.Editor
     /// <summary>
     /// Generates the grey-box test level entirely from code, so it can be regenerated at any time:
     /// a 400 m × 400 m ground (room for interest-management tests), boundary walls, crates / low walls / a container
-    /// as cover, two ramps onto a platform, player spawn markers, a directional light and a main camera.
+    /// as cover, crouch-height (1.3 m) covers, a crouch tunnel with a 1.3 m ceiling and its bot route (ADR 003 step S8),
+    /// two ramps onto a platform, player spawn markers, a directional light and a main camera.
     /// Phase 1 adds the netcode: the networked player and load-dummy prefabs, their interest conditions, the
     /// spawnable-prefab list and a configured NetworkManager object (<see cref="NetSceneSetup"/>). Materials are plain URP Lit colours in
     /// <c>Assets/Game/Placeholders/Materials</c>. The scene becomes the first (boot) scene of the build scene list.
@@ -231,6 +232,56 @@ namespace Game.DevTools.Editor
             Box("Platform_Top", platform, platformCenter, new Vector3(8f, platformHeight, 8f), 0f, blockMaterial);
             Ramp("Ramp_East", platform, platformCenter, platformHeight, 8f, 4f, 90f, blockMaterial);
             Ramp("Ramp_North", platform, platformCenter, platformHeight, 8f, 4f, 0f, blockMaterial);
+
+            BuildCrouchArea(level, blockMaterial);
+        }
+
+        /// <summary>Clear height under the crouch tunnel's ceiling: the 1.2 m crouched capsule fits, the 1.8 m standing one does not.</summary>
+        public const float CrouchTunnelClearance = 1.3f;
+
+        /// <summary>The crouch tunnel runs along X, centred here (feet level), <see cref="CrouchTunnelLength"/> long.</summary>
+        public static readonly Vector3 CrouchTunnelCentre = new Vector3(0f, 0f, -28f);
+
+        public const float CrouchTunnelLength = 10f;
+        public const float CrouchTunnelInnerWidth = 2.4f;
+
+        /// <summary>
+        /// ADR 003 step S8: a crouch tunnel (two 1.3 m side walls under a ceiling slab whose underside is
+        /// <see cref="CrouchTunnelClearance"/> above the ground) and three crouch-height covers (1.3 m: they hide a crouched
+        /// player's head, top 1.26 m, unlike the 1.1 m low walls). Plus the bot route through the tunnel
+        /// (<see cref="BotRoute.CrouchTunnelName"/>, empty objects, no art): in front of one end, at that end, the middle,
+        /// at the other end, past it. Bots crouch from the entrance to the middle, then ask to stand, which is refused
+        /// until they are out.
+        /// </summary>
+        private static void BuildCrouchArea(Transform level, Material blockMaterial)
+        {
+            var tunnel = Group("CrouchTunnel", level);
+            const float wall = 0.4f;
+            const float slab = 0.3f;
+            var c = CrouchTunnelCentre;
+            var halfInner = CrouchTunnelInnerWidth / 2f;
+            Box("Tunnel_WallNorth", tunnel, c + new Vector3(0f, CrouchTunnelClearance / 2f, halfInner + wall / 2f),
+                new Vector3(CrouchTunnelLength, CrouchTunnelClearance, wall), 0f, blockMaterial);
+            Box("Tunnel_WallSouth", tunnel, c + new Vector3(0f, CrouchTunnelClearance / 2f, -halfInner - wall / 2f),
+                new Vector3(CrouchTunnelLength, CrouchTunnelClearance, wall), 0f, blockMaterial);
+            Box("Tunnel_Ceiling", tunnel, c + new Vector3(0f, CrouchTunnelClearance + slab / 2f, 0f),
+                new Vector3(CrouchTunnelLength, slab, CrouchTunnelInnerWidth + 2f * wall), 0f, blockMaterial);
+
+            var cover = Group("CrouchCover", level);
+            const float coverHeight = 1.3f;
+            Box("CrouchCover_01", cover, new Vector3(-8f, coverHeight / 2f, -36f), new Vector3(3f, coverHeight, 0.5f), 0f, blockMaterial);
+            Box("CrouchCover_02", cover, new Vector3(12f, coverHeight / 2f, -34f), new Vector3(3f, coverHeight, 0.5f), 30f, blockMaterial);
+            Box("CrouchCover_03", cover, new Vector3(-30f, coverHeight / 2f, 8f), new Vector3(3f, coverHeight, 0.5f), 90f, blockMaterial);
+
+            var route = Group(BotRoute.CrouchTunnelName, null);
+            var half = CrouchTunnelLength / 2f;
+            var xs = new[] { -half - 5f, -half - 1.5f, 0f, half + 1.5f, half + 5f };
+            for (var i = 0; i < xs.Length; i++)
+            {
+                var point = new GameObject($"Point_{i}").transform;
+                point.SetParent(route, false);
+                point.position = c + new Vector3(xs[i], 0f, 0f);
+            }
         }
 
         private static Transform[] BuildSpawnPoints()

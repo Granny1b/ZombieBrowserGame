@@ -47,6 +47,7 @@ namespace Game.Net
     /// -server  -port 7770  -udpPort 7771  -serverId 1  -dummies 50  -statsInterval 5
     /// -connect ws://host:7770/play/1      (client)
     /// -bot -connect ws://gameserver-1:7770 [-strafe]
+    /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default repeat)
     /// env: GAMESERVER_PORT, GAMESERVER_UDP_PORT, GAMESERVER_ID, GAMESERVER_DUMMIES, GAMESERVER_STATS_INTERVAL, GAMESERVER_CONNECT
     /// </code>
     /// The mode is explicit: <c>-bot</c> wins, then <c>-server</c>, then <c>-connect</c>; without any of them the
@@ -64,6 +65,12 @@ namespace Game.Net
 
         /// <summary>Bot only: strafe left/right as a shooting target instead of walking around.</summary>
         public bool Strafe;
+
+        /// <summary>
+        /// Server: what a player's tick without input simulates (<c>-inputFallback repeat|stand|hold</c>, ADR 003 D8). Kept
+        /// switchable so the correction counts can be compared under jitter (late inputs) and loss.
+        /// </summary>
+        public LostInputFallback InputFallback = LostInputFallback.Repeat;
 
         /// <summary>Problems found while parsing (bad numbers); the defaults were kept.</summary>
         public readonly List<string> Warnings = new List<string>();
@@ -90,6 +97,27 @@ namespace Game.Net
             s.Dummies = ReadInt(options, args, getEnvironment, "-dummies", "GAMESERVER_DUMMIES", s.Dummies, 0);
             s.StatsIntervalSeconds = ReadFloat(options, args, getEnvironment, "-statsInterval",
                 "GAMESERVER_STATS_INTERVAL", s.StatsIntervalSeconds);
+
+            var fallback = Value(args, "-inputFallback");
+            if (fallback != null)
+            {
+                if (string.Equals(fallback, "repeat", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.InputFallback = LostInputFallback.Repeat;
+                }
+                else if (string.Equals(fallback, "stand", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.InputFallback = LostInputFallback.Stand;
+                }
+                else if (string.Equals(fallback, "hold", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.InputFallback = LostInputFallback.Hold;
+                }
+                else
+                {
+                    options.Warnings.Add($"-inputFallback: '{fallback}' is not repeat, stand or hold, using repeat");
+                }
+            }
 
             if (bot)
             {
@@ -118,7 +146,8 @@ namespace Game.Net
             {
                 case LaunchMode.Server:
                     return $"server id={Server.ServerId} port={Server.Port} udpPort={Server.UdpPort} " +
-                           $"dummies={Server.Dummies} statsInterval={Server.StatsIntervalSeconds.ToString(CultureInfo.InvariantCulture)}s";
+                           $"dummies={Server.Dummies} statsInterval={Server.StatsIntervalSeconds.ToString(CultureInfo.InvariantCulture)}s " +
+                           $"inputFallback={FallbackName(InputFallback)}";
                 case LaunchMode.Bot:
                     return $"bot connect={ConnectUrl}{(Strafe ? " strafe" : string.Empty)}";
                 case LaunchMode.Client:
@@ -127,6 +156,10 @@ namespace Game.Net
                     return "interactive";
             }
         }
+
+        /// <summary>The <c>-inputFallback</c> value of <paramref name="mode"/>.</summary>
+        public static string FallbackName(LostInputFallback mode) =>
+            mode == LostInputFallback.Stand ? "stand" : mode == LostInputFallback.Hold ? "hold" : "repeat";
 
         // ------------------------------------------------------------------ parsing helpers
 

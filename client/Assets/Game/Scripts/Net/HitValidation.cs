@@ -16,8 +16,11 @@ namespace Game.Net
         public HitboxRegion Region;
         public float Distance;
 
-        /// <summary>Where the client saw the target's feet when it fired (to measure the rewind alignment).</summary>
-        public Vector3 TargetFeet;
+        /// <summary>
+        /// The pose the client drew the target at when it fired (feet, yaw, pitch, posture), to measure the rewind
+        /// alignment and compare the posture the server rewound to.
+        /// </summary>
+        public HitboxPose TargetPose;
 
         public bool IsHit => Region != HitboxRegion.None;
 
@@ -200,8 +203,11 @@ namespace Game.Net
     /// </summary>
     public interface IHitValidationService
     {
-        /// <summary>Stores where a player stands after the server simulated <paramref name="tick"/>.</summary>
-        void RecordPose(NetTick tick, int entityId, Vector3 feet, float yaw);
+        /// <summary>
+        /// Stores where a player stands after the server simulated <paramref name="tick"/>: exactly the dequantized values
+        /// its observers are sent (<see cref="HitboxPose.FromSample"/>).
+        /// </summary>
+        void RecordPose(NetTick tick, in HitboxPose pose);
 
         /// <summary>
         /// Rewinds the hitboxes to the view time the client drew (<see cref="FireRequest.Tick"/> +

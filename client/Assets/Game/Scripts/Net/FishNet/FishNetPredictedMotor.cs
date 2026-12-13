@@ -26,9 +26,12 @@ namespace Game.Net.FishNet
     /// Players do not collide with each other (Player x Player is off in the layer matrix); the server pushes
     /// overlapping players apart instead (<see cref="SoftSeparation"/>, ADR 004), from the poses every player had at the
     /// start of the tick. The owner does not predict that push.
+    /// A tick whose input did not reach the server in time is simulated with the player's last known input without its
+    /// edge buttons (ADR 003, D8; <c>-inputFallback stand</c> restores the Phase 1 "stand still", <c>hold</c> skips the
+    /// step), for at most <see cref="PlayerMotorSettings.InputRepeatTicks"/> ticks in a row; then the player stops.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
-    public sealed class FishNetPredictedMotor : NetworkBehaviour
+    public sealed class FishNetPredictedMotor : NetworkBehaviour, IPlayerMotorView
     {
         /// <summary>Replicated input. Wraps the library-free <see cref="PlayerInput"/>.</summary>
         public struct ReplicateData : IReplicateData
@@ -86,9 +89,21 @@ namespace Game.Net.FishNet
         private PlayerMotorSettings _settings = PlayerMotorSettings.Default;
         private CharacterControllerBody _body;
         private MotorState _state;
-        private Vector3 _stepVelocity; // displacement of the newest simulated tick / tick time (owner, server): animation
-        private bool _remoteAirborne; // remote views: last known airborne estimate (held while the estimate is Unknown)
         private IPlayerInputSource _input;
+        private PlayerInputSampler _sampler; // owner with keyboard and mouse: per-frame pitch for its animation
+        private ThirdPersonCameraRig _rig; // owner: the local camera (pitch limits follow the predicted posture)
+
+        // Server: the newest input that arrived, repeated without its edge buttons for ticks whose input did not (D8).
+        private PlayerInput _lastKnownInput;
+
+        // Server: ticks in a row without this player's input (0 after a known one); past InputRepeatTicks it stops (D8).
+        private int _missedInputTicks;
+
+        /// <summary>
+        /// Server: ticks simulated with <see cref="PlayerMotorSimulation.FallbackInput"/> because a client's input was
+        /// missing (all players, since start; in the server stats as <c>inputFallbackTicks</c>, ADR 003 D8).
+        /// </summary>
+        public static long ServerFallbackTicks { get; private set; }
         private bool _subscribed;
         private FishNetDebugFire _fire;
 
@@ -99,7 +114,7 @@ namespace Game.Net.FishNet
         // Remote view (a client that neither owns this player nor runs the server).
         private bool _isRemoteView;
         private PoseBuffer _remoteStates;
-        private Vector3 _drawnFeet;
+        private HitboxPose _drawnPose; // remote and host views: the pose drawn this frame (what shots are claimed against)
         private bool _smootherStopped;
         private bool _drawn = true; // false while a remote player's view time is before its first received state
         private uint _earliestStateTick; // the earliest tick stored since this client spawned the player (acknowledged)
@@ -109,6 +124,7 @@ namespace Game.Net.FishNet
         // Host view (a host's client, for a player it does not own): drawn at the newest recorded server state.
         private bool _isHostView;
         private Vector3 _recordedFeet; // server: the feet recorded for lag compensation after the last tick
+        private HitboxPose _recordedPose; // server: the whole pose recorded after the last tick (a host view draws it)
         private bool _hasRecordedPose; // server: _recordedFeet is set (false until this player's first post-tick)
 
         // Server: which ticks of this player's state went to which client (lag compensation's target filter).
@@ -124,24 +140,33 @@ namespace Game.Net.FishNet
         public MotorState State => _state;
 
         /// <summary>
-        /// Where this player is drawn, which is what a client aims at: for a remote player the interpolated server
-        /// state at <see cref="FishNetRemoteView.Current"/> (exactly what the server rewinds to); on a host, for a player
-        /// it does not own, the state recorded after the tick simulated before last frame's render;
-        /// else the smoothed graphics.
+        /// The pose this player is drawn at, which is what a client aims at and claims hits against (feet, yaw, pitch and
+        /// posture: the hitboxes follow the posture, step S9): for a remote player the interpolated server state at
+        /// <see cref="FishNetRemoteView.Current"/> (exactly what the server rewinds to); on a host, for a player it does
+        /// not own, the state recorded after the tick simulated before last frame's render; else the smoothed graphics
+        /// with the predicted state's yaw, pitch and posture.
         /// </summary>
-        public Vector3 VisualPosition => _isRemoteView || _isHostView ? _drawnFeet
+        public HitboxPose VisualPose => _isRemoteView || _isHostView
+            ? _drawnPose
+            : new HitboxPose
+            {
+                EntityId = ObjectId,
+                Feet = _graphics != null ? _graphics.position : transform.position,
+                Yaw = _state.Yaw,
+                Pitch = _state.Pitch,
+                Posture = _state.Posture,
+            };
+
+        /// <summary>The feet of <see cref="VisualPose"/>.</summary>
+        public Vector3 VisualPosition => _isRemoteView || _isHostView ? _drawnPose.Feet
             : _graphics != null ? _graphics.position : transform.position;
 
         /// <summary>
-        /// This player's state as the server sends it to other clients and records it for lag compensation: feet and
-        /// yaw quantized (<see cref="PoseQuantization"/>), so both sides start from bit-identical states.
+        /// This player's state as the server sends it to other clients and records it for lag compensation: feet, yaw and
+        /// pitch quantized (<see cref="PoseQuantization"/>) plus the discrete flags (posture, aiming, airborne,
+        /// sprinting), so both sides start from bit-identical states.
         /// </summary>
-        public QuantizedPose QuantizedState => new QuantizedPose
-        {
-            ObjectId = ObjectId,
-            Feet = PoseQuantization.ToGrid(_state.Position),
-            Yaw = PoseQuantization.PackYaw(_state.Yaw),
-        };
+        public QuantizedPose QuantizedState => PoseQuantization.Quantize(ObjectId, _state);
 
         /// <summary>
         /// Client: the earliest server tick it stored a state of this remote player for since spawning it (and
@@ -239,8 +264,10 @@ namespace Game.Net.FishNet
 
         public override void OnStartNetwork()
         {
-            _state = new MotorState { Position = transform.position, Yaw = transform.eulerAngles.y };
-            _stepVelocity = Vector3.zero;
+            // Server and owner start from the same state (full stamina, at rest).
+            _state = PlayerMotorSimulation.Spawn(transform.position, transform.eulerAngles.y, _settings);
+            _lastKnownInput = new PlayerInput { Yaw = _state.Yaw };
+            _missedInputTicks = 0;
             _ownerInputStarted = false;
             _hasRecordedPose = false;
             _loggedCorrections = 0;
@@ -281,7 +308,10 @@ namespace Game.Net.FishNet
         {
             if (!IsOwner)
             {
-                _drawnFeet = transform.position;
+                _drawnPose = new HitboxPose
+                {
+                    EntityId = ObjectId, Feet = transform.position, Yaw = transform.eulerAngles.y, Posture = Posture.Stand,
+                };
                 _smootherStopped = false;
                 _hasEarliestState = false;
                 if (!IsServerStarted)
@@ -294,8 +324,9 @@ namespace Game.Net.FishNet
                 else
                 {
                     // A host draws other players at their newest recorded server state (no interpolation).
-                    _recordedFeet = PoseQuantization.Quantize(_state.Position);
-                    _drawnFeet = _recordedFeet;
+                    _recordedPose = HitboxPose.FromSample(ObjectId, PoseQuantization.Dequantize(TimeManager.Tick, QuantizedState));
+                    _recordedFeet = _recordedPose.Feet;
+                    _drawnPose = _recordedPose;
                     _isHostView = true;
                 }
 
@@ -316,20 +347,23 @@ namespace Game.Net.FishNet
             var launch = NetServices.Launch;
             if (launch != null && launch.Mode == LaunchMode.Bot)
             {
-                _input = new BotInputSource(seed: OwnerId * 7919 + 17, launch.Strafe, transform.eulerAngles.y,
-                    _settings.SprintSpeed);
-                Debug.Log($"[Bot] controlling player object {ObjectId} as client {OwnerId}{(launch.Strafe ? " (strafe)" : string.Empty)}");
+                // Walking bots also take the grey box's crouch tunnel now and then (step S8: stand-ups refused under it).
+                var route = launch.Strafe ? null : BotRoute.FromScene();
+                _input = new BotInputSource(seed: OwnerId * 7919 + 17, launch.Strafe, transform.eulerAngles.y, route);
+                Debug.Log($"[Bot] controlling player object {ObjectId} as client {OwnerId}" +
+                          $"{(launch.Strafe ? " (strafe)" : string.Empty)}{(route != null ? $" (route {BotRoute.CrouchTunnelName}, {route.Points.Length} points)" : string.Empty)}");
                 return;
             }
 
             var sampler = gameObject.AddComponent<PlayerInputSampler>();
             sampler.SetYaw(transform.eulerAngles.y);
             _input = sampler;
+            _sampler = sampler;
             if (!GameInfo.IsDedicatedServer)
             {
-                // Stand for now; when posture is simulated (step S8), set the rig's EyeHeight from the predicted posture.
-                ThirdPersonCameraRig.Follow(_graphics != null ? _graphics : transform, sampler,
-                    HitboxLayout.Active.EyeHeight(Posture.Stand));
+                // The eye height and pitch limits of the predicted posture, updated in LateUpdate.
+                _rig = ThirdPersonCameraRig.Follow(_graphics != null ? _graphics : transform, sampler,
+                    HitboxLayout.Active.EyeHeight(_state.Posture), _settings.Pitch(_state.Posture));
             }
         }
 
@@ -345,6 +379,8 @@ namespace Game.Net.FishNet
             _hasEarliestState = false;
             _isRemoteView = false;
             _isHostView = false;
+            _sampler = null;
+            _rig = null;
             SetDrawn(true);
             if (IsOwner && NetServices.LocalPlayer == transform)
             {
@@ -367,6 +403,12 @@ namespace Game.Net.FishNet
             }
 
             Simulate(new ReplicateData(input));
+
+            // The crouch toggle follows a stand-up the simulation did for a Jump or Sprint (never a refused one).
+            if (_sampler != null)
+            {
+                _sampler.FollowSimulatedPosture(_state.Posture);
+            }
         }
 
         private void OnPostTick()
@@ -380,21 +422,22 @@ namespace Game.Net.FishNet
                 // The same state, under the same tick, goes into the hitbox history and to the observers
                 // (FishNetPlayerStates, sent in this post-tick too): a client that draws this player at view time T + a
                 // is shown exactly the poses the server rewinds to for T + a. Both quantized the same way.
-                var pose = QuantizedState;
-                _recordedFeet = PoseQuantization.FromGrid(pose.Feet);
+                var tick = TimeManager.Tick;
+                var sample = PoseQuantization.Dequantize(tick, QuantizedState);
+                _recordedPose = HitboxPose.FromSample(ObjectId, sample);
+                _recordedFeet = sample.Feet;
                 _hasRecordedPose = true;
-                NetServices.HitValidation?.RecordPose(new NetTick(TimeManager.Tick), ObjectId, _recordedFeet,
-                    PoseQuantization.UnpackYaw(pose.Yaw));
+                NetServices.HitValidation?.RecordPose(new NetTick(tick), _recordedPose);
             }
         }
 
         /// <summary>
-        /// Client: the server state of <paramref name="tick"/> for this player arrived (<see cref="FishNetPlayerStates"/>).
-        /// Returns false when this client does not draw the player from states (owner, host).
+        /// Client: the server state of <c>sample.Tick</c> for this player arrived (<see cref="FishNetPlayerStates"/>,
+        /// dequantized). Returns false when this client does not draw the player from states (owner, host).
         /// <paramref name="earliest"/> is true when it is the earliest state stored since this client spawned the player
         /// (its first, or an older one that arrived late): the server must be told (<see cref="PlayerStatesAckBroadcast"/>).
         /// </summary>
-        internal bool AddRemoteState(uint tick, Vector3 feet, float yaw, out bool earliest)
+        internal bool AddRemoteState(in PoseSample sample, out bool earliest)
         {
             earliest = false;
             if (!_isRemoteView)
@@ -402,7 +445,8 @@ namespace Game.Net.FishNet
                 return false;
             }
 
-            if (_remoteStates.Add(tick, feet, yaw) && (!_hasEarliestState || tick < _earliestStateTick))
+            var tick = sample.Tick;
+            if (_remoteStates.Add(sample) && (!_hasEarliestState || tick < _earliestStateTick))
             {
                 _earliestStateTick = tick;
                 _hasEarliestState = true;
@@ -415,7 +459,14 @@ namespace Game.Net.FishNet
         private void LateUpdate()
         {
             PlaceView();
+            ShowPlaceholderPosture();
             DriveAnimation();
+            if (_rig != null)
+            {
+                // The predicted posture's values; the rig smooths the eye height (EyeHeightSmoothTime).
+                _rig.EyeHeight = HitboxLayout.Active.EyeHeight(_state.Posture);
+                _rig.PitchLimits = _settings.Pitch(_state.Posture);
+            }
         }
 
         private void PlaceView()
@@ -429,7 +480,7 @@ namespace Game.Net.FishNet
                     StopSpectatorSmoothing();
                 }
 
-                _drawnFeet = _recordedFeet;
+                _drawnPose = _recordedPose;
                 return;
             }
 
@@ -446,19 +497,38 @@ namespace Game.Net.FishNet
             // After this frame's network messages (read in Update): place the player at the view time.
             var view = FishNetRemoteView.Advance();
             SetDrawn(_remoteStates.Count > 0 && view.Tick >= _remoteStates.OldestTick);
-            if (_remoteStates.TrySample(view, out var feet, out var yaw, out _))
+            if (_remoteStates.TrySample(view, out PoseSample pose, out _))
             {
-                _drawnFeet = feet;
-                transform.SetPositionAndRotation(feet, Quaternion.Euler(0f, yaw, 0f));
+                _drawnPose = HitboxPose.FromSample(ObjectId, pose);
+                transform.SetPositionAndRotation(pose.Feet, Quaternion.Euler(0f, pose.Yaw, 0f));
             }
         }
 
         /// <summary>
+        /// Client: without a character model (the committed capsule) the placeholder is squashed to the posture's
+        /// capsule height, so clean clones show crouching too: the owner's and host's predicted or simulated posture, a
+        /// remote player's drawn (interpolated) posture, which is the one its hitboxes use.
+        /// </summary>
+        private void ShowPlaceholderPosture()
+        {
+            if (_visual == null || !IsClientStarted)
+            {
+                return;
+            }
+
+            var posture = _isRemoteView || _isHostView ? _drawnPose.Posture : _state.Posture;
+            var stand = _settings.Capsule(Posture.Stand).Height;
+            _visual.ShowPlaceholderHeight(stand > 0f ? _settings.Capsule(posture).Height / stand : 1f);
+        }
+
+        /// <summary>
         /// Client visuals only (ADR 003, "Animation"): the Animator parameters from this player's state, never from root
-        /// motion. Owner and host views: the simulated state (velocity of the newest tick's step, so reconcile
-        /// corrections do not show; Grounded from <see cref="MotorState"/>). Remote views: the interpolated poses at the
-        /// view time (velocity over the last tick, airborne estimated from the heights and held while the states it
-        /// needs are missing). Smoothing is the driver's.
+        /// motion. Owner and host views: the simulated state (<see cref="MotorState.HorizontalVelocity"/> and the vertical
+        /// velocity, which a reconcile correction never jumps and the server's push is not part of; Grounded, posture
+        /// and aiming from <see cref="MotorState"/>; the owner's pitch from
+        /// its sampler every frame, a host view's from the state). Remote views: the interpolated poses at the view time
+        /// (velocity over the last tick; airborne, posture, aiming and pitch from the broadcast, step S5). Smoothing is
+        /// the driver's.
         /// </summary>
         private void DriveAnimation()
         {
@@ -471,32 +541,24 @@ namespace Game.Net.FishNet
             if (_isRemoteView)
             {
                 if (!_drawn || !CharacterAnimationMath.SampleRemote(_remoteStates, FishNetRemoteView.Current,
-                        NetworkTimings.ServerTickRate, _settings.Gravity, _animation.Settings.RemoteFallingSpeed,
-                        out var velocity, out var airborne))
+                        NetworkTimings.ServerTickRate, out var velocity, out var pose))
                 {
                     return;
                 }
 
-                // Unknown (states missing): keep the previous estimate, so a gap never lands a jump in mid-air.
-                if (airborne != AirborneEstimate.Unknown)
-                {
-                    _remoteAirborne = airborne == AirborneEstimate.Airborne;
-                }
-
-                input = new CharacterAnimInput
-                {
-                    Velocity = velocity,
-                    Yaw = transform.eulerAngles.y,
-                    Grounded = !_remoteAirborne,
-                };
+                input = CharacterAnimationMath.RemoteInput(velocity, pose);
             }
             else
             {
                 input = new CharacterAnimInput
                 {
-                    Velocity = _stepVelocity,
+                    Velocity = new Vector3(_state.HorizontalVelocity.x, _state.VerticalVelocity,
+                        _state.HorizontalVelocity.y),
                     Yaw = _state.Yaw,
                     Grounded = _state.Grounded,
+                    Posture = _state.Posture,
+                    Aiming = _state.Aiming,
+                    AimPitch = -(_sampler != null ? _sampler.Pitch : _state.Pitch),
                 };
             }
 
@@ -511,7 +573,6 @@ namespace Game.Net.FishNet
             }
 
             _drawn = drawn;
-            _remoteAirborne = false; // no estimate carried across a hidden spell
             if (_renderers == null)
             {
                 return;
@@ -572,9 +633,10 @@ namespace Game.Net.FishNet
                 _loggedCorrections++;
                 Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "[Bot] correction {0:0.000} m at reconcile {1} (client tick {2}, server tick {3}, local tick {4}); " +
-                    "nearest other player {5:0.00} m",
+                    "nearest other player {5:0.00} m; {6}{7}{8}",
                     error, _predictionStats?.Reconciles ?? 0, clientTick, serverTick, TimeManager.LocalTick,
-                    NearestOtherPlayerDistance()));
+                    NearestOtherPlayerDistance(), _state.Posture, _state.Sprinting ? ", sprinting" : string.Empty,
+                    _input is BotInputSource { OnRoute: true } ? ", on route" : string.Empty));
             }
         }
 
@@ -630,17 +692,39 @@ namespace Game.Net.FishNet
                 _ownerInputStarted = true;
             }
 
-            if (!known)
+            if (known)
             {
-                input = new PlayerInput { Yaw = _state.Yaw }; // stand still, keep facing
+                _lastKnownInput = input;
+                _missedInputTicks = 0;
+            }
+            else
+            {
+                // ADR 003, D8: for up to InputRepeatTicks missing ticks in a row, repeat the last known input without
+                // Jump/Fire (or, with -inputFallback stand, stand still keeping facing, pitch and posture; with hold, skip
+                // the step), so a held aim, walk or crouch is not dropped on the server for a late tick. After that the
+                // player stops, so a client that stopped sending (frozen, background tab) does not walk on.
+                if (_missedInputTicks < int.MaxValue)
+                {
+                    _missedInputTicks++;
+                }
+
+                if (IsServerStarted && !IsOwner)
+                {
+                    ServerFallbackTicks++;
+                }
+
+                var mode = NetServices.Launch?.InputFallback ?? LostInputFallback.Repeat;
+                if (PlayerMotorSimulation.HoldsState(mode, _missedInputTicks, _settings))
+                {
+                    return; // the state stays as it was (no move, no gravity): a late input then catches up exactly
+                }
+
+                input = PlayerMotorSimulation.FallbackInput(_lastKnownInput, _state, mode, _missedInputTicks, _settings);
             }
 
             // Only the server pushes (ADR 004 step 1); the owner predicts without it and is corrected by the reconcile.
             var push = IsServerStarted ? ServerSeparationPush() : Vector3.zero;
-            var dt = (float)TimeManager.TickDelta;
-            var before = _state.Position;
-            _state = PlayerMotorSimulation.Step(_state, input, dt, _settings, _body, push);
-            _stepVelocity = dt > 0f ? (_state.Position - before) / dt : Vector3.zero; // visuals only (DriveAnimation)
+            _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body, push);
             transform.rotation = Quaternion.Euler(0f, _state.Yaw, 0f);
         }
 
@@ -692,6 +776,10 @@ namespace Game.Net.FishNet
         private void Reconcile(ReconcileData data, Channel channel = Channel.Unreliable)
         {
             _state = data.State;
+
+            // The replays that follow start from this state: the controller must have its posture's capsule.
+            var shape = _settings.Capsule(_state.Posture);
+            _body.SetShape(shape.Height, shape.Radius);
             _body.Teleport(_state.Position);
             transform.rotation = Quaternion.Euler(0f, _state.Yaw, 0f);
         }

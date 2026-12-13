@@ -30,6 +30,9 @@ namespace Game.Player
         [SerializeField] private PlayerAnimationDriver _driver;
 
         private bool _built;
+        private Vector3[] _placeholderPositions; // as saved in the prefab (standing)
+        private Vector3[] _placeholderScales;
+        private float _placeholderHeight = 1f;
 
         /// <summary>The instantiated model, or null while the placeholder is shown.</summary>
         public GameObject Instance { get; private set; }
@@ -124,6 +127,48 @@ namespace Game.Player
             if (_driver != null)
             {
                 _driver.Animator = animator;
+            }
+        }
+
+        /// <summary>
+        /// While the placeholder is shown (no model): scales its objects' height (local position y and scale y) to
+        /// <paramref name="heightScale"/> of the standing size, e.g. the crouched capsule height / the standing one, so a
+        /// capsule character shows its posture. Does nothing once a model replaced the placeholder.
+        /// </summary>
+        public void ShowPlaceholderHeight(float heightScale)
+        {
+            if (Instance != null || heightScale == _placeholderHeight || !(heightScale > 0f))
+            {
+                return;
+            }
+
+            if (_placeholderPositions == null)
+            {
+                _placeholderPositions = new Vector3[_placeholder.Length];
+                _placeholderScales = new Vector3[_placeholder.Length];
+                for (var i = 0; i < _placeholder.Length; i++)
+                {
+                    if (_placeholder[i] != null)
+                    {
+                        _placeholderPositions[i] = _placeholder[i].transform.localPosition;
+                        _placeholderScales[i] = _placeholder[i].transform.localScale;
+                    }
+                }
+            }
+
+            _placeholderHeight = heightScale;
+            for (var i = 0; i < _placeholder.Length; i++)
+            {
+                if (_placeholder[i] == null)
+                {
+                    continue;
+                }
+
+                var t = _placeholder[i].transform;
+                var p = _placeholderPositions[i];
+                var s = _placeholderScales[i];
+                t.localPosition = new Vector3(p.x, p.y * heightScale, p.z);
+                t.localScale = new Vector3(s.x, s.y * heightScale, s.z);
             }
         }
 
