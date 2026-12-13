@@ -36,7 +36,8 @@ Why fields:
   builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.IncludeFields = true);      // minimal APIs
   builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.IncludeFields = true); // controllers
   ```
-  Without it, the API responds with `{}` and no error.
+  Without it, the API responds with `{}` and no error. The API sets it in `backend/Api/Program.cs` (minimal APIs),
+  and `backend/Api.Tests/HealthEndpointTests.cs` checks the exact field names on the wire. Add a similar check for each new response DTO.
 
 Why camelCase field names:
 - `JsonUtility` matches JSON keys to field names **exactly, case-sensitive**, with no naming policy and no attributes.
@@ -63,7 +64,12 @@ Why camelCase field names:
 Also: `JsonUtility` turns a missing or null nested object into a default instance, and a missing string into `null`/empty.
 Clients must not tell "absent" apart from "default".
 
-`ApiRoutes` holds paths only. The host comes from `EnvironmentConfig` (client) or configuration (server).
+Every public type, field and constant needs a `/// <summary>` XML comment. `Contracts.csproj` sets `GenerateDocumentationFile`
+and `TreatWarningsAsErrors`, so a missing comment (CS1591) fails `dotnet build` and the backend CI job, even though Unity
+compiles it fine. Run the `dotnet build` command below before pushing.
+
+`ApiRoutes` holds paths only. The host comes from configuration: on the client from `EnvironmentConfig` (planned as the
+git-ignored `client/Assets/Game/Config/EnvironmentConfig.asset`, roadmap section 5; not in the repo yet), on servers from their own configuration.
 
 ## Build output and Unity
 
@@ -81,3 +87,5 @@ dotnet build shared/Contracts/Contracts.csproj -c Release
 - Adding a field is backwards compatible: older readers ignore it.
 - Renaming or removing a field, or changing its type, is **breaking**. Do it on the same branch as the API change,
   and list the Unity follow-up in the PR under "Other side". Bump `version` in `package.json` (and `<Version>` in `Contracts.csproj`).
+- `ApiRoutes.HealthLive` is repeated as a literal path in the `api` healthcheck in `infra/docker-compose.yml`. Change both together,
+  or the API never turns healthy and the proxy (which waits for it) does not start.

@@ -58,7 +58,8 @@
 
 # ---------------------------------------------------------------------------------------------
 # Production (Phase 9): TLS via Let's Encrypt. Remove "auto_https off" above, publish 80 and 443
-# in docker-compose.yml, set PUBLIC_HOST and ACME_EMAIL in infra/.env, and replace the :80 block
+# in docker-compose.yml, set PUBLIC_HOST and ACME_EMAIL in infra/.env and pass them to the proxy
+# service (an `environment:` entry; Compose does not hand .env to containers), and replace the :80 block
 # with something like:
 #
 # {

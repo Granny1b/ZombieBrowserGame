@@ -13,9 +13,9 @@ The plan lives in `docs/roadmap.md`. Read it before starting larger work, and ke
 1. **Server authoritative.** Clients send *inputs and requests*, never results. Hits, damage, loot rolls and inventory moves are decided on the game server and persisted by the API.
 2. **Nobody but the API touches PostgreSQL.** Game servers call the API with a service token. Clients call the API with a JWT.
 3. **Item instances have a UUID and exactly one owner** (stash | character | world). Ownership changes happen only inside API transactions and are written to `item_audit`.
-4. **Paid assets never enter git.** Code and data reference assets by string ID (`weapon.ak47`, `zombie.walker_01`). Never add files under `client/Assets/ThirdParty/` to git and never reference them directly from committed prefabs or scenes.
+4. **Paid assets never enter git.** Code and data reference assets by string ID (`weapon.ak47`, `zombie.walker_01`). Never add files under `client/Assets/Synty/` or `client/Assets/ThirdParty/` to git and never reference them directly from committed prefabs or scenes.
 5. **Data-driven content.** Weapon, item, loot-table and zombie values live in definitions, edited with dev tools, never hard-coded.
-6. **No secrets in git or in client builds.** Use `infra/.env` (git-ignored) and keep `.env.example` up to date.
+6. **No secrets in git or in client builds.** Use `infra/.env` (git-ignored) and keep `infra/.env.example` complete: every variable `infra/docker-compose.yml` uses must be listed there with a placeholder (CI builds its `.env` from it).
 
 ## Shared contracts (`shared/Contracts`)
 - `netstandard2.1`, DTOs and enums only, no dependencies on Unity or ASP.NET.

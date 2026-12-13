@@ -307,7 +307,7 @@ Details:
 2. **Scene `Spike_Netcode`.**
    - A 400 × 400 m grey-box plane and a `NetworkManager`.
    - `TransportManager` → `Multipass` with `Bayou` (and `Tugboat`, to test multi-transport).
-   - `TimeManager` at a 30 Hz tick.
+   - `TimeManager` at a 30 Hz tick (`NetworkTimings.ServerTickRate` in `client/Assets/Game/Scripts/Net/NetworkTimings.cs`).
    - `ObserverManager` with `GridCondition` (`HashGrid`) for zombies and `DistanceCondition` (80 m) for players.
 3. **Player capsule.**
    - A `CharacterController` motor. Its movement step is a plain C# `PlayerMotorSimulation.Step(state, input, dt)`, called from a thin `[Replicate]`/`[Reconcile]` NetworkBehaviour.
@@ -316,13 +316,13 @@ Details:
 4. **150 zombie dummies.** Server-spawned capsules that random-walk on the server, using a NetworkTransform, spread over the map. No AI.
 5. **Hitscan test.**
    - The client sends `Fire(origin, dir, PreciseTick)`.
-   - On the server, our `HitboxHistory` (16-tick ring buffer) rewinds three capsule hitboxes (head, torso, legs) on each player, then raycasts and restores.
+   - On the server, our `HitboxHistory` (16-tick ring buffer; `NetworkTimings.MaxLagCompensationSeconds` × `ServerTickRate` needs at least 8 ticks, so 16 leaves headroom) rewinds three capsule hitboxes (head, torso, legs) on each player, then raycasts and restores.
    - The server logs both the client-side hit result and the server result.
    - A test target bot strafes at 5 m/s at 30 m.
 6. **Sniper projectile test (stretch).** One projectile type at 800 m/s with gravity. The server simulates it per tick, with a raycast per segment against the rewound hitboxes.
 7. **Builds.**
-   - WebGL: development off, Brotli off for local serving. Or gzip with the correct `Content-Encoding` from Caddy. Build once with "Target WebAssembly 2023" off (the project default) and once with it on, for M7.
-   - **Linux Dedicated Server**: `-buildTarget Linux64 -standaloneBuildSubtarget Server`, via the `Tools → Build → Linux Server` menu once it exists (another Phase 0 item).
+   - WebGL: `Tools → Build → WebGL`, development off. That build is always Brotli with no decompression fallback (`BuildTools.ConfigureWebGL`), so Caddy must send `Content-Encoding: br` for the `.br` files (see the Caddyfile sketch below). Build once with "Target WebAssembly 2023" off (the project default) and once with it on, for M7.
+   - **Linux Dedicated Server**: `Tools → Build → Linux Server`, or in batch mode `-executeMethod Game.DevTools.Editor.BuildTools.BuildLinuxServer [-devBuild]` (full command line in `BuildTools.cs`). Output: `client/Builds/LinuxServer/GameServer.x86_64`.
 
 ### 9.2 Environment (about 1 hour)
 
@@ -339,18 +339,24 @@ Details:
       }
       handle {
           root * /srv/webgl
+          # Brotli headers: copy the @br, @wasmbr, @jsbr and @databr blocks from infra/proxy/Caddyfile here.
           file_server
       }
   }
   ```
 
-  For a local `wss` test, trust Caddy's internal root CA on the PC. Alternatively, run the `wss` leg on the VM with a real Let's Encrypt certificate. Browsers reject untrusted certificates ([UTP WebSockets](https://docs.unity3d.com/Packages/com.unity.transport@2.6/manual/websockets.html)).
+  For a local `wss` test, trust Caddy's internal root CA on the PC. Alternatively, run the `wss` leg on the VM with a real Let's Encrypt certificate (prerequisites under "Running parts on the VM" below). Browsers reject untrusted certificates ([UTP WebSockets](https://docs.unity3d.com/Packages/com.unity.transport@2.6/manual/websockets.html)).
 - **Two WebGL clients:** two browser windows on the PC, in different browsers. Optional third client: a Windows build on Tugboat UDP through Multipass.
 - **Latency and loss:** run `tc qdisc add dev eth0 root netem delay 100ms 10ms loss 1%` inside the gameserver container. This adds about 100 ms RTT and 1% loss.
   - Run every test at **0 ms / 0%** and at **100 ms / 1%**. Also run M5 at **100 ms / 0.1%**, which is closer to a normal home connection.
   - Use **150 ms** for the lag compensation test.
   - Because WebSockets run over TCP, 1% loss causes head-of-line stalls that UDP would not.
   - First check that `tc netem` works inside a Docker Desktop (WSL2) container. This was not verified while writing this ADR. If it does not work, run the gameserver container on the Linux VM instead.
+- **Running parts on the VM** (the `wss` leg or the `tc netem` fallback). None of this is in place yet:
+  - `infra/docker-compose.yml` has no gameserver service. Add a spike service (with `cap_add: [NET_ADMIN]`) that mounts `infra/gameserver/builds/current`, and a `/play/spike*` route in `infra/proxy/Caddyfile`. Upload the build with `infra/scripts/deploy-gameserver.ps1` (its first real deploy).
+  - Today the proxy is published only on port 8000, plain HTTP, and the one.com panel firewall (the VM's only firewall) opens 8000 only to the owner's IP.
+  - A real certificate needs a DNS name for `PUBLIC_HOST`, ports 80 and 443 opened in the one.com firewall and published on the proxy, `PUBLIC_HOST`/`ACME_EMAIL` passed to the proxy service's `environment:`, and the Phase 9 TLS block in `infra/proxy/Caddyfile` enabled.
+  - If you reach the VM through an `ssh -L` tunnel instead, run the tunnel on the PC, never inside a VM shell. Started inside the VM with local port 8000 (`-L 8000:…`), it takes the proxy's port and the proxy cannot start.
 
 ### 9.3 What to measure and pass/fail criteria
 
@@ -382,14 +388,14 @@ Thresholds come from the roadmap's network targets where they exist. All other t
 
 ## 10. Keeping the library behind our own interfaces
 
-**Rule:** only assemblies named `Game.Net.FishNet*` may reference `FishNet.Runtime` or Bayou. Gameplay assemblies (`Player`, `Weapons`, `Inventory`, `Zombies`, `UI`) reference `Game.Net.Abstractions` only.
+**Rule:** only assemblies named `Game.Net.FishNet*` may reference `FishNet.Runtime` or Bayou. Gameplay assemblies (`Player`, `Weapons`, `Inventory`, `Zombies`, `UI`) reference `Game.Net` only, as they already do.
 
 **Assembly layout** (under `client/Assets/Game/Scripts/Net/`):
 
 ```
-Net/Abstractions/  Game.Net.Abstractions.asmdef   (no engine-netcode references; interfaces + plain structs)
-Net/FishNet/       Game.Net.FishNet.asmdef         (adapters; references FishNet.Runtime, Bayou, Game.Net.Abstractions)
-Net/Server/        Game.Net.Server.asmdef          (UNITY_SERVER-only: HitboxHistory, hit validation; references Abstractions only)
+Net/               Game.Net.asmdef                 (exists; no netcode-library references; interfaces + plain structs + NetworkTimings)
+Net/FishNet/       Game.Net.FishNet.asmdef         (adapters; references FishNet.Runtime, Bayou, Game.Net)
+Net/Server/        Game.Net.Server.asmdef          (UNITY_SERVER-only: HitboxHistory, hit validation; references Game.Net only)
 ```
 
 **Interface sketch.** Names are illustrative. They will be finalised in Phase 1.
@@ -452,7 +458,7 @@ namespace Game.Net
 **Where the abstraction stops (be honest about it).** FishNet's prediction is driven by `[Replicate]`/`[Reconcile]` methods on a `NetworkBehaviour` ([docs](https://fish-networking.gitbook.io/docs/guides/features/prediction/creating-code/controlling-an-object.md)). Spawning uses FishNet `NetworkObject`s. Those cannot hide behind a C# interface without losing what the library offers. We limit the damage this way:
 - **Simulation is plain C#.** Examples: `PlayerMotorSimulation.Step(in MotorState, in PlayerInput, float dt) → MotorState` and `ProjectileSimulation.Step(...)`. They do not depend on the network and are unit-tested in EditMode.
 - **Network behaviours are thin adapters** in `Game.Net.FishNet`. For example, `FishNetPredictedMotor` only moves `PlayerInput` and `MotorState` between FishNet and the simulation.
-- **Input and state structs** (`PlayerInput`, `MotorState`, `FireRequest`) live in `Game.Net.Abstractions`. The adapter wraps them in FishNet's `IReplicateData`/`IReconcileData`.
+- **Input and state structs** (`PlayerInput`, `MotorState`, `FireRequest`) live in `Game.Net`. The adapter wraps them in FishNet's `IReplicateData`/`IReconcileData`.
 - **Server authority code** depends only on `INetworkSession`, `ILagCompensator` and the plain structs. That covers hit validation, loot rolls and inventory requests forwarded to the API.
 - **Checked automatically:** an EditMode test fails if any asmdef outside `Game.Net.FishNet*` references `FishNet.Runtime`. Claude can run it via MCP.
 

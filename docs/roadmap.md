@@ -31,7 +31,7 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 | Backend API | **ASP.NET Core** (.NET 10 LTS) REST API, minimal APIs under `/api` ([ADR 002](decisions/002-backend-stack.md)) |
 | Database | **PostgreSQL**, accessed only through the backend API (never by clients, never directly by game servers) |
 | Persistence model | **Persistent, Infestation-style.** The account keeps a global stash. Characters carry a backpack/loadout that drops on death. |
-| Hosting | Self-hosted **Linux VM** + Docker Compose. nginx/Caddy reverse proxy for TLS. |
+| Hosting | Self-hosted **Linux VM** + Docker Compose. **Caddy** reverse proxy (plain HTTP on port 8000 in dev; TLS via Let's Encrypt in Phase 9). |
 | Source control | **GitHub**. Synty and other paid assets are excluded via `.gitignore`. |
 
 ### Decisions to settle in Phase 0 (spikes)
@@ -53,7 +53,7 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
                      ▼                                         ▼
      ┌──────────────────────────────── VM (Docker Compose) ───────────────────────────┐
      │                                                                                 │
-     │   nginx / Caddy  ── TLS, routes /api → API, /play/<id> → game server            │
+     │   Caddy          ── TLS, routes /api → API, /play/<id> → game server            │
      │                                                                                 │
      │   ┌───────────────────┐   internal REST + service token  ┌──────────────────┐   │
      │   │ Game server(s)     │ ───────────────────────────────▶ │ Backend API       │   │
@@ -93,12 +93,14 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 │   │   ├── Game/                # all our code, prefabs, scenes
 │   │   │   ├── Scripts/{Core,Net,Player,Weapons,Inventory,Zombies,UI,DevTools}
 │   │   │   ├── Content/         # ScriptableObject definitions (exported to/imported from API)
+│   │   │   ├── Scenes/          # GreyBox.unity (Tools → Setup → Create Grey-Box Scene)
 │   │   │   └── Placeholders/    # grey-box meshes/materials (committed)
-│   │   ├── ThirdParty/Synty/    # ⚠ NOT committed (.gitignore)
-│   │   └── AssetRegistry/       # ID → prefab mapping; local override file not committed
+│   │   ├── Synty/, ThirdParty/  # ⚠ NOT committed (.gitignore)
+│   │   └── AssetRegistry/       # (not created yet) ID → prefab mapping; local override not committed
 │   └── ProjectSettings/
 ├── backend/                     # VM side
 │   ├── CLAUDE.md                # rules for Claude Code on the API
+│   ├── Backend.sln
 │   ├── Api/                     # ASP.NET Core
 │   ├── Api/Migrations/          # EF Core migrations (ADR 002)
 │   └── Api.Tests/
@@ -107,13 +109,16 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 │       └── package.json         # makes it a local Unity package too
 ├── infra/                       # VM side
 │   ├── CLAUDE.md                # rules for Claude Code on hosting/deploy
-│   ├── docker-compose.yml       # postgres, api, game servers, proxy
-│   ├── proxy/                   # Caddy/nginx config
-│   └── scripts/                 # deploy, backup, restore
+│   ├── README.md                # VM setup, dev stack, WebGL, deploy, backups
+│   ├── docker-compose.yml       # postgres, api, proxy (game servers from Phase 1)
+│   ├── proxy/                   # Caddyfile
+│   ├── webgl/                   # WebGL build served at / on the VM (contents git-ignored)
+│   └── scripts/                 # setup-vm, deploy-gameserver.ps1 + gameserver-release, backup-db, restore-db
 ├── docs/
 │   ├── roadmap.md
-│   ├── architecture.md
 │   └── decisions/               # ADRs (one file per decision)
+├── .github/workflows/           # CI: backend.yml (API build + tests, Docker Compose smoke test)
+├── .config/dotnet-tools.json    # dotnet-ef (dotnet tool restore)
 └── CLAUDE.md                    # shared rules for every Claude Code session (both machines)
 ```
 
@@ -141,17 +146,17 @@ Two machines, one repo. Each machine owns its own folders.
 ### Game-server build & deploy
 1. Develop and test server logic in the editor (host mode, or a local dedicated-server build).
 2. Build the **Linux Dedicated Server** target with an editor menu item (`Tools → Build → Linux Server`), which Claude can trigger via MCP.
-3. Run `infra/scripts/deploy-gameserver` (PowerShell on the PC). It packs the build, copies it to the VM with scp/rsync, and restarts the game-server containers through SSH.
+3. Run `.\infra\scripts\deploy-gameserver.ps1 -VmHost <vm> -VmUser <user>` (PowerShell on the PC; try `-DryRun` first). It packs `client/Builds/LinuxServer` as a .tar.gz, copies it with scp to `infra/gameserver/builds/` on the VM, switches `builds/current` (the old build stays as `previous`; `-Rollback` and `-Status` are available) and, through SSH, recreates any running `gameserver*` compose services (there are none until Phase 1). See `infra/README.md` section 3.
 4. Later: build in CI and push a Docker image to a registry. CI has no Synty files, which is fine for the server.
 
 ### Environments & config
-- `client/Assets/Game/Config/` holds a git-ignored `EnvironmentConfig` (API URL, game-server URL) with presets: `Local` (localhost) and `Dev` (the VM).
+- `client/Assets/Game/Config/` will hold a git-ignored `EnvironmentConfig` (API URL, game-server URL) with presets: `Local` (localhost) and `Dev` (the VM). Not created yet: only the `.gitignore` entry exists. It comes with the first client → API call.
 - The VM's `infra/.env` (git-ignored) holds DB password, JWT secret and the game-server service token. A `.env.example` is committed.
 - Secrets never go in Unity builds. Clients only ever get JWTs from the API.
 
 ### Daily loop
-- **Backend task:** SSH to the VM → `git pull` → Claude Code in the repo → `docker compose up -d` → API tests → push.
-- **Gameplay task:** PC → `git pull` → Unity (editor pointed at `Dev` or `Local`) → Claude Code with MCP → push.
+- **Backend task:** SSH to the VM → `git pull` → Claude Code in the repo → `cd infra && docker compose up -d --build` → `dotnet test backend/Backend.sln` from the repo root (Testcontainers, so Docker must be running) → `curl http://localhost:8000/api/health` → push.
+- **Gameplay task:** PC → `git pull` → Unity (editor pointed at `Dev` or `Local` once `EnvironmentConfig` exists) → Claude Code with MCP → push.
 - **Server gameplay change:** PC → build Linux server → deploy script → test with the browser build against the VM.
 - Always `git pull` before starting on either machine. Keep branches short-lived.
 
@@ -176,15 +181,15 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 ### Phase 0 — Foundations
 - [x] GitHub repo, `.gitignore` (Unity + Synty + local registry + `.env`), root + per-folder `CLAUDE.md` files
 - [x] PC: full clone, Unity MCP (CoplayDev) connected to Claude Code
-- [ ] VM: sparse clone (`backend infra shared docs .github .config`), Docker, .NET SDK, Claude Code, SSH key access from the PC. Done on the one.com VM (Ubuntu 26.04) with `infra/scripts/setup-vm.sh`; only Claude Code on the VM is left
+- [ ] VM: sparse clone (`backend infra shared docs .github .config`), Docker, .NET SDK, Claude Code, SSH key access from the PC. Done on the one.com VM (Ubuntu 26.04.1; the script targets 24.04 and only warns) with `bash infra/scripts/setup-vm.sh --skip-docker`, because Docker CE was already installed there for RustDesk; only Claude Code on the VM is left
 - [x] `shared/Contracts` referenced by both the API (ProjectReference) and Unity (local package)
 - [ ] `Tools → Build → Linux Server` editor menu + `deploy-gameserver` script (PC → VM). Menu done and verified; `infra/scripts/deploy-gameserver.ps1` written and dry-run tested, waiting for the first real deploy to the VM
-- [x] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured
+- [x] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured (Unity 6000.3.13f1). WebGL uses the PC quality level (`PC_RPAsset`), because `Mobile_RPAsset` with main-light shadows renders nothing in WebGL; a WebGL-specific URP asset is a Phase 8 task (see `client/CLAUDE.md`)
 - [x] Claude Code via MCP can open scenes, create prefabs, and run play mode
 - [ ] Netcode spike: FishNet vs NGO with WebSocket transport → write ADR, pick one. [ADR 001](decisions/001-netcode-library.md) drafted (Proposed: FishNet + Bayou); the spike in its section 9 still has to run
-- [x] Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint
-- [ ] CI (GitHub Actions): API build + tests; Unity build optional (license needed) or local build script
-- **Milestone:** a browser build loads a grey-box scene; the API responds; the DB migrates. **Met 2026-12-13** on the VM (WebGL served by the proxy, `/api/health` 200, `InitialCreate` applied).
+- [x] Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint ([ADR 002](decisions/002-backend-stack.md))
+- [x] CI (GitHub Actions): API build + tests; Unity build optional (license needed) or local build script. `.github/workflows/backend.yml` runs API build + migration check + tests and a Docker Compose smoke test (`/api/health` through the proxy); both jobs passed on PR #1 ([ADR 002](decisions/002-backend-stack.md)). Unity builds stay local: `Tools → Build → …` or batch mode (see `client/CLAUDE.md`)
+- **Milestone:** a browser build loads a grey-box scene; the API responds; the DB migrates. **Met 2026-12-13** on the VM (WebGL served by the proxy, `/api/health` 200, `InitialCreate` applied). To open the build from the PC, run the SSH tunnel from `infra/README.md` section 2 **on the PC**, never in a VM shell (a `-L 8000:…` tunnel started on the VM takes port 8000 there and blocks the proxy); Brotli needs HTTPS or localhost until the Phase 9 TLS setup. The one.com panel firewall is the only firewall and opens port 8000 only to the owner's IP (ufw is inactive, and Docker-published ports bypass ufw anyway).
 
 ### Phase 1 — Netcode vertical slice
 - [ ] Headless server build runs in Docker on the VM, reachable via `wss://`
@@ -283,6 +288,7 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 
 | Tool | Where | Phase |
 |---|---|---|
+| Frame stats overlay (fps / ms; editor and Development builds only) | In-game (F3) | 0 (done) |
 | Net debug overlay | In-game (F3) | 1 |
 | Bot clients / load tester | CLI + headless Unity | 1 |
 | **Weapon Creator** | Unity editor window → API | 3 |
@@ -355,4 +361,4 @@ Item ownership changes happen **only** in API transactions; `item_audit` makes d
 - Each phase is broken into GitHub Issues; one feature branch per issue; PR + review (Claude Code can open PRs).
 - Architecture decisions go in `docs/decisions/NNN-title.md` (ADR format).
 - Root `CLAUDE.md` holds the shared rules; `client/`, `backend/` and `infra/` each have their own `CLAUDE.md` for that side (see section 5).
-- Local dev: `docker compose up` (Postgres + API) + Unity editor as host or client + optional local headless server.
+- Local dev: `cd infra && docker compose up -d --build` (Postgres + API + Caddy proxy on port 8000; create `infra/.env` from `.env.example` first) + Unity editor as host or client + optional local headless server.
