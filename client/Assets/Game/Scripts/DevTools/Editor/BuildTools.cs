@@ -22,6 +22,8 @@ namespace Game.DevTools.Editor
     /// </code>
     /// Other methods: <see cref="BuildWebGL"/>, <see cref="BuildWindows"/>.
     /// <c>-devBuild</c> makes a Development build (BuildOptions.Development: dev player, profiler connection, full stack traces).
+    /// <c>-wasm2023</c> (WebGL only) builds with "Target WebAssembly 2023" on, into <c>Builds/WebGL-wasm2023/</c>, and
+    /// restores the project setting afterwards (ADR 001 spike M7; the project default stays off).
     /// Every build gets a <c>licenses/</c> folder with the notices of the redistributed netcode packages
     /// (<see cref="LicenseFiles"/>); a missing file fails the build.
     /// </summary>
@@ -34,6 +36,9 @@ namespace Game.DevTools.Editor
         public const string WebGLFolder = BuildsFolder + "/WebGL";
         public const string WindowsFolder = BuildsFolder + "/Windows";
 
+        /// <summary>Output of a WebGL build with <see cref="Wasm2023Flag"/>; kept apart from the deployable <see cref="WebGLFolder"/>.</summary>
+        public const string WebGLWasm2023Folder = BuildsFolder + "/WebGL-wasm2023";
+
         /// <summary>
         /// Fixed name of the server executable inside <see cref="LinuxServerFolder"/>.
         /// infra (deploy script, game-server container) starts this file, so do not derive it from the product name.
@@ -45,6 +50,12 @@ namespace Game.DevTools.Editor
 
         /// <summary>Command-line flag that turns any of the builds into a Development build.</summary>
         public const string DevBuildFlag = "-devBuild";
+
+        /// <summary>
+        /// WebGL only: build with PlayerSettings.WebGL.wasm2023 ("Target WebAssembly 2023") on, for this build only.
+        /// Unity's WebAssembly 2023 feature set includes WebAssembly.Table and BigInt, whatever their own settings say.
+        /// </summary>
+        public const string Wasm2023Flag = "-wasm2023";
 
         private const string MenuRoot = "Tools/Build/";
 
@@ -81,17 +92,37 @@ namespace Game.DevTools.Editor
             }));
 
         [MenuItem(MenuRoot + "WebGL", priority = 2)]
-        public static void BuildWebGL() =>
-            EditorTaskRunner.Run("Build WebGL", () => Build(new BuildJob
+        public static void BuildWebGL()
+        {
+            var wasm2023 = EditorTaskRunner.HasCommandLineFlag(Wasm2023Flag);
+            EditorTaskRunner.Run("Build WebGL", () =>
             {
-                Label = "WebGL",
-                Target = BuildTarget.WebGL,
-                Group = BuildTargetGroup.WebGL,
-                Subtarget = 0,
-                OutputFolder = WebGLFolder,
-                ExecutableName = null, // WebGL builds into a folder (index.html + Build/ + TemplateData/)
-                Configure = ConfigureWebGL,
-            }));
+                // Changed for this build only: restored even when the build fails, so ProjectSettings.asset keeps
+                // the project default (off) on disk.
+                var previousWasm2023 = PlayerSettings.WebGL.wasm2023;
+                try
+                {
+                    Build(new BuildJob
+                    {
+                        Label = wasm2023 ? "WebGL wasm2023" : "WebGL",
+                        Target = BuildTarget.WebGL,
+                        Group = BuildTargetGroup.WebGL,
+                        Subtarget = 0,
+                        OutputFolder = wasm2023 ? WebGLWasm2023Folder : WebGLFolder,
+                        ExecutableName = null, // WebGL builds into a folder (index.html + Build/ + TemplateData/)
+                        Configure = () => ConfigureWebGL(wasm2023),
+                    });
+                }
+                finally
+                {
+                    if (PlayerSettings.WebGL.wasm2023 != previousWasm2023)
+                    {
+                        PlayerSettings.WebGL.wasm2023 = previousWasm2023;
+                        Debug.Log($"[Build WebGL] restored wasm2023={previousWasm2023}");
+                    }
+                }
+            });
+        }
 
         [MenuItem(MenuRoot + "Windows", priority = 3)]
         public static void BuildWindows() =>
@@ -119,12 +150,16 @@ namespace Game.DevTools.Editor
         /// <c>Content-Encoding: br</c> for <c>*.br</c> (browsers only accept br over HTTPS or localhost).
         /// No decompression fallback: it adds a JS decompressor and slower startup; the proxy config is the fix instead.
         /// </summary>
-        private static void ConfigureWebGL()
+        private static void ConfigureWebGL(bool wasm2023)
         {
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
             PlayerSettings.WebGL.decompressionFallback = false;
+            PlayerSettings.WebGL.wasm2023 = wasm2023;
             Debug.Log($"[Build WebGL] compression={PlayerSettings.WebGL.compressionFormat}, " +
-                      $"decompressionFallback={PlayerSettings.WebGL.decompressionFallback}");
+                      $"decompressionFallback={PlayerSettings.WebGL.decompressionFallback}, " +
+                      $"wasm2023={PlayerSettings.WebGL.wasm2023} (webAssemblyTable={PlayerSettings.WebGL.webAssemblyTable}, " +
+                      $"webAssemblyBigInt={PlayerSettings.WebGL.webAssemblyBigInt}, " +
+                      $"exceptionSupport={PlayerSettings.WebGL.exceptionSupport})");
         }
 
         private static void LogScriptingBackend(NamedBuildTarget target)
