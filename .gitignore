@@ -1,0 +1,65 @@
+# ===== Unity (project lives in client/) =====
+client/[Ll]ibrary/
+client/[Tt]emp/
+client/[Oo]bj/
+client/[Bb]uild/
+client/[Bb]uilds/
+client/[Ll]ogs/
+client/[Uu]ser[Ss]ettings/
+client/[Mm]emoryCaptures/
+client/[Rr]ecordings/
+client/.vs/
+client/.vscode/
+client/.idea/
+client/*.csproj
+client/*.sln
+client/*.slnx
+client/*.suo
+client/*.user
+client/*.userprefs
+client/*.pidb
+client/*.booproj
+client/*.svd
+client/*.pdb
+client/*.mdb
+client/*.opendb
+client/*.VC.db
+client/*.apk
+client/*.aab
+client/*.unitypackage
+client/crashlytics-build.properties
+client/Assets/AssetStoreTools*
+client/Assets/StreamingAssets/aa*
+client/Assets/Plugins/Editor/JetBrains*
+
+# ===== Paid / third-party assets: NEVER commit =====
+client/Assets/ThirdParty/
+client/Assets/ThirdParty.meta
+client/Assets/Synty/
+client/Assets/Synty.meta
+client/Assets/PolygonApocalypse*/
+client/Assets/Polygon*/
+client/Assets/Polygon*.meta
+client/Assets/AssetRegistry/Local*
+client/Assets/Game/Config/EnvironmentConfig.asset
+client/Assets/Game/Config/EnvironmentConfig.asset.meta
+
+# ===== .NET backend =====
+backend/**/bin/
+backend/**/obj/
+shared/**/bin/
+shared/**/obj/
+*.user
+.vs/
+
+# ===== Infra / secrets =====
+.env
+infra/.env
+infra/gameserver/builds/
+*.pem
+*.key
+
+# ===== OS =====
+.DS_Store
+Thumbs.db
+desktop.ini
