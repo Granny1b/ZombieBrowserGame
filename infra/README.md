@@ -1,6 +1,6 @@
 # infra/ - hosting, deploy, backups
 
-Everything server-side runs on one Ubuntu 24.04 LTS VM with Docker Compose:
+Everything server-side runs on one Ubuntu VM (Ubuntu 26.04.1 LTS at one.com) with Docker Compose:
 `proxy` (Caddy, the only service with public ports), `api` (ASP.NET Core), `postgres`, and
 from Phase 1 the `gameserver-<n>` containers (headless Unity Linux build). Rules are in
 [`CLAUDE.md`](CLAUDE.md). The overall plan is in [`../docs/roadmap.md`](../docs/roadmap.md).
@@ -16,14 +16,15 @@ from Phase 1 the `gameserver-<n>` containers (headless Unity Linux build). Rules
 The shell scripts need LF line endings (`scripts/.gitattributes` enforces that) and are
 run with `bash`, so they work even if the executable bit got lost on a Windows clone.
 `setup-vm.sh` deliberately does not `chmod +x` them on the VM: a local mode change would make
-the next `git pull` fail. (In git they should be committed as `100755`:
-`git add --chmod=+x infra/scripts/*.sh`.)
+the next `git pull` fail. (They are committed as `100755`; for a new script use
+`git add --chmod=+x infra/scripts/<name>.sh`.)
 
 ---
 
 ## 1. Set up the VM (once)
 
-On a fresh Ubuntu 24.04 VM, logged in as your normal user (not root, the script uses `sudo`):
+On a fresh Ubuntu 24.04 or 26.04 VM, logged in as your normal user (not root, the script uses `sudo`).
+On 26.04 the script prints a "written for Ubuntu 24.04" warning and carries on; that is expected.
 
 ```bash
 # The repo is not cloned yet, so fetch just the setup script.
@@ -53,6 +54,11 @@ What it does (every step is skipped when already done):
 
 Options: `--dir PATH`, `--branch NAME`, `--authorized-key "<ssh public key line>"`,
 `--backup-cron`, `--skip-docker`, `--skip-dotnet`. See `bash infra/scripts/setup-vm.sh --help`.
+
+If Docker is already installed (as on our VM, where it also runs RustDesk), use `--skip-docker`.
+Otherwise the script removes packages that conflict with Docker CE and reinstalls it. With
+`--skip-docker` it does not touch Docker and does **not** add you to the `docker` group: check
+`id -nG | grep -w docker`, and if needed run `sudo usermod -aG docker $USER` and log in again.
 
 Then:
 
@@ -89,13 +95,20 @@ cd ~/ZombieGrandZ && git pull
 cd infra
 docker compose config --quiet        # validates docker-compose.yml + .env
 docker compose up -d --build         # postgres (18), api (built from backend/), proxy (Caddy)
-docker compose ps                    # everything "running (healthy)"
+docker compose ps                    # postgres and api "(healthy)", proxy "Up" (no healthcheck)
 docker compose logs -f api           # follow the API log
 curl -fsS http://localhost:8000/api/health   # through the proxy (PROXY_HTTP_PORT in .env)
 ```
 
+`/api/health` returns 200 when the API and the database are OK, 503 when the API is up but cannot
+reach postgres.
+
 Only the proxy publishes a port; `postgres` and `api` live on the internal network. For a
 database shell: `docker compose exec postgres psql -U zgz -d zgz` (values from `.env`).
+
+The proxy port (8000) is published on all interfaces. It is protected only by the one.com cloud
+panel firewall, where it is open to the owner's IP only. ufw is inactive, and Docker-published
+ports bypass ufw anyway, so never rely on ufw for it.
 
 Stop without losing data: `docker compose down`. **Never** `docker compose down -v`: `-v` deletes
 the Postgres volume. Destructive actions need Sam's explicit OK (see `CLAUDE.md`).
@@ -111,16 +124,22 @@ build needs). Build it with **Tools → Build → WebGL**, then:
 
 - **PC:** set `WEBGL_BUILD_DIR=../client/Builds/WebGL` in `infra/.env`, `docker compose up -d`, and
   open `http://localhost:8000/`.
-- **VM:** copy the contents of `client/Builds/WebGL` into `infra/webgl/` (git-ignored). Brotli only
-  works over HTTPS or on localhost, so from another machine it needs the Phase 9 TLS setup (or an
-  SSH tunnel: `ssh -L 8000:localhost:8000 <vm>`).
+- **VM:** the VM has no `client/` folder, so copy the build from the repo root on the PC:
+  `scp -r client/Builds/WebGL/index.html client/Builds/WebGL/Build client/Builds/WebGL/TemplateData <user>@<vm-host>:ZombieGrandZ/infra/webgl/`
+  (the folder's contents are git-ignored). Brotli only works over HTTPS or on localhost, so from
+  another machine it needs the Phase 9 TLS setup or an SSH tunnel. Open the tunnel **in PowerShell
+  on the PC, never in a VM shell**: `ssh -N -L 8001:localhost:8000 <user>@<vm-host>`, then open
+  `http://localhost:8001/` (local port 8001, because 8000 may be taken by the PC's own Docker
+  Desktop stack). Started inside a VM shell, a tunnel does nothing useful, and with local port 8000
+  (`-L 8000:…`) it takes the proxy's port so the proxy cannot start.
 
 ---
 
 ## 3. Deploy a game-server build (PC -> VM)
 
 1. In Unity: `Tools > Build > Linux Server` (writes `client/Builds/LinuxServer/`, containing
-   `<Name>.x86_64`, `<Name>_Data/`, `UnityPlayer.so`).
+   `GameServer.x86_64`, `GameServer_Data/`, `UnityPlayer.so`; the name is fixed in `BuildTools.cs`
+   because infra starts that file).
 2. From the repo root on the PC, in PowerShell:
 
 ```powershell
@@ -198,12 +217,15 @@ bash ~/ZombieGrandZ/infra/scripts/backup-db.sh --tag pre-migration  # label in t
 
 - Runs `pg_dump` inside the `postgres` service (`docker compose exec -T postgres ...`) with
   that container's `POSTGRES_USER` / `POSTGRES_DB`, so no password is needed on the host.
-- Writes `~/backups/zombiegrandz/zgz-<db>-<UTC yyyymmddThhmmssZ>.sql.gz` (folder mode 700,
+- Writes `~/backups/zombiegrandz/zgz-<db>-<UTC yyyymmddThhmmssZ>[-<tag>].sql.gz` (folder mode 700,
   file mode 600). Override with `--dir` or `BACKUP_DIR`. Backups live **outside** the git checkout.
 - The dump is written to `.partial`, checked with `gzip -t` and for pg_dump's completion
   marker, and only then renamed. A failed run leaves no file and deletes nothing.
 - Rotation keeps the newest `--keep` (or `BACKUP_KEEP`, default 14) files of this database and
   only ever deletes files that match `zgz-<db>-<timestamp>*.sql.gz`.
+
+Options: `--keep N`, `--tag TAG` (a-z, 0-9, '-'), `--dir DIR`, `--compose-dir DIR`,
+`--service NAME`. See `--help`.
 
 Nightly at 03:30 (installed by `setup-vm.sh --backup-cron`, or by hand with `crontab -e`):
 
@@ -213,6 +235,8 @@ Nightly at 03:30 (installed by `setup-vm.sh --backup-cron`, or by hand with `cro
 
 The line uses `bash` on purpose: the scripts do not rely on the executable bit (see the top of
 this file). Re-running `setup-vm.sh --backup-cron` replaces an older line for this script.
+If you add the line by hand, run `mkdir -p ~/backups/zombiegrandz` first: the log redirect needs
+the folder before the script runs.
 
 Copy the backup folder off the VM regularly (e.g. from the PC:
 `scp <user>@<vm-host>:backups/zombiegrandz/*.sql.gz D:\Backups\zgz\`); a backup on the same disk
@@ -243,7 +267,7 @@ With `--confirm` it restores into the scratch database and runs the checks exact
 then stops `api` (started again afterwards, also on failure), and in one transaction renames
 the real database to `<db>_prerestore_<UTC timestamp>` and the scratch database to the real
 name. Nothing is deleted: when you are sure, drop the old copy yourself
-(`docker compose exec postgres dropdb -U <POSTGRES_USER> <db>_prerestore_<stamp>`).
+(`cd ~/ZombieGrandZ/infra && docker compose exec postgres dropdb -U <POSTGRES_USER> <db>_prerestore_<stamp>`).
 
 Options: `--scratch-db NAME` (must contain `scratch` or `restore`), `--keep-scratch`, `--dir`,
 `--compose-dir`, `--service`, `--api-service`.
@@ -259,3 +283,4 @@ Options: `--scratch-db NAME` (must contain `scratch` or `restore`), `--keep-scra
 | `no infra/ folder in repo path` | Wrong `-RemoteRepoPath`, or the VM has no clone yet. |
 | `$'\r': command not found` on the VM | A `.sh` file has CRLF endings: `sed -i 's/\r$//' infra/scripts/*.sh`. |
 | `compose service 'postgres' is not running` | `cd ~/ZombieGrandZ/infra && docker compose up -d postgres`. |
+| proxy fails with `address already in use` on 8000 | An `ssh -L 8000:…` tunnel started on the VM, or another process, holds the port. Find it with `ss -ltnp \| grep :8000` and close it; run tunnels on the PC. |

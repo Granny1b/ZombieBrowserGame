@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed. Implemented in Phase 0; the project owner sets `Accepted` (see `README.md`). |
+| **Status** | Proposed. Implemented in Phase 0 and merged to main (PR #1, 2026-12-13); the project owner sets `Accepted` (see [docs/decisions/README.md](README.md)). |
 | **Date** | 2026-12-13 |
 | **Deciders** | Project owner (Sam). Draft and implementation by Claude Code. |
 | **Roadmap item** | Phase 0: "Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint" and "CI (GitHub Actions): API build + tests" |
@@ -10,7 +10,7 @@
 
 ## Context
 
-The roadmap (section 2) locks "ASP.NET Core (.NET 8+) REST API" and "PostgreSQL, accessed only through the backend API". The root `CLAUDE.md` requires that only the API touches PostgreSQL, that config and secrets come from the environment, and that `shared/Contracts` (netstandard2.1) is used by both the API and Unity. Phase 0 needs a running API with a health endpoint, a migrated database and CI. This ADR pins the details that the roadmap leaves open, so later phases build on one consistent base.
+Before this ADR, the roadmap (section 2) locked "ASP.NET Core (.NET 8+) REST API" (now updated to point here) and "PostgreSQL, accessed only through the backend API". The root `CLAUDE.md` requires that only the API touches PostgreSQL, that config and secrets come from the environment, and that `shared/Contracts` (netstandard2.1) is used by both the API and Unity. Phase 0 needs a running API with a health endpoint, a migrated database and CI. This ADR pins the details that the roadmap leaves open, so later phases build on one consistent base.
 
 ## Requirements
 
@@ -30,7 +30,7 @@ Each open question had a small set of realistic options. Facts link to Sources (
 ### Q1: Runtime
 - **1A .NET 10 (LTS).** Released 2025-11-11, supported until 2028-11-14 ([.NET support policy](https://dotnet.microsoft.com/platform/support/policy/dotnet-core)).
 - **1B .NET 11 (STS).** Released 2026-11-10, also supported until 2028-11-14 (same source). Newer, but its support does not last any longer than .NET 10's, and the PC has only the .NET 10 SDK (10.0.402).
-- **1C .NET 8 (LTS).** The roadmap floor ("8+"), but its support ended on 2026-11-10 (same source), so it fails the R1 gate.
+- **1C .NET 8 (LTS).** The roadmap's original floor ("8+"), but its support ended on 2026-11-10 (same source), so it fails the R1 gate.
 
 ### Q2: HTTP style
 - **2A Minimal APIs** on one route group. **Judgement:** least ceremony for a small JSON API; one file per area maps its routes.
@@ -42,7 +42,7 @@ Each open question had a small set of realistic options. Facts link to Sources (
 
 ### Q4: Where migrations live
 - **4A In the API project** (`backend/Api/Migrations`, the EF Core default).
-- **4B A separate `backend/Migrations` project** (as sketched in roadmap section 4). Needs its own design-time setup and a second assembly reference.
+- **4B A separate `backend/Migrations` project** (as originally sketched in roadmap section 4). Needs its own design-time setup and a second assembly reference.
 
 ### Q5: How migrations are applied
 - **5A At API startup** (`MigrateAsync`). EF Core 9+ takes a database-wide lock while migrating, so concurrent instances do not corrupt the schema; Microsoft still prefers a separate step when review, least privilege or high availability matter (same source).
@@ -89,13 +89,15 @@ Result: 1A, 2A, 3A, 4A, and 5A for dev (behind a flag that defaults to off), wit
 
 - Positive: one project to extend. Contracts are reused directly. Schema changes are reviewable C# plus generated SQL (`dotnet ef migrations script`). Health tells you clearly whether the API or the DB is the problem.
 - Negative: migrate-on-startup is convenient for dev but racy if several API replicas start at once. Revisit before running more than one API instance (Phase 9).
-- The roadmap's layout sketch (section 4) shows `backend/Migrations/`. That entry should be updated to `backend/Api/Migrations/`. `backend/CLAUDE.md` already shows the real commands.
+- The roadmap's layout sketch (section 4) originally showed `backend/Migrations/`; it was updated to `backend/Api/Migrations/` with this ADR. `backend/CLAUDE.md` has the migration commands.
 - `/api/health` is public. If it ever reports more than reachability (versions of dependencies, timings), split a detailed internal endpoint off.
 
 ## Validation
 
 - `dotnet build backend/Backend.sln` with warnings as errors, and `dotnet test backend/Backend.sln` (integration tests against PostgreSQL 18 in Testcontainers).
 - CI (`.github/workflows/backend.yml`): build, pending-model-changes check, tests. A second job runs `docker compose config`, builds the API image, starts the stack with `--wait`, and checks `GET /api/health` through the proxy plus the `content_versions` table.
+
+**Results (2026-12-13):** PR #1: both CI jobs passed (API build + tests; Docker Compose stack). On the VM (Ubuntu 26.04.1) the compose stack ran, `GET /api/health` returned 200 through the proxy, and `InitialCreate` was applied on startup.
 
 ## Sources
 
