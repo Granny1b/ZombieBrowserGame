@@ -76,9 +76,9 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 - **PostgreSQL:** the single source of persistent truth.
 
 **Network targets (initial)**
-- Server tick: 30 Hz. Snapshot send rate: 20 Hz. Client input send rate: 30 Hz.
+- Server tick: 30 Hz. Snapshot send rate: 20 Hz (player states go at 30 Hz since Phase 1, see ADR 001 section 11). Client input send rate: 30 Hz.
 - Interpolation delay of about 100 ms. Lag compensation rewind up to 250 ms.
-- Bandwidth budget: under 64 kbit/s per client down at 20 players (verify in the Phase 1 load test).
+- Bandwidth budget: under 64 kbit/s per client down at 20 players. Phase 1: player states cost about 259 B/s per visible player + 1.6 kB/s per client, an estimated 52 kbit/s with 19 others in view (not measured at that density). The 20-player load test measured 75 kbit/s median with about 6 players and 24 dummies in view. Crowds (zombies) come on top and need their own budget (Phase 6).
 - Interest management: only replicate entities within relevance range (players, zombies, loot).
 
 ---
@@ -183,22 +183,22 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 - [x] PC: full clone, Unity MCP (CoplayDev) connected to Claude Code
 - [ ] VM: sparse clone (`backend infra shared docs .github .config`), Docker, .NET SDK, Claude Code, SSH key access from the PC. Done on the one.com VM (Ubuntu 26.04.1; the script targets 24.04 and only warns) with `bash infra/scripts/setup-vm.sh --skip-docker`, because Docker CE was already installed there for RustDesk; only Claude Code on the VM is left
 - [x] `shared/Contracts` referenced by both the API (ProjectReference) and Unity (local package)
-- [ ] `Tools → Build → Linux Server` editor menu + `deploy-gameserver` script (PC → VM). Menu done and verified; `infra/scripts/deploy-gameserver.ps1` written and dry-run tested, waiting for the first real deploy to the VM
+- [x] `Tools → Build → Linux Server` editor menu + `deploy-gameserver` script (PC → VM). First real deploys on 2026-12-13 (Phase 1), with rollback kept
 - [x] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured (Unity 6000.3.13f1). WebGL uses the PC quality level (`PC_RPAsset`), because `Mobile_RPAsset` with main-light shadows renders nothing in WebGL; a WebGL-specific URP asset is a Phase 8 task (see `client/CLAUDE.md`)
 - [x] Claude Code via MCP can open scenes, create prefabs, and run play mode
-- [ ] Netcode spike: FishNet vs NGO with WebSocket transport → write ADR, pick one. [ADR 001](decisions/001-netcode-library.md) drafted (Proposed: FishNet + Bayou); the spike in its section 9 still has to run
+- [ ] Netcode spike: FishNet vs NGO with WebSocket transport → write ADR, pick one. [ADR 001](decisions/001-netcode-library.md) (FishNet + Bayou): the spike ran on 2026-12-13 and M1-M10 pass (results in its section 11). Waiting for the owner to set it to Accepted
 - [x] Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint ([ADR 002](decisions/002-backend-stack.md))
 - [x] CI (GitHub Actions): API build + tests; Unity build optional (license needed) or local build script. `.github/workflows/backend.yml` runs API build + migration check + tests and a Docker Compose smoke test (`/api/health` through the proxy); both jobs passed on PR #1 ([ADR 002](decisions/002-backend-stack.md)). Unity builds stay local: `Tools → Build → …` or batch mode (see `client/CLAUDE.md`)
 - **Milestone:** a browser build loads a grey-box scene; the API responds; the DB migrates. **Met 2026-12-13** on the VM (WebGL served by the proxy, `/api/health` 200, `InitialCreate` applied). To open the build from the PC, run the SSH tunnel from `infra/README.md` section 2 **on the PC**, never in a VM shell (a `-L 8000:…` tunnel started on the VM takes port 8000 there and blocks the proxy); Brotli needs HTTPS or localhost until the Phase 9 TLS setup. The one.com panel firewall is the only firewall and opens port 8000 only to the owner's IP (ufw is inactive, and Docker-published ports bypass ufw anyway).
 
 ### Phase 1 — Netcode vertical slice
-- [ ] Headless server build runs in Docker on the VM, reachable via `wss://`
-- [ ] Capsule players: connect, spawn, move with client-side prediction + server reconciliation
-- [ ] Remote player interpolation, disconnect/reconnect handling
-- [ ] Interest management (distance-based)
-- [ ] Bot clients (headless) for **load test with 20 players**: measure CPU, bandwidth, tick stability
-- [ ] Net debug overlay: ping, packet loss, snapshot rate, prediction error
-- **Milestone:** 20 (bot + real) players moving smoothly in the browser against the VM.
+- [x] Headless server build runs in Docker on the VM, reachable via `wss://` (`wss://<PUBLIC_HOST>/play/1`, Let's Encrypt via Caddy, ports 80/443 open)
+- [x] Capsule players: connect, spawn, move with client-side prediction + server reconciliation (FishNet, owner-only prediction; no corrections at 100 ms / 1% loss (3 bots, 75 s); at 120 ms some 0.15-0.23 m corrections without contact, and corrections whenever players touch; see ADR 001 section 11)
+- [x] Remote player interpolation, disconnect/reconnect handling (3 ticks behind, never extrapolated; reconnect with backoff; lag compensation against the drawn pose: 100% of client hits confirmed at 120 ms netem)
+- [x] Interest management (distance-based): players within 80 m, crowds by 40 m grid cells
+- [x] Bot clients (headless) for **load test with 20 players**: measure CPU, bandwidth, tick stability. 19 bots + a browser + 150 dummies on the VM: 30 Hz steady, tick p99 under 3.6 ms, about 18% of one core; 75 kbit/s median per client (a median of 6 other players and about 24 dummies in view; player states alone estimated at 52 kbit/s with 19 others in view)
+- [ ] Net debug overlay: ping, packet loss, snapshot rate, prediction error. Implemented (F3 in the editor and Development builds); not yet checked in a Development WebGL build
+- **Milestone:** 20 (bot + real) players moving smoothly in the browser against the VM. **Met 2026-12-13** (19 bots + one browser client).
 
 ### Phase 2 — Third-person character
 - [ ] Over-the-shoulder camera, shoulder swap, aim zoom, collision handling
@@ -266,7 +266,7 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 - **Milestone:** the game looks like the real thing and holds a stable 60 fps on desktop and a playable 30+ fps in the browser on mid-range hardware.
 
 ### Phase 9 — Ops & hosting
-- [ ] Production Docker Compose on the VM: proxy (TLS via Let's Encrypt), API, PostgreSQL, N game-server containers
+- [ ] Production Docker Compose on the VM: proxy (TLS via Let's Encrypt), API, PostgreSQL, N game-server containers. Since Phase 1: proxy with Let's Encrypt, API, PostgreSQL and one game-server container on the VM
 - [ ] Server registry: game servers register/heartbeat with the API; the server list shows player counts
 - [ ] Nightly PostgreSQL backups + restore test
 - [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard
@@ -337,7 +337,9 @@ Item ownership changes happen **only** in API transactions; `item_audit` makes d
 | WebSocket (TCP) latency/head-of-line blocking | Small snapshots, 20 Hz, good interpolation; desktop can use UDP later; evaluate WebTransport when stable |
 | Netcode library choice locks us in | Phase 0 spike + ADR; keep game logic behind our own interfaces |
 | Item duplication / loss | UUID item instances, transactional API, audit log, checkpoint strategy |
-| Unity server CPU cost per instance | Measure in the Phase 1 load test; AI LOD; tune tick rates |
+| Unity server CPU cost per instance | Phase 1: about 18% of one core for 20 players + 150 dummies at 30 Hz. AI LOD; tune tick rates |
+| Bandwidth when many players and zombies share one area | Player states are quantized (about 9 B per player per tick); zombies need cheaper replication than `NetworkTransform` (Phase 6) |
+| Corrections when players touch (remote players are drawn about 100 ms in the past) | Decide on player-vs-player collision in Phase 2 (ADR) |
 | Synty assets not in repo → "works on my machine" | ID registry + placeholders; registry validator; CI uses placeholders |
 | Scope creep (base building, vehicles, crafting) | Parked in the backlog until after the alpha |
 
