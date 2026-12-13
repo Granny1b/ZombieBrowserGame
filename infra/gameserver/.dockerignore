@@ -1,0 +1,6 @@
+# Build context = infra/gameserver. Only the files the Dockerfile copies go to the daemon;
+# never the deployed builds (builds/, hundreds of MB, mounted at runtime instead).
+*
+!Dockerfile
+!entrypoint.sh
+!run-bots.sh

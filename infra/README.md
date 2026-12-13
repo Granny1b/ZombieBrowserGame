@@ -1,8 +1,8 @@
 # infra/ - hosting, deploy, backups
 
 Everything server-side runs on one Ubuntu VM (Ubuntu 26.04.1 LTS at one.com) with Docker Compose:
-`proxy` (Caddy, the only service with public ports), `api` (ASP.NET Core), `postgres`, and
-from Phase 1 the `gameserver-<n>` containers (headless Unity Linux build). Rules are in
+`proxy` (Caddy, the only service with public ports), `api` (ASP.NET Core), `postgres`,
+`gameserver-1` (headless Unity Linux build) and, for load tests, `bots`. Rules are in
 [`CLAUDE.md`](CLAUDE.md). The overall plan is in [`../docs/roadmap.md`](../docs/roadmap.md).
 
 | Script | Runs on | What it does |
@@ -12,6 +12,7 @@ from Phase 1 the `gameserver-<n>` containers (headless Unity Linux build). Rules
 | `scripts/gameserver-release.sh` | VM | The VM half of the deploy (sent over ssh by the PS script). Can be run by hand: `status`, `rollback`, `restart`. |
 | `scripts/backup-db.sh` | VM | `pg_dump` -> gzip, verified, with rotation by count. Meant for a nightly cron job. |
 | `scripts/restore-db.sh` | VM | Restores a dump into a scratch database first; replaces the real database only with `--confirm`. |
+| `gameserver/entrypoint.sh`, `gameserver/run-bots.sh` | in the `zgz-gameserver` image | Start the server / the bot processes from the mounted build (section 6). |
 
 The shell scripts need LF line endings (`scripts/.gitattributes` enforces that) and are
 run with `bash`, so they work even if the executable bit got lost on a Windows clone.
@@ -94,28 +95,73 @@ Host zgz-vm
 cd ~/ZombieGrandZ && git pull
 cd infra
 docker compose config --quiet        # validates docker-compose.yml + .env
-docker compose up -d --build         # postgres (18), api (built from backend/), proxy (Caddy)
-docker compose ps                    # postgres and api "(healthy)", proxy "Up" (no healthcheck)
+docker compose up -d --build         # postgres (18), api (built from backend/), proxy (Caddy),
+                                     # + gameserver-1 when COMPOSE_PROFILES=gameserver (section 6)
+docker compose ps                    # postgres, api, gameserver-1 "(healthy)", proxy "Up" (no healthcheck)
 docker compose logs -f api           # follow the API log
 curl -fsS http://localhost:8000/api/health   # through the proxy (PROXY_HTTP_PORT in .env)
+curl -fsS https://<PUBLIC_HOST>/api/health   # the TLS site (PUBLIC_HOST, section 2.1)
 ```
 
 `/api/health` returns 200 when the API and the database are OK, 503 when the API is up but cannot
 reach postgres.
 
-Only the proxy publishes a port; `postgres` and `api` live on the internal network. For a
-database shell: `docker compose exec postgres psql -U zgz -d zgz` (values from `.env`).
+Only the proxy publishes ports; `postgres`, `api` and the game servers live on the internal
+network. For a database shell: `docker compose exec postgres psql -U zgz -d zgz` (values from `.env`).
 
-The proxy port (8000) is published on all interfaces. It is protected only by the one.com cloud
-panel firewall, where it is open to the owner's IP only. ufw is inactive, and Docker-published
-ports bypass ufw anyway, so never rely on ufw for it.
+| Host port | Container | What | Who may reach it (one.com firewall) |
+|---|---|---|---|
+| `PROXY_HTTP_PORT` (8000) | proxy :8000 | plain-HTTP dev site (`/api`, `/play/1`, WebGL) | the owner's IP only |
+| `PROXY_HTTPS_BIND` (VM: 443) | proxy :443 | HTTPS site `PUBLIC_HOST` | everyone |
+| `PROXY_ACME_BIND` (VM: 80) | proxy :80 | Let's Encrypt HTTP-01 challenge, redirect to HTTPS | everyone |
 
-Stop without losing data: `docker compose down`. **Never** `docker compose down -v`: `-v` deletes
+All three are published on all interfaces on the VM and protected only by the one.com cloud panel
+firewall: ufw is inactive, and Docker-published ports bypass ufw anyway, so never rely on ufw.
+Port 7770 (game server) is never published. On the PC the defaults put 443 on `127.0.0.1:8443` and
+80 on a random `127.0.0.1` port, so nothing new is reachable from the network.
+
+Stop without losing data: `docker compose down` (the bots need `docker compose stop bots` or
+`docker compose --profile '*' down`, see section 6). **Never** `docker compose down -v`: `-v` deletes
 the Postgres volume. Destructive actions need Sam's explicit OK (see `CLAUDE.md`).
 
 Offline on the PC: Docker Desktop can run the same stack (`cd infra; docker compose up -d --build`)
 after you create `infra/.env` from `.env.example` by hand (`copy .env.example .env`, then
-replace the `change-me-*` values).
+replace the `change-me-*` values). An `.env` made from the Phase 0 example still has
+`PUBLIC_HOST=game.example.com` and `ACME_EMAIL=admin@example.com`: empty those two lines, or Caddy
+keeps trying (and failing) to get a Let's Encrypt certificate for game.example.com. Leave `PUBLIC_HOST`, `ACME_EMAIL`, `PROXY_HTTPS_BIND`,
+`PROXY_ACME_BIND` and `COMPOSE_PROFILES` empty there: the TLS site then becomes
+`https://zgz.localhost:8443/` with a certificate from Caddy's own local CA (the browser warns;
+there is no Let's Encrypt traffic from the PC).
+
+### 2.1 TLS on the VM (Let's Encrypt, sslip.io)
+
+The VM has no domain of its own, so it uses the free wildcard DNS name `<vm-ip-with-dashes>.sslip.io`
+(for example `203-0-113-10.sslip.io` resolves to 203.0.113.10 by itself; this README calls it `<PUBLIC_HOST>`). Caddy gets a Let's Encrypt certificate for it
+automatically and renews it; certificates live in the `caddy-data` volume (never delete it, or the
+next start hits Let's Encrypt rate limits).
+
+1. one.com cloud panel firewall: allow TCP **80 and 443 from everyone** (Let's Encrypt validates
+   over port 80; players use 443). Keep 8000 restricted to the owner's IP. Do not open 7770/7771.
+2. In `~/ZombieGrandZ/infra/.env` on the VM (an existing `.env` is never rewritten by
+   `setup-vm.sh`, so set these by hand, replacing the Phase 0 placeholders `game.example.com` /
+   `admin@example.com`; keep a single line per variable):
+
+   ```
+   PUBLIC_HOST=<vm-ip-with-dashes>.sslip.io
+   ACME_EMAIL=<a real address you read>
+   PROXY_HTTPS_BIND=443
+   PROXY_ACME_BIND=80
+   ```
+
+3. `cd ~/ZombieGrandZ/infra && docker compose up -d proxy`, then watch
+   `docker compose logs -f proxy` for `certificate obtained successfully`.
+4. `curl -fsS https://<PUBLIC_HOST>/api/health` and open `https://<PUBLIC_HOST>/`.
+   The WebGL client connects to `wss://<PUBLIC_HOST>/play/1`, which Caddy forwards to
+   `gameserver-1:7770`.
+
+If the certificate fails: check that 80 is open to everyone (`curl -I http://<PUBLIC_HOST>/`
+from outside must answer with a redirect), that `ACME_EMAIL` is a real address (Let's Encrypt
+rejects the PC placeholder), and the proxy log. Caddy retries by itself with back-off.
 
 ### WebGL client through the proxy
 
@@ -125,9 +171,11 @@ build needs). Build it with **Tools → Build → WebGL**, then:
 - **PC:** set `WEBGL_BUILD_DIR=../client/Builds/WebGL` in `infra/.env`, `docker compose up -d`, and
   open `http://localhost:8000/`.
 - **VM:** the VM has no `client/` folder, so copy the build from the repo root on the PC:
-  `scp -r client/Builds/WebGL/index.html client/Builds/WebGL/Build client/Builds/WebGL/TemplateData <user>@<vm-host>:ZombieGrandZ/infra/webgl/`
-  (the folder's contents are git-ignored). Brotli only works over HTTPS or on localhost, so from
-  another machine it needs the Phase 9 TLS setup or an SSH tunnel. Open the tunnel **in PowerShell
+  `scp -r client/Builds/WebGL/index.html client/Builds/WebGL/Build client/Builds/WebGL/TemplateData client/Builds/WebGL/licenses <user>@<vm-host>:ZombieGrandZ/infra/webgl/`
+  (the folder's contents are git-ignored; always include `licenses/`: the FishNet NOTICE and the
+  Bayou/SimpleWebTransport licences must ship with the public build), then open `https://<PUBLIC_HOST>/` (section 2.1).
+  Brotli only works over HTTPS or on localhost, so the plain-HTTP site on 8000 needs an SSH tunnel
+  from another machine. Open the tunnel **in PowerShell
   on the PC, never in a VM shell**: `ssh -N -L 8001:localhost:8000 <user>@<vm-host>`, then open
   `http://localhost:8001/` (local port 8001, because 8000 may be taken by the PC's own Docker
   Desktop stack). Started inside a VM shell, a tunnel does nothing useful, and with local port 8000
@@ -176,10 +224,10 @@ What a deploy does:
    - deletes leftovers of earlier failed deploys older than 60 minutes (`.upload-*.tar.gz`
      after an scp that was cut off or an activate that never connected, `.incoming-*`);
      `prepare` does the same, so they cannot pile up,
-   - recreates every **running** `gameserver*` compose service with
+   - recreates every **running** `gameserver*` and `bots` compose service with
      `docker compose up -d --no-deps --force-recreate` (a bind-mounted symlink is resolved
      when a container is created, so a plain `restart` would keep the old build).
-     Until Phase 1 adds those services it prints that and exits 0.
+     If none is running it prints how to start them and exits 0 (first deploy: section 6).
 6. Deletes the local archive.
 
 Every ssh/scp/tar call is checked; any failure stops the script with exit code 1.
@@ -274,6 +322,90 @@ Options: `--scratch-db NAME` (must contain `scratch` or `restore`), `--keep-scra
 
 ---
 
+## 6. Game server and bots (VM)
+
+`gameserver-1` runs the deployed Linux Dedicated Server build (`builds/current/GameServer.x86_64`,
+mounted read-only) in the `zgz-gameserver:dev` image (`gameserver/Dockerfile`: ubuntu:24.04,
+non-root user). It starts as
+`GameServer.x86_64 -batchmode -nographics -logFile - -server -port 7770 -serverId 1 -dummies <n> -statsInterval <s>`
+(`gameserver/entrypoint.sh`; the values come from `GAMESERVER_*` in `.env`). Players reach it only
+through the proxy at `/play/1` (`wss://<PUBLIC_HOST>/play/1`); 7770 is not published.
+
+Both game-server services are behind compose profiles, so the PC and CI never need a build:
+
+- `gameserver` profile: `gameserver-1`. Set `COMPOSE_PROFILES=gameserver` in the VM's `infra/.env`
+  **after the first deploy**, so every `docker compose up -d` (and a VM reboot, via
+  `restart: unless-stopped`) keeps it running.
+- `bots` profile: `bots` (and `gameserver-1`). Only started by hand.
+
+First start (once):
+
+```bash
+# 1. on the PC: deploy a build (section 3), then on the VM:
+cd ~/ZombieGrandZ/infra
+echo 'COMPOSE_PROFILES=gameserver' >> .env      # or edit the existing COMPOSE_PROFILES= line
+docker compose up -d --build gameserver-1       # builds zgz-gameserver:dev, starts the server
+docker compose ps gameserver-1                  # "(healthy)" once it listens on 7770 (start-up up to ~60 s)
+```
+
+Without a deployed build the container cannot be created:
+`bind source path does not exist: .../infra/gameserver/builds/current`. Deploy first. If `current`
+exists but holds no usable `GameServer.x86_64`, the container log says so and the container keeps
+restarting until a good build is deployed.
+
+Every later deploy (`deploy-gameserver.ps1`) or rollback recreates the running `gameserver-1` and
+`bots` containers by itself. After changing files in `infra/gameserver/` rebuild the image:
+`docker compose up -d --build gameserver-1`.
+
+### Logs and stats lines
+
+```bash
+docker compose logs -f --tail 100 gameserver-1                         # everything (Unity log on stdout)
+docker compose logs -f --no-log-prefix gameserver-1 | grep --line-buffered -F '{"'   # only the JSON stats lines
+```
+
+Every `GAMESERVER_STATS_INTERVAL` seconds (default 5) the server writes one JSON line: players,
+dummies, tick time p50/p99/max (ms), ticks per second (target 30), bytes in/out per second (total
+and per client), GC allocations and memory. For a load test set `GAMESERVER_DUMMIES=50` (or more) in
+`.env` and run `docker compose up -d gameserver-1` to apply it. `GAMESERVER_ARGS` is appended after
+the defaults and the last occurrence of a flag wins (e.g. `GAMESERVER_ARGS=-statsInterval 1`).
+The container log is rotated (5 x 20 MB).
+
+### Bots (load test)
+
+```bash
+cd ~/ZombieGrandZ/infra
+docker compose up -d bots                      # BOT_COUNT bots against ws://gameserver-1:7770
+BOT_COUNT=10 docker compose up -d bots         # one-off count (or set BOT_COUNT in .env)
+docker compose logs -f bots                    # every line is prefixed [bot-01], [bot-02], ...
+docker compose stop bots                       # stop them (they are not restarted after a reboot)
+docker compose rm -sf bots                     # stop and remove the container
+```
+
+- All bots run in one container (`gameserver/run-bots.sh`), each as its own Unity process started
+  with `-bot -connect $BOT_CONNECT` and then `BOT_ARGS` (a flag repeated in `BOT_ARGS` wins). The first `BOT_STRAFE_COUNT` bots also get
+  `-strafe` (5 m/s strafing targets for the hit-validation test).
+- A bot process that exits is restarted after 5 s (doubling to 60 s while it keeps failing).
+- Each bot is a full Unity player (roughly 100+ MB RAM): watch `docker stats` before raising
+  `BOT_COUNT`.
+- A plain `docker compose down` does not stop the bots (their profile is not enabled):
+  use `docker compose stop bots` first, or `docker compose --profile '*' down`.
+
+### Network conditions (tc netem)
+
+`gameserver-1` has `NET_ADMIN`, so latency/loss can be added to its traffic (bots included,
+since they talk to it over the Docker network). `tc` needs root inside the container:
+
+```bash
+docker compose exec -u root gameserver-1 tc qdisc add dev eth0 root netem delay 100ms 20ms loss 1%
+docker compose exec -u root gameserver-1 tc qdisc show dev eth0
+docker compose exec -u root gameserver-1 tc qdisc del dev eth0 root     # back to normal
+```
+
+A recreate (deploy, `up -d`) also removes it.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -284,3 +416,7 @@ Options: `--scratch-db NAME` (must contain `scratch` or `restore`), `--keep-scra
 | `$'\r': command not found` on the VM | A `.sh` file has CRLF endings: `sed -i 's/\r$//' infra/scripts/*.sh`. |
 | `compose service 'postgres' is not running` | `cd ~/ZombieGrandZ/infra && docker compose up -d postgres`. |
 | proxy fails with `address already in use` on 8000 | An `ssh -L 8000:…` tunnel started on the VM, or another process, holds the port. Find it with `ss -ltnp \| grep :8000` and close it; run tunnels on the PC. |
+| proxy fails with `address already in use` on 80/443 (or 8443 on the PC) | Another web server holds it (`ss -ltnp \| grep -E ':(80\|443) '`). On the PC, set `PROXY_HTTPS_BIND=127.0.0.1:<free port>` in `.env`. |
+| `bind source path does not exist: .../gameserver/builds/current` | No game-server build deployed yet: run `deploy-gameserver.ps1` (section 3), then `docker compose up -d gameserver-1`. |
+| `wss://.../play/1` gives 502 | `gameserver-1` is not running or not listening yet: `docker compose ps gameserver-1`, `docker compose logs gameserver-1`. |
+| No certificate, `https://` fails | Section 2.1: 80 must be open to everyone, `ACME_EMAIL` must be real; see `docker compose logs proxy`. |

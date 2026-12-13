@@ -1,26 +1,51 @@
 # Caddy reverse proxy (mounted at /etc/caddy/Caddyfile by infra/docker-compose.yml).
 #
-# Dev (Phase 0): plain HTTP on container port 80, published on the host as ${PROXY_HTTP_PORT}.
-# /api and /api/* go to the API unchanged (the API itself maps every route under /api).
-# Everything else is the static WebGL build.
-# Later: /play/<server-id> -> game servers (WebSocket), desktop download.
-
+# Two sites with the same routes (snippet "zgz_routes"):
+#   http://:8000      plain-HTTP dev site. Container port 8000, published on the host as
+#                     ${PROXY_HTTP_PORT} (default 8000). PC, SSH tunnels, owner-only on the VM.
+#   {$PUBLIC_HOST}    HTTPS site. On the VM a real public name (<vm-ip-with-dashes>.sslip.io, e.g. 203-0-113-10.sslip.io) with a
+#                     Let's Encrypt certificate; container ports 443 (HTTPS) and 80 (ACME HTTP-01
+#                     challenge + redirect to HTTPS), published by PROXY_HTTPS_BIND / PROXY_ACME_BIND.
+#                     On the PC compose defaults PUBLIC_HOST to zgz.localhost: Caddy then uses its
+#                     own local CA (no ACME traffic) and the ports stay on 127.0.0.1.
+# PUBLIC_HOST and ACME_EMAIL come from the proxy service's "environment:" in docker-compose.yml.
+#
+# Routes:
+#   /api, /api/*        -> api:8080 (the API itself maps every route under /api)
+#   /play/1, /play/1/*  -> gameserver-1:7770, WebSocket (Bayou). The server ignores the path, so
+#                          nothing is rewritten. 7770 is never published: Bayou trusts
+#                          X-Forwarded-For, which Caddy always overwrites. A new game server gets
+#                          its own /play/<id> handle here and its own gameserver-<id> service.
+#   everything else     -> the static WebGL build
+# An upstream that is not running (e.g. no gameserver-1 on the PC) gives 502 for that route only.
 {
-	# Plain HTTP for local/dev use. TLS (Let's Encrypt) is configured in Phase 9; see below.
-	auto_https off
 	admin off
+	# Let's Encrypt account e-mail (ACME_EMAIL in infra/.env). Must be a real address on the VM.
+	email {$ACME_EMAIL}
+	# The local CA used for *.localhost cannot be installed into a container's trust store.
+	skip_install_trust
+	servers {
+		# No HTTP/3: UDP 443 is not published.
+		protocols h1 h2
+	}
 }
 
-:80 {
+(zgz_routes) {
 	@api path /api /api/*
 	handle @api {
 		reverse_proxy api:8080
 	}
 
+	# Game server 1 (WebSocket upgrade is handled by reverse_proxy automatically).
+	@play1 path /play/1 /play/1/*
+	handle @play1 {
+		reverse_proxy gameserver-1:7770
+	}
+
 	# Everything else: the WebGL client build (Tools > Build > WebGL), mounted read-only at /srv/webgl
 	# from ${WEBGL_BUILD_DIR} (infra/.env). Unity writes pre-compressed Brotli files (*.br) and the
 	# loader requests them directly, so they must go out with "Content-Encoding: br" and the real type.
-	# Browsers only accept br over HTTPS or on localhost, so a dev test from another machine needs Phase 9 TLS.
+	# Browsers only accept br over HTTPS or on localhost.
 	handle {
 		root * /srv/webgl
 
@@ -56,28 +81,13 @@
 	}
 }
 
-# ---------------------------------------------------------------------------------------------
-# Production (Phase 9): TLS via Let's Encrypt. Remove "auto_https off" above, publish 80 and 443
-# in docker-compose.yml, set PUBLIC_HOST and ACME_EMAIL in infra/.env and pass them to the proxy
-# service (an `environment:` entry; Compose does not hand .env to containers), and replace the :80 block
-# with something like:
-#
-# {
-# 	email {$ACME_EMAIL}
-# }
-#
-# {$PUBLIC_HOST} {
-# 	encode zstd gzip
-#
-# 	@api path /api /api/*
-# 	handle @api {
-# 		reverse_proxy api:8080
-# 	}
-#
-# 	# handle_path /play/* { ... game servers (WebSocket upgrade) ... }
-# 	# handle { root * /srv/webgl; file_server }   # WebGL build (Brotli precompressed)
-#
-# 	handle {
-# 		respond "Not found" 404
-# 	}
-# }
+# Plain HTTP (no TLS, no redirect). Not on container port 80, so the publicly reachable port 80
+# on the VM only answers ACME challenges and redirects to HTTPS.
+http://:8000 {
+	import zgz_routes
+}
+
+# HTTPS with an automatic certificate (Let's Encrypt on the VM, local CA for *.localhost).
+{$PUBLIC_HOST} {
+	import zgz_routes
+}
