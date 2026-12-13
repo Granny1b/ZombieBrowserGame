@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Game.Net;
 using Game.Net.FishNet.Editor;
+using Game.Player;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -17,6 +19,9 @@ namespace Game.DevTools.Editor
     /// Phase 1 adds the netcode: the networked player and load-dummy prefabs, their interest conditions, the
     /// spawnable-prefab list and a configured NetworkManager object (<see cref="NetSceneSetup"/>). Materials are plain URP Lit colours in
     /// <c>Assets/Game/Placeholders/Materials</c>. The scene becomes the first (boot) scene of the build scene list.
+    /// Level geometry is on the Level layer (<see cref="GameLayers"/>), so camera collision and later level probes
+    /// never see players; the main camera gets a <see cref="PlayerFollowCamera"/> with the third-person camera
+    /// definition (<see cref="CameraDefinitionPath"/>, created with the defaults when missing).
     /// Running it again regenerates the scene and updates the generated assets in place (same GUIDs).
     ///
     /// Command line (exit code 0 = success, 1 = failure):
@@ -33,6 +38,7 @@ namespace Game.DevTools.Editor
         public const string BlockMaterialPath = MaterialsFolder + "/GreyBox_Block.mat";
         public const string PlayerMaterialPath = MaterialsFolder + "/GreyBox_Player.mat";
         public const string DummyMaterialPath = MaterialsFolder + "/GreyBox_Dummy.mat";
+        public const string CameraDefinitionPath = NetSceneSetup.CharacterContentFolder + "/PlayerCamera.asset";
 
         /// <summary>Unity's template scene. It is kept in the project but removed from the build list (see <see cref="UpdateBuildSettings"/>).</summary>
         public const string TemplateSampleScenePath = "Assets/Scenes/SampleScene.unity";
@@ -78,10 +84,14 @@ namespace Game.DevTools.Editor
             var playerMaterial = CreateOrUpdateMaterial(PlayerMaterialPath, lit, new Color(0.85f, 0.45f, 0.15f));
             var dummyMaterial = CreateOrUpdateMaterial(DummyMaterialPath, lit, new Color(0.35f, 0.55f, 0.3f));
 
+            NetSceneSetup.CheckLayers();
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
+            // After NewScene: it unloads unused assets, which would destroy a definition loaded before it.
+            var cameraDefinition = NetSceneSetup.LoadOrCreateDefinition<ThirdPersonCameraDefinition>(CameraDefinitionPath);
+
             BuildLighting();
-            BuildCamera();
+            BuildCamera(cameraDefinition);
             BuildLevel(groundMaterial, blockMaterial);
             var spawnPoints = BuildSpawnPoints();
             NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, spawnPoints);
@@ -163,7 +173,7 @@ namespace Game.DevTools.Editor
             RenderSettings.ambientMode = AmbientMode.Skybox;
         }
 
-        private static void BuildCamera()
+        private static void BuildCamera(ThirdPersonCameraDefinition definition)
         {
             var cameraGo = new GameObject("Main Camera") { tag = "MainCamera" };
             cameraGo.transform.position = new Vector3(0f, 14f, -34f);
@@ -172,6 +182,10 @@ namespace Game.DevTools.Editor
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 500f;
             cameraGo.AddComponent<AudioListener>();
+            var follow = cameraGo.AddComponent<PlayerFollowCamera>(); // idle until the local player spawns
+            var so = new SerializedObject(follow);
+            so.FindProperty("_definition").objectReferenceValue = definition;
+            so.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static void BuildLevel(Material groundMaterial, Material blockMaterial)
@@ -284,6 +298,7 @@ namespace Game.DevTools.Editor
             go.transform.SetPositionAndRotation(position, Quaternion.Euler(euler));
             go.transform.localScale = scale;
             go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            go.layer = GameLayers.Level;
             GameObjectUtility.SetStaticEditorFlags(go, LevelStaticFlags);
         }
 

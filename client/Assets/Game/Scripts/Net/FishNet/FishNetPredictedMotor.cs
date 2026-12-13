@@ -23,6 +23,9 @@ namespace Game.Net.FishNet
     /// Also: the owner's Fire button triggers <see cref="FishNetDebugFire"/>; the server records each player's pose
     /// per tick for lag compensation (<see cref="NetServices.HitValidation"/>); the owning client measures how far
     /// each reconcile moved it (<see cref="INetStats.Prediction"/>).
+    /// Players do not collide with each other (Player x Player is off in the layer matrix); the server pushes
+    /// overlapping players apart instead (<see cref="SoftSeparation"/>, ADR 004), from the poses every player had at the
+    /// start of the tick. The owner does not predict that push.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class FishNetPredictedMotor : NetworkBehaviour
@@ -61,7 +64,8 @@ namespace Game.Net.FishNet
             public void SetTick(uint value) => _tick = value;
         }
 
-        [SerializeField] private PlayerMotorSettings _settings = PlayerMotorSettings.Default;
+        [Tooltip("Movement tuning (shared by server and clients). Without one the code defaults are used.")]
+        [SerializeField] private CharacterMovementDefinition _movement;
 
         [Tooltip("Smoothed graphics child; the local follow camera tracks it.")]
         [SerializeField] private Transform _graphics;
@@ -69,6 +73,10 @@ namespace Game.Net.FishNet
         private static readonly List<FishNetPredictedMotor> SpawnedList = new List<FishNetPredictedMotor>();
         private static readonly Dictionary<int, FishNetPredictedMotor> SpawnedById = new Dictionary<int, FishNetPredictedMotor>();
 
+        // Server: the other players near this one at the start of the tick (soft separation). Main thread only.
+        private static readonly List<SoftSeparationNeighbour> Neighbours = new List<SoftSeparationNeighbour>();
+
+        private PlayerMotorSettings _settings = PlayerMotorSettings.Default;
         private CharacterControllerBody _body;
         private MotorState _state;
         private IPlayerInputSource _input;
@@ -92,6 +100,7 @@ namespace Game.Net.FishNet
         // Host view (a host's client, for a player it does not own): drawn at the newest recorded server state.
         private bool _isHostView;
         private Vector3 _recordedFeet; // server: the feet recorded for lag compensation after the last tick
+        private bool _hasRecordedPose; // server: _recordedFeet is set (false until this player's first post-tick)
 
         // Server: which ticks of this player's state went to which client (lag compensation's target filter).
         private readonly SentStateLog _sentStates = new SentStateLog();
@@ -180,9 +189,34 @@ namespace Game.Net.FishNet
             SpawnedById.Clear();
         }
 
+        /// <summary>The motor settings this player simulates with (baked from its movement definition).</summary>
+        public PlayerMotorSettings Settings => _settings;
+
         private void Awake()
         {
-            _body = new CharacterControllerBody(GetComponent<CharacterController>());
+            if (_movement != null)
+            {
+                _settings = _movement.Bake();
+            }
+            else
+            {
+                Debug.LogWarning("[Player] NetPlayer has no CharacterMovementDefinition; using the code defaults " +
+                                 "(regenerate with Tools > Setup > Create Grey-Box Scene).");
+            }
+
+            // The movement asset, not the values the prefab was saved with, is what both sides simulate and what the
+            // [Defs] hash describes: apply it to the controller (capsule, step offset, slope limit, skin width).
+            var controller = GetComponent<CharacterController>();
+            var stale = CharacterMovementDefinition.Differences(_movement, controller, Posture.Stand);
+            if (stale.Count > 0)
+            {
+                Debug.LogWarning("[Player] NetPlayer prefab's CharacterController differs from the movement definition (" +
+                                 string.Join(", ", stale) + "); using the definition. The placeholder body is still " +
+                                 "sized from the old values: regenerate with Tools > Setup > Create Grey-Box Scene.");
+            }
+
+            CharacterMovementDefinition.Apply(_movement, controller, Posture.Stand);
+            _body = new CharacterControllerBody(controller);
             _fire = GetComponent<FishNetDebugFire>();
             _renderers = GetComponentsInChildren<Renderer>(true);
         }
@@ -191,6 +225,7 @@ namespace Game.Net.FishNet
         {
             _state = new MotorState { Position = transform.position, Yaw = transform.eulerAngles.y };
             _ownerInputStarted = false;
+            _hasRecordedPose = false;
             _loggedCorrections = 0;
             _sentStates.Clear();
             TimeManager.OnTick += OnTick;
@@ -328,6 +363,7 @@ namespace Game.Net.FishNet
                 // is shown exactly the poses the server rewinds to for T + a. Both quantized the same way.
                 var pose = QuantizedState;
                 _recordedFeet = PoseQuantization.FromGrid(pose.Feet);
+                _hasRecordedPose = true;
                 NetServices.HitValidation?.RecordPose(new NetTick(TimeManager.Tick), ObjectId, _recordedFeet,
                     PoseQuantization.UnpackYaw(pose.Yaw));
             }
@@ -523,8 +559,54 @@ namespace Game.Net.FishNet
                 input = new PlayerInput { Yaw = _state.Yaw }; // stand still, keep facing
             }
 
-            _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body);
+            // Only the server pushes (ADR 004 step 1); the owner predicts without it and is corrected by the reconcile.
+            var push = IsServerStarted ? ServerSeparationPush() : Vector3.zero;
+            _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body, push);
             transform.rotation = Quaternion.Euler(0f, _state.Yaw, 0f);
+        }
+
+        /// <summary>
+        /// Server: the soft-separation push for this tick, from the poses all players were recorded at after the
+        /// previous tick (the same quantized feet the hitbox history and the observers get). Every player's push comes
+        /// from that one snapshot, so the order in which the server simulates players does not matter.
+        /// </summary>
+        private Vector3 ServerSeparationPush()
+        {
+            if (!_hasRecordedPose || !(_settings.MaxPushSpeed > 0f) || !(_settings.PushRadius > 0f))
+            {
+                return Vector3.zero;
+            }
+
+            Neighbours.Clear();
+            var radiusSquared = _settings.PushRadius * _settings.PushRadius;
+            foreach (var other in SpawnedList)
+            {
+                if (other == this || !other._hasRecordedPose)
+                {
+                    continue;
+                }
+
+                var dx = other._recordedFeet.x - _recordedFeet.x;
+                var dz = other._recordedFeet.z - _recordedFeet.z;
+                if (dx * dx + dz * dz < radiusSquared)
+                {
+                    Neighbours.Add(new SoftSeparationNeighbour(other.ObjectId, other._recordedFeet));
+                }
+            }
+
+            // Ascending ids, so the sum does not depend on the spawn order either.
+            if (Neighbours.Count > 1)
+            {
+                Neighbours.Sort(NeighbourById.Instance);
+            }
+
+            return SoftSeparation.Compute(_recordedFeet, ObjectId, Neighbours, _settings);
+        }
+
+        private sealed class NeighbourById : IComparer<SoftSeparationNeighbour>
+        {
+            public static readonly NeighbourById Instance = new NeighbourById();
+            public int Compare(SoftSeparationNeighbour a, SoftSeparationNeighbour b) => a.Id.CompareTo(b.Id);
         }
 
         [Reconcile]

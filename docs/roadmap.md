@@ -201,6 +201,7 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 - **Milestone:** 20 (bot + real) players moving smoothly in the browser against the VM. **Met 2026-12-13** (19 bots + one browser client).
 
 ### Phase 2 — Third-person character
+Design: [ADR 003](decisions/003-third-person-character.md) (input/state, posture, aim, fire origin, animation) and [ADR 004](decisions/004-player-collision.md) (player collision). Round 1 done: physics layers, server-side soft separation, character definitions with inspectors and a settings hash.
 - [ ] Over-the-shoulder camera, shoulder swap, aim zoom, collision handling
 - [ ] Movement: walk / run / sprint / crouch / prone (optional), stamina, jump/vault (simple)
 - [ ] Placeholder Humanoid + Animator Controller (locomotion blend tree, aim offsets, upper-body layer)
@@ -291,6 +292,8 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 | Frame stats overlay (fps / ms; editor and Development builds only) | In-game (F3) | 0 (done) |
 | Net debug overlay | In-game (F3) | 1 |
 | Bot clients / load tester | CLI + headless Unity | 1 |
+| Character definition inspectors (movement, hitboxes: validation, settings hash, Scene-view capsule/hitbox/eye gizmos) | Unity inspector | 2 (done, ADR 003 S3) |
+| **Character Tuning window** (ticket): edits movement, hitbox and camera definitions live in Play Mode, shows the settings hash, warns that shared values need a server restart | Unity editor window | 2 |
 | **Weapon Creator** | Unity editor window → API | 3 |
 | Firing range + TTK/recoil readouts | Scene | 3 |
 | Item Editor | Unity editor window → API | 4 |
@@ -339,7 +342,7 @@ Item ownership changes happen **only** in API transactions; `item_audit` makes d
 | Item duplication / loss | UUID item instances, transactional API, audit log, checkpoint strategy |
 | Unity server CPU cost per instance | Phase 1: about 18% of one core for 20 players + 150 dummies at 30 Hz. AI LOD; tune tick rates |
 | Bandwidth when many players and zombies share one area | Player states are quantized (about 9 B per player per tick); zombies need cheaper replication than `NetworkTransform` (Phase 6) |
-| Corrections when players touch (remote players are drawn about 100 ms in the past) | Decide on player-vs-player collision in Phase 2 (ADR) |
+| Corrections when players touch (remote players are drawn about 100 ms in the past) | Decided in ADR 004: no hard player collision (Player x Player off in the layer matrix), a capped soft push on the server instead |
 | Synty assets not in repo → "works on my machine" | ID registry + placeholders; registry validator; CI uses placeholders |
 | Scope creep (base building, vehicles, crafting) | Parked in the backlog until after the alpha |
 

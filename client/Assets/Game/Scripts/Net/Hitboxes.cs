@@ -49,43 +49,33 @@ namespace Game.Net
     }
 
     /// <summary>
-    /// The three player hitboxes (head, torso, legs) for the 1.8 m grey-box capsule, and the ray test against them.
-    /// The client uses it to decide what it believes it hit; the server uses the same shapes on rewound poses
+    /// The three player hitboxes (head, torso, legs) and the eye height, and the ray test against them. The client
+    /// uses it to decide what it believes it hit; the server uses the same shapes on rewound poses
     /// (<c>Game.Net.Server.HitboxHistory</c>). All capsules are vertical, so the result does not depend on yaw.
+    /// The values come from <see cref="Active"/>: the <see cref="HitboxLayoutDefinition"/> asset that the bootstrap
+    /// installs at start-up on server and clients alike (<see cref="HitboxLayoutSettings.Default"/> until then and in
+    /// tests). Only the standing posture is simulated so far (ADR 003).
     /// </summary>
-    /// <remarks>Grey-box values. They move to the character definition with the Phase 3 damage model.</remarks>
     public static class HitboxLayout
     {
-        /// <summary>Shots start this far above the shooter's feet.</summary>
-        public const float EyeHeight = 1.6f;
+        /// <summary>The layout in use by this process. Set once at start-up, before any player spawns.</summary>
+        public static HitboxLayoutSettings Active { get; private set; } = HitboxLayoutSettings.Default;
 
-        public static readonly HitCapsule[] Capsules =
-        {
-            new HitCapsule(HitboxRegion.Head, 1.52f, 1.80f, 0.13f),
-            new HitCapsule(HitboxRegion.Torso, 0.90f, 1.52f, 0.25f),
-            new HitCapsule(HitboxRegion.Legs, 0.00f, 0.90f, 0.20f),
-        };
+        /// <summary>Installs <paramref name="layout"/> (null restores <see cref="HitboxLayoutSettings.Default"/>).</summary>
+        public static void SetActive(HitboxLayoutSettings layout) => Active = layout ?? HitboxLayoutSettings.Default;
+
+        /// <summary>Shots start this far above the shooter's feet (standing).</summary>
+        public static float EyeHeight => Active.EyeHeight(Posture.Stand);
 
         /// <summary>Nearest hitbox of a player standing at <paramref name="feet"/> along the ray, if any.</summary>
         /// <param name="direction">Normalised.</param>
         public static bool Raycast(Vector3 feet, Vector3 origin, Vector3 direction, float maxDistance,
-            out HitboxRegion region, out float distance)
-        {
-            region = HitboxRegion.None;
-            distance = maxDistance;
-            foreach (var capsule in Capsules)
-            {
-                var a = feet + Vector3.up * (capsule.Bottom + capsule.Radius);
-                var b = feet + Vector3.up * (capsule.Top - capsule.Radius);
-                if (HitMath.RaycastCapsule(origin, direction, a, b, capsule.Radius, out var t) && t <= distance)
-                {
-                    distance = t;
-                    region = capsule.Region;
-                }
-            }
+            out HitboxRegion region, out float distance) =>
+            Active.Raycast(Posture.Stand, feet, origin, direction, maxDistance, out region, out distance);
 
-            return region != HitboxRegion.None;
-        }
+        // Statics survive play-mode restarts when domain reload is off.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => Active = HitboxLayoutSettings.Default;
     }
 
     /// <summary>Ray tests against simple shapes. Rays that start inside a shape do not hit it.</summary>

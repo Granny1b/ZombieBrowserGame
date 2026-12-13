@@ -4,7 +4,10 @@ using UnityEngine;
 
 namespace Game.Player
 {
-    /// <summary>Movement tuning. Serialised on the player prefab; server and clients must use the same values.</summary>
+    /// <summary>
+    /// Movement tuning, baked from the <see cref="CharacterMovementDefinition"/> asset the player prefab references.
+    /// Server and clients must use the same values (the asset is part of the logged character settings hash).
+    /// </summary>
     [Serializable]
     public struct PlayerMotorSettings
     {
@@ -18,6 +21,16 @@ namespace Game.Player
         [Tooltip("Downward speed while grounded (keeps the CharacterController grounded on slopes), m/s.")]
         public float GroundStickSpeed;
 
+        [Header("Soft separation (ADR 004, server only)")]
+        [Tooltip("Players whose feet are closer than this (horizontally) push each other apart, metres.")]
+        public float PushRadius;
+
+        [Tooltip("Highest push speed, reached at full overlap, m/s. 0 turns the push off.")]
+        public float MaxPushSpeed;
+
+        [Tooltip("Players whose feet differ by this much or more in height do not push each other, metres.")]
+        public float PushHeightRange;
+
         public static PlayerMotorSettings Default => new PlayerMotorSettings
         {
             WalkSpeed = 4.5f,
@@ -26,6 +39,9 @@ namespace Game.Player
             Gravity = -20f,
             MaxFallSpeed = 40f,
             GroundStickSpeed = 2f,
+            PushRadius = 0.9f,
+            MaxPushSpeed = 1.2f,
+            PushHeightRange = 1.8f,
         };
     }
 
@@ -53,13 +69,26 @@ namespace Game.Player
         /// The input is untrusted (on the server it comes from a client): see <see cref="Sanitize"/>.
         /// </summary>
         public static MotorState Step(in MotorState state, in PlayerInput input, float dt, in PlayerMotorSettings settings,
-            IMotorBody body)
+            IMotorBody body) => Step(state, input, dt, settings, body, Vector3.zero);
+
+        /// <summary>
+        /// <see cref="Step(in MotorState,in PlayerInput,float,in PlayerMotorSettings,IMotorBody)"/> plus an external
+        /// horizontal velocity (m/s; y is ignored) added to the walk velocity before the body moves, so it collides with
+        /// the level like walking does. The server passes the soft-separation push here (<see cref="SoftSeparation"/>,
+        /// ADR 004); the owner's prediction passes zero.
+        /// </summary>
+        public static MotorState Step(in MotorState state, in PlayerInput input, float dt, in PlayerMotorSettings settings,
+            IMotorBody body, Vector3 externalVelocity)
         {
             var safe = Sanitize(input, state.Yaw);
             var yaw = Mathf.Repeat(safe.Yaw, 360f);
             var move = Vector2.ClampMagnitude(safe.Move, 1f);
             var speed = safe.Has(PlayerButtons.Sprint) ? settings.SprintSpeed : settings.WalkSpeed;
             var horizontal = Quaternion.Euler(0f, yaw, 0f) * new Vector3(move.x, 0f, move.y) * speed;
+            if (externalVelocity.x != 0f || externalVelocity.z != 0f)
+            {
+                horizontal += new Vector3(externalVelocity.x, 0f, externalVelocity.z);
+            }
 
             float verticalVelocity;
             if (state.Grounded)

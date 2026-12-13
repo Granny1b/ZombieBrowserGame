@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using FishNet.Managing.Server;
 using Game.Core;
+using Game.Player;
 using UnityEngine;
 
 namespace Game.Net.FishNet
@@ -17,10 +18,19 @@ namespace Game.Net.FishNet
     /// A client that loses its connection reconnects on its own (<see cref="ReconnectBackoff"/>: 1, 2, 4, then every
     /// 5 s) until it is connected again. Client and bot modes also keep retrying when the first connect fails.
     /// A local stop (Disconnect button, shutdown) and host mode never reconnect.
+    /// It also installs the shared character definitions: the hitbox layout becomes <see cref="HitboxLayout.Active"/>
+    /// (client claims and the server's hit validation), and the character settings hash is logged when the server
+    /// starts and when the client connects (<see cref="CharacterSettingsHash"/>), so mismatched builds are visible.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetBootstrap : MonoBehaviour
     {
+        [Tooltip("The player movement definition (same asset as the NetPlayer prefab's); only hashed and logged here.")]
+        [SerializeField] private CharacterMovementDefinition _movement;
+
+        [Tooltip("Player hitboxes and eye heights; installed as HitboxLayout.Active at start-up.")]
+        [SerializeField] private HitboxLayoutDefinition _hitboxes;
+
         private readonly ReconnectBackoff _reconnect = new ReconnectBackoff();
 
         private FishNetSession _session;
@@ -30,6 +40,12 @@ namespace Game.Net.FishNet
         private void Awake()
         {
             _session = GetComponent<FishNetSession>();
+            HitboxLayout.SetActive(_hitboxes != null ? _hitboxes.Bake() : null);
+            if (_movement == null || _hitboxes == null)
+            {
+                Debug.LogWarning("[Defs] the bootstrap is missing a character definition; code defaults are used " +
+                                 "(regenerate with Tools > Setup > Create Grey-Box Scene).");
+            }
 
             // The Linux server build doubles as the bot client: never let FishNet start a server on its own
             // just because the build is headless (it would also open server sockets in -bot mode).
@@ -66,6 +82,7 @@ namespace Game.Net.FishNet
             }
 
             _session.ClientStateChanged += OnClientStateChanged;
+            _session.ServerStateChanged += OnServerStateChanged;
             switch (_launch.Mode)
             {
                 case LaunchMode.Server:
@@ -99,11 +116,20 @@ namespace Game.Net.FishNet
             if (_session != null)
             {
                 _session.ClientStateChanged -= OnClientStateChanged;
+                _session.ServerStateChanged -= OnServerStateChanged;
             }
 
             if (NetServices.Reconnect == _reconnect)
             {
                 NetServices.Reconnect = null;
+            }
+        }
+
+        private void OnServerStateChanged(NetConnectionState state)
+        {
+            if (state == NetConnectionState.Started)
+            {
+                LogDefinitions("server");
             }
         }
 
@@ -118,6 +144,7 @@ namespace Game.Net.FishNet
                     }
 
                     _reconnect.Reset();
+                    LogDefinitions("client");
                     break;
 
                 case NetConnectionState.Starting:
@@ -138,6 +165,10 @@ namespace Game.Net.FishNet
                     break;
             }
         }
+
+        /// <summary>One <c>[Defs]</c> line: compare the server's with each client's to spot mismatched builds.</summary>
+        public void LogDefinitions(string side) =>
+            Debug.Log($"[Defs] {side}: {CharacterSettingsHash.Describe(_movement, _hitboxes)}");
 
         private bool ShouldReconnect()
         {

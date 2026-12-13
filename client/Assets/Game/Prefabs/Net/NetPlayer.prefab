@@ -11,7 +11,7 @@ GameObject:
   - component: {fileID: 8435936842886767309}
   - component: {fileID: 5768672178476456170}
   - component: {fileID: 3534948961161139903}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Visor
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -100,7 +100,7 @@ GameObject:
   m_Component:
   - component: {fileID: 5091336787065317461}
   - component: {fileID: 8637044140190765015}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Graphics
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -169,7 +169,7 @@ GameObject:
   - component: {fileID: 772479376278113617}
   - component: {fileID: 1084191697586456917}
   - component: {fileID: 202471235603640905}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Body
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -262,7 +262,7 @@ GameObject:
   - component: {fileID: 5210891421097920925}
   - component: {fileID: 8057206672394582348}
   - component: {fileID: 7149037897833254769}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: NetPlayer
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -398,13 +398,7 @@ MonoBehaviour:
   _componentIndexCache: 255
   _addedNetworkObject: {fileID: 972477356597004465}
   _networkObjectCache: {fileID: 0}
-  _settings:
-    WalkSpeed: 4.5
-    SprintSpeed: 7
-    JumpSpeed: 5.5
-    Gravity: -20
-    MaxFallSpeed: 40
-    GroundStickSpeed: 2
+  _movement: {fileID: 11400000, guid: 4b2923c87baddda4bbfe699bc77cf424, type: 2}
   _graphics: {fileID: 5091336787065317461}
 --- !u!114 &7149037897833254769
 MonoBehaviour:

@@ -5,6 +5,8 @@
         "Game.Contracts",
         "Game.Core",
         "Game.DevTools",
+        "Game.Net",
+        "Game.Player",
         "Game.Net.FishNet.Editor"
     ],
     "includePlatforms": [
