@@ -21,6 +21,9 @@ namespace Game.DevTools.Editor
     /// <item><b>Jump</b> (Jump trigger), <b>Fall</b> (Grounded false, or the jump clip ends; also from Crouch),
     /// <b>Land</b> (Land trigger; back to Locomotion at its end, or at once when moving faster than 1.5 m/s; Locomotion
     /// goes on to Crouch when the posture says so).</item>
+    /// <item><b>Vault</b> (ADR 003 step S12): from any state while Vaulting is true, back to Locomotion when it is not;
+    /// the clip (<see cref="CharacterAnimationClipSet.Vault"/>, else the jump start) plays once over the vault's
+    /// duration (<see cref="VaultClipSpeed"/>).</item>
     /// </list>
     /// Layer 0 has the IK pass on: <see cref="PlayerAnimationDriver"/> spreads AimPitch over the spine bones in
     /// OnAnimatorIK (ADR 003 D6, procedural). Aiming is declared but not used by any state (no rifle clips yet).
@@ -35,6 +38,11 @@ namespace Game.DevTools.Editor
         public const string JumpState = "Jump";
         public const string FallState = "Fall";
         public const string LandState = "Land";
+        public const string VaultState = "Vault";
+
+        /// <summary>Playback speed limits of the vault clip (stretched or squeezed to the vault's duration).</summary>
+        public const float MinVaultSpeed = 0.5f;
+        public const float MaxVaultSpeed = 3f;
 
         /// <summary>Clip playback speed limits when matching the clip's natural speed to its placement.</summary>
         public const float MinTimeScale = 0.5f;
@@ -127,6 +135,21 @@ namespace Game.DevTools.Editor
             Transition(crouch, fall, 0.2f, null, (AnimatorConditionMode.IfNot, 0f, CharacterAnimatorParameters.Grounded));
             Transition(crouch, locomotion, 0.2f, null, (AnimatorConditionMode.NotEqual, 1f, CharacterAnimatorParameters.Posture));
 
+            // Vault (step S12): any state while Vaulting is set (the driver keeps Grounded true and fires no Jump/Land
+            // then), the clip played once over the vault's duration; back to Locomotion when it ends (Locomotion goes on
+            // to Fall or Crouch by its own transitions).
+            var vault = machine.AddState(VaultState, new Vector3(800f, 260f, 0f));
+            var vaultClip = clips != null ? (clips.Vault != null ? clips.Vault : clips.JumpStart) : null;
+            vault.motion = vaultClip;
+            vault.speed = VaultClipSpeed(vaultClip != null ? vaultClip.length : 0f, motor);
+            var toVault = machine.AddAnyStateTransition(vault);
+            toVault.duration = 0.08f;
+            toVault.hasFixedDuration = true;
+            toVault.hasExitTime = false;
+            toVault.canTransitionToSelf = false;
+            toVault.AddCondition(AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Vaulting);
+            Transition(vault, locomotion, 0.15f, null, (AnimatorConditionMode.IfNot, 0f, CharacterAnimatorParameters.Vaulting));
+
             // D6: the driver sets the spine's aim pitch in OnAnimatorIK, which Unity calls only with the IK pass on.
             var layers = controller.layers;
             layers[0].iKPass = true;
@@ -190,6 +213,22 @@ namespace Game.DevTools.Editor
             return points;
         }
 
+        /// <summary>
+        /// Playback speed that makes a clip of <paramref name="clipLength"/> seconds last one vault
+        /// (<see cref="VaultSettings.DurationTicks"/> at <see cref="Game.Net.NetworkTimings.ServerTickRate"/>), clamped to
+        /// [<see cref="MinVaultSpeed"/>, <see cref="MaxVaultSpeed"/>]; 1 without a clip.
+        /// </summary>
+        public static float VaultClipSpeed(float clipLength, PlayerMotorSettings motor)
+        {
+            var seconds = PlayerMotorSimulation.VaultDuration(motor) / (float)Game.Net.NetworkTimings.ServerTickRate;
+            if (!(clipLength > 0f) || !(seconds > 0f))
+            {
+                return 1f;
+            }
+
+            return Mathf.Clamp(clipLength / seconds, MinVaultSpeed, MaxVaultSpeed);
+        }
+
         /// <summary>placement / natural, clamped to [<see cref="MinTimeScale"/>, <see cref="MaxTimeScale"/>]; 1 when unknown or off.</summary>
         public static float TimeScale(float placementSpeed, float naturalSpeed, bool match)
         {
@@ -229,6 +268,7 @@ namespace Game.DevTools.Editor
             Add(controller, CharacterAnimatorParameters.Posture, AnimatorControllerParameterType.Int);
             Add(controller, CharacterAnimatorParameters.AimPitch, AnimatorControllerParameterType.Float);
             Add(controller, CharacterAnimatorParameters.Aiming, AnimatorControllerParameterType.Bool);
+            Add(controller, CharacterAnimatorParameters.Vaulting, AnimatorControllerParameterType.Bool);
         }
 
         private static void Add(AnimatorController controller, string name, AnimatorControllerParameterType type,

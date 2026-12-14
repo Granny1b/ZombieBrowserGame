@@ -26,7 +26,11 @@ namespace Game.Player
     /// sequence as before it existed). Crouch legs never jump (a jump would stand the bot up, step S8). With a
     /// <see cref="BotRoute"/> (the grey box's crouch tunnel), about a quarter of the legs (own random stream again) walk
     /// to one end of the route, crouch into the tunnel, ask to stand from its middle on (refused under the ceiling) and
-    /// stand up as they come out: the ticks where a stand-up is refused and then allowed.
+    /// stand up as they come out: the ticks where a stand-up is refused and then allowed. With a vault lane
+    /// (<see cref="BotRoute.VaultLaneName"/>, step S12), about a fifth of the remaining legs (own random stream) run to the
+    /// lane's start and then at each obstacle in turn, standing, half of them sprinting, and press Jump within
+    /// <see cref="VaultJumpDistance"/> of its face: vaults over the thin walls and onto the deep box, and a plain jump at
+    /// the last one, which is too high to vault.
     /// </summary>
     public sealed class BotInputSource : IPlayerInputSource
     {
@@ -68,8 +72,25 @@ namespace Game.Player
         /// <summary>A route point counts as reached within this horizontal distance, metres.</summary>
         public const float RoutePointRadius = 0.75f;
 
-        public BotInputSource(int seed, bool strafe, float initialYaw, BotRoute route = null)
+        /// <summary>
+        /// On the vault lane, Jump is pressed once the feet are this close (horizontally) to the next obstacle's face
+        /// point, metres: inside the vault's knee probe reach (0.8 m) even at sprint speed (0.23 m per tick).
+        /// </summary>
+        public const float VaultJumpDistance = 0.7f;
+
+        private readonly BotRoute _vaultRoute;
+        private readonly System.Random _vaultRandom;
+        private int _vaultStage = -1; // -1: not on the vault lane; else the index of the lane point being run to
+        private bool _vaultSprint;
+        private float _vaultTimeLeft;
+
+        /// <summary>Jump presses at a vault lane obstacle (for tests and logs).</summary>
+        public int VaultJumps { get; private set; }
+
+        public BotInputSource(int seed, bool strafe, float initialYaw, BotRoute route = null, BotRoute vaultRoute = null)
         {
+            _vaultRoute = vaultRoute != null && vaultRoute.Points.Length >= 2 ? vaultRoute : null;
+            _vaultRandom = new System.Random(unchecked(seed * 197 + 41));
             _random = new System.Random(seed);
             _extras = new System.Random(unchecked(seed * 31 + 7));
             _route = route != null && route.Points.Length >= 3 ? route : null;
@@ -130,6 +151,11 @@ namespace Game.Player
                 return RouteInput(position, dt, buttons, pitch);
             }
 
+            if (_vaultStage >= 0)
+            {
+                return VaultLaneInput(position, dt, buttons, pitch);
+            }
+
             if (_legTimeLeft <= 0f)
             {
                 _legTimeLeft = 2f + (float)_random.NextDouble() * 3f;
@@ -164,6 +190,16 @@ namespace Game.Player
                     _routeTimeLeft = RouteLegSeconds;
                     _legTimeLeft = 0f; // a new random leg after the route
                     return RouteInput(position, dt, buttons & ~PlayerButtons.Jump, pitch);
+                }
+
+                if (_vaultRoute != null && _vaultRandom.NextDouble() < 0.2)
+                {
+                    _vaultSprint = _vaultRandom.NextDouble() < 0.5;
+                    _vaultStage = 0;
+                    _vaultTimeLeft = RouteLegSeconds;
+                    _legTimeLeft = 0f; // a new random leg after the lane
+                    _posture = Posture.Stand;
+                    return VaultLaneInput(position, dt, buttons & ~PlayerButtons.Jump, pitch);
                 }
             }
 
@@ -241,8 +277,71 @@ namespace Game.Player
             };
         }
 
+        /// <summary>
+        /// One tick of a vault lane leg: run (standing, no aim, Sprint held on half of the legs once at the start) to the
+        /// lane's first point, then at each obstacle's face point in turn, pressing Jump once within
+        /// <see cref="VaultJumpDistance"/> of it. Fire goes on (no shot in a vault tick). Ends after the last obstacle or
+        /// after <see cref="RouteLegSeconds"/>.
+        /// </summary>
+        private PlayerInput VaultLaneInput(Vector3 position, float dt, PlayerButtons buttons, float pitch)
+        {
+            var points = _vaultRoute.Points;
+            var flat = new Vector2(position.x, position.z);
+            var target = points[_vaultStage];
+            var distance = Vector2.Distance(flat, new Vector2(target.x, target.z));
+            var jump = false;
+            if (_vaultStage == 0)
+            {
+                if (distance < RoutePointRadius)
+                {
+                    _vaultStage++;
+                }
+            }
+            else if (distance < VaultJumpDistance)
+            {
+                jump = true;
+                VaultJumps++;
+                _vaultStage++;
+            }
+
+            _vaultTimeLeft -= dt;
+            if (_vaultStage >= points.Length || _vaultTimeLeft <= 0f)
+            {
+                _vaultStage = -1;
+            }
+            else
+            {
+                target = points[_vaultStage];
+                _yaw = Mathf.Atan2(target.x - position.x, target.z - position.z) * Mathf.Rad2Deg;
+            }
+
+            UpdateAim(); // advanced as on every leg, never held here (aiming slows the run and stops a sprint)
+            buttons &= ~(PlayerButtons.Jump | PlayerButtons.Sprint | PlayerButtons.Walk | PlayerButtons.Aim);
+            if (jump)
+            {
+                buttons |= PlayerButtons.Jump;
+            }
+
+            if (_vaultSprint && _vaultStage != 0)
+            {
+                buttons |= PlayerButtons.Sprint;
+            }
+
+            return new PlayerInput
+            {
+                Move = Vector2.up,
+                Yaw = _yaw,
+                Pitch = pitch,
+                Buttons = buttons,
+                RequestedPosture = Posture.Stand,
+            };
+        }
+
         /// <summary>True while the bot walks a <see cref="BotRoute"/> (for tests and logs).</summary>
         public bool OnRoute => _routeStage >= 0;
+
+        /// <summary>True while the bot runs the vault lane (for tests and logs).</summary>
+        public bool OnVaultLane => _vaultStage >= 0;
 
         /// <summary>Aim held for 0.5-2 s, then released for 1-5 s (tick counts).</summary>
         private bool UpdateAim()
@@ -280,6 +379,12 @@ namespace Game.Player
     {
         /// <summary>The scene object whose children (in order) are the crouch tunnel route (made by the grey-box generator).</summary>
         public const string CrouchTunnelName = "BotRoute_CrouchTunnel";
+
+        /// <summary>
+        /// The scene object whose children are the vault lane (step S12, made by the grey-box generator): the lane's start,
+        /// then the face point of each obstacle in order (the middle of its near face, on the ground).
+        /// </summary>
+        public const string VaultLaneName = "BotRoute_VaultLane";
 
         public readonly Vector3[] Points;
 

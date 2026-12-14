@@ -30,6 +30,9 @@ namespace Game.Net.FishNet
     /// <item><c>fire</c>: debug-fire validation totals since start (see <c>HitValidationService</c>).</item>
     /// <item><c>inputFallbackTicks</c>: player ticks the server simulated without the client's input since start
     /// (<see cref="FishNetPredictedMotor.ServerFallbackTicks"/>, ADR 003 D8).</item>
+    /// <item><c>reconcile</c>: owner reconciles the server built since start (<c>built</c>), their mean and largest
+    /// payload in bytes (<c>meanB</c>, <c>maxB</c>: <see cref="MotorStateCodec"/>, 33 on the ground, 37 in the air, 66-70
+    /// vaulting; FishNet's RPC header comes on top) and how many carried the vault block (ADR 003 step S13).</item>
     /// </list>
     /// </summary>
     [DisallowMultipleComponent]
@@ -295,6 +298,12 @@ namespace Game.Net.FishNet
                 .Append(",\"unityReserved\":").Append(Mb(Profiler.GetTotalReservedMemoryLong())).Append('}')
                 .Append(",\"inputFallbackTicks\":").Append(FishNetPredictedMotor.ServerFallbackTicks);
 
+            var reconciles = FishNetPredictedMotor.ServerReconciles;
+            j.Append(",\"reconcile\":{\"built\":").Append(reconciles)
+                .Append(",\"meanB\":").Append(F(reconciles > 0 ? (float)((double)FishNetPredictedMotor.ServerReconcileBytes / reconciles) : 0f, "0.00"))
+                .Append(",\"maxB\":").Append(FishNetPredictedMotor.ServerReconcileMaxBytes)
+                .Append(",\"vaultBlocks\":").Append(FishNetPredictedMotor.ServerReconcileVaultBlocks).Append('}');
+
             var hitValidation = NetServices.HitValidation;
             if (hitValidation != null)
             {
@@ -307,6 +316,13 @@ namespace Game.Net.FishNet
                     .Append(",\"clientOnly\":").Append(fire.ClientOnly)
                     .Append(",\"serverOnly\":").Append(fire.ServerOnly)
                     .Append(",\"mismatched\":").Append(fire.Mismatched)
+                    .Append(",\"blocked\":").Append(fire.Blocked)
+                    .Append(",\"directionRejected\":").Append(fire.DirectionRejected)
+                    .Append(",\"directionMissed\":").Append(fire.DirectionMissed)
+                    .Append(",\"timedOut\":").Append(fire.TimedOut)
+                    .Append(",\"inputTickRejected\":").Append(fire.InputTickRejected)
+                    .Append(",\"buffered\":").Append(fire.Buffered)
+                    .Append(",\"bufferedTicksMax\":").Append(fire.BufferedTicksMax)
                     .Append(",\"rewindUsMean\":").Append(F((float)fire.RewindMicrosecondsMean, "0.0"))
                     .Append(",\"rewindUsMax\":").Append(F((float)fire.RewindMicrosecondsMax, "0.0")).Append('}');
             }

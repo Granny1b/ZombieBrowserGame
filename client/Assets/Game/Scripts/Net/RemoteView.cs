@@ -86,7 +86,7 @@ namespace Game.Net
 
     /// <summary>
     /// Discrete per-player state in the remote-state broadcast (ADR 003, "Remote-state broadcast"): bits 0-1 the
-    /// <see cref="Net.Posture"/> (Prone reserved), then aiming, airborne, vaulting (reserved), sprinting; bits 6-7 spare.
+    /// <see cref="Net.Posture"/> (Prone reserved), then aiming, airborne, vaulting (step S12), sprinting; bits 6-7 spare.
     /// No shoulder bit (D5). Use <see cref="PoseFlagBits"/> to pack and read it.
     /// </summary>
     [Flags]
@@ -100,7 +100,7 @@ namespace Game.Net
         Aiming = 4,
         Airborne = 8,
 
-        /// <summary>Reserved for the vault (step S12); nothing sets it yet.</summary>
+        /// <summary>A vault is running (<see cref="MotorState.VaultTicksLeft"/> above 0, step S12).</summary>
         Vaulting = 16,
 
         Sprinting = 32,
@@ -149,6 +149,7 @@ namespace Game.Net
         public bool Aiming => PoseFlagBits.Has(Flags, PoseFlags.Aiming);
         public bool Airborne => PoseFlagBits.Has(Flags, PoseFlags.Airborne);
         public bool Sprinting => PoseFlagBits.Has(Flags, PoseFlags.Sprinting);
+        public bool Vaulting => PoseFlagBits.Has(Flags, PoseFlags.Vaulting);
     }
 
     /// <summary>
@@ -556,7 +557,9 @@ namespace Game.Net
         /// <paramref name="connectionId"/> despawned the player: it no longer draws it at any view time, so no later
         /// shot of it may hit the player. Forgets the acknowledgements of both runs (a run that is acknowledged again
         /// later, after a re-spawn, counts from that acknowledgement only). Reported on the reliable channel like the
-        /// shots, so every shot fired while the client still drew the player is validated before this arrives.
+        /// shots, so every shot fired while the client still drew the player arrives before this, and the server decides
+        /// a shot's targets when it arrives (a shot that waits for its input keeps that snapshot), so this never turns
+        /// such a shot into a miss.
         /// </summary>
         public void OnStoppedDrawing(int connectionId)
         {
@@ -691,7 +694,8 @@ namespace Game.Net
 
         /// <summary>
         /// The broadcast entry of a player in <paramref name="state"/>: feet, yaw and pitch quantized, plus the flags
-        /// (posture, aiming, airborne = not grounded, sprinting; vaulting stays 0 until step S12).
+        /// (posture, aiming, airborne = not grounded, vaulting = a vault is running (step S12), sprinting). A vaulting
+        /// player keeps its Stand posture, so its hitboxes are the standing ones at the interpolated feet.
         /// </summary>
         public static QuantizedPose Quantize(int objectId, in MotorState state) => new QuantizedPose
         {
@@ -699,7 +703,8 @@ namespace Game.Net
             Feet = ToGrid(state.Position),
             Yaw = PackYaw(state.Yaw),
             Pitch = PackPitch(state.Pitch),
-            Flags = PoseFlagBits.Pack(state.Posture, state.Aiming, airborne: !state.Grounded, vaulting: false,
+            Flags = PoseFlagBits.Pack(state.Posture, state.Aiming, airborne: !state.Grounded,
+                vaulting: state.VaultTicksLeft > 0,
                 state.Sprinting),
         };
 

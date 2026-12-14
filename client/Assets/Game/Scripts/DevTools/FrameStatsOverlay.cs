@@ -162,10 +162,11 @@ namespace Game.DevTools
             var fill = Mathf.Clamp01(state.Stamina / (float)max);
             var restart = Mathf.Clamp01(settings.SprintRestartStamina / (float)max);
             var c = CultureInfo.InvariantCulture;
-            var text = string.Format(c, "stamina {0,3:0}%{1}  {2:0.00} m/s{3}{4}{5}", fill * 100f,
+            var text = string.Format(c, "stamina {0,3:0}%{1}  {2:0.00} m/s{3}{4}{5}{6}", fill * 100f,
                 state.RegenDelayTicks > 0 ? string.Format(c, " (regen in {0} t)", state.RegenDelayTicks) : string.Empty,
                 state.HorizontalVelocity.magnitude, state.Sprinting ? "  SPRINT" : string.Empty,
-                state.Aiming ? "  AIM" : string.Empty, state.Posture == Game.Net.Posture.Crouch ? "  CROUCH" : string.Empty);
+                state.Aiming ? "  AIM" : string.Empty, state.Posture == Game.Net.Posture.Crouch ? "  CROUCH" : string.Empty,
+                state.VaultTicksLeft > 0 ? "  VAULT" : string.Empty);
 
             GUI.Box(area, GUIContent.none);
             GUI.Label(new Rect(area.x + 6f, area.y + 2f, area.width - 12f, 22f), text, _style);

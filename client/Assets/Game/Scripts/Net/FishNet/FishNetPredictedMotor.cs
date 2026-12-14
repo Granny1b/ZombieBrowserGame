@@ -50,17 +50,28 @@ namespace Game.Net.FishNet
             public void SetTick(uint value) => _tick = value;
         }
 
-        /// <summary>Authoritative state for a tick. Wraps the library-free <see cref="MotorState"/>.</summary>
+        /// <summary>
+        /// Authoritative state for a tick. Wraps the library-free <see cref="MotorState"/>. On the wire it is
+        /// <see cref="MotorStateCodec"/> (custom serializer <see cref="FishNetReconcileSerializers"/>, lossless: 33 B on
+        /// the ground, 37 in the air, 66-70 during a vault, instead of 69 B auto-serialized before the vault rise).
+        /// </summary>
         public struct ReconcileData : IReconcileData
         {
             public MotorState State;
             private uint _tick;
+            private bool _corrupt;
 
-            public ReconcileData(MotorState state)
+            public ReconcileData(MotorState state) : this(state, false) { }
+
+            public ReconcileData(MotorState state, bool corrupt)
             {
                 State = state;
                 _tick = 0;
+                _corrupt = corrupt;
             }
+
+            /// <summary>The received bytes did not decode (<see cref="MotorStateCodec.Read{TReader}"/>); never sent.</summary>
+            public bool Corrupt => _corrupt;
 
             public void Dispose() { }
             public uint GetTick() => _tick;
@@ -104,11 +115,47 @@ namespace Game.Net.FishNet
         /// missing (all players, since start; in the server stats as <c>inputFallbackTicks</c>, ADR 003 D8).
         /// </summary>
         public static long ServerFallbackTicks { get; private set; }
+
+        /// <summary>
+        /// Server: reconciles built since start (one per player and tick once its owner's input started; FishNet sends
+        /// them to the owner while it has input resends left), their payload bytes (<see cref="MotorStateCodec.Size"/>,
+        /// which <see cref="FishNetReconcileSerializers.Verify"/> checks FishNet writes), the largest, and how many carried
+        /// the vault block. In the server stats as <c>reconcile</c> (step S13).
+        /// </summary>
+        public static long ServerReconciles { get; private set; }
+
+        /// <inheritdoc cref="ServerReconciles"/>
+        public static long ServerReconcileBytes { get; private set; }
+
+        /// <inheritdoc cref="ServerReconciles"/>
+        public static int ServerReconcileMaxBytes { get; private set; }
+
+        /// <inheritdoc cref="ServerReconciles"/>
+        public static long ServerReconcileVaultBlocks { get; private set; }
+
+        /// <summary>Owner: reconciles that did not decode and were replaced by its own predicted state of that tick (never expected; logged once).</summary>
+        public static int CorruptReconciles { get; private set; }
+
+        private static bool _serializerChecked;
         private bool _subscribed;
         private FishNetDebugFire _fire;
 
+        /// <summary>Owner: vaults its prediction started (step S12; in the bots' <c>[Bot]</c> line).</summary>
+        public int OwnerVaults { get; private set; }
+
         // Server: false until the first input of the (remote) owner has been simulated. See WaitsForOwnerInput.
         private bool _ownerInputStarted;
+
+        /// <summary>
+        /// Owner: its predicted state after each tick it simulated (replays overwrite it), by tick, so a reconcile that does not
+        /// decode can reset the owner to its own state of that tick and FishNet's replays after it reproduce the present
+        /// (review round 4: ignoring it left the present state, and the replays applied every newer input a second time).
+        /// More ticks than FishNet keeps inputs for a replay at 250 ms.
+        /// </summary>
+        private const int PredictedStateCapacity = 64;
+
+        private readonly uint[] _predictedTicks = new uint[PredictedStateCapacity];
+        private readonly MotorState[] _predictedStates = new MotorState[PredictedStateCapacity];
         private int _loggedCorrections;
 
         // Remote view (a client that neither owns this player nor runs the server).
@@ -221,10 +268,19 @@ namespace Game.Net.FishNet
         {
             SpawnedList.Clear();
             SpawnedById.Clear();
+            ServerReconciles = 0;
+            ServerReconcileBytes = 0;
+            ServerReconcileMaxBytes = 0;
+            ServerReconcileVaultBlocks = 0;
+            CorruptReconciles = 0;
+            _serializerChecked = false;
         }
 
         /// <summary>The motor settings this player simulates with (baked from its movement definition).</summary>
         public PlayerMotorSettings Settings => _settings;
+
+        /// <summary>Owner with a camera: the local camera rig (aim display, tracer settings); else null.</summary>
+        public ThirdPersonCameraRig Rig => _rig;
 
         private void Awake()
         {
@@ -264,6 +320,7 @@ namespace Game.Net.FishNet
 
         public override void OnStartNetwork()
         {
+            CheckReconcileSerializer();
             // Server and owner start from the same state (full stamina, at rest).
             _state = PlayerMotorSimulation.Spawn(transform.position, transform.eulerAngles.y, _settings);
             _lastKnownInput = new PlayerInput { Yaw = _state.Yaw };
@@ -347,11 +404,14 @@ namespace Game.Net.FishNet
             var launch = NetServices.Launch;
             if (launch != null && launch.Mode == LaunchMode.Bot)
             {
-                // Walking bots also take the grey box's crouch tunnel now and then (step S8: stand-ups refused under it).
+                // Walking bots also take the grey box's crouch tunnel (step S8: stand-ups refused under it) and its vault
+                // lane (step S12: vaults over and onto obstacles, and a jump at the one that is too high) now and then.
                 var route = launch.Strafe ? null : BotRoute.FromScene();
-                _input = new BotInputSource(seed: OwnerId * 7919 + 17, launch.Strafe, transform.eulerAngles.y, route);
+                var vaultRoute = launch.Strafe ? null : BotRoute.FromScene(BotRoute.VaultLaneName);
+                _input = new BotInputSource(seed: OwnerId * 7919 + 17, launch.Strafe, transform.eulerAngles.y, route, vaultRoute);
                 Debug.Log($"[Bot] controlling player object {ObjectId} as client {OwnerId}" +
-                          $"{(launch.Strafe ? " (strafe)" : string.Empty)}{(route != null ? $" (route {BotRoute.CrouchTunnelName}, {route.Points.Length} points)" : string.Empty)}");
+                          $"{(launch.Strafe ? " (strafe)" : string.Empty)}{(route != null ? $" (route {BotRoute.CrouchTunnelName}, {route.Points.Length} points)" : string.Empty)}" +
+                          $"{(vaultRoute != null ? $" (route {BotRoute.VaultLaneName}, {vaultRoute.Points.Length} points)" : string.Empty)}");
                 return;
             }
 
@@ -364,6 +424,10 @@ namespace Game.Net.FishNet
                 // The eye height and pitch limits of the predicted posture, updated in LateUpdate.
                 _rig = ThirdPersonCameraRig.Follow(_graphics != null ? _graphics : transform, sampler,
                     HitboxLayout.Active.EyeHeight(_state.Posture), _settings.Pitch(_state.Posture));
+                if (_rig != null)
+                {
+                    _rig.Aim = _fire; // the crosshair's blocked state (step S10)
+                }
             }
         }
 
@@ -380,6 +444,11 @@ namespace Game.Net.FishNet
             _isRemoteView = false;
             _isHostView = false;
             _sampler = null;
+            if (_rig != null && ReferenceEquals(_rig.Aim, _fire))
+            {
+                _rig.Aim = null;
+            }
+
             _rig = null;
             SetDrawn(true);
             if (IsOwner && NetServices.LocalPlayer == transform)
@@ -397,12 +466,27 @@ namespace Game.Net.FishNet
             }
 
             var input = _input.Sample(_state.Position, (float)TimeManager.TickDelta);
-            if (input.Has(PlayerButtons.Fire) && _fire != null)
+            var fire = input.Has(PlayerButtons.Fire) && _fire != null;
+            if (fire)
             {
-                _fire.Fire(input); // a request to the server; never part of prediction replays
+                input = _fire.PrepareShot(input); // bots turn their look to the target (or drop the press)
             }
 
+            var before = _state;
             Simulate(new ReplicateData(input));
+            if (before.VaultTicksLeft == 0 && _state.VaultTicksLeft > 0)
+            {
+                OwnerVaults++;
+            }
+
+            // After the step: the shot starts at the eye of the state after this input, as the server rebuilds it from
+            // its own state after the same input tick. FishNet gave this replicate the local tick (ADR 003, D5). A
+            // request to the server; never part of prediction replays. No shot in a vault tick (step S12): the server
+            // records such an input as not fired.
+            if (fire && input.Has(PlayerButtons.Fire) && !PlayerMotorSimulation.IsVaultTick(before, _state))
+            {
+                _fire.Fire(TimeManager.LocalTick);
+            }
 
             // The crouch toggle follows a stand-up the simulation did for a Jump or Sprint (never a refused one).
             if (_sampler != null)
@@ -559,6 +643,7 @@ namespace Game.Net.FishNet
                     Posture = _state.Posture,
                     Aiming = _state.Aiming,
                     AimPitch = -(_sampler != null ? _sampler.Pitch : _state.Pitch),
+                    Vaulting = _state.VaultTicksLeft > 0,
                 };
             }
 
@@ -672,11 +757,60 @@ namespace Game.Net.FishNet
                 return;
             }
 
+            if (IsServerStarted)
+            {
+                var size = MotorStateCodec.Size(_state);
+                ServerReconciles++;
+                ServerReconcileBytes += size;
+                ServerReconcileMaxBytes = Mathf.Max(ServerReconcileMaxBytes, size);
+                if (_state.VaultTicksLeft > 0)
+                {
+                    ServerReconcileVaultBlocks++;
+                }
+            }
+
             Reconcile(new ReconcileData(_state));
+        }
+
+        /// <summary>
+        /// Once per process, when the first player spawns (FishNet's serializers are registered by then): logs whether
+        /// FishNet uses <see cref="FishNetReconcileSerializers"/> for the reconcile and the bytes per sample state
+        /// (<c>[Net] reconcile serializer ...</c>); an error if it does not (a generated serializer would still work, but
+        /// at 69 B, and the bandwidth estimate in ADR 003 would be wrong).
+        /// </summary>
+        private static void CheckReconcileSerializer()
+        {
+            if (_serializerChecked)
+            {
+                return;
+            }
+
+            _serializerChecked = true;
+            if (FishNetReconcileSerializers.Verify(out var report))
+            {
+                Debug.Log("[Net] reconcile serializer OK: " + report);
+            }
+            else
+            {
+                Debug.LogError("[Net] reconcile serializer is not MotorStateCodec: " + report);
+            }
         }
 
         [Replicate]
         private void Simulate(ReplicateData data, ReplicateState state = ReplicateState.Invalid, Channel channel = Channel.Unreliable)
+        {
+            SimulateStep(data, state);
+            if (IsOwner && data.GetTick() != 0u)
+            {
+                // The predicted state after this tick (FishNet numbers the owner's replicates and reconciles by its local
+                // tick); a replay overwrites it with the corrected one, so it is always the current prediction.
+                var slot = (int)(data.GetTick() % PredictedStateCapacity);
+                _predictedTicks[slot] = data.GetTick();
+                _predictedStates[slot] = _state;
+            }
+        }
+
+        private void SimulateStep(ReplicateData data, ReplicateState state)
         {
             // Runs on the owner (prediction and replays) and on the server. Never on other clients: with state
             // forwarding off FishNet does not call it there (NetworkBehaviour.Replicate_NonAuthoritative).
@@ -723,9 +857,30 @@ namespace Game.Net.FishNet
             }
 
             // Only the server pushes (ADR 004 step 1); the owner predicts without it and is corrected by the reconcile.
+            // A vaulting player is not pushed (the vault teleports along its arc, no Move), but still pushes others.
             var push = IsServerStarted ? ServerSeparationPush() : Vector3.zero;
+            var before = _state;
             _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body, push);
             transform.rotation = Quaternion.Euler(0f, _state.Yaw, 0f);
+
+            if (known && IsServerStarted)
+            {
+                // ADR 003, D5: a shot names the input tick of its Fire press; it starts at the eye of this state and must
+                // point roughly where this input looked (the state's yaw/pitch are the sanitized input's). Only inputs
+                // that came from the client: a fallback tick (D8) never fires. data.GetTick() is the owner's tick of
+                // this input (FishNet numbers a client's replicates by its local tick; a host's own by the local tick).
+                NetServices.HitValidation?.RecordShooterInput(ObjectId, new ShooterSnapshot
+                {
+                    InputTick = data.GetTick(),
+                    ServerTick = TimeManager.Tick,
+                    Feet = _state.Position,
+                    Posture = _state.Posture,
+                    Yaw = _state.Yaw,
+                    Pitch = _state.Pitch,
+                    // A vault tick never fires (step S12; the owner drops the press too): the facing is locked to the vault.
+                    Fire = input.Has(PlayerButtons.Fire) && !PlayerMotorSimulation.IsVaultTick(before, _state),
+                });
+            }
         }
 
         /// <summary>
@@ -775,7 +930,28 @@ namespace Game.Net.FishNet
         [Reconcile]
         private void Reconcile(ReconcileData data, Channel channel = Channel.Unreliable)
         {
-            _state = data.State;
+            var reconciled = data.State;
+            if (data.Corrupt)
+            {
+                // Cannot happen between matching builds (the codec only rejects what its writer never writes). FishNet
+                // replays every input after this tick next, from whatever this leaves: reset to the owner's own predicted
+                // state of the tick, so the replays reproduce the present instead of applying those inputs twice.
+                if (CorruptReconciles++ == 0)
+                {
+                    Debug.LogError("[Net] a reconcile did not decode (MotorStateCodec) and was replaced by the owner's own " +
+                                   "prediction; are server and client the same build?");
+                }
+
+                var slot = (int)(data.GetTick() % PredictedStateCapacity);
+                if (_predictedTicks[slot] != data.GetTick() || data.GetTick() == 0u)
+                {
+                    return; // not kept (cannot happen within FishNet's replay window): keep the present state
+                }
+
+                reconciled = _predictedStates[slot];
+            }
+
+            _state = reconciled;
 
             // The replays that follow start from this state: the controller must have its posture's capsule.
             var shape = _settings.Capsule(_state.Posture);

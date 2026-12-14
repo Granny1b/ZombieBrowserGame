@@ -52,7 +52,8 @@ namespace Game.Net.FishNet
     /// the last states it was sent; without this report a later shot (claimed miss) at such a view time could still
     /// hit the player there. The server forgets the client's acknowledgements of the player
     /// (<see cref="SentStateLog.OnStoppedDrawing"/>). On the reliable channel like the shots: every shot fired while the
-    /// player was still drawn reaches the server before it.
+    /// player was still drawn reaches the server before it. A shot that then waits for its input
+    /// (<c>HitValidationService</c>) took its target filter when it arrived, so this report cannot turn it into a miss.
     /// </summary>
     [UseGlobalCustomSerializer]
     public struct PlayerStatesStopBroadcast : IBroadcast

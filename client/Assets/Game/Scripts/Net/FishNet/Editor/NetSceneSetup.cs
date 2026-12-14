@@ -75,15 +75,16 @@ namespace Game.Net.FishNet.Editor
         /// Creates or updates the net prefabs, then adds a configured NetworkManager to the open scene.
         /// Library-free signature, so callers (Game.DevTools.Editor) need no FishNet reference.
         /// </summary>
-        public static GameObject AddNetworking(Material playerMaterial, Material dummyMaterial, Transform[] spawnPoints)
+        public static GameObject AddNetworking(Material playerMaterial, Material dummyMaterial, Material tracerMaterial,
+            Transform[] spawnPoints)
         {
             CheckLayers();
             var movement = LoadOrCreateDefinition<CharacterMovementDefinition>(MovementDefinitionPath);
             var hitboxes = LoadOrCreateDefinition<HitboxLayoutDefinition>(HitboxDefinitionPath);
             var animation = LoadOrCreateDefinition<CharacterAnimationDefinition>(AnimationDefinitionPath);
             var registry = LoadOrCreateAssetRegistry();
-            var prefabs = GeneratePrefabs(playerMaterial, dummyMaterial, movement, animation, registry, out var player,
-                out var dummy);
+            var prefabs = GeneratePrefabs(playerMaterial, dummyMaterial, tracerMaterial, movement, animation, registry,
+                out var player, out var dummy);
             return CreateNetworkManager(prefabs, player, dummy, spawnPoints, movement, hitboxes);
         }
 
@@ -145,7 +146,7 @@ namespace Game.Net.FishNet.Editor
 
         /// <summary>Creates or updates the observer conditions, the prefabs and the prefab list. Returns the list.</summary>
         private static SinglePrefabObjects GeneratePrefabs(Material playerMaterial, Material dummyMaterial,
-            CharacterMovementDefinition movement, CharacterAnimationDefinition animation, AssetRegistry registry,
+            Material tracerMaterial, CharacterMovementDefinition movement, CharacterAnimationDefinition animation, AssetRegistry registry,
             out NetworkObject player, out NetworkObject dummy)
         {
             EnsureFolder(PrefabFolder);
@@ -162,7 +163,7 @@ namespace Game.Net.FishNet.Editor
             // Crowds: a hash grid (cheap for many objects); the cell size lives on the HashGrid component.
             var crowdGrid = CreateOrLoadAsset<GridCondition>(CrowdGridConditionPath);
 
-            player = GeneratePlayerPrefab(playerMaterial, playerDistance, movement, animation, registry);
+            player = GeneratePlayerPrefab(playerMaterial, tracerMaterial, playerDistance, movement, animation, registry);
             dummy = GenerateDummyPrefab(dummyMaterial, crowdGrid, movement.StandCapsule);
 
             var prefabs = AssetDatabase.LoadAssetAtPath<SinglePrefabObjects>(PrefabObjectsPath);
@@ -182,7 +183,7 @@ namespace Game.Net.FishNet.Editor
             return prefabs;
         }
 
-        private static NetworkObject GeneratePlayerPrefab(Material material, ObserverCondition interest,
+        private static NetworkObject GeneratePlayerPrefab(Material material, Material tracerMaterial, ObserverCondition interest,
             CharacterMovementDefinition movement, CharacterAnimationDefinition animation, AssetRegistry registry)
         {
             var shape = movement.StandCapsule;
@@ -229,6 +230,10 @@ namespace Game.Net.FishNet.Editor
                     placeholder.GetArrayElementAtIndex(0).objectReferenceValue = body;
                     placeholder.GetArrayElementAtIndex(1).objectReferenceValue = visor;
                 });
+
+                // Client-only debug tracer of the local player's shots (visual only; shots start at the eye, step S10).
+                var tracer = graphics.gameObject.AddComponent<ShotTracer>();
+                Set(tracer, so => so.FindProperty("_material").objectReferenceValue = tracerMaterial);
 
                 // Only the owner uses it: other clients place the root at the interpolated server state every frame
                 // and stop this smoother (FishNetPredictedMotor.StopSpectatorSmoothing), so its spectator settings

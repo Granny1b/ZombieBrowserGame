@@ -33,8 +33,8 @@ namespace Game.Player
 
     /// <summary>
     /// How a player character moves (static content data, rule 5): motor tuning (gaits, acceleration, sprint rules,
-    /// integer stamina, jump and gravity, the server's lost-input repeat limit), the controller capsule per posture,
-    /// the CharacterController values, the soft-separation push (ADR 004) and the pitch limits per posture (the camera
+    /// integer stamina, jump and gravity, the vault (step S12), the server's lost-input repeat limit), the controller
+    /// capsule per posture, the CharacterController values, the soft-separation push (ADR 004) and the pitch limits per posture (the camera
     /// rig and the server's input sanitizing clamp to the same values). Server and clients must load the same
     /// values (the owner predicts with them, the server simulates with them), so the asset is part of the character
     /// settings hash logged at server start and client connect. The player prefab references it, and every spawned
@@ -178,6 +178,18 @@ namespace Game.Player
             h = StableHash.Add(h, motor.StandPitch.Max);
             h = StableHash.Add(h, motor.CrouchPitch.Min);
             h = StableHash.Add(h, motor.CrouchPitch.Max);
+            var v = motor.Vault;
+            h = StableHash.Add(h, v.MinForward);
+            h = StableHash.Add(h, v.ProbeDistance);
+            h = StableHash.Add(h, v.KneeHeight);
+            h = StableHash.Add(h, v.ChestHeight);
+            h = StableHash.Add(h, v.MinHeight);
+            h = StableHash.Add(h, v.MaxHeight);
+            h = StableHash.Add(h, v.MaxDepth);
+            h = StableHash.Add(h, v.LandingOffset);
+            h = StableHash.Add(h, v.Clearance);
+            h = StableHash.Add(h, v.DurationTicks);
+            h = StableHash.Add(h, v.StaminaCost);
             h = StableHash.Add(h, stand.Height);
             h = StableHash.Add(h, stand.Radius);
             h = StableHash.Add(h, crouch.Height);
@@ -231,6 +243,7 @@ namespace Game.Player
                 problems.Add("Input repeat ticks must lie within 0..30 (missing inputs in a row the server fills before it stops the player).");
             }
 
+            CheckVault(problems, m.Vault, m.StaminaMax, StandCapsule, Controller.StepOffset);
             CheckPitch(problems, "Stand", m.StandPitch);
             CheckPitch(problems, "Crouch", m.CrouchPitch);
             CheckShape(problems, "Stand", StandCapsule);
@@ -244,6 +257,27 @@ namespace Game.Player
             if (Controller.StepOffset > CrouchCapsule.Height) problems.Add("Step offset is higher than the crouched capsule.");
             if (Controller.SkinWidth <= 0f) problems.Add("Skin width must be positive.");
             return problems;
+        }
+
+        /// <summary>The vault values (ADR 003 step S12) make sense together and with the capsules.</summary>
+        private static void CheckVault(List<string> problems, in VaultSettings v, int staminaMax, in CapsuleShape stand,
+            float stepOffset)
+        {
+            if (!(v.MinForward >= 0f && v.MinForward < 1f)) problems.Add("Vault min forward must lie within 0..1 (below 1).");
+            if (!(v.ProbeDistance > stand.Radius)) problems.Add($"Vault probe distance must be longer than the capsule radius ({stand.Radius} m).");
+            if (!(v.KneeHeight > 0f && v.KneeHeight <= v.MinHeight))
+            {
+                problems.Add("Vault knee height must lie above 0 and at most the min height (else the lowest vaultable obstacle is missed).");
+            }
+
+            if (!(v.MinHeight > stepOffset)) problems.Add($"Vault min height must be above the step offset ({stepOffset} m): lower ledges are walked up.");
+            if (!(v.MaxHeight > v.MinHeight)) problems.Add("Vault max height must be above the min height.");
+            if (!(v.ChestHeight > v.MaxHeight)) problems.Add("Vault chest height must be above the max height (the chest probe must pass over a vaultable top).");
+            if (!(v.ChestHeight <= stand.Height)) problems.Add("Vault chest height must not be above the standing capsule.");
+            if (!(v.MaxDepth > 0f)) problems.Add("Vault max depth must be positive.");
+            if (!(v.LandingOffset >= 0f) || !(v.Clearance >= 0f)) problems.Add("Vault landing offset and clearance must not be negative.");
+            if (v.DurationTicks < 2 || v.DurationTicks > byte.MaxValue) problems.Add($"Vault duration must lie within 2..{byte.MaxValue} ticks.");
+            if (v.StaminaCost < 0 || v.StaminaCost > staminaMax) problems.Add("Vault stamina cost must lie within 0..stamina max.");
         }
 
         private static void CheckPitch(List<string> problems, string name, in PitchLimits limits)

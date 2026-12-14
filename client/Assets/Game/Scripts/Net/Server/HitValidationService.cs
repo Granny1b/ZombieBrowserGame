@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -8,19 +9,25 @@ using Debug = UnityEngine.Debug;
 namespace Game.Net.Server
 {
     /// <summary>
-    /// Debug-fire hit validation (ADR 001 M6): checks a <see cref="FireRequest"/>, rewinds the
-    /// <see cref="HitboxHistory"/> to the view time the client drew (tick + alpha, interpolated exactly like the
-    /// client), raycasts, restores, and logs the client's claim next to the server result with the rewind cost.
+    /// Debug-fire hit validation (ADR 001 M6; ADR 003 D5, step S10). A <see cref="FireRequest"/> names the input tick
+    /// that carried its Fire press; the request waits (<see cref="ShooterInputs"/>, bounded, with a timeout) until the
+    /// server has simulated that input, then the origin is rebuilt from the shooter's own state right after it (feet +
+    /// the posture's eye height; the client's origin is only logged), the direction is checked against that input's
+    /// look within the camera parallax (<see cref="ShotRules.AllowedDeviationDegrees"/>), the shot is clamped at the
+    /// first level surface (<see cref="ILevelRaycaster"/>; static geometry needs no rewind), and the
+    /// <see cref="HitboxHistory"/> is rewound to the view time the client drew (tick + alpha, interpolated exactly like
+    /// the client), raycast and restored. Logs the client's claim next to the server result with the rewind cost.
     /// Phase 3 adds damage on top of the same result.
+    /// <para>
+    /// Causality (review round 4): the view time must be before the server tick the request arrived in and before the
+    /// server tick in which its input was simulated (the client drew it before it sent that input), so a request sent
+    /// late cannot pair an old Fire press (and the eye of that tick) with target poses the client saw after it. The view
+    /// checks a waiting request can pass are done when it arrives, and so is its target filter
+    /// (<see cref="HitboxHistory.CollectTargets"/>): a despawn report or despawn while it waits does not change it.
+    /// </para>
     /// </summary>
     public sealed class HitValidationService : IHitValidationService
     {
-        /// <summary>Debug fire range, metres.</summary>
-        public const float MaxRange = FireRequest.DebugRange;
-
-        /// <summary>How far the shot origin may be from the shooter's eye on the server (prediction runs ahead).</summary>
-        public const float MaxOriginOffset = 3f;
-
         /// <summary>
         /// Ticks allowed on top of the shooter's measured round trip and the interpolation delay: the view clock
         /// averages a little behind its 3-tick target and jitters (measured 3.0-3.8 ticks behind the newest state), and
@@ -36,19 +43,19 @@ namespace Game.Net.Server
             Mathf.CeilToInt(NetworkTimings.MaxLagCompensationSeconds * NetworkTimings.ServerTickRate);
 
         /// <summary>
-        /// Hard limit for any shooter: the oldest view time that is ever rewound, in ticks before the server tick that
-        /// processes the shot. <see cref="MaxRoundTripTicks"/> (8) + <see cref="NetworkTimings.InterpolationDelayTicks"/>
-        /// (3) + <see cref="AlignmentTicks"/> (3) = 14 (<see cref="MaxAgeTicks"/> at the round-trip cap). The history
-        /// needs this many ticks plus the interpolation partner, so 16 frames
-        /// (<see cref="HitboxHistory.DefaultCapacity"/>) suffice.
+        /// Hard limit for any shooter: the oldest view time that is ever rewound, in ticks before the server tick the
+        /// shot arrived in. <see cref="MaxRoundTripTicks"/> (8) + <see cref="NetworkTimings.InterpolationDelayTicks"/>
+        /// (3) + <see cref="AlignmentTicks"/> (3) = 14 (<see cref="MaxAgeTicks"/> at the round-trip cap). A shot may then
+        /// wait up to <see cref="ShotRules.MaxBufferTimeoutTicks"/> for its input, so the history needs this many ticks
+        /// plus that plus the interpolation partner (<see cref="HitboxHistory.DefaultCapacity"/>).
         /// </summary>
         public static readonly int MaxRewindTicks =
             MaxRoundTripTicks + NetworkTimings.InterpolationDelayTicks + AlignmentTicks;
 
         /// <summary>
-        /// The oldest view time accepted from a shooter, in ticks before the server tick: its measured round trip
-        /// (the state travels to the client, the shot back; capped at <see cref="MaxRoundTripTicks"/>) plus the
-        /// interpolation delay plus <see cref="AlignmentTicks"/>. A client on a 10 ms connection therefore gets about
+        /// The oldest view time accepted from a shooter, in ticks before the server tick the shot arrived in: its measured
+        /// round trip (the state travels to the client, the shot back; capped at <see cref="MaxRoundTripTicks"/>) plus
+        /// the interpolation delay plus <see cref="AlignmentTicks"/>. A client on a 10 ms connection therefore gets about
         /// 6-7 ticks, not 14. Older shots are rejected (<see cref="FireVerdict.RejectedTooOld"/>). A round trip that
         /// was not measured yet (<see cref="RoundTripEstimate.NotMeasured"/>, NaN) gets the cap; a negative one 0.
         /// </summary>
@@ -61,19 +68,28 @@ namespace Game.Net.Server
         }
 
         private readonly HitboxHistory _history;
+        private readonly ILevelRaycaster _level;
+        private readonly Dictionary<int, ShooterInputs> _shooters = new Dictionary<int, ShooterInputs>();
+        private readonly Stack<ArrivalTargets> _targetPool = new Stack<ArrivalTargets>();
         private readonly StringBuilder _line = new StringBuilder(256);
         private FireStats _stats;
         private bool _hasClaimedPose;
         private HitboxPose _claimedPose;
 
-        /// <summary>Used by <see cref="NetServices.HitValidation"/> (created by type name).</summary>
+        /// <summary>Used by <see cref="NetServices.HitValidation"/> (created by type name): level occlusion by Unity physics.</summary>
         public HitValidationService() : this(HitboxHistory.DefaultCapacity)
         {
         }
 
-        public HitValidationService(int historyCapacity)
+        public HitValidationService(int historyCapacity) : this(historyCapacity, null)
+        {
+        }
+
+        /// <param name="level">Level occlusion; null = <see cref="PhysicsLevelRaycaster"/> (tests pass fake geometry).</param>
+        public HitValidationService(int historyCapacity, ILevelRaycaster level)
         {
             _history = new HitboxHistory(historyCapacity);
+            _level = level ?? PhysicsLevelRaycaster.Instance;
             WarmUp();
         }
 
@@ -103,12 +119,35 @@ namespace Game.Net.Server
             public bool CanHit(int entityId, ViewTime view) => true;
         }
 
+        /// <summary>
+        /// The players a waiting request's filter allowed when it arrived (at its view time; pooled). The live filter can
+        /// change while the request waits for its input: the client's despawn report clears its acknowledgements
+        /// (<see cref="SentStateLog.OnStoppedDrawing"/>), a despawned player is no longer found.
+        /// </summary>
+        private sealed class ArrivalTargets : IHitTargetFilter
+        {
+            public readonly List<int> Allowed = new List<int>(16);
+            public bool CanHit(int entityId, ViewTime view) => Allowed.Contains(entityId);
+        }
+
+        private void Release(in FireSubmission submission)
+        {
+            if (submission.Targets is ArrivalTargets targets)
+            {
+                targets.Allowed.Clear();
+                _targetPool.Push(targets);
+            }
+        }
+
         public FireStats Stats => _stats;
 
         /// <summary>Logs one line per shot (on by default; tests turn it off).</summary>
         public bool LogShots { get; set; } = true;
 
         internal HitboxHistory History => _history;
+
+        /// <summary>The shot rules in use (from <see cref="HitboxLayout.Active"/>).</summary>
+        private static ShotRules Rules => HitboxLayout.Active.Shots;
 
         /// <summary>A standing pose with pitch 0 (tests and tools).</summary>
         public void RecordPose(NetTick tick, int entityId, Vector3 feet, float yaw) =>
@@ -128,47 +167,338 @@ namespace Game.Net.Server
         public void Reset()
         {
             _history.Clear();
+            _shooters.Clear();
             _stats = default;
         }
 
-        public FireResult ValidateFire(int shooterId, int shooterClientId, Vector3 shooterFeet, NetTick serverTick,
+        /// <summary>Shots of <paramref name="shooterId"/> waiting for their input tick (tests and stats).</summary>
+        public int PendingCount(int shooterId) => _shooters.TryGetValue(shooterId, out var s) ? s.Waiting.Count : 0;
+
+        private ShooterInputs Shooter(int shooterId)
+        {
+            if (!_shooters.TryGetValue(shooterId, out var shooter))
+            {
+                shooter = new ShooterInputs();
+                _shooters[shooterId] = shooter;
+            }
+
+            return shooter;
+        }
+
+        public void RecordShooterInput(int shooterId, in ShooterSnapshot snapshot)
+        {
+            var shooter = Shooter(shooterId);
+            shooter.Record(snapshot);
+            var waiting = shooter.Waiting;
+            for (var i = 0; i < waiting.Count;)
+            {
+                var submission = waiting[i];
+                var inputTick = submission.Request.InputTick;
+                if (inputTick > snapshot.InputTick)
+                {
+                    i++;
+                    continue;
+                }
+
+                waiting.RemoveAt(i);
+                if (inputTick < snapshot.InputTick)
+                {
+                    // Inputs run in tick order: a later one ran, so this one was lost and never will.
+                    Reject(submission, FireVerdict.RejectedInputMissing, snapshot.ServerTick);
+                }
+                else if (!snapshot.Fire)
+                {
+                    Reject(submission, FireVerdict.RejectedNotFired, snapshot.ServerTick);
+                }
+                else
+                {
+                    Validate(submission, snapshot, Elapsed(submission.ArrivalTick, snapshot.ServerTick));
+                }
+
+                Release(submission);
+            }
+        }
+
+        public FireSubmitStatus SubmitFire(in FireSubmission submission, out FireResult result)
+        {
+            var rules = Rules;
+            var shooter = Shooter(submission.ShooterId);
+            var inputTick = submission.Request.InputTick;
+            FireVerdict verdict;
+            if (inputTick > submission.SenderTick)
+            {
+                verdict = FireVerdict.RejectedInputFuture;
+            }
+            else if (shooter.HasShot && inputTick <= shooter.LastShotInputTick)
+            {
+                verdict = FireVerdict.RejectedDuplicate;
+            }
+            else if (shooter.HasInputs && (long)inputTick + rules.InputWindowTicks < shooter.NewestInputTick)
+            {
+                verdict = FireVerdict.RejectedInputOld;
+            }
+            else if (shooter.TryGet(inputTick, out var snapshot))
+            {
+                shooter.HasShot = true;
+                shooter.LastShotInputTick = inputTick;
+                if (!snapshot.Fire)
+                {
+                    result = Reject(submission, FireVerdict.RejectedNotFired, submission.ArrivalTick);
+                    return FireSubmitStatus.Rejected;
+                }
+
+                result = Validate(submission, snapshot, 0);
+                return FireSubmitStatus.Validated;
+            }
+            else if (shooter.HasInputs && inputTick <= shooter.NewestInputTick)
+            {
+                verdict = FireVerdict.RejectedInputMissing;
+            }
+            else if (shooter.Waiting.Count >= rules.MaxPendingShots)
+            {
+                verdict = FireVerdict.RejectedOverflow;
+            }
+            else if ((verdict = CheckArrival(submission)) == FireVerdict.Evaluated)
+            {
+                // Everything about the view time is known now (ages count from the arrival, and the view must be before
+                // it); so are the players the shooter may hit at it. Only the input's state is still missing.
+                var buffered = submission;
+                if (submission.Targets != null)
+                {
+                    var targets = _targetPool.Count > 0 ? _targetPool.Pop() : new ArrivalTargets();
+                    _history.CollectTargets(submission.Request.GetViewTime(), submission.ShooterId, submission.Targets,
+                        targets.Allowed);
+                    buffered.Targets = targets;
+                }
+
+                shooter.HasShot = true;
+                shooter.LastShotInputTick = inputTick;
+                shooter.Waiting.Add(buffered);
+                result = new FireResult { Hit = HitboxHit.Miss, InputTick = inputTick };
+                return FireSubmitStatus.Buffered;
+            }
+
+            result = Reject(submission, verdict, submission.ArrivalTick);
+            return FireSubmitStatus.Rejected;
+        }
+
+        public void UpdateShooter(int shooterId, uint serverTick)
+        {
+            if (!_shooters.TryGetValue(shooterId, out var shooter) || shooter.Waiting.Count == 0)
+            {
+                return;
+            }
+
+            var timeout = Rules.BufferTimeoutTicks;
+            var waiting = shooter.Waiting;
+            for (var i = 0; i < waiting.Count;)
+            {
+                if (Elapsed(waiting[i].ArrivalTick, serverTick) > timeout)
+                {
+                    var submission = waiting[i];
+                    waiting.RemoveAt(i);
+                    Reject(submission, FireVerdict.TimedOut, serverTick);
+                    Release(submission);
+                }
+                else
+                {
+                    i++;
+                }
+            }
+        }
+
+        public void ForgetShooter(int shooterId)
+        {
+            if (!_shooters.TryGetValue(shooterId, out var shooter))
+            {
+                return;
+            }
+
+            foreach (var submission in shooter.Waiting)
+            {
+                Reject(submission, FireVerdict.TimedOut, submission.ArrivalTick);
+                Release(submission);
+            }
+
+            _shooters.Remove(shooterId);
+        }
+
+        private static int Elapsed(uint from, uint to) => to > from ? (int)Math.Min(to - from, int.MaxValue) : 0;
+
+        /// <summary>
+        /// The checks a request that must wait for its input can pass or fail when it arrives: a valid direction and view
+        /// time, a view time before the arrival tick (<see cref="CheckView"/>) and within the shooter's window. Evaluated =
+        /// passed. The rest (the causality limit of the input's server tick, the direction bound) needs the input's state.
+        /// </summary>
+        private FireVerdict CheckArrival(in FireSubmission submission)
+        {
+            var request = submission.Request;
+            if (!IsFinite(request.Direction) || request.Direction.sqrMagnitude < 1e-6f)
+            {
+                return FireVerdict.RejectedInvalid;
+            }
+
+            var view = request.GetViewTime();
+            return CheckView(view, submission.ArrivalTick, submission.ArrivalTick - view.Value,
+                MaxAgeTicks(submission.RoundTripTicks));
+        }
+
+        /// <summary>
+        /// The view-time checks. <paramref name="limitTick"/>: the view time (plus the next tick when alpha &gt; 0, the
+        /// state it was blended towards) must be before it, i.e. the client had received every state it drew before the
+        /// request (arrival tick) and before the shot's input (the server tick that input was simulated in) was sent.
+        /// Honest clients always meet it (a host draws the tick before the one it fires in); a client that sends an old
+        /// Fire press late with its current view time does not.
+        /// </summary>
+        private FireVerdict CheckView(ViewTime view, uint limitTick, double ageTicks, double maxAgeTicks)
+        {
+            if (!view.IsValid)
+            {
+                return FireVerdict.RejectedInvalid;
+            }
+
+            if (_history.FrameCount == 0)
+            {
+                return FireVerdict.NoHistory;
+            }
+
+            var viewEnd = (long)view.Tick + (view.Alpha > 0f ? 1 : 0);
+            if (viewEnd >= limitTick || viewEnd > _history.NewestTick.Value)
+            {
+                // Newer than the client can have drawn, or than anything recorded (the current tick is not recorded yet).
+                return FireVerdict.RejectedFuture;
+            }
+
+            if (ageTicks > maxAgeTicks || view.Tick < _history.OldestTick.Value)
+            {
+                return FireVerdict.RejectedTooOld;
+            }
+
+            return FireVerdict.Evaluated;
+        }
+
+        private FireResult Reject(in FireSubmission submission, FireVerdict verdict, uint serverTick)
+        {
+            var request = submission.Request;
+            var view = request.GetViewTime();
+            var result = new FireResult
+            {
+                Verdict = verdict,
+                Hit = HitboxHit.Miss,
+                InputTick = request.InputTick,
+                AgeTicks = submission.ArrivalTick - view.Value,
+                MaxAgeTicks = MaxAgeTicks(submission.RoundTripTicks),
+                BufferedTicks = Elapsed(submission.ArrivalTick, serverTick),
+                DirectionErrorDegrees = float.NaN,
+                AllowedDegrees = float.NaN,
+            };
+
+            Count(result, submission.Claim);
+            if (LogShots)
+            {
+                Log(submission.ShooterId, submission.ShooterClientId, request, submission.Claim, result);
+            }
+
+            return result;
+        }
+
+        private FireResult Validate(in FireSubmission submission, in ShooterSnapshot shooter, int bufferedTicks)
+        {
+            var result = Evaluate(submission.ShooterId, shooter, new NetTick(submission.ArrivalTick),
+                submission.RoundTripTicks, submission.Request, submission.Claim, submission.Targets);
+            result.BufferedTicks = bufferedTicks;
+            Count(result, submission.Claim);
+            if (LogShots)
+            {
+                Log(submission.ShooterId, submission.ShooterClientId, submission.Request, submission.Claim, result);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Validates a shot whose input was simulated (the shooter's state after it is <paramref name="shooter"/>),
+        /// counts and logs it: the synchronous core of <see cref="SubmitFire"/> (tests call it directly).
+        /// </summary>
+        /// <param name="serverTick">The tick the request arrived in (the view time's age counts from it).</param>
+        public FireResult ValidateFire(int shooterId, int shooterClientId, in ShooterSnapshot shooter, NetTick serverTick,
             double shooterRoundTripTicks, in FireRequest request, in FireClaim claim, IHitTargetFilter targets = null)
         {
-            var result = new FireResult { Hit = HitboxHit.Miss };
+            var submission = new FireSubmission
+            {
+                ShooterId = shooterId,
+                ShooterClientId = shooterClientId,
+                ArrivalTick = serverTick.Value,
+                SenderTick = request.InputTick,
+                RoundTripTicks = shooterRoundTripTicks,
+                Request = request,
+                Claim = claim,
+                Targets = targets,
+            };
+            return Validate(submission, shooter, 0);
+        }
+
+        private FireResult Evaluate(int shooterId, in ShooterSnapshot shooter, NetTick serverTick,
+            double shooterRoundTripTicks, in FireRequest request, in FireClaim claim, IHitTargetFilter targets)
+        {
+            var rules = Rules;
+            var result = new FireResult
+            {
+                Hit = HitboxHit.Miss,
+                InputTick = request.InputTick,
+                HasOrigin = true,
+                Origin = shooter.Eye,
+                DirectionErrorDegrees = float.NaN,
+                AllowedDegrees = float.NaN,
+                LevelDistance = rules.MaxRange,
+            };
             var view = request.GetViewTime();
             result.AgeTicks = serverTick.Value - view.Value;
             result.MaxAgeTicks = MaxAgeTicks(shooterRoundTripTicks);
             var direction = request.Direction;
+            _hasClaimedPose = false;
 
-            if (!IsFinite(request.Origin) || !IsFinite(direction) || direction.sqrMagnitude < 1e-6f || !view.IsValid)
+            if (!IsFinite(direction) || direction.sqrMagnitude < 1e-6f || !IsFinite(result.Origin))
             {
                 result.Verdict = FireVerdict.RejectedInvalid;
             }
-            else if (_history.FrameCount == 0)
+            else if ((result.Verdict = CheckView(view, Math.Min(serverTick.Value, shooter.ServerTick), result.AgeTicks,
+                         result.MaxAgeTicks)) != FireVerdict.Evaluated)
             {
-                result.Verdict = FireVerdict.NoHistory;
-            }
-            else if (view.Tick > _history.NewestTick.Value || (view.Tick == _history.NewestTick.Value && view.Alpha > 0f))
-            {
-                // Newer than anything recorded: no client can have drawn it (the current tick is not recorded yet).
-                result.Verdict = FireVerdict.RejectedFuture;
-            }
-            else if (result.AgeTicks > result.MaxAgeTicks || view.Tick < _history.OldestTick.Value)
-            {
-                result.Verdict = FireVerdict.RejectedTooOld;
-            }
-            else if (Vector3.Distance(request.Origin, shooterFeet + Vector3.up * HitboxLayout.EyeHeight) > MaxOriginOffset)
-            {
-                result.Verdict = FireVerdict.RejectedOrigin;
+                // Rejected for its view time (invalid, no history, not before its arrival or its input's server tick, too old).
             }
             else
             {
-                // Rewind, raycast, restore: the part that must stay well under 0.2 ms per shot (M6).
                 direction.Normalize();
+                var origin = result.Origin;
+                var range = rules.MaxRange;
+
+                // Static level geometry: no rewind. The shot never reaches anything behind the first surface.
+                if (!_level.Raycast(origin, direction, range, out var levelDistance) || levelDistance > range)
+                {
+                    levelDistance = range;
+                }
+
+                result.LevelDistance = levelDistance;
+
+                // Rewind, raycast, restore: the part that must stay well under 0.2 ms per shot (M6). The raycast covers
+                // the whole range, so a player behind the wall is seen (WORLD_BLOCKED) and the direction check knows how
+                // far the aim point can have been.
+                float near;
                 var start = Stopwatch.GetTimestamp();
                 using (var scope = _history.Rewind(view))
                 {
-                    _history.Raycast(request.Origin, direction, MaxRange, shooterId, out result.Hit, targets);
+                    _history.Raycast(origin, direction, range, shooterId, out result.Hit, targets);
+
+                    // Where the shot first comes within the near-miss margin of a hitbox it may hit: the parallax distance
+                    // of a shot aimed at a near player that misses it by a little (alignment, a silhouette edge).
+                    near = result.Hit.IsHit ? result.Hit.Distance : range;
+                    if (rules.NearMissMargin > 0f &&
+                        _history.Raycast(origin, direction, near, shooterId, out var graze, targets, rules.NearMissMargin))
+                    {
+                        near = graze.Distance;
+                    }
+
                     result.Rewound = scope.View;
                     result.RewindMicroseconds = (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
 
@@ -176,13 +506,32 @@ namespace Game.Net.Server
                     _hasClaimedPose = claim.IsHit && _history.TryGetActivePose(claim.TargetId, out _claimedPose);
                 }
 
-                result.Verdict = FireVerdict.Evaluated;
-            }
+                // The camera picked the aim point; the eye shoots at it. The nearer that point, the further the shot may
+                // turn from the camera's (= the input's) look: what the shot reaches (or nearly reaches) first bounds it.
+                var reached = Mathf.Min(near, levelDistance);
+                result.AllowedDegrees = rules.AllowedDeviationDegrees(reached);
+                result.DirectionErrorDegrees = Vector3.Angle(direction, shooter.Look);
+                if (result.Hit.IsHit && result.Hit.Distance > levelDistance)
+                {
+                    result.Blocked = true;
+                    result.Hit = HitboxHit.Miss;
+                }
 
-            Count(result, claim);
-            if (LogShots)
-            {
-                Log(shooterId, shooterClientId, request, claim, result);
+                result.Verdict = FireVerdict.Evaluated;
+                if (!(result.DirectionErrorDegrees <= result.AllowedDegrees))
+                {
+                    if (result.Hit.IsHit)
+                    {
+                        // A hit the input's look cannot have aimed at: the cheat signal.
+                        result.Verdict = FireVerdict.RejectedDirection;
+                        result.Hit = HitboxHit.Miss;
+                    }
+                    else
+                    {
+                        // A miss has no effect, so there is nothing to reject (an honest near miss lands here too).
+                        result.OutsideTolerance = true;
+                    }
+                }
             }
 
             return result;
@@ -191,10 +540,44 @@ namespace Game.Net.Server
         private void Count(in FireResult result, in FireClaim claim)
         {
             _stats.Shots++;
+            if (result.BufferedTicks > 0)
+            {
+                _stats.Buffered++;
+                _stats.BufferedTicksMax = Math.Max(_stats.BufferedTicksMax, result.BufferedTicks);
+            }
+
             if (result.Verdict != FireVerdict.Evaluated)
             {
                 _stats.Rejected++;
+                switch (result.Verdict)
+                {
+                    case FireVerdict.RejectedDirection:
+                        _stats.DirectionRejected++;
+                        break;
+                    case FireVerdict.TimedOut:
+                        _stats.TimedOut++;
+                        break;
+                    case FireVerdict.RejectedInputFuture:
+                    case FireVerdict.RejectedInputOld:
+                    case FireVerdict.RejectedNotFired:
+                    case FireVerdict.RejectedInputMissing:
+                    case FireVerdict.RejectedDuplicate:
+                    case FireVerdict.RejectedOverflow:
+                        _stats.InputTickRejected++;
+                        break;
+                }
+
                 return;
+            }
+
+            if (result.Blocked)
+            {
+                _stats.Blocked++;
+            }
+
+            if (result.OutsideTolerance)
+            {
+                _stats.DirectionMissed++;
             }
 
             _stats.RewindMicrosecondsTotal += result.RewindMicroseconds;
@@ -238,9 +621,26 @@ namespace Game.Net.Server
             var c = CultureInfo.InvariantCulture;
             _line.Clear();
             _line.Append("[Fire] shooter obj ").Append(shooterId).Append(" (client ").Append(shooterClientId)
-                .Append(") view ").Append(request.Tick).Append('+').Append(request.Alpha.ToString("0.00", c))
+                .Append(") input ").Append(request.InputTick)
+                .Append(result.HasOrigin ? " (origin: server state after it" : " (origin: none")
+                .Append(", buffered ").Append(result.BufferedTicks).Append(" tick(s))")
+                .Append(" view ").Append(request.Tick).Append('+').Append(request.Alpha.ToString("0.00", c))
                 .Append(", age ").Append(result.AgeTicks.ToString("0.00", c)).Append(" of max ")
                 .Append(result.MaxAgeTicks.ToString("0.00", c)).Append(" tick(s)");
+            if (!float.IsNaN(result.DirectionErrorDegrees))
+            {
+                _line.Append(" | dir error ").Append(result.DirectionErrorDegrees.ToString("0.00", c)).Append(" of ")
+                    .Append(result.AllowedDegrees.ToString("0.00", c)).Append(" deg")
+                    .Append(result.OutsideTolerance ? " (outside: a miss)" : string.Empty).Append(", level at ")
+                    .Append(result.LevelDistance.ToString("0.00", c)).Append(" m");
+            }
+
+            if (result.HasOrigin && IsFinite(request.Origin))
+            {
+                _line.Append(", client origin off ").Append(Vector3.Distance(request.Origin, result.Origin).ToString("0.000", c))
+                    .Append(" m");
+            }
+
             if (result.Verdict != FireVerdict.Evaluated)
             {
                 _line.Append(" | ").Append(result.Verdict);
@@ -251,7 +651,7 @@ namespace Game.Net.Server
             _line.Append(", rewound to ").Append(result.Rewound.ToString())
                 .Append(" | client: ").Append(Describe(claim.IsHit, claim.TargetId, claim.Region, claim.Distance))
                 .Append(" | server: ").Append(Describe(result.Hit.IsHit, result.Hit.EntityId, result.Hit.Region, result.Hit.Distance))
-                .Append(" | ").Append(Verdict(claim, result.Hit));
+                .Append(" | ").Append(result.Blocked ? "WORLD_BLOCKED" : Verdict(claim, result.Hit));
 
             // How far the client's view of the target was from the rewound pose: the view-time alignment error.
             if (claim.IsHit && _hasClaimedPose)

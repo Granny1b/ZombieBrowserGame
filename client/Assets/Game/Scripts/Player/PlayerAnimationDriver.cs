@@ -35,6 +35,7 @@ namespace Game.Player
         private static readonly int PostureId = Animator.StringToHash(CharacterAnimatorParameters.Posture);
         private static readonly int AimPitchId = Animator.StringToHash(CharacterAnimatorParameters.AimPitch);
         private static readonly int AimingId = Animator.StringToHash(CharacterAnimatorParameters.Aiming);
+        private static readonly int VaultingId = Animator.StringToHash(CharacterAnimatorParameters.Vaulting);
 
         private readonly GroundedEdgeDetector _grounded = new GroundedEdgeDetector();
         private Animator _animator;
@@ -44,6 +45,7 @@ namespace Game.Player
         private bool _hasPosture;
         private bool _hasAimPitch;
         private bool _hasAiming;
+        private bool _hasVaulting;
         private float _aimPitch;
         private bool _hasSpine;
         private Transform _spine, _chest, _upperChest;
@@ -61,6 +63,7 @@ namespace Game.Player
                 _hasPosture = HasParameter(value, CharacterAnimatorParameters.Posture);
                 _hasAimPitch = HasParameter(value, CharacterAnimatorParameters.AimPitch);
                 _hasAiming = HasParameter(value, CharacterAnimatorParameters.Aiming);
+                _hasVaulting = HasParameter(value, CharacterAnimatorParameters.Vaulting);
 
                 // D6: the spine bones of a humanoid rig, and the relay that brings OnAnimatorIK here.
                 _hasSpine = false;
@@ -126,7 +129,21 @@ namespace Game.Player
                 _move = CharacterAnimationMath.Smooth(_move, target, ref _moveVelocity, settings.MoveSmoothTime, dt);
             }
 
-            switch (_grounded.Update(input.Grounded, input.Velocity.y, dt))
+            // A vault (step S12) is airborne in the simulation but is its own animation state: no Jump, Fall or Land
+            // around it, and it ends on the ground.
+            var edge = GroundedEdge.None;
+            if (input.Vaulting)
+            {
+                _grounded.Reset(true);
+                _animator.ResetTrigger(JumpId);
+                _animator.ResetTrigger(LandId);
+            }
+            else
+            {
+                edge = _grounded.Update(input.Grounded, input.Velocity.y, dt);
+            }
+
+            switch (edge)
             {
                 case GroundedEdge.Jump:
                     _animator.ResetTrigger(LandId);
@@ -159,6 +176,11 @@ namespace Game.Player
             if (_hasAiming)
             {
                 _animator.SetBool(AimingId, input.Aiming);
+            }
+
+            if (_hasVaulting)
+            {
+                _animator.SetBool(VaultingId, input.Vaulting);
             }
         }
 

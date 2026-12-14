@@ -38,7 +38,7 @@ namespace Game.Net
         /// </summary>
         RejectedTooOld = 1,
 
-        /// <summary>The shot starts too far from where the server has the shooter.</summary>
+        /// <summary>Unused since step S10 (the server rebuilds the origin); kept so the numbers of the others stay.</summary>
         RejectedOrigin = 2,
 
         /// <summary>No hitbox history yet (server just started).</summary>
@@ -47,8 +47,121 @@ namespace Game.Net
         /// <summary>Malformed request (zero direction, NaN, alpha outside [0, 1)).</summary>
         RejectedInvalid = 4,
 
-        /// <summary>The client's view time is newer than the newest tick the server recorded (it cannot have seen it).</summary>
+        /// <summary>
+        /// The client cannot have drawn the view time when it fired: it is not before the server tick the request arrived
+        /// in, nor before the server tick in which its input was simulated (the client must have received the state of
+        /// view tick + 1, when alpha &gt; 0, before it sent that input), or it is newer than the newest recorded tick.
+        /// Stops a delayed request from pairing an old Fire press with target poses seen after it.
+        /// </summary>
         RejectedFuture = 5,
+
+        /// <summary>
+        /// The shot hit a player, but its direction is further from the look (yaw/pitch) of its own input than the camera
+        /// parallax allows at that distance (<see cref="ShotRules.AllowedDeviationDegrees"/>). A shot outside the bound that
+        /// hits nobody is an evaluated miss instead (<see cref="FireResult.OutsideTolerance"/>): it has no effect.
+        /// </summary>
+        RejectedDirection = 6,
+
+        /// <summary>
+        /// The input tick is later than the packet's tick (the client's tick when it sent the request). A sanity check
+        /// only: the packet tick is written by the client, so it is no anti-cheat check (the input-window and causality
+        /// checks are).
+        /// </summary>
+        RejectedInputFuture = 7,
+
+        /// <summary>The input tick is older than <see cref="ShotRules.InputWindowTicks"/> behind the newest simulated input.</summary>
+        RejectedInputOld = 8,
+
+        /// <summary>The input of that tick was simulated without Fire pressed (a D8 fallback tick never fires).</summary>
+        RejectedNotFired = 9,
+
+        /// <summary>That input tick was never simulated: newer ones ran, so its input was lost.</summary>
+        RejectedInputMissing = 10,
+
+        /// <summary>Not newer than this shooter's previous shot's input tick (one shot per input tick).</summary>
+        RejectedDuplicate = 11,
+
+        /// <summary>Too many shots of this shooter already wait for their input (<see cref="ShotRules.MaxPendingShots"/>).</summary>
+        RejectedOverflow = 12,
+
+        /// <summary>Its input tick was not simulated within <see cref="ShotRules.BufferTimeoutTicks"/>; dropped.</summary>
+        TimedOut = 13,
+    }
+
+    /// <summary>
+    /// The shooter's own server state right after the server simulated the input tick of a shot (ADR 003, D5): the shot
+    /// starts at its eye and must point roughly where that input looked. Recorded by the netcode adapter after every
+    /// simulated input that came from the client (never after a D8 fallback tick).
+    /// </summary>
+    public struct ShooterSnapshot
+    {
+        /// <summary>The owner's tick of the input (FishNet's replicate tick, the owner's local tick when it ran it).</summary>
+        public uint InputTick;
+
+        /// <summary>The server tick in which the server simulated it.</summary>
+        public uint ServerTick;
+
+        /// <summary>Feet after the step.</summary>
+        public Vector3 Feet;
+
+        /// <summary>Posture after the step (picks the eye height).</summary>
+        public Posture Posture;
+
+        /// <summary>Yaw and pitch of the sanitized input (the state's after the step), degrees.</summary>
+        public float Yaw;
+
+        public float Pitch;
+
+        /// <summary>Fire was pressed in that input.</summary>
+        public bool Fire;
+
+        /// <summary>Where the shot starts: feet + the posture's eye height.</summary>
+        public Vector3 Eye => HitboxLayout.Eye(Feet, Posture);
+
+        /// <summary>The input's look direction.</summary>
+        public Vector3 Look => AimMath.Forward(Yaw, Pitch);
+    }
+
+    /// <summary>A fire request as the server received it, with what is needed to validate it later.</summary>
+    public struct FireSubmission
+    {
+        public int ShooterId;
+        public int ShooterClientId;
+
+        /// <summary>Server tick when the request arrived (the tick being simulated; lag-compensation ages count from it).</summary>
+        public uint ArrivalTick;
+
+        /// <summary>
+        /// The client's tick when it sent the request (the packet's tick; a host's own player: the server's local tick).
+        /// An input tick after it is rejected (<see cref="FireVerdict.RejectedInputFuture"/>).
+        /// </summary>
+        public uint SenderTick;
+
+        /// <summary>The shooter's measured round trip, ticks (<see cref="RoundTripEstimate"/>), when the request arrived.</summary>
+        public double RoundTripTicks;
+
+        public FireRequest Request;
+        public FireClaim Claim;
+
+        /// <summary>
+        /// Players the shooter could see at the view time; null = everyone. A request that has to wait for its input
+        /// gets a snapshot of the players this allowed when it arrived (the filter's answer can change while it waits:
+        /// a despawn report, a despawn).
+        /// </summary>
+        public IHitTargetFilter Targets;
+    }
+
+    /// <summary>What <see cref="IHitValidationService.SubmitFire"/> did with a request.</summary>
+    public enum FireSubmitStatus : byte
+    {
+        /// <summary>Validated now (see the result's verdict).</summary>
+        Validated = 0,
+
+        /// <summary>Waiting until the server has simulated its input tick (or until it times out).</summary>
+        Buffered = 1,
+
+        /// <summary>Rejected before validation (see the result's verdict).</summary>
+        Rejected = 2,
     }
 
     public struct FireResult
@@ -67,6 +180,39 @@ namespace Game.Net
 
         /// <summary>Rewind + raycast + restore, microseconds.</summary>
         public double RewindMicroseconds;
+
+        /// <summary>The input tick the shot named (<see cref="FireRequest.InputTick"/>).</summary>
+        public uint InputTick;
+
+        /// <summary>True when the origin was rebuilt from the shooter's recorded state of <see cref="InputTick"/>.</summary>
+        public bool HasOrigin;
+
+        /// <summary>The origin used: the shooter's eye after its input tick (server state).</summary>
+        public Vector3 Origin;
+
+        /// <summary>Server ticks the request waited for its input tick.</summary>
+        public int BufferedTicks;
+
+        /// <summary>Angle between the shot direction and the input's look, degrees (NaN when not checked).</summary>
+        public float DirectionErrorDegrees;
+
+        /// <summary>The largest angle allowed for this shot, degrees (NaN when not checked).</summary>
+        public float AllowedDegrees;
+
+        /// <summary>Distance to the first level surface along the shot (the max range when none).</summary>
+        public float LevelDistance;
+
+        /// <summary>
+        /// A player's hitbox lies on the shot behind the first level surface: the shot hit the wall, not the player
+        /// (WORLD_BLOCKED). <see cref="Hit"/> is a miss then.
+        /// </summary>
+        public bool Blocked;
+
+        /// <summary>
+        /// An evaluated miss whose direction is outside the parallax bound (<see cref="AllowedDegrees"/>): it reached no
+        /// player, so there is nothing to reject. Counted in <see cref="FireStats.DirectionMissed"/>, not as a cheat signal.
+        /// </summary>
+        public bool OutsideTolerance;
     }
 
     /// <summary>Running totals of validated shots (for the server stats line and the M6 numbers).</summary>
@@ -89,6 +235,26 @@ namespace Game.Net
         /// <summary>Both hit, but different players.</summary>
         public int Mismatched;
 
+        /// <summary>Evaluated shots that would have hit a player behind level geometry (WORLD_BLOCKED; counted as misses).</summary>
+        public int Blocked;
+
+        /// <summary>Rejected: a hit with the direction too far from the input's look (<see cref="FireVerdict.RejectedDirection"/>).</summary>
+        public int DirectionRejected;
+
+        /// <summary>Evaluated misses outside the direction bound (<see cref="FireResult.OutsideTolerance"/>; no effect).</summary>
+        public int DirectionMissed;
+
+        /// <summary>Dropped: the input tick was not simulated in time (<see cref="FireVerdict.TimedOut"/>).</summary>
+        public int TimedOut;
+
+        /// <summary>Rejected for the input tick (future, too old, not fired, missing, duplicate) or a full buffer.</summary>
+        public int InputTickRejected;
+
+        /// <summary>Shots that waited for their input tick, and the longest wait, server ticks.</summary>
+        public int Buffered;
+
+        public int BufferedTicksMax;
+
         public double RewindMicrosecondsTotal;
         public double RewindMicrosecondsMax;
 
@@ -109,7 +275,7 @@ namespace Game.Net
     /// <summary>
     /// Server: one client's round trip in server ticks, measured with pings the client echoes (the server tick a ping
     /// was sent at comes back with the pong). It bounds how far that client's shots may be rewound
-    /// (<see cref="IHitValidationService.ValidateFire"/>), so a low-latency client cannot claim old view times.
+    /// (<see cref="IHitValidationService.SubmitFire"/>), so a low-latency client cannot claim old view times.
     /// The estimate is the largest of the last <see cref="SampleCount"/> samples (a few seconds), so honest jitter is
     /// covered. Only pongs for pings that were really sent and not answered yet count: a client cannot invent old ticks.
     /// It can still answer late, which makes it look like a slower connection (true of any ping); the hard limit
@@ -122,7 +288,7 @@ namespace Game.Net
         public const int SampleCount = 8;
 
         /// <summary>
-        /// A round trip that was not measured yet (no pong so far): <see cref="IHitValidationService.ValidateFire"/>
+        /// A round trip that was not measured yet (no pong so far): <see cref="IHitValidationService.SubmitFire"/>
         /// then allows the largest window.
         /// </summary>
         public const double NotMeasured = double.NaN;
@@ -210,20 +376,34 @@ namespace Game.Net
         void RecordPose(NetTick tick, in HitboxPose pose);
 
         /// <summary>
-        /// Rewinds the hitboxes to the view time the client drew (<see cref="FireRequest.Tick"/> +
-        /// <see cref="FireRequest.Alpha"/>, interpolated like the client did), raycasts, restores, and logs the client
-        /// claim against the server result. <paramref name="serverTick"/> is the tick being simulated now (its poses
-        /// are not recorded yet).
+        /// Server, after every input of <paramref name="shooterId"/> that came from its client was simulated: the shooter's
+        /// state right after it (the shot origin and look of that input tick). Validates the shots that waited for this
+        /// input tick, and rejects waiting shots of older ticks (their input was lost).
         /// </summary>
-        /// <param name="shooterRoundTripTicks">
-        /// The shooter's measured round trip (<see cref="RoundTripEstimate"/>), ticks: the view time may be at most this
-        /// (capped at <see cref="NetworkTimings.MaxLagCompensationSeconds"/>) plus the interpolation delay and
-        /// alignment old. 0 for a host's own player; <see cref="RoundTripEstimate.NotMeasured"/> (NaN) before the first
+        void RecordShooterInput(int shooterId, in ShooterSnapshot snapshot);
+
+        /// <summary>
+        /// Server: a fire request arrived. Validated at once when its input tick was already simulated, else buffered
+        /// until <see cref="RecordShooterInput"/> reaches it (or rejected: input tick in the future, too old, not a Fire
+        /// press, lost, a duplicate, or too many waiting). Validation rebuilds the origin from the shooter's recorded
+        /// state, checks the direction against that input's look, clamps the shot at the first level surface, then
+        /// rewinds the hitboxes to the view time the client drew (<see cref="FireRequest.Tick"/> +
+        /// <see cref="FireRequest.Alpha"/>, interpolated like the client did), raycasts, restores and logs the client
+        /// claim against the server result.
+        /// </summary>
+        /// <param name="submission">
+        /// Its round trip bounds the view time: at most the round trip (capped at
+        /// <see cref="NetworkTimings.MaxLagCompensationSeconds"/>) plus the interpolation delay and alignment before the
+        /// arrival tick. 0 for a host's own player; <see cref="RoundTripEstimate.NotMeasured"/> (NaN) before the first
         /// measurement, which allows the capped window.
         /// </param>
-        /// <param name="targets">Players the shooter could see at the view time; null = everyone.</param>
-        FireResult ValidateFire(int shooterId, int shooterClientId, Vector3 shooterFeet, NetTick serverTick,
-            double shooterRoundTripTicks, in FireRequest request, in FireClaim claim, IHitTargetFilter targets = null);
+        FireSubmitStatus SubmitFire(in FireSubmission submission, out FireResult result);
+
+        /// <summary>Server, every tick for every player: drops its shots that waited longer than the buffer timeout.</summary>
+        void UpdateShooter(int shooterId, uint serverTick);
+
+        /// <summary>Server: the player despawned; forget its recorded inputs and drop its waiting shots.</summary>
+        void ForgetShooter(int shooterId);
 
         FireStats Stats { get; }
 

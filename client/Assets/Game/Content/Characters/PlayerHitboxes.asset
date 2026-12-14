@@ -40,3 +40,11 @@ MonoBehaviour:
       Bottom: 0
       Top: 0.5
       Radius: 0.22
+  Shots:
+    MaxRange: 300
+    ParallaxRadius: 0.8
+    DirectionToleranceDegrees: 3
+    NearMissMargin: 0.1
+    InputWindowTicks: 10
+    BufferTimeoutTicks: 20
+    MaxPendingShots: 8

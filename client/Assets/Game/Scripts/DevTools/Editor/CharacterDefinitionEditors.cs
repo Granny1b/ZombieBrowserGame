@@ -8,8 +8,9 @@ namespace Game.DevTools.Editor
 {
     /// <summary>
     /// Dev tool for <see cref="CharacterMovementDefinition"/> (definition of done, rule 5): the default inspector plus
-    /// what the gait and stamina values mean in ticks and seconds, validation, the settings hash, reset, and Scene-view gizmos of the controller capsule per posture, the step
-    /// offset and the soft-separation push radius, drawn at the Scene view's pivot (on the ground below it).
+    /// what the gait, stamina and vault values mean in ticks and seconds, validation, the settings hash, reset, and Scene-view gizmos of the controller capsule per posture, the step
+    /// offset, the soft-separation push radius and the vault (probe heights and reach, height range, max depth, and the
+    /// arc over a sample obstacle of max height and max depth), drawn at the Scene view's pivot (on the ground below it).
     /// </summary>
     [CustomEditor(typeof(CharacterMovementDefinition))]
     public sealed class CharacterMovementDefinitionEditor : UnityEditor.Editor
@@ -62,7 +63,10 @@ namespace Game.DevTools.Editor
                    $"Sprint from full stamina: {Ticks(t.SprintTicksFromFull)} ({m.SprintDrainPerTick * tickRate / max * 100f:0.#}% per s).\n" +
                    $"Exhausted -> sprint again: {Ticks(t.ExhaustedToRestartTicks)} (regen delay {m.StaminaRegenDelayTicks} ticks, " +
                    $"restart at {100f * m.SprintRestartStamina / max:0.#}%).\n" +
-                   $"Empty -> full: {Ticks(t.EmptyToFullTicks)}. A jump costs {100f * m.JumpStaminaCost / max:0.#}%.";
+                   $"Empty -> full: {Ticks(t.EmptyToFullTicks)}. A jump costs {100f * m.JumpStaminaCost / max:0.#}%.\n" +
+                   $"Vault: Jump while moving forward (stick above {m.Vault.MinForward:0.##}) with a face within {m.Vault.ProbeDistance:0.##} m " +
+                   $"and a top {m.Vault.MinHeight:0.##}-{m.Vault.MaxHeight:0.##} m high: over it (up to {m.Vault.MaxDepth:0.##} m deep) or onto it; " +
+                   $"{Ticks(PlayerMotorSimulation.VaultDuration(m))}, costs {100f * m.Vault.StaminaCost / max:0.#}%.";
         }
 
         private void OnSceneGui(SceneView view)
@@ -99,6 +103,59 @@ namespace Game.DevTools.Editor
             Handles.DrawWireDisc(feet + Vector3.up * 0.02f, Vector3.up, motor.PushRadius);
             Handles.Label(feet + Vector3.back * motor.PushRadius,
                 $"push radius {motor.PushRadius:0.##} m, max {motor.MaxPushSpeed:0.##} m/s");
+
+            DrawVault(feet - right, definition.Bake(), stand);
+        }
+
+        /// <summary>
+        /// The vault (step S12), facing +Z: the knee and chest probes, the vaultable height range at the probe's reach,
+        /// a sample thin obstacle (max height, max depth, its face at 60% of the reach) and the path over it as the
+        /// simulation computes it (rise, over at the apex, drop; one dot per tick), to the landing capsule.
+        /// </summary>
+        private static void DrawVault(Vector3 feet, in PlayerMotorSettings settings, CapsuleShape stand)
+        {
+            var v = settings.Vault;
+            var ticks = PlayerMotorSimulation.VaultDuration(settings);
+            var forward = Vector3.forward;
+            var up = Vector3.up;
+            Handles.color = new Color(1f, 0.5f, 0.9f);
+            Handles.DrawLine(feet + up * v.KneeHeight, feet + up * v.KneeHeight + forward * v.ProbeDistance);
+            Handles.Label(feet + up * v.KneeHeight + forward * (v.ProbeDistance + 0.05f), $"knee {v.KneeHeight:0.##}, reach {v.ProbeDistance:0.##}");
+            Handles.DrawDottedLine(feet + up * v.ChestHeight, feet + up * v.ChestHeight + forward * (v.ProbeDistance + v.MaxDepth + 2f * stand.Radius), 3f);
+            Handles.Label(feet + up * (v.ChestHeight + 0.1f), $"chest {v.ChestHeight:0.##} (clear to the landing)");
+
+            var near = v.ProbeDistance * 0.6f;
+            var face = feet + forward * near;
+            Handles.color = new Color(1f, 1f, 1f, 0.7f);
+            Handles.DrawLine(face + up * v.MinHeight + Vector3.left * 0.3f, face + up * v.MinHeight + Vector3.right * 0.3f);
+            Handles.DrawLine(face + up * v.MaxHeight + Vector3.left * 0.3f, face + up * v.MaxHeight + Vector3.right * 0.3f);
+            Handles.Label(face + up * v.MaxHeight + Vector3.left * 0.35f, $"vault {v.MinHeight:0.##}-{v.MaxHeight:0.##} m");
+
+            // A sample obstacle (max height, max depth): outline from the side.
+            Handles.color = new Color(0.7f, 0.7f, 0.7f);
+            var top = up * v.MaxHeight;
+            var depth = forward * v.MaxDepth;
+            Handles.DrawPolyLine(face, face + top, face + top + depth, face + depth, face);
+            Handles.Label(face + depth + top * 0.5f, $"max depth {v.MaxDepth:0.##} (still thin; deeper: onto)");
+
+            // The path over it, one segment per tick, as the simulation computes it.
+            var landing = near + v.MaxDepth + stand.Radius + v.LandingOffset;
+            var end = feet + forward * landing;
+            var apex = Mathf.Max(0f, v.MaxHeight + v.Clearance);
+            var rise = Mathf.Max(0f, near - stand.Radius);
+            var over = PlayerMotorSimulation.VaultOverLength(settings);
+            Handles.color = new Color(1f, 0.5f, 0.9f);
+            var previous = feet;
+            for (var i = 1; i <= ticks; i++)
+            {
+                var p = i == ticks ? end : PlayerMotorSimulation.VaultPosition(feet, end, apex, rise, over, i / (float)ticks);
+                Handles.DrawLine(previous, p);
+                Handles.DrawWireDisc(p, Vector3.right, 0.02f);
+                previous = p;
+            }
+
+            CharacterPreview.WireCapsule(end, 0f, stand.Height, stand.Radius);
+            Handles.Label(end + up * (stand.Height + 0.15f), $"landing, {ticks} ticks");
         }
     }
 
@@ -132,11 +189,24 @@ namespace Game.DevTools.Editor
                 SceneView.RepaintAll();
             }
 
+            // The server's direction tolerance at a few aim distances (ADR 003 D5, step S10).
+            var shots = definition.Shots;
+            EditorGUILayout.HelpBox(
+                "Allowed shot direction off the input's look: " +
+                $"1 m {shots.AllowedDeviationDegrees(1f):0.0}°, 3 m {shots.AllowedDeviationDegrees(3f):0.0}°, " +
+                $"10 m {shots.AllowedDeviationDegrees(10f):0.0}°, {shots.MaxRange:0} m (nothing hit) " +
+                $"{shots.AllowedDeviationDegrees(shots.MaxRange):0.00}°. The distance is where the shot first comes within " +
+                $"{shots.NearMissMargin:0.##} m of a hitbox, reaches it or the level. A shot waits up to {shots.BufferTimeoutTicks} ticks " +
+                $"({shots.BufferTimeoutTicks * 1000f / NetworkTimings.ServerTickRate:0} ms) for its input.",
+                MessageType.None);
+
             CharacterPreview.Problems(definition.Validate());
+            CharacterPreview.Problems(CharacterPreview.ParallaxProblems());
             CharacterPreview.Footer(definition, () =>
             {
                 definition.Stand = HitboxLayoutSettings.DefaultStand;
                 definition.Crouch = HitboxLayoutSettings.DefaultCrouch;
+                definition.Shots = ShotRules.Default;
             }, new Bounds(Vector3.up * 0.9f + Vector3.right * 0.6f, new Vector3(4f, 2.5f, 3f)));
         }
 
@@ -213,7 +283,11 @@ namespace Game.DevTools.Editor
                 $"Aim sensitivity x{CameraRigMath.SensitivityScale(s.AimFieldOfView, s.FieldOfView):0.###} " +
                 $"({s.MouseDegreesPerPixel * CameraRigMath.SensitivityScale(s.AimFieldOfView, s.FieldOfView):0.####} deg/px)",
                 EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(
+                $"Largest shoulder offset {ThirdPersonCameraDefinition.LargestShoulderOffset(s):0.###} m (the server's " +
+                "ParallaxRadius in PlayerHitboxes must cover it)", EditorStyles.miniLabel);
             CharacterPreview.Problems(definition.Validate());
+            CharacterPreview.Problems(CharacterPreview.ParallaxProblems());
             CharacterPreview.Footer(definition, () => definition.Settings = ThirdPersonCameraSettings.Default,
                 new Bounds(new Vector3(0f, 1.6f, -2f), new Vector3(3f, 3f, 6f)));
         }
@@ -347,6 +421,33 @@ namespace Game.DevTools.Editor
             {
                 EditorGUILayout.HelpBox(problem, MessageType.Warning);
             }
+        }
+
+        /// <summary>
+        /// Every camera definition's largest shoulder offset against every hitbox definition's parallax radius
+        /// (<see cref="ThirdPersonCameraDefinition.ParallaxProblem"/>): the two live in different assets (one client-only,
+        /// one shared), so each inspector shows the cross-check.
+        /// </summary>
+        public static List<string> ParallaxProblems()
+        {
+            var problems = new List<string>();
+            foreach (var cameraGuid in AssetDatabase.FindAssets("t:" + nameof(ThirdPersonCameraDefinition)))
+            {
+                var camera = AssetDatabase.LoadAssetAtPath<ThirdPersonCameraDefinition>(AssetDatabase.GUIDToAssetPath(cameraGuid));
+                foreach (var hitboxGuid in AssetDatabase.FindAssets("t:" + nameof(HitboxLayoutDefinition)))
+                {
+                    var hitboxes = AssetDatabase.LoadAssetAtPath<HitboxLayoutDefinition>(AssetDatabase.GUIDToAssetPath(hitboxGuid));
+                    var problem = camera != null && hitboxes != null
+                        ? ThirdPersonCameraDefinition.ParallaxProblem(camera.Settings, hitboxes.Shots)
+                        : null;
+                    if (problem != null)
+                    {
+                        problems.Add($"{camera.name} / {hitboxes.name}: {problem}");
+                    }
+                }
+            }
+
+            return problems;
         }
 
         public static void Footer(Object target, System.Action resetToDefaults, Bounds localBounds)

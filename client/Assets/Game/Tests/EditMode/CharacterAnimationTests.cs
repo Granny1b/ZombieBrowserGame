@@ -164,6 +164,11 @@ namespace Game.Tests.EditMode
             Assert.That(input.Posture, Is.EqualTo(Posture.Crouch));
             Assert.That(input.Aiming, Is.True);
             Assert.That(input.AimPitch, Is.EqualTo(-20f), "AimPitch is positive up");
+            Assert.That(input.Vaulting, Is.False);
+
+            // Step S12: the vaulting flag reaches the animation.
+            pose.Flags = PoseFlagBits.Pack(Posture.Stand, aiming: false, airborne: true, vaulting: true, sprinting: false);
+            Assert.That(CharacterAnimationMath.RemoteInput(Vector3.zero, pose).Vaulting, Is.True);
         }
 
         [Test]
@@ -199,7 +204,7 @@ namespace Game.Tests.EditMode
         public void ParameterNames_AreTheStableSet()
         {
             Assert.That(CharacterAnimatorParameters.All, Is.EquivalentTo(new[]
-                { "MoveX", "MoveZ", "Speed", "Grounded", "Jump", "Land", "Posture", "AimPitch", "Aiming" }));
+                { "MoveX", "MoveZ", "Speed", "Grounded", "Jump", "Land", "Posture", "AimPitch", "Aiming", "Vaulting" }));
         }
 
         [Test]
@@ -217,7 +222,7 @@ namespace Game.Tests.EditMode
 
                 var machine = controller.layers[0].stateMachine;
                 var states = machine.states.Select(s => s.state.name).ToArray();
-                Assert.That(states, Is.EquivalentTo(new[] { "Locomotion", "Crouch", "Jump", "Fall", "Land" }));
+                Assert.That(states, Is.EquivalentTo(new[] { "Locomotion", "Crouch", "Jump", "Fall", "Land", "Vault" }));
                 Assert.That(machine.defaultState.name, Is.EqualTo("Locomotion"));
                 var tree = (BlendTree)machine.defaultState.motion;
                 Assert.That(tree.blendType, Is.EqualTo(BlendTreeType.FreeformDirectional2D));
@@ -237,11 +242,34 @@ namespace Game.Tests.EditMode
                 Assert.That(leave.conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.NotEqual));
                 Assert.That(crouch.transitions.Any(t => t.destinationState.name == "Fall"), Is.True, "walking off a ledge crouched");
                 Assert.That(controller.layers[0].iKPass, Is.True);
+
+                // Step S12: Vault from any state while Vaulting is set (never restarting itself), back to Locomotion after.
+                var vault = machine.states.Single(s => s.state.name == "Vault").state;
+                var toVault = machine.anyStateTransitions.Single(t => t.destinationState == vault);
+                Assert.That(toVault.conditions.Single().parameter, Is.EqualTo("Vaulting"));
+                Assert.That(toVault.conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.If));
+                Assert.That(toVault.canTransitionToSelf, Is.False);
+                var fromVault = vault.transitions.Single();
+                Assert.That(fromVault.destinationState, Is.EqualTo(locomotion));
+                Assert.That(fromVault.conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.IfNot));
+                Assert.That(fromVault.conditions.Single().parameter, Is.EqualTo("Vaulting"));
+                Assert.That(controller.parameters.First(p => p.name == "Vaulting").type, Is.EqualTo(AnimatorControllerParameterType.Bool));
             }
             finally
             {
                 Object.DestroyImmediate(clips);
             }
+        }
+
+        [Test]
+        public void VaultClip_IsStretchedToTheVaultsDuration_WithinLimits()
+        {
+            var motor = PlayerMotorSettings.Default; // 12 ticks = 0.4 s
+            Assert.That(CharacterAnimatorGenerator.VaultClipSpeed(0.8f, motor), Is.EqualTo(2f).Within(1e-5f));
+            Assert.That(CharacterAnimatorGenerator.VaultClipSpeed(0.4f, motor), Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(CharacterAnimatorGenerator.VaultClipSpeed(5f, motor), Is.EqualTo(CharacterAnimatorGenerator.MaxVaultSpeed));
+            Assert.That(CharacterAnimatorGenerator.VaultClipSpeed(0.05f, motor), Is.EqualTo(CharacterAnimatorGenerator.MinVaultSpeed));
+            Assert.That(CharacterAnimatorGenerator.VaultClipSpeed(0f, motor), Is.EqualTo(1f), "no clip");
         }
 
         [Test]

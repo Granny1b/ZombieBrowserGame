@@ -187,6 +187,11 @@ namespace Game.Tests.EditMode
             public void SetShape(float height, float radius) { }
 
             public bool CanOccupy(Vector3 feet, float height, float radius) => true;
+
+            public bool Raycast(Vector3 origin, Vector3 direction, float distance, out float hitDistance) =>
+                FlatGround.RaycastGround(origin, direction, distance, out hitDistance);
+
+            public void Teleport(Vector3 position) { }
         }
     }
 }

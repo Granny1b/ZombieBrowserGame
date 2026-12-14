@@ -43,6 +43,18 @@ MonoBehaviour:
     CrouchPitch:
       Min: -60
       Max: 70
+    Vault:
+      MinForward: 0.5
+      ProbeDistance: 0.8
+      KneeHeight: 0.4
+      ChestHeight: 1.4
+      MinHeight: 0.5
+      MaxHeight: 1.2
+      MaxDepth: 0.6
+      LandingOffset: 0.1
+      Clearance: 0.15
+      DurationTicks: 12
+      StaminaCost: 1000
   StandCapsule:
     Height: 1.8
     Radius: 0.35

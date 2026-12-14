@@ -106,6 +106,16 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void CommittedCameraShoulder_FitsTheCommittedParallaxRadius()
+        {
+            // Review round 4: the server's direction bound only covers a camera ray within ParallaxRadius of the eye.
+            var camera = AssetDatabase.LoadAssetAtPath<ThirdPersonCameraDefinition>(Folder + "/PlayerCamera.asset");
+            var hitboxes = AssetDatabase.LoadAssetAtPath<HitboxLayoutDefinition>(Folder + "/PlayerHitboxes.asset");
+            Assert.That(ThirdPersonCameraDefinition.ParallaxProblem(camera.Settings, hitboxes.Shots), Is.Null);
+            Assert.That(hitboxes.Shots.NearMissMargin, Is.EqualTo(0.1f), "the committed asset has the new field");
+        }
+
+        [Test]
         public void CommittedAnimationAsset_HasTheDefaults_AndThePlayerPrefabUsesIt()
         {
             var animation = AssetDatabase.LoadAssetAtPath<CharacterAnimationDefinition>(Folder + "/PlayerAnimation.asset");
@@ -183,6 +193,25 @@ namespace Game.Tests.EditMode
                 movement.Motor.InputRepeatTicks = 2;
                 Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original), "the server's lost-input limit is hashed");
                 movement.Motor.InputRepeatTicks = PlayerMotorSettings.Default.InputRepeatTicks;
+                Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.EqualTo(original));
+
+                // Step S12: every vault value is simulated on both sides.
+                var vaultChanges = new System.Action<CharacterMovementDefinition>[]
+                {
+                    m => m.Motor.Vault.MinForward += 0.01f, m => m.Motor.Vault.ProbeDistance += 0.01f,
+                    m => m.Motor.Vault.KneeHeight += 0.01f, m => m.Motor.Vault.ChestHeight += 0.01f,
+                    m => m.Motor.Vault.MinHeight += 0.01f, m => m.Motor.Vault.MaxHeight += 0.01f,
+                    m => m.Motor.Vault.MaxDepth += 0.01f, m => m.Motor.Vault.LandingOffset += 0.01f,
+                    m => m.Motor.Vault.Clearance += 0.01f, m => m.Motor.Vault.DurationTicks += 1,
+                    m => m.Motor.Vault.StaminaCost += 1,
+                };
+                foreach (var change in vaultChanges)
+                {
+                    change(movement);
+                    Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original), "vault values are shared");
+                    movement.Motor.Vault = VaultSettings.Default;
+                }
+
                 Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.EqualTo(original));
                 hitboxes.Stand.Head.Radius = 0.14f;
                 Assert.That(CharacterSettingsHash.Compute(movement, hitboxes), Is.Not.EqualTo(original));
@@ -366,6 +395,43 @@ namespace Game.Tests.EditMode
                 Assert.That(problems, Has.Some.Contains("Stand pitch limits"));
                 Assert.That(problems, Has.Some.Contains("Step offset is higher than the crouched capsule"));
                 Assert.That(hitboxes.Validate(), Is.Not.Empty);
+
+                // Step S12: the vault values.
+                var fresh = ScriptableObject.CreateInstance<CharacterMovementDefinition>();
+                try
+                {
+                    fresh.Motor.Vault.MinForward = 1.5f;
+                    fresh.Motor.Vault.ProbeDistance = 0.2f;
+                    fresh.Motor.Vault.KneeHeight = 0.6f; // above min height 0.5
+                    fresh.Motor.Vault.MaxHeight = 0.4f; // below min height
+                    fresh.Motor.Vault.ChestHeight = 2f; // above the standing capsule (1.8)
+                    fresh.Motor.Vault.MaxDepth = 0f;
+                    fresh.Motor.Vault.Clearance = -0.1f;
+                    fresh.Motor.Vault.DurationTicks = 1;
+                    fresh.Motor.Vault.StaminaCost = 20000;
+                    var vault = fresh.Validate();
+                    Assert.That(vault, Has.Some.Contains("Vault min forward"));
+                    Assert.That(vault, Has.Some.Contains("Vault probe distance"));
+                    Assert.That(vault, Has.Some.Contains("Vault knee height"));
+                    Assert.That(vault, Has.Some.Contains("Vault max height must be above the min height"));
+                    Assert.That(vault, Has.Some.Contains("Vault chest height must not be above the standing capsule"));
+                    Assert.That(vault, Has.Some.Contains("Vault max depth"));
+                    Assert.That(vault, Has.Some.Contains("Vault landing offset and clearance"));
+                    Assert.That(vault, Has.Some.Contains("Vault duration"));
+                    Assert.That(vault, Has.Some.Contains("Vault stamina cost"));
+
+                    fresh.Motor.Vault = VaultSettings.Default;
+                    fresh.Motor.Vault.MinHeight = 0.3f; // not above the step offset (0.35): a walk-over, not a vault
+                    fresh.Motor.Vault.KneeHeight = 0.2f;
+                    Assert.That(fresh.Validate(), Has.Some.Contains("Vault min height must be above the step offset"));
+                    fresh.Motor.Vault = VaultSettings.Default;
+                    fresh.Motor.Vault.ChestHeight = 1.1f; // below max height 1.2
+                    Assert.That(fresh.Validate(), Has.Some.Contains("Vault chest height must be above the max height"));
+                }
+                finally
+                {
+                    Object.DestroyImmediate(fresh);
+                }
             }
             finally
             {

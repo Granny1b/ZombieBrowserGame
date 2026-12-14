@@ -37,8 +37,15 @@ namespace Game.Player
         /// <summary>Bool, reserved: the Aim button is held (owner and host: the simulated state; remote: the broadcast flag).</summary>
         public const string Aiming = "Aiming";
 
+        /// <summary>
+        /// Bool: a vault is running (ADR 003 step S12; owner and host: <c>MotorState.VaultTicksLeft</c> above 0, remote: the
+        /// broadcast's vaulting flag). Drives the generated controller's Vault state; while it is set the driver reports
+        /// Grounded and fires no Jump or Land.
+        /// </summary>
+        public const string Vaulting = "Vaulting";
+
         /// <summary>Every name above, for generators and tests.</summary>
-        public static readonly string[] All = { MoveX, MoveZ, Speed, Grounded, Jump, Land, Posture, AimPitch, Aiming };
+        public static readonly string[] All = { MoveX, MoveZ, Speed, Grounded, Jump, Land, Posture, AimPitch, Aiming, Vaulting };
     }
 
     /// <summary>
@@ -64,6 +71,9 @@ namespace Game.Player
 
         /// <summary>The Aim button is held.</summary>
         public bool Aiming;
+
+        /// <summary>A vault is running (step S12).</summary>
+        public bool Vaulting;
     }
 
     /// <summary>What <see cref="GroundedEdgeDetector.Update"/> saw this frame.</summary>
@@ -204,6 +214,7 @@ namespace Game.Player
             Posture = pose.Posture,
             AimPitch = -pose.Pitch,
             Aiming = pose.Aiming,
+            Vaulting = pose.Vaulting,
         };
     }
 }

@@ -219,15 +219,17 @@ namespace Game.Net.FishNet
             var prediction = _session.Prediction;
             var traffic = _session.ClientTraffic;
             var fire = player != null ? player.GetComponent<FishNetDebugFire>() : null;
+            var motor = player != null ? player.GetComponent<FishNetPredictedMotor>() : null;
             var view = FishNetRemoteView.Clock;
             Debug.Log(string.Format(c,
                 "[Bot] {0} tick {1} rtt {2} ms player {3} | reconciles {4}, corrections {5} (last {6:0.000} m, mean {7:0.000} m, max {8:0.000} m) " +
-                "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}) | view {14:0.00} ticks behind newest (resyncs {15})",
+                "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}, skipped {16}) | vaults {17} | view {14:0.00} ticks behind newest (resyncs {15})",
                 _session.ClientState, _session.Tick, _session.RoundTripMs, position,
                 prediction.Reconciles, prediction.Corrections, prediction.Last, prediction.MeanCorrection, prediction.Max,
                 traffic.BytesInPerSecond / 1024f, traffic.PacketsInPerSecond, traffic.BytesOutPerSecond / 1024f,
                 fire != null ? fire.ShotsFired : 0, fire != null ? fire.ClaimedHits : 0,
-                view.IsRunning ? view.NewestTick - view.Current.Value : 0d, view.Resyncs));
+                view.IsRunning ? view.NewestTick - view.Current.Value : 0d, view.Resyncs,
+                fire != null ? fire.BotShotsSkipped : 0, motor != null ? motor.OwnerVaults : 0));
         }
     }
 }

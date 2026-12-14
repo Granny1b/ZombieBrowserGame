@@ -71,5 +71,10 @@ namespace Game.DevTools.Editor
 
         [Tooltip("Placed at the movement definition's CrouchSpeed.")]
         public Directional Crouch = new Directional();
+
+        [Header("Vault (the Vault state, Vaulting = true; ADR 003 step S12)")]
+        [Tooltip("Played once per vault, scaled to the vault's duration. Base Locomotion has no vault or climb clip: the " +
+                 "setup tool fills the running jump. Empty: the jump start clip.")]
+        public AnimationClip Vault;
     }
 }

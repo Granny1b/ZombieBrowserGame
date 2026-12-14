@@ -1,3 +1,4 @@
+using System.Linq;
 using Game.Net;
 using Game.Player;
 using NUnit.Framework;
@@ -58,18 +59,48 @@ namespace Game.Tests.EditMode
             // regen delay, regen, and bursts restarted at the threshold. Step S8: the body has a 1.3 m ceiling over
             // diagonal stripes (half of the ground, 1 m wide), so crouching, standing up and stand-ups refused under the ceiling all happen
             // (the sprint block requests Stand; under a ceiling Sprint cannot stand a crouched player up).
+            // Step S12: a field of level boxes (thin walls of 0.45-1.5 m both ways, deep 1 m boxes) around the walk, and a
+            // fourth block per cycle (300 ticks) that runs forward with a slowly drifting yaw (turned back towards the
+            // middle beyond 15 m), presses Jump on every other tick with an obstacle ahead (a third body probes, so the
+            // simulated bodies' counters stay untouched) and rarely elsewhere: it vaults over and onto obstacles, jumps at
+            // ones too high or too low, and states mid-vault meet the noise of every other field (which a vault
+            // ignores). The ceiling covers the ground only (feet below 0.3 m), not the box tops.
             MotorState a = Fresh(new Vector3(3f, 0f, -2f)), b = a;
             var random = new System.Random(1234);
-            bool Stripes(Vector3 feet) => Mathf.Repeat(feet.x + feet.z, 2f) < 1f; // dense: wherever the walk wanders
-            var bodyA = new FakeCeilingBody { IsUnderCeiling = Stripes };
-            var bodyB = new FakeCeilingBody { IsUnderCeiling = Stripes };
+            bool Stripes(Vector3 feet) => feet.y < 0.3f && Mathf.Repeat(feet.x + feet.z, 2f) < 1f; // dense: wherever the walk wanders
+            var bodyA = ObstacleField(new FakeCeilingBody { IsUnderCeiling = Stripes });
+            var bodyB = ObstacleField(new FakeCeilingBody { IsUnderCeiling = Stripes });
+            var probe = ObstacleField(new FakeCeilingBody { IsUnderCeiling = Stripes });
             int pitches = 0, sprints = 0, exhaustions = 0, regens = 0, restarts = 0, crouched = 0, postureChanges = 0;
-            for (var tick = 0; tick < 3000; tick++)
+            int vaults = 0, mantles = 0, vaultTicks = 0;
+            var driftYaw = 0f;
+            long reconcileBytes = 0;
+            for (var tick = 0; tick < 3900; tick++)
             {
-                var phase = tick % 1000;
-                var block = phase < 300 ? 0 : phase < 600 ? 1 : 2;
+                var phase = tick % 1300;
+                var block = phase < 300 ? 0 : phase < 600 ? 1 : phase < 1000 ? 2 : 3;
                 var anyButtons = (PlayerButtons)random.Next(0, 0x10000);
-                var input = new PlayerInput
+                if (block == 3)
+                {
+                    var flat = new Vector2(a.Position.x, a.Position.z);
+                    driftYaw = flat.magnitude > 15f
+                        ? Mathf.Atan2(-flat.x, -flat.y) * Mathf.Rad2Deg + (float)random.NextDouble() * 40f - 20f
+                        : driftYaw + (float)random.NextDouble() * 30f - 15f;
+                }
+
+                var obstacleAhead = block == 3 &&
+                    PlayerMotorSimulation.CheckVault(probe, a.Position, driftYaw, Settings, out _) != VaultCheck.NoObstacle;
+                var input = block == 3 ? new PlayerInput
+                {
+                    Move = new Vector2((float)random.NextDouble() * 0.4f - 0.2f, 0.6f + (float)random.NextDouble() * 0.4f),
+                    Yaw = driftYaw,
+                    Pitch = random.Next(0, 20) == 0 ? float.NaN : (float)random.NextDouble() * 400f - 200f,
+                    Buttons = (random.Next(0, obstacleAhead ? 2 : 30) == 0 ? PlayerButtons.Jump : PlayerButtons.None) |
+                              (random.Next(0, 3) == 0 ? PlayerButtons.Sprint : PlayerButtons.None) |
+                              (random.Next(0, 50) == 0 ? PlayerButtons.Aim : PlayerButtons.None) |
+                              (random.Next(0, 20) == 0 ? PlayerButtons.Fire : PlayerButtons.None),
+                    RequestedPosture = Posture.Stand,
+                } : new PlayerInput
                 {
                     Move = block == 2
                         ? new Vector2((float)random.NextDouble() * 0.6f - 0.3f, 0.55f + (float)random.NextDouble() * 0.7f)
@@ -84,8 +115,11 @@ namespace Game.Tests.EditMode
                 };
                 var before = a;
                 a = PlayerMotorSimulation.Step(a, input, Dt, Settings, bodyA);
-                b = PlayerMotorSimulation.Step(b, input, Dt, Settings, bodyB);
+                // Step S13: b is the owner, reset every tick to the state as the reconcile carries it (MotorStateCodec).
+                b = PlayerMotorSimulation.Step(MotorStateCodecTests.RoundTrip(b), input, Dt, Settings, bodyB);
                 AssertBitIdentical(b, a, $"tick {tick}");
+                MotorStateCodecTests.AssertBitwise(MotorStateCodecTests.RoundTrip(a), a, $"tick {tick}: reconcile round trip");
+                reconcileBytes += MotorStateCodec.Size(a);
                 Assert.That(bodyA.Height, Is.EqualTo(Settings.Capsule(a.Posture).Height), $"tick {tick}: the body has the posture's capsule");
                 if (a.Posture == Posture.Crouch) crouched++;
                 if (a.Posture != before.Posture) postureChanges++;
@@ -94,10 +128,18 @@ namespace Game.Tests.EditMode
                 if (a.Pitch > -60f && a.Pitch < 70f) pitches++;
                 if (a.Sprinting) sprints++;
                 if (before.Sprinting && before.Stamina > 0 && a.Stamina == 0) exhaustions++;
+                if (before.VaultTicksLeft == 0 && a.VaultTicksLeft > 0)
+                {
+                    vaults++;
+                    if (a.VaultEnd.y > before.Position.y + 0.4f) mantles++;
+                }
+
+                if (PlayerMotorSimulation.IsVaultTick(before, a)) vaultTicks++;
                 if (a.Stamina > before.Stamina) regens++;
                 if (a.Sprinting && !before.Sprinting && before.Stamina < Settings.StaminaMax) restarts++;
             }
 
+            TestContext.WriteLine($"pitches {pitches} sprints {sprints} exhaustions {exhaustions} regens {regens} restarts {restarts} crouched {crouched} postureChanges {postureChanges} allowed {bodyA.StandUpChecks - bodyA.BlockedStandUps}");
             Assert.That(pitches, Is.GreaterThan(100), "the pitch range was exercised, not only clamped");
             Assert.That(sprints, Is.GreaterThan(300), "sprinted");
             Assert.That(exhaustions, Is.GreaterThan(2), "sprinted to exhaustion");
@@ -107,6 +149,43 @@ namespace Game.Tests.EditMode
             Assert.That(postureChanges, Is.GreaterThan(100), "crouched and stood up");
             Assert.That(bodyA.BlockedStandUps, Is.GreaterThan(20), "stand-ups were refused under the ceiling");
             Assert.That(bodyA.StandUpChecks - bodyA.BlockedStandUps, Is.GreaterThan(20), "stand-ups were allowed");
+            TestContext.WriteLine($"vaults {vaults}, mantles {mantles}, vault ticks {vaultTicks}, blocked stand-ups {bodyA.BlockedStandUps}");
+            TestContext.WriteLine($"reconcile mean {reconcileBytes / 3900.0:0.00} B (MotorStateCodec; {MotorStateCodec.AutoSerializedBytes} B auto-serialized)");
+            Assert.That(vaults, Is.GreaterThanOrEqualTo(6), "vaulted"); // 9 at the time of writing
+            Assert.That(mantles, Is.GreaterThan(0), "mantled onto a deep box");
+            Assert.That(vaults - mantles, Is.GreaterThan(0), "vaulted over a thin wall");
+            Assert.That(vaultTicks, Is.GreaterThanOrEqualTo(6 * PlayerMotorSimulation.VaultDuration(Settings)), "whole vaults ran");
+        }
+
+        /// <summary>
+        /// Step S12: level boxes on a 2.5 m grid over +-20 m: thin walls (0.3 m deep, 1.6 m wide, along x or z) of 0.45,
+        /// 0.5, 0.8, 1.0, 1.2 and 1.5 m, and deep 1 m boxes (1.4 m square). Grounded feet rest 2 cm above the ground
+        /// (<see cref="FakeCeilingBody.RestHeight"/>, like a CharacterController's skin), so the vaults measure from the
+        /// ground under them and start from floating feet (review round 4).
+        /// </summary>
+        private static FakeCeilingBody ObstacleField(FakeCeilingBody body)
+        {
+            body.RestHeight = 0.02f;
+            var heights = new[] { 0.45f, 0.5f, 0.8f, 1.0f, 1.2f, 1.5f };
+            var i = 0;
+            for (var x = -20f; x <= 20f; x += 2.5f)
+            {
+                for (var z = -20f; z <= 20f; z += 2.5f, i++)
+                {
+                    var centre = new Vector3(x + 1.25f, 0f, z + 1.25f);
+                    if (i % 7 == 3)
+                    {
+                        body.AddBox(centre, new Vector3(1.4f, 1f, 1.4f));
+                    }
+                    else
+                    {
+                        var h = heights[i % heights.Length];
+                        body.AddBox(centre, i % 2 == 0 ? new Vector3(1.6f, h, 0.3f) : new Vector3(0.3f, h, 1.6f));
+                    }
+                }
+            }
+
+            return body;
         }
 
         [Test]
@@ -127,13 +206,21 @@ namespace Game.Tests.EditMode
                     Move = new Vector2((float)random.NextDouble() * 0.6f - 0.3f, (float)random.NextDouble() * 2f - 0.6f),
                     Yaw = (float)random.NextDouble() * 20f,
                     Buttons = (random.Next(0, 4) != 0 && !crouchSpell ? PlayerButtons.Sprint : PlayerButtons.None) |
-                              (random.Next(0, 25) == 0 && !crouchSpell ? PlayerButtons.Jump : PlayerButtons.None) |
+                              (random.Next(0, 8) == 0 && !crouchSpell ? PlayerButtons.Jump : PlayerButtons.None) |
                               (random.Next(0, 10) == 0 ? PlayerButtons.Walk : PlayerButtons.None),
                     RequestedPosture = crouchSpell ? Posture.Crouch : Posture.Stand,
                 };
             }
 
+            // Step S12: 1 m walls across the way every 4 m (near faces at z = 4k + 2.9: the spot in front of one, its top
+            // and the landing are outside the ceiling stripes), so the walk runs into them and the Jump presses vault
+            // over them; some reconciled states are mid-vault.
             var body = new FakeCeilingBody { IsUnderCeiling = feet => Mathf.Repeat(feet.z, 4f) < 2f };
+            for (var k = 0; k < 40; k++)
+            {
+                body.AddBox(new Vector3(0f, 0f, 4f * k + 3.05f), new Vector3(100f, 1f, 0.3f));
+            }
+
             var states = new MotorState[inputs.Length + 1];
             states[0] = Fresh();
             for (var i = 0; i < inputs.Length; i++)
@@ -141,12 +228,25 @@ namespace Game.Tests.EditMode
                 states[i + 1] = PlayerMotorSimulation.Step(states[i], inputs[i], Dt, Settings, body);
             }
 
-            Assert.That(states[41].Posture, Is.EqualTo(Posture.Crouch), "the first crouch spell crouched");
+            Assert.That(states.Skip(41).Take(39).Any(s => s.Posture == Posture.Crouch), Is.True, "the first crouch spell crouched");
             Assert.That(body.BlockedStandUps, Is.GreaterThan(0), "a stand-up was refused under the ceiling");
-
-            foreach (var reconciled in new[] { 37, 55, 150, 211, 333 })
+            var midVault = new System.Collections.Generic.List<int>();
+            for (var i = 1; i < states.Length && midVault.Count < 4; i++)
             {
-                var replay = states[reconciled];
+                if (states[i].VaultTicksLeft > 1 && states[i].VaultTicksLeft < PlayerMotorSimulation.VaultDuration(Settings) - 1)
+                {
+                    midVault.Add(i);
+                    i += PlayerMotorSimulation.VaultDuration(Settings); // the next vault
+                }
+            }
+
+            TestContext.WriteLine($"mid-vault reconciled states at {string.Join(", ", midVault)}");
+            Assert.That(midVault.Count, Is.GreaterThanOrEqualTo(2), "vaulted over the walls; some reconciled states are mid-vault");
+
+            foreach (var reconciled in new[] { 37, 55, 150, 211, 333 }.Concat(midVault))
+            {
+                var replay = MotorStateCodecTests.RoundTrip(states[reconciled]); // as the reconcile carries it (step S13)
+                MotorStateCodecTests.AssertBitwise(replay, states[reconciled], $"reconcile {reconciled}");
                 for (var i = reconciled; i < inputs.Length; i++)
                 {
                     replay = PlayerMotorSimulation.Step(replay, inputs[i], Dt, Settings, body);
@@ -155,7 +255,7 @@ namespace Game.Tests.EditMode
             }
         }
 
-        private static void AssertBitIdentical(in MotorState actual, in MotorState expected, string at)
+        internal static void AssertBitIdentical(in MotorState actual, in MotorState expected, string at)
         {
             Assert.That(actual.Position, Is.EqualTo(expected.Position).Using(BitwiseVector3.Comparer), at);
             Assert.That(actual.Yaw, Is.EqualTo(expected.Yaw), at);
@@ -171,6 +271,11 @@ namespace Game.Tests.EditMode
             Assert.That(actual.Sprinting, Is.EqualTo(expected.Sprinting), at);
             Assert.That(actual.Stamina, Is.EqualTo(expected.Stamina), at);
             Assert.That(actual.RegenDelayTicks, Is.EqualTo(expected.RegenDelayTicks), at);
+            Assert.That(actual.VaultTicksLeft, Is.EqualTo(expected.VaultTicksLeft), at);
+            Assert.That(actual.VaultStart, Is.EqualTo(expected.VaultStart).Using(BitwiseVector3.Comparer), at);
+            Assert.That(actual.VaultEnd, Is.EqualTo(expected.VaultEnd).Using(BitwiseVector3.Comparer), at);
+            Assert.That(actual.VaultArcHeight, Is.EqualTo(expected.VaultArcHeight), at);
+            Assert.That(actual.VaultRise, Is.EqualTo(expected.VaultRise), at);
         }
 
         [Test]
@@ -1256,7 +1361,7 @@ namespace Game.Tests.EditMode
         }
 
         /// <summary>Exact float comparison (NUnit's default Vector3 equality is approximate in Unity).</summary>
-        private sealed class BitwiseVector3 : System.Collections.Generic.IEqualityComparer<Vector3>
+        internal sealed class BitwiseVector3 : System.Collections.Generic.IEqualityComparer<Vector3>
         {
             public static readonly BitwiseVector3 Comparer = new BitwiseVector3();
             public bool Equals(Vector3 a, Vector3 b) => a.x.Equals(b.x) && a.y.Equals(b.y) && a.z.Equals(b.z);

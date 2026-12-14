@@ -120,16 +120,53 @@ namespace Game.Net
 
         /// <summary>Ticks left before stamina regenerates (restarted by every sprint tick and jump).</summary>
         public byte RegenDelayTicks;
+
+        /// <summary>
+        /// Ticks of the running vault still to simulate after this one (ADR 003 step S12); 0 = not vaulting. While above
+        /// 0 the feet follow a pure function of <see cref="VaultStart"/>, <see cref="VaultEnd"/>,
+        /// <see cref="VaultArcHeight"/>, <see cref="VaultRise"/>, the settings and the progress, so a replay from a
+        /// reconciled mid-vault state is exact. Broadcast as the vaulting flag.
+        /// </summary>
+        public byte VaultTicksLeft;
+
+        /// <summary>Feet where the running vault started (zero when not vaulting).</summary>
+        public Vector3 VaultStart;
+
+        /// <summary>Feet where the running vault ends (zero when not vaulting).</summary>
+        public Vector3 VaultEnd;
+
+        /// <summary>
+        /// Height of the vault's apex above <see cref="VaultStart"/>: the feet while they pass over the obstacle (its top
+        /// plus the clearance), metres (0 when not vaulting).
+        /// </summary>
+        public float VaultArcHeight;
+
+        /// <summary>
+        /// Horizontal distance from <see cref="VaultStart"/> at which the feet reach the apex: where the capsule's front
+        /// meets the obstacle's near face, metres (0 when not vaulting). Review round 4: the path rises before it moves
+        /// over the obstacle, so the body never passes through it.
+        /// </summary>
+        public float VaultRise;
     }
 
-    /// <summary>A shot request from a client: the server decides whether it hit (ADR 001, M6).</summary>
+    /// <summary>
+    /// A shot request from a client: the server decides whether it hit (ADR 001, M6; ADR 003, D5). The server rebuilds
+    /// the origin from its own state of the shooter after <see cref="InputTick"/> and checks <see cref="Direction"/>
+    /// against that input's look; the range is <see cref="ShotRules.MaxRange"/>.
+    /// </summary>
     public struct FireRequest
     {
-        /// <summary>Range of the debug hitscan (client claim and server validation), metres.</summary>
-        public const float DebugRange = 300f;
-
+        /// <summary>Where the client started the shot (its predicted eye). Logged only; never used for the result.</summary>
         public Vector3 Origin;
+
+        /// <summary>Shot direction (normalised by the server): from the eye to the aim point the camera picked.</summary>
         public Vector3 Direction;
+
+        /// <summary>
+        /// The owner's tick of the input that carried the Fire press: the tick FishNet gives that replicate (the owner's
+        /// local tick when it ran it), so the server can find its own simulation of exactly that input.
+        /// </summary>
+        public uint InputTick;
 
         /// <summary>
         /// The view time the client drew other players at when it fired: the states of <see cref="Tick"/> and

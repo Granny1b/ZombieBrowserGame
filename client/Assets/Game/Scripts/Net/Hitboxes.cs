@@ -98,9 +98,10 @@ namespace Game.Net
 
         /// <summary>Nearest hitbox of a player at <paramref name="pose"/> (its posture's capsules) along the ray, if any.</summary>
         /// <param name="direction">Normalised.</param>
+        /// <param name="inflate">Added to every capsule's radius (the server's near-miss test); 0 = the hitboxes.</param>
         public static bool Raycast(in HitboxPose pose, Vector3 origin, Vector3 direction, float maxDistance,
-            out HitboxRegion region, out float distance) =>
-            Active.Raycast(pose.Posture, pose.Feet, origin, direction, maxDistance, out region, out distance);
+            out HitboxRegion region, out float distance, float inflate = 0f) =>
+            Active.Raycast(pose.Posture, pose.Feet, origin, direction, maxDistance, out region, out distance, inflate);
 
         // Statics survive play-mode restarts when domain reload is off.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

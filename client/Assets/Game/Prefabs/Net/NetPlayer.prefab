@@ -101,6 +101,7 @@ GameObject:
   - component: {fileID: 5091336787065317461}
   - component: {fileID: 250129150242193164}
   - component: {fileID: 1082775768873455866}
+  - component: {fileID: 4522624257776383462}
   - component: {fileID: 8637044140190765015}
   m_Layer: 7
   m_Name: Graphics
@@ -157,6 +158,19 @@ MonoBehaviour:
   - {fileID: 7755465787346506922}
   - {fileID: 5381006320267779996}
   _driver: {fileID: 250129150242193164}
+--- !u!114 &4522624257776383462
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6598789429392213512}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eb6046bae6e6d6849b3c6a1d562f759f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Player::Game.Player.ShotTracer
+  _material: {fileID: 2100000, guid: 50999a2439e020b43be966d4a7b33798, type: 2}
 --- !u!114 &8637044140190765015
 MonoBehaviour:
   m_ObjectHideFlags: 0

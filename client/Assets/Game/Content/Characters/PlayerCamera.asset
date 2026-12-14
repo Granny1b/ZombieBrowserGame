@@ -28,3 +28,9 @@ MonoBehaviour:
     CollisionRecoveryTime: 0.4
     HideCharacterDistance: 0.5
     CrosshairSize: 4
+    BlockedMargin: 0.1
+    CrosshairBlockedColor: {r: 1, g: 0.25, b: 0.2, a: 1}
+    BlockedMarkerSize: 8
+    TracerSeconds: 0.08
+    TracerWidth: 0.03
+    MuzzleFallbackOffset: {x: 0.3, y: -0.25, z: 0.4}

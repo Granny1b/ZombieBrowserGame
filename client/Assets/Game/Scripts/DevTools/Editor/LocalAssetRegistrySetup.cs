@@ -46,6 +46,13 @@ namespace Game.DevTools.Editor
 
         public const string CharacterPrefabFlag = "-characterPrefab";
 
+        /// <summary>
+        /// The clip the Vault state plays (step S12). Synty ANIMATION Base Locomotion has no vault, climb or mantle clip
+        /// (checked by name on 2026-12-14), so the running jump stands in; replace it in the clip set when a pack with one
+        /// is imported.
+        /// </summary>
+        public const string VaultClipName = "A_Jump_Running_Masc";
+
         private const string Tag = "[Local Asset Registry]";
 
         [MenuItem("Tools/Setup/Create Local Asset Registry", priority = 3)]
@@ -130,6 +137,15 @@ namespace Game.DevTools.Editor
                           $"sprint {clips.SprintNaturalSpeed:0.00}, crouch {clips.Crouch.NaturalSpeed:0.00} m/s");
             }
 
+            // Fields added after a clip set was first filled (step S12: the vault) are filled on their own.
+            if (clips.Vault == null)
+            {
+                clips.Vault = FindClip(VaultClipName);
+                EditorUtility.SetDirty(clips);
+                Debug.Log($"{Tag} vault clip: {(clips.Vault != null ? clips.Vault.name : $"{VaultClipName} not found (the Vault state plays the jump start)")}; " +
+                          "Base Locomotion has no vault or climb clip, so the running jump stands in");
+            }
+
             AssetDatabase.SaveAssets();
             var motor = MotorSettings();
             var controller = CharacterAnimatorGenerator.CreateAt(ControllerPath, clips, motor);
@@ -157,7 +173,8 @@ namespace Game.DevTools.Editor
             Debug.Log($"{Tag} {RegistryPath}: {AssetRegistry.PlayerCharacterId} -> {character.name} " +
                       $"(trimmed copy {PlayerPrefabPath}, controller {ControllerPath}, avatar {(avatar != null ? avatar.name : "none")}; " +
                       $"walk ring at {motor.WalkSpeed} m/s, run ring at {motor.RunSpeed} m/s, sprint at {motor.SprintSpeed} m/s, " +
-                      $"crouch ring at {motor.CrouchSpeed} m/s, IK pass on for the spine pitch). All of it is git-ignored.");
+                      $"crouch ring at {motor.CrouchSpeed} m/s, vault {(clips.Vault != null ? clips.Vault.name : "jump start")} over " +
+                      $"{PlayerMotorSimulation.VaultDuration(motor)} ticks, IK pass on for the spine pitch). All of it is git-ignored.");
         }
 
         /// <summary>True for paths inside the git-ignored paid-asset folders (<see cref="LocalAssetBuildRules.PaidAssetRoots"/>).</summary>

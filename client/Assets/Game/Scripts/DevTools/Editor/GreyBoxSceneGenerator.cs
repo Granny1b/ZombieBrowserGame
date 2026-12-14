@@ -16,6 +16,7 @@ namespace Game.DevTools.Editor
     /// Generates the grey-box test level entirely from code, so it can be regenerated at any time:
     /// a 400 m × 400 m ground (room for interest-management tests), boundary walls, crates / low walls / a container
     /// as cover, crouch-height (1.3 m) covers, a crouch tunnel with a 1.3 m ceiling and its bot route (ADR 003 step S8),
+    /// a vault lane (thin walls of 0.5, 1.0, 1.2 and 1.5 m and a deep 1 m box) with its bot route (step S12),
     /// two ramps onto a platform, player spawn markers, a directional light and a main camera.
     /// Phase 1 adds the netcode: the networked player and load-dummy prefabs, their interest conditions, the
     /// spawnable-prefab list and a configured NetworkManager object (<see cref="NetSceneSetup"/>). Materials are plain URP Lit colours in
@@ -39,6 +40,9 @@ namespace Game.DevTools.Editor
         public const string BlockMaterialPath = MaterialsFolder + "/GreyBox_Block.mat";
         public const string PlayerMaterialPath = MaterialsFolder + "/GreyBox_Player.mat";
         public const string DummyMaterialPath = MaterialsFolder + "/GreyBox_Dummy.mat";
+
+        /// <summary>The local player's debug shot tracer (client-only visual, step S10).</summary>
+        public const string TracerMaterialPath = MaterialsFolder + "/GreyBox_Tracer.mat";
         public const string CameraDefinitionPath = NetSceneSetup.CharacterContentFolder + "/PlayerCamera.asset";
 
         /// <summary>Unity's template scene. It is kept in the project but removed from the build list (see <see cref="UpdateBuildSettings"/>).</summary>
@@ -84,6 +88,7 @@ namespace Game.DevTools.Editor
             var blockMaterial = CreateOrUpdateMaterial(BlockMaterialPath, lit, new Color(0.62f, 0.62f, 0.62f));
             var playerMaterial = CreateOrUpdateMaterial(PlayerMaterialPath, lit, new Color(0.85f, 0.45f, 0.15f));
             var dummyMaterial = CreateOrUpdateMaterial(DummyMaterialPath, lit, new Color(0.35f, 0.55f, 0.3f));
+            var tracerMaterial = CreateOrUpdateMaterial(TracerMaterialPath, lit, new Color(1f, 0.85f, 0.2f));
 
             NetSceneSetup.CheckLayers();
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -95,7 +100,7 @@ namespace Game.DevTools.Editor
             BuildCamera(cameraDefinition);
             BuildLevel(groundMaterial, blockMaterial);
             var spawnPoints = BuildSpawnPoints();
-            NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, spawnPoints);
+            NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, tracerMaterial, spawnPoints);
 
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {
@@ -234,6 +239,55 @@ namespace Game.DevTools.Editor
             Ramp("Ramp_North", platform, platformCenter, platformHeight, 8f, 4f, 0f, blockMaterial);
 
             BuildCrouchArea(level, blockMaterial);
+            BuildVaultLane(level, blockMaterial);
+        }
+
+        /// <summary>The vault lane runs along +X at this z (feet level), from <see cref="VaultLaneStartX"/>.</summary>
+        public const float VaultLaneZ = 32f;
+
+        public const float VaultLaneStartX = -17f;
+
+        /// <summary>Width of the lane's obstacles across the lane (along z), metres.</summary>
+        public const float VaultLaneWidth = 3f;
+
+        /// <summary>
+        /// The vault lane's obstacles in order (ADR 003 step S12): name, x of the near face (towards -X), top height and
+        /// depth along the lane. With the default vault values (0.5-1.2 m, thin up to 0.6 m): over the 0.5, 1.0 and 1.2 m
+        /// walls, onto the deep box, and a plain jump at the 1.5 m wall (too high).
+        /// </summary>
+        public static readonly (string Name, float FaceX, float Height, float Depth)[] VaultLaneObstacles =
+        {
+            ("Vault_Wall_050", -12f, 0.5f, 0.3f),
+            ("Vault_Wall_100", -7f, 1.0f, 0.3f),
+            ("Vault_Wall_120", -2f, 1.2f, 0.3f),
+            ("Vault_Box_100_Deep", 3f, 1.0f, 3f),
+            ("Vault_Wall_150_TooHigh", 11f, 1.5f, 0.3f),
+        };
+
+        /// <summary>
+        /// ADR 003 step S12: the vault lane (<see cref="VaultLaneObstacles"/>, across the lane) and its bot route
+        /// (<see cref="BotRoute.VaultLaneName"/>, empty objects: the lane's start, then each obstacle's face point, the
+        /// middle of its near face on the ground). Bots run it and press Jump at each face.
+        /// </summary>
+        private static void BuildVaultLane(Transform level, Material blockMaterial)
+        {
+            var lane = Group("VaultLane", level);
+            foreach (var (name, faceX, height, depth) in VaultLaneObstacles)
+            {
+                Box(name, lane, new Vector3(faceX + depth / 2f, height / 2f, VaultLaneZ),
+                    new Vector3(depth, height, VaultLaneWidth), 0f, blockMaterial);
+            }
+
+            var route = Group(BotRoute.VaultLaneName, null);
+            var start = new GameObject("Point_0").transform;
+            start.SetParent(route, false);
+            start.position = new Vector3(VaultLaneStartX, 0f, VaultLaneZ);
+            for (var i = 0; i < VaultLaneObstacles.Length; i++)
+            {
+                var point = new GameObject($"Point_{i + 1}").transform;
+                point.SetParent(route, false);
+                point.position = new Vector3(VaultLaneObstacles[i].FaceX, 0f, VaultLaneZ);
+            }
         }
 
         /// <summary>Clear height under the crouch tunnel's ceiling: the 1.2 m crouched capsule fits, the 1.8 m standing one does not.</summary>

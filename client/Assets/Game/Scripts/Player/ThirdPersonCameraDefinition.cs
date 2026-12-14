@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Net;
 using UnityEngine;
 
 namespace Game.Player
@@ -67,6 +68,28 @@ namespace Game.Player
         [Tooltip("Diameter of the crosshair dot at the screen centre, pixels (0 = none).")]
         public float CrosshairSize;
 
+        [Header("Aim resolution (ADR 003 D5, step S10; client-only display)")]
+        [Tooltip("The eye's ray to the aim point counts as blocked only when level geometry is more than this before the " +
+                 "aim point, metres (an aim point on a wall is reached by the eye at about the same distance).")]
+        public float BlockedMargin;
+
+        [Tooltip("Crosshair colour while the eye cannot see the aim point (the shot would hit the blocking geometry).")]
+        public Color CrosshairBlockedColor;
+
+        [Tooltip("Size of the marker drawn where the shot would be blocked, pixels (0 = none).")]
+        public float BlockedMarkerSize;
+
+        [Tooltip("How long the debug tracer of a local shot stays visible, seconds (0 = no tracer). Visual only.")]
+        public float TracerSeconds;
+
+        [Tooltip("Width of the debug tracer, metres.")]
+        public float TracerWidth;
+
+        [Tooltip("Tracer start without a humanoid model (whose right hand is used): relative to the eye, x to the " +
+                 "shoulder side (mirrored by the swap), y up, z forward along the facing, metres. Visual only: shots " +
+                 "always start at the eye.")]
+        public Vector3 MuzzleFallbackOffset;
+
         public static ThirdPersonCameraSettings Default => new ThirdPersonCameraSettings
         {
             ShoulderOffset = new Vector2(0.6f, 0.3f),
@@ -84,6 +107,12 @@ namespace Game.Player
             CollisionRecoveryTime = 0.4f,
             HideCharacterDistance = 0.5f,
             CrosshairSize = 4f,
+            BlockedMargin = 0.1f,
+            CrosshairBlockedColor = new Color(1f, 0.25f, 0.2f, 1f),
+            BlockedMarkerSize = 8f,
+            TracerSeconds = 0.08f,
+            TracerWidth = 0.03f,
+            MuzzleFallbackOffset = new Vector3(0.3f, -0.25f, 0.4f),
         };
     }
 
@@ -120,9 +149,36 @@ namespace Game.Player
             if (s.MouseDegreesPerPixel <= 0f) problems.Add("Mouse degrees per pixel must be positive.");
             if (s.HideCharacterDistance < 0f) problems.Add("Hide character distance must not be negative.");
             if (s.CrosshairSize < 0f) problems.Add("Crosshair size must not be negative.");
+            if (!(s.BlockedMargin >= 0f) || s.BlockedMargin > 2f) problems.Add($"Blocked margin {s.BlockedMargin} m must be in [0, 2].");
+            if (s.BlockedMarkerSize < 0f) problems.Add("Blocked marker size must not be negative.");
+            if (s.TracerSeconds < 0f || s.TracerSeconds > 2f) problems.Add($"Tracer time {s.TracerSeconds} s must be in [0, 2].");
+            if (s.TracerWidth <= 0f || s.TracerWidth > 0.5f) problems.Add($"Tracer width {s.TracerWidth} m must be in (0, 0.5].");
+            if (s.MuzzleFallbackOffset.magnitude > 2f) problems.Add("Muzzle fallback offset is more than 2 m from the eye.");
             return problems;
         }
 
         private static bool ValidFov(float fov) => fov >= 1f && fov <= 179f;
+
+        /// <summary>
+        /// The farthest the camera ray passes from the eye it is re-based on (<see cref="AimResolver.RebaseCamera"/>): the
+        /// larger shoulder offset, normal or aiming, metres.
+        /// </summary>
+        public static float LargestShoulderOffset(in ThirdPersonCameraSettings s) =>
+            Mathf.Max(s.ShoulderOffset.magnitude, s.AimShoulderOffset.magnitude);
+
+        /// <summary>
+        /// Cross-check with the shared hitbox definition (review round 4): the server allows a shot direction off the
+        /// input's look by asin(<see cref="ShotRules.ParallaxRadius"/> / d) + the tolerance, which only covers an aim
+        /// point picked by a camera ray at most that far from the eye. A larger shoulder offset makes honest close-range
+        /// shots fail the server's direction check. Null when fine.
+        /// </summary>
+        public static string ParallaxProblem(in ThirdPersonCameraSettings s, in ShotRules shots)
+        {
+            var offset = LargestShoulderOffset(s);
+            return offset > shots.ParallaxRadius
+                ? $"Shoulder offset {offset:0.###} m is beyond the hitbox definition's parallax radius ({shots.ParallaxRadius:0.###} m): " +
+                  "the server would reject honest close-range shots. Raise ParallaxRadius in PlayerHitboxes (shared) or reduce the offset."
+                : null;
+        }
     }
 }
