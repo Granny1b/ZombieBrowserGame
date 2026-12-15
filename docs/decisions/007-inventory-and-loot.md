@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed. The [owner decisions](#owner-decisions) are open. Nothing is networked and there is no UI yet. The project owner sets `Accepted` (see [README.md](README.md)). |
+| **Status** | Proposed. The eight [owner decisions](#owner-decisions) were made on 2026-12-15. Nothing is networked and there is no UI yet. The project owner sets `Accepted` (see [README.md](README.md)). |
 | **Date** | 2026-12-15 |
 | **Deciders** | Project owner. Research and draft by Claude Code. |
 | **Roadmap item** | Phase 4, "Inventory & loot (+ Item & Loot editors)": all items. Prepares Phase 5 "Anti-dupe", "Save strategy" and "Crash safety". |
@@ -37,18 +37,18 @@ Constraints that shape the design:
 
 ## Owner decisions
 
-These change how the game feels, so the owner decides. Each has a recommended answer. The core is written after the answers.
+These change how the game feels, so the owner decided them, on 2026-12-15. Every recommended answer was accepted.
 
 | # | Question | Recommended | Owner's answer |
 |---|---|---|---|
-| Q1 | **What happens when you carry too much weight?** | You cannot pick up more than your limit. Clear, and movement stays as it is | open |
-| Q2 | **What is ammo in your backpack?** | Loose rounds in stacks ("60 x 5.56"). A reload takes from the stacks. The other way is magazines as separate items that you fill and swap | open |
-| Q3 | **What do you start with after dying?** | A small kit: fire axe, light pistol with 15 rounds loaded and 15 spare. Enough to defend yourself, too little to make dying free | open |
-| Q4 | **What happens to the contents when you take off or swap a backpack?** | Contents never travel inside a pack. You can only take it off or swap it when everything still fits in what remains. A pack on the ground is always empty | open |
-| Q5 | **How long do bodies stay, and when does loot come back?** | A body stays 10 minutes. A loot spot refills 15 minutes after it was emptied, and only when no player is within 60 m | open |
-| Q6 | **Does picking up a weapon, armor or backpack put it on?** | Yes, when its slot is empty. Otherwise it goes in the backpack | open |
-| Q7 | **What happens when somebody closes the game in the world?** | The character stays in the world for 15 seconds and can be killed and looted, so leaving does not save you in a fight | open |
-| Q8 | **Do items wear out?** | Armor and helmets do: each hit they stop wears them. Weapons do not jam or break for now | open |
+| Q1 | **What happens when you carry too much weight?** | You cannot pick up more than your limit. Clear, and movement stays as it is | **Refuse the pickup** (as recommended) |
+| Q2 | **What is ammo in your backpack?** | Loose rounds in stacks ("60 x 5.56"). A reload takes from the stacks. The other way is magazines as separate items that you fill and swap | **Loose rounds** (as recommended) |
+| Q3 | **What do you start with after dying?** | A small kit: fire axe, light pistol with 15 rounds loaded and 15 spare. Enough to defend yourself, too little to make dying free | **Small kit** (as recommended) |
+| Q4 | **What happens to the contents when you take off or swap a backpack?** | Contents never travel inside a pack. You can only take it off or swap it when everything still fits in what remains. A pack on the ground is always empty | **Must fit** (as recommended) |
+| Q5 | **How long do bodies stay, and when does loot come back?** | A body stays 10 minutes. A loot spot refills 15 minutes after it was emptied, and only when no player is within 60 m | **10 / 15 minutes, 60 m** (as recommended) |
+| Q6 | **Does picking up a weapon, armor or backpack put it on?** | Yes, when its slot is empty. Otherwise it goes in the backpack | **If the slot is empty** (as recommended) |
+| Q7 | **What happens when somebody closes the game in the world?** | The character stays in the world for 15 seconds and can be killed and looted, so leaving does not save you in a fight | **Stays 15 s** (as recommended) |
+| Q8 | **Do items wear out?** | Armor and helmets do: each hit they stop wears them. Weapons do not jam or break for now | **Armor only** (as recommended) |
 
 **Already settled by the roadmap, not asked again:** inventory is slots plus weight, not a grid (section 2); everything you carry can be lost, so a body holds everything (section 1); the stash comes in Phase 5 and only opens in safe zones and the main menu.
 
@@ -107,7 +107,7 @@ Because the owner is a property of the container, an item cannot have two owners
 - **Carried weight** = equipment + backpack, including rounds loaded in weapons, in whole grams.
 - **Limit** = base + `ExtraCarryGrams` of the worn backpack.
 - A stack can be picked up partly: if 100 rounds lie there and 40 fit, you take 40 and 60 stay.
-- If a character is ever above the limit (a designer lowers a value between sessions), it may still do everything that does not add weight. It never gets stuck and nothing is deleted.
+- If a character is ever above the weight or slot limit (a designer lowers a value between sessions), it may still do everything that does not make it worse. It never gets stuck and nothing is deleted.
 - When a smaller backpack is put on, items in slots that disappear move to free slots by themselves. If they do not all fit, the swap is refused and nothing changes (Q4).
 
 **Judgement:** a hard limit (Q1) is also the cheapest to build. A slowdown would make weight an input to predicted movement, so each pickup would need to reach the owner's prediction at the right tick.
@@ -118,11 +118,11 @@ All changes go through one type, `InventoryWorld`, which is not networked and kn
 
 1. An operation opens a transaction and writes slots. Every write remembers the old value.
 2. Before commit, the **result** is checked, not the steps: each touched item fits its slot and stack size, each touched character is within its slots and weight, and **the books balance**: for every item type, the amount after equals the amount before, plus what was created and minus what was used up on purpose. Loaded rounds count as ammo.
-3. If any check fails, every write is undone in reverse order and the caller gets a reason. Otherwise the commit returns the list of changes.
+3. If any check fails, every slot gets its old value back and the caller gets a reason. Otherwise the changes go to the journal (I10) and then the operation is final. If the journal cannot take them, the operation is undone too: nothing happens without a record.
 
 Checking the result keeps rules like "swap two items" or "change backpack" simple, since the steps in between may be illegal. The balance check is the safety net: a future bug in an operation becomes a refused request and a logged error, not a duplicated rifle.
 
-The game server handles one request at a time on its main thread. Two players grabbing the same item in the same tick are handled in order: the first gets it, the second gets `ItemGone`.
+The game server handles one request at a time on its main thread. Two players grabbing the same item in the same tick are handled in order: the first gets it, the second is refused.
 
 ### I5. Ammo and magazines: from the starter kit to items
 
@@ -132,7 +132,7 @@ The game server handles one request at a time on its main thread. Two players gr
 | `Reserve` per ammo id is a counter | `Reserve` = the sum of that ammo's stacks in the backpack. The weapon step does not change |
 | A reload lowers the counter | The server's step reports `RoundsLoaded`. The server moves that many rounds from the stacks (smallest stack first, which frees slots) into the weapon item |
 | A shot lowers `WeaponState.Magazine` | Unchanged, with no item write per shot. The weapon item's `LoadedRounds` is brought up to date when it matters: holster, reload, drop, move, death, leaving, save. It can only be lowered this way; the difference is recorded as fired |
-| One ammo per weapon | `AmmoIds` lists what fits. Switching ammo first unloads the old rounds to the backpack, then loads the new ones. If the old rounds do not fit, nothing happens |
+| One ammo per weapon | `AmmoIds` lists what fits. Switching ammo puts the old rounds back in the backpack and loads the new ones in one step. If the old rounds do not fit, nothing happens |
 
 **Effect on prediction (for the netcode round).** Today "nothing else changes" reserves and slots between messages (`OwnerLoadoutHistory`). With items, pickups and drops change them too.
 
@@ -197,7 +197,7 @@ Each request gets an answer: done, or the reason. The client does not predict th
 
 ### I10. Phase 5: persistence and `item_audit`
 
-**Every commit returns a list of changes**, and that list is the contract with Phase 5. One change holds: sequence number, item UUID, definition, owner before and after, quantity before and after, related UUID (split or merge) and a reason (loot spawn, kit, pickup, drop, move, split, merge, fired, loaded, used, death, expired). A row whose owner changed, or that created or destroyed an item, becomes a row in `item_audit`. Moves within one backpack only update the item's slot.
+**Every commit returns a list of changes**, and that list is the contract with Phase 5. One change holds: sequence number, item UUID, definition, owner before and after, quantity before and after, related UUID (split or merge) and a reason (loot spawn, starter kit, pickup, drop, move, split, loaded, unloaded, fired, used, worn, death, expired; a merge is a move or pickup with a related UUID). Every change becomes a row in `item_audit`, except a move between slots of the same owner, which only updates the item's slot. Changed quantities count too: picking up rounds onto a stack you already have moves value between owners although neither stack changes owner.
 
 **Saving items per character is not safe.** The roadmap plans a checkpoint every 60 s. Suppose A drops a rifle, B picks it up, B is saved, and the server crashes before A is saved. After the restart both have the rifle. The same happens in reverse as a loss.
 
@@ -260,6 +260,17 @@ All are data, tuned later. They go in `Content/Items/` with the Item Editor roun
 | V4 | Loot rolls | Same seed = same loot; frequencies match the weights within statistical limits; pinned results for a fixed seed |
 | V5 | Netcode round: 8 looting bots, 120 ms | 0 balance errors, 0 new weapon corrections |
 | V6 | Final measurement with 20 bots | Loot traffic within R3 |
+
+### Results: round 1, engine-free core (2026-12-15)
+
+- **Built:** `Game.Inventory.Core` and `Game.Inventory.Server` as in I11, without assets, networking or UI. `InventoryWorld` has pickup, drop, move (also merge, swap, equip), equip, split, use, load, unload, fired rounds, wear, loot spawn, starter kit, death to a body, and expiry.
+- **Tests:** the whole EditMode suite in batch mode gives 612 passed, 0 failed, 1 skipped (the paid-asset reference check, which has nothing to check in a worktree without paid assets). 56 of them are new.
+- **V1-V3 pass.** 8 seeds x 4000 random operations on 4 characters, 2 crates, bodies and the ground. After every step the test counts all items itself, compares the world with a copy rebuilt from the journal alone, and checks that only spawns and kits add units and only firing, using and expiring remove them. Every refusal leaves every slot as it was. Each of the 15 operations must succeed at least 20 times per seed, so the test cannot pass by doing nothing.
+- **The safety net works:** 8 deliberately broken operations (item in two places, from nothing, lost, one round too many, unknown id, and so on) are all undone and counted.
+- **V4 passes.** Shares match the weights within 5 standard deviations in every tier (40,000 rolls each), the generator matches the published SplitMix64 values, and a separate Python version of the roller gives the same pinned loot.
+- **Compiles for both targets** (script compilation, not a full build): the Linux server contains `Game.Inventory.Server`, WebGL does not.
+- **Found on the way:** a character above a lowered *slot* limit would have been refused everything. Fixed and tested (I3).
+- **Not done:** V5 and V6 need the netcode round. Loading a saved character into `InventoryWorld` comes with Phase 5.
 
 ## Doc updates at merge
 
