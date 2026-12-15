@@ -11,6 +11,7 @@ An ADR records one significant architecture decision: its context, the options w
 | [003](003-third-person-character.md) | Third-person character: input/state model, posture, aim, fire origin and animation | Proposed | 2026-12-13 |
 | [004](004-player-collision.md) | Player-vs-player collision: soft separation, pushed on the server | Proposed | 2026-12-13 |
 | [005](005-weapons-and-combat.md) | Weapons and combat: predicted weapon state, server shot authority, damage, content pipeline and Weapon Creator | Proposed | 2026-12-15 |
+| [006](006-zombies-limb-loss.md) | Zombies with limb loss: server-owned crowd, per-limb health, lag-compensated limb hits, crowd replication and presentation | Proposed | 2026-12-15 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 
