@@ -516,7 +516,8 @@ namespace Game.UI
 
         /// <summary>"You" for the local client, else "Player N" (names come with accounts in Phase 5).</summary>
         public static string Player(int clientId, int localClientId) =>
-            clientId >= 0 && clientId == localClientId
+            clientId == KillFeed.ZombieClientId ? "Zombie"
+            : clientId >= 0 && clientId == localClientId
                 ? "You"
                 : "Player " + clientId.ToString(CultureInfo.InvariantCulture);
 
@@ -526,7 +527,7 @@ namespace Game.UI
         {
             var who = info.KillerClientId >= 0
                 ? "Killed by Player " + info.KillerClientId.ToString(CultureInfo.InvariantCulture)
-                : "You died";
+                : info.KillerClientId == KillFeed.ZombieClientId ? "Killed by a zombie" : "You died";
             var name = !string.IsNullOrEmpty(weaponName) ? weaponName : info.WeaponId;
             var weapon = !string.IsNullOrEmpty(name) ? " with " + name : string.Empty;
             var region = info.Region != HitboxRegion.None ? info.Region + ", " : string.Empty;
@@ -536,6 +537,11 @@ namespace Game.UI
         /// <summary>"Player 3  [Carbine]  You  HEAD 23 m".</summary>
         public static string KillFeedText(in KillFeedLine line, int localClientId, string weaponName)
         {
+            if (line.KillerClientId == KillFeed.ZombieClientId)
+            {
+                return "Zombie killed " + Player(line.VictimClientId, localClientId); // no weapon, no distance
+            }
+
             var weapon = string.IsNullOrEmpty(weaponName) ? "?" : weaponName;
             return string.Format(CultureInfo.InvariantCulture, "{0}  [{1}]  {2}{3}  {4:0} m",
                 Player(line.KillerClientId, localClientId), weapon, Player(line.VictimClientId, localClientId),

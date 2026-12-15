@@ -251,6 +251,7 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 - **Milestone:** log out with loot, log back in tomorrow, and it's still there; die and it's gone.
 
 ### Phase 6 — Zombie AI (+ Spawn editor)
+Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md) (Proposed): a server-owned crowd of up to 150 zombies that wander, chase and attack, limb loss decided on the server, compressed crowd replication, blood and debris. Not yet played by hand, not on the VM. No NavMesh, hearing, variants or spawn zones yet.
 - [ ] Server-side NavMesh, zombie agents with a simple state machine: idle → wander → investigate (noise) → chase → attack → lose target
 - [ ] Perception: sight cone, hearing (gunshots, sprinting use the weapon noise radius), memory
 - [ ] Variants via data: walker, runner, tank (`ZombieDefinition`)

@@ -111,7 +111,9 @@ namespace Game.Net.FishNet
                 return new ViewTime(tick > 1u ? tick - 2u : 0u, 0f);
             }
 
-            if (FishNetRemoteView.Clock.IsRunning && FishNetPredictedMotor.AnyDrawnRemotePlayer)
+            var crowd = CrowdServices.View; // zombies are drawn at the same view time (ADR 006)
+            if (FishNetRemoteView.Clock.IsRunning &&
+                (FishNetPredictedMotor.AnyDrawnRemotePlayer || (crowd != null && crowd.AnyDrawn)))
             {
                 return FishNetRemoteView.Current;
             }
@@ -132,6 +134,12 @@ namespace Game.Net.FishNet
                 {
                     view = earliest > 0u ? earliest - 1u : 0u;
                 }
+            }
+
+            // The same for zombies that entered this client's set but are not drawn yet.
+            if (crowd != null && view >= crowd.EarliestEnterTick)
+            {
+                view = crowd.EarliestEnterTick > 0u ? crowd.EarliestEnterTick - 1u : 0u;
             }
 
             return new ViewTime(view, 0f);

@@ -347,6 +347,7 @@ namespace Game.Net.FishNet
         {
             var tick = (uint)_networkManager.TimeManager.Tick;
             NetServices.HitValidation?.Tick(tick);
+            CrowdServices.Server?.Tick(tick); // zombies (ADR 006): their damage, their step, their attacks on players
             var damage = NetServices.Damage;
             if (damage != null)
             {

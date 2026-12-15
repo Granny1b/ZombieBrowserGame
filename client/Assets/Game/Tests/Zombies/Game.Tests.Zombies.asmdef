@@ -1,0 +1,30 @@
+{
+    "name": "Game.Tests.Zombies",
+    "rootNamespace": "Game.Tests.Zombies",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.Server",
+        "Game.UI",
+        "Game.Zombies",
+        "Game.Zombies.Server",
+        "Game.Zombies.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

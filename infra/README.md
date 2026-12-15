@@ -398,7 +398,7 @@ docker compose logs -f --no-log-prefix gameserver-1 | grep --line-buffered -F '{
 Every `GAMESERVER_STATS_INTERVAL` seconds (default 5) the server writes one JSON line: players,
 dummies, tick time p50/p99/max (ms), ticks per second (target 30), bytes in/out per second (total
 and per client), GC allocations and memory. For a load test set `GAMESERVER_DUMMIES=50` (or more) in
-`.env` and run `docker compose up -d gameserver-1` to apply it. `GAMESERVER_ARGS` is appended after
+`.env`, or `GAMESERVER_ZOMBIES=150` for zombies, and run `docker compose up -d gameserver-1` to apply it. `GAMESERVER_ARGS` is appended after
 the defaults and the last occurrence of a flag wins (e.g. `GAMESERVER_ARGS=-statsInterval 1`).
 The container log is rotated (5 x 20 MB).
 

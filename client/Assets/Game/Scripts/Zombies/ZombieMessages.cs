@@ -1,0 +1,169 @@
+using System.Collections.Generic;
+using Game.Net;
+using Game.Net.Combat;
+using UnityEngine;
+
+namespace Game.Zombies
+{
+    public enum ZombieEventKind : byte
+    {
+        /// <summary>A hit that only wounds: a blood burst at the part.</summary>
+        Hit = 0,
+        Sever = 1,
+
+        /// <summary>An attack starts; <see cref="ZombieEvent.Data"/> picks the animation.</summary>
+        Attack = 2,
+        Death = 3,
+    }
+
+    /// <summary>Something that happened to a zombie in a tick; drawn when the client's view reaches that tick.</summary>
+    public struct ZombieEvent
+    {
+        public int Index;
+        public ZombieEventKind Kind;
+        public ZombiePart Part;
+
+        /// <summary>Where the hit came from, world yaw in 256 steps.</summary>
+        public byte Direction;
+
+        /// <summary>Attack: the ordinal of the attack (bit 7 = prefers the left hand).</summary>
+        public byte Data;
+
+        /// <summary>This client's own shot: it already showed the puff.</summary>
+        public bool Own;
+
+        public uint Tick;
+
+        /// <summary>Server only: who shot (-1 = nobody).</summary>
+        public int ShooterClientId;
+    }
+
+    /// <summary>A zombie comes into a client's set: everything needed to draw it, without any effect.</summary>
+    public struct ZombieEnter
+    {
+        public int Index;
+        public byte Definition;
+        public uint Outfit;
+        public LimbLoss Loss;
+        public bool Dead;
+        public ZombieKey From;
+        public ZombieKey To;
+    }
+
+    /// <summary>
+    /// The next keyframe of a zombie in the set: a step from its last one. The channel is reliable and ordered and every
+    /// client in range gets every keyframe, so both sides add the same whole grid steps and cannot drift apart.
+    /// </summary>
+    public struct ZombieMove
+    {
+        public int Index;
+        public Vector3Int Step;
+        public byte Yaw;
+        public ZombieKeyFlags Flags;
+
+        public ZombieKey Apply(in ZombieKey last, uint messageTick) => new ZombieKey
+        {
+            Tick = messageTick + (uint)ZombieKey.Interval(Flags), Feet = last.Feet + Step, Yaw = Yaw, Flags = Flags,
+        };
+    }
+
+    /// <summary>To the shooter: its shot hurt a zombie (the hit marker).</summary>
+    public struct ZombieConfirm
+    {
+        public int Index;
+        public HitboxRegion Region;
+        public bool Killed;
+        public int DamageCentiHp;
+    }
+
+    /// <summary>
+    /// One tick of the crowd for one client (reliable and ordered, so "not mentioned" means "unchanged"). Applied in the
+    /// order of the fields. Buffers are reused.
+    /// </summary>
+    public sealed class ZombieMessage
+    {
+        public uint Tick;
+        public readonly List<int> Leaves = new List<int>(16);
+        public readonly List<ZombieEnter> Enters = new List<ZombieEnter>(16);
+        public readonly List<ZombieMove> Moves = new List<ZombieMove>(64);
+        public readonly List<ZombieEvent> Events = new List<ZombieEvent>(32);
+        public readonly List<ZombieConfirm> Confirms = new List<ZombieConfirm>(8);
+
+        public bool IsEmpty => Leaves.Count + Enters.Count + Moves.Count + Events.Count + Confirms.Count == 0;
+
+        public void Clear()
+        {
+            Tick = 0;
+            Leaves.Clear();
+            Enters.Clear();
+            Moves.Clear();
+            Events.Clear();
+            Confirms.Clear();
+        }
+    }
+
+    /// <summary>A player as the zombies see it.</summary>
+    public struct ZombiePrey
+    {
+        public int EntityId;
+        public Vector3 Feet;
+        public bool Crouched;
+    }
+
+    public struct ZombieServerStats
+    {
+        public int Alive;
+        public int Corpses;
+        public int Spawned;
+        public int Deaths;
+        public int Hits;
+        public int Severed;
+        public int HitsOnGone;
+        public int AttacksStarted;
+        public int AttacksLanded;
+        public long Enters;
+        public long Moves;
+        public long Events;
+        public long DamageCentiHp;
+    }
+
+    /// <summary>
+    /// The server's whole crowd (ADR 006): simulation, limb damage and who may see what. Implemented by the server-only
+    /// assembly and created by type name, so client builds never contain it; the netcode adapter only calls this interface.
+    /// </summary>
+    public interface IZombieServer : IShotResultSink
+    {
+        ZombieServerStats Stats { get; }
+
+        /// <summary>Forgets everything and starts a crowd of at most <paramref name="capacity"/> bodies.</summary>
+        void Begin(ZombieDefinition[] definitions, int capacity, uint seed);
+
+        bool TrySpawn(int definition, Vector3 feet, float yaw, uint tick, out int index);
+
+        /// <summary>One server tick: damage, movement and attacks, then the poses into <paramref name="history"/>.</summary>
+        void Step(uint tick, List<ZombiePrey> players, IHitValidationService history, IShotResultSink playerDamage);
+
+        /// <summary>Fills what one client has to hear of this tick. False when it has no zombie and nothing to hear.</summary>
+        bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message);
+
+        void ForgetClient(int clientId);
+
+        /// <summary>Whether the client could have drawn this zombie, alive, at that view time.</summary>
+        bool CanHit(int clientId, int entityId, ViewTime view);
+
+        /// <summary>Whether it is dead at a tick that view blends, whoever asks.</summary>
+        bool IsDeadAt(int entityId, ViewTime view);
+    }
+
+    public static class ZombieServerFactory
+    {
+        public const string TypeName = "Game.Zombies.Server.ZombieServer, Game.Zombies.Server";
+
+        /// <summary>Null in client builds.</summary>
+        public static IZombieServer Create()
+        {
+            var type = System.Type.GetType(TypeName, throwOnError: false);
+            return type != null ? (IZombieServer)System.Activator.CreateInstance(type) : null;
+        }
+    }
+}

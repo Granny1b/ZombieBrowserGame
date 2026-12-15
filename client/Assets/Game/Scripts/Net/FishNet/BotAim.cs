@@ -46,6 +46,11 @@ namespace Game.Net.FishNet
         // The player the shot of this tick aims at (chosen before the tick is simulated).
         private FishNetPredictedMotor _target;
 
+        // Or the zombie part it aims at (ADR 006): nearer than any player. The part changes every ZombiePartTicks.
+        private const uint ZombiePartTicks = 60;
+        private bool _targetsZombie;
+        private int _zombiePart;
+
         /// <summary>This process is a bot (<c>-bot</c>).</summary>
         public static bool IsBot => NetServices.Launch != null && NetServices.Launch.Mode == LaunchMode.Bot;
 
@@ -92,6 +97,7 @@ namespace Game.Net.FishNet
         public PlayerInput PrepareInput(PlayerInput input)
         {
             _target = null;
+            _targetsZombie = false;
             var state = _motor.State;
             _combat ??= new BotCombat(_motor.ObjectId, -1, Totals, IsPassiveTarget);
             if (_combat.Passive)
@@ -104,10 +110,20 @@ namespace Game.Net.FishNet
             var info = default(BotTarget);
             var yaw = 0f;
             var pitch = 0f;
-            if (target != null)
+            var aimPoint = target != null ? HitboxLayout.TorsoCentre(target.VisualPose) : Vector3.zero;
+            var crowd = CrowdServices.View;
+            _zombiePart = (int)(_motor.TimeManager.LocalTick / ZombiePartTicks) * 5 + _motor.ObjectId;
+            var zombie = crowd != null && crowd.TryGetBotTarget(eye, _zombiePart, out var zombiePoint) &&
+                         (target == null || (zombiePoint - eye).sqrMagnitude < (aimPoint - eye).sqrMagnitude);
+            if (zombie)
             {
-                var torso = HitboxLayout.TorsoCentre(target.VisualPose);
-                var toTarget = torso - eye;
+                crowd.TryGetBotTarget(eye, _zombiePart, out aimPoint);
+                target = null;
+            }
+
+            if (target != null || zombie)
+            {
+                var toTarget = aimPoint - eye;
                 AimMath.YawPitch(toTarget, out yaw, out pitch);
                 var limits = _motor.Settings.Pitch(state.Posture);
                 info = new BotTarget
@@ -132,7 +148,7 @@ namespace Game.Net.FishNet
             }
 
             input = _combat.Plan(input, state, _motor.Loadout, info);
-            if (target != null && input.Has(PlayerButtons.Trigger))
+            if ((target != null || zombie) && input.Has(PlayerButtons.Trigger))
             {
                 // Same world move direction under the new facing.
                 var move = Quaternion.Euler(0f, input.Yaw - yaw, 0f) * new Vector3(input.Move.x, 0f, input.Move.y);
@@ -140,6 +156,7 @@ namespace Game.Net.FishNet
                 input.Yaw = yaw;
                 input.Pitch = pitch;
                 _target = target;
+                _targetsZombie = zombie;
             }
 
             return input;
@@ -154,14 +171,18 @@ namespace Game.Net.FishNet
         public Vector3 Aim(Vector3 eye, Vector3 look, out bool aimed)
         {
             var target = _target;
+            var zombie = _targetsZombie;
             _target = null;
+            _targetsZombie = false;
             aimed = false;
-            if (target == null || !target.IsDrawn)
+            var aimPoint = Vector3.zero;
+            if (zombie ? CrowdServices.View == null || !CrowdServices.View.TryGetBotTarget(eye, _zombiePart, out aimPoint)
+                    : target == null || !target.IsDrawn)
             {
                 return look;
             }
 
-            var toTarget = HitboxLayout.TorsoCentre(target.VisualPose) - eye;
+            var toTarget = (zombie ? aimPoint : HitboxLayout.TorsoCentre(target.VisualPose)) - eye;
             if (PhysicsLevelRaycaster.Instance.Raycast(eye, toTarget.normalized, toTarget.magnitude, out _))
             {
                 ShotsUnaimed++;

@@ -211,7 +211,8 @@ namespace Game.Net.FishNet
 
             if (!melee)
             {
-                ShowShot(eye, state.Yaw, direction, claim.IsHit ? claim.Distance : range, !claim.IsHit && range < rules.MaxRange);
+                ShowShot(eye, state.Yaw, direction, claim.IsHit ? claim.Distance : range, !claim.IsHit && range < rules.MaxRange,
+                    claim.IsHit ? claim.TargetId : -1);
             }
             var wire = FireRequestCodec.Pack(request);
             if (_sendClaims)
@@ -233,7 +234,7 @@ namespace Game.Net.FishNet
         /// where the shot ends with an impact on the level (<paramref name="levelEnd"/>), or for a projectile weapon a
         /// visual bullet along the shot (it shows its own impact). Visual only.
         /// </summary>
-        private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd)
+        private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd, int target)
         {
             var rig = _motor.Rig;
             if (rig == null)
@@ -263,6 +264,11 @@ namespace Game.Net.FishNet
                 {
                     _shotFx.Impact(end, -direction);
                 }
+            }
+
+            if (CrowdIds.IsCrowd(target))
+            {
+                CrowdServices.View?.OwnShot(target, end, direction);
             }
 
             if (_tracers != null)
@@ -350,6 +356,11 @@ namespace Game.Net.FishNet
         /// </summary>
         bool IHitTargetFilter.CanHit(int entityId, ViewTime view)
         {
+            if (CrowdIds.IsCrowd(entityId))
+            {
+                return CrowdServices.Server != null && CrowdServices.Server.CanHit(Owner.ClientId, entityId, view);
+            }
+
             if (!Owner.IsValid)
             {
                 return true;
@@ -383,15 +394,28 @@ namespace Game.Net.FishNet
         private FireClaim ClaimHit(Vector3 origin, Vector3 direction, float range)
         {
             var nearest = NearestDrawnHit(origin, direction, range, out var region, out var distance);
+            if (CrowdServices.View != null && CrowdServices.View.Raycast(origin, direction, distance, out var crowdHit, out var pose))
+            {
+                return new FireClaim
+                {
+                    TargetId = crowdHit.EntityId, Region = crowdHit.Region, Distance = crowdHit.Distance, TargetPose = pose,
+                };
+            }
+
             return nearest != null
                 ? new FireClaim { TargetId = nearest.ObjectId, Region = region, Distance = distance, TargetPose = nearest.VisualPose }
                 : FireClaim.Miss;
         }
 
-        /// <summary>The drawn hitboxes of the other players (the aim point's player candidates).</summary>
+        /// <summary>The drawn hitboxes of the other players and the zombies (the aim point's candidates).</summary>
         bool IAimTargets.Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit)
         {
             var nearest = NearestDrawnHit(origin, direction, maxDistance, out var region, out var distance);
+            if (CrowdServices.View != null && CrowdServices.View.Raycast(origin, direction, distance, out hit, out _))
+            {
+                return true;
+            }
+
             hit = nearest != null
                 ? new HitboxHit { EntityId = nearest.ObjectId, Region = region, Distance = distance }
                 : HitboxHit.Miss;

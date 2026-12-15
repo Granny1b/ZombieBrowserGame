@@ -240,6 +240,7 @@ namespace Game.Net.Server
                         AttackerClientId = launch.ShooterClientId,
                         VictimId = hit.EntityId,
                         Region = hit.Region,
+                        Part = hit.Part,
                         DistanceCm = Mathf.RoundToInt((flight.Travelled + hit.Distance) * 100f),
                         Kind = ShotKind.Projectile,
                         InputTick = launch.InputTick,

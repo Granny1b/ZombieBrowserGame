@@ -12,7 +12,8 @@
         "Game.Weapons",
         "Game.UI",
         "UnityEngine.UI",
-        "Game.Contracts"
+        "Game.Contracts",
+        "Game.Zombies"
     ],
     "includePlatforms": [
         "Editor"

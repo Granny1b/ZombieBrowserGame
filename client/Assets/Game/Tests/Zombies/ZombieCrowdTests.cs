@@ -1,0 +1,653 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using Game.Net;
+using Game.Net.Combat;
+using Game.Zombies;
+using Game.Zombies.Server;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools.Constraints;
+using Debug = UnityEngine.Debug;
+using Is = UnityEngine.TestTools.Constraints.Is;
+using Object = UnityEngine.Object;
+
+namespace Game.Tests.Zombies
+{
+    /// <summary>Movement, attacks, who sees what, the wire, and shots through the real hit validation (ADR 006 Z4-Z6, Z9).</summary>
+    public sealed class ZombieCrowdTests
+    {
+        private const int PlayerId = 9;
+        private ZombieTestWorld _world;
+
+        private sealed class Story : IZombieCrowdListener
+        {
+            public readonly List<string> Lines = new List<string>();
+            public void Entered(ZombieGhost ghost) => Lines.Add($"enter {ghost.Index} {ghost.Loss} {ghost.Dead}");
+            public void Left(ZombieGhost ghost) => Lines.Add($"left {ghost.Index}");
+            public void OwnShot(ZombieGhost ghost, Vector3 point, Vector3 direction) => Lines.Add($"puff {ghost.Index}");
+            public void Happened(ZombieGhost ghost, in ZombieEvent what) => Lines.Add($"{what.Kind} {what.Part} {what.Tick}");
+        }
+
+        [SetUp]
+        public void SetUp() => _world = new ZombieTestWorld();
+
+        [TearDown]
+        public void TearDown() => _world.Dispose();
+
+        private void Player(Vector3 feet)
+        {
+            _world.Players.Clear();
+            _world.Players.Add(new ZombiePrey { EntityId = PlayerId, Feet = feet });
+        }
+
+        // ------------------------------------------------------------------ the gate: drawn == rewound
+
+        [Test]
+        public void WhatTheClientDraws_IsExactlyWhatTheServerRewindsTo()
+        {
+            var random = new System.Random(5);
+            for (var i = 0; i < 12; i++) _world.Spawn(new Vector3(random.Next(-12, 12), 0f, random.Next(-12, 12)), random.Next(360));
+            _world.Level.Walls.Add(new Bounds(new Vector3(4f, 1f, 4f), new Vector3(6f, 3f, 1f)));
+            Player(new Vector3(8f, 0f, 8f));
+            int compared = 0, crawling = 0, running = 0, missing = 0;
+            for (var t = 0; t < 900; t++)
+            {
+                if (t % 40 == 20)
+                {
+                    var part = (ZombiePart)random.Next(2, ZombieAnatomy.Count);
+                    _world.Hit(random.Next(12), part, 60, input: (uint)t + 1);
+                }
+
+                if (t % 150 == 149) Player(new Vector3(random.Next(-60, 60), 0f, random.Next(-60, 60)));
+                _world.Step();
+                if (t < 8) continue;
+
+                // Views only go forward, by uneven steps, like a real client's.
+                var view = new ViewTime(_world.Tick - 4, random.Next(0, 256) / 256f);
+                _world.Crowd.Advance(view);
+                using (_world.Validation.History.Rewind(view))
+                {
+                    foreach (var ghost in _world.Crowd.Ghosts)
+                    {
+                        if (!ghost.Drawn || !ghost.Hittable) continue;
+                        Assert.That(_world.Validation.History.TryGetActivePose(CrowdIds.ToEntity(ghost.Index), out var server), Is.True);
+                        Assert.That(ghost.Pose.Feet, Is.EqualTo(server.Feet), $"tick {view.Tick} zombie {ghost.Index}");
+                        Assert.That(ghost.Pose.Yaw, Is.EqualTo(server.Yaw));
+                        Assert.That(ghost.Pose.Body, Is.EqualTo(server.Body));
+                        Assert.That(ghost.Pose.Missing, Is.EqualTo(server.Missing));
+                        Assert.That(_world.Server.CanHit(ZombieTestWorld.Client, CrowdIds.ToEntity(ghost.Index), view), Is.True);
+                        compared++;
+                        if (server.Body == ZombieHitShapes.Body(0, ZombieStance.Crawl)) crawling++;
+                        if (server.Body == ZombieHitShapes.Body(0, ZombieStance.Run)) running++;
+                        if (server.Missing != 0) missing++;
+                    }
+                }
+            }
+
+            Assert.That(_world.Crowd.Unknown, Is.EqualTo(0));
+            Assert.That(compared, Is.GreaterThan(3000));
+            Assert.That(crawling, Is.GreaterThan(100));
+            Assert.That(running, Is.GreaterThan(100));
+            Assert.That(missing, Is.GreaterThan(100));
+        }
+
+        [Test]
+        public void AShotAtADrawnLimb_OfARunningZombie_TakesThatLimb_ThroughTheRealValidation()
+        {
+            var index = _world.Spawn(new Vector3(2f, 0f, 20f), 180f);
+            Player(Vector3.zero);
+            _world.Step(40);
+            var view = new ViewTime(_world.Tick - 4, 0.375f);
+            _world.Crowd.Advance(view);
+            Assert.That(_world.Crowd.TryGet(index, out var ghost), Is.True);
+            Assert.That(ghost.Pose.Body, Is.EqualTo(ZombieHitShapes.Body(0, ZombieStance.Run)));
+            HitBodies.Get(ghost.Pose.Body).TryGetCentre(ghost.Pose, (int)ZombiePart.ShinR, out var shin);
+
+            var eye = new Vector3(0f, 1.6f, 0f);
+            var direction = (shin - eye).normalized;
+            Assert.That(_world.Crowd.Raycast(eye, direction, 100f, out var aimed, out _), Is.True);
+            Assert.That(aimed.Part, Is.EqualTo((byte)ZombiePart.ShinR));
+            Fire(eye, direction, view, ZombieTestWorld.Gun(45));
+            _world.Step();
+            Assert.That(_world.Zombie(index).Loss, Is.EqualTo(LimbLoss.ShinR | LimbLoss.FootR));
+            Assert.That(_world.PlayerHits.Hits, Is.Empty);
+            Assert.That(_world.In.Confirms.Single().Region, Is.EqualTo(HitboxRegion.Legs));
+        }
+
+        private sealed class ClientFilter : IHitTargetFilter
+        {
+            public ZombieServer Server;
+            public bool CanHit(int entityId, ViewTime view) => CrowdIds.IsCrowd(entityId) && Server.CanHit(ZombieTestWorld.Client, entityId, view);
+        }
+
+        private void Fire(Vector3 eye, Vector3 direction, ViewTime view, in WeaponSettings gun)
+        {
+            AimMath.YawPitch(direction, out var yaw, out var pitch);
+            var input = _world.Tick;
+            _world.Validation.RecordShooterInput(ZombieTestWorld.Shooter, new ShooterSnapshot
+            {
+                InputTick = input, ServerTick = _world.Tick, Feet = eye - Vector3.up * HitboxLayout.Active.EyeHeight(Posture.Stand),
+                Yaw = yaw, Pitch = pitch, Fire = true, Weapon = gun, Kind = gun.ShotKind, Pellets = 1,
+            });
+            var status = _world.Validation.SubmitFire(new FireSubmission
+            {
+                ShooterId = ZombieTestWorld.Shooter, ShooterClientId = ZombieTestWorld.Client, ArrivalTick = _world.Tick,
+                SenderTick = input, RoundTripTicks = 8d, Targets = new ClientFilter { Server = _world.Server },
+                Request = new FireRequest { Direction = direction, InputTick = input, Tick = view.Tick, Alpha = view.Alpha },
+            }, out var result);
+            Assert.That(status, Is.EqualTo(FireSubmitStatus.Validated));
+            Assert.That(result.Verdict, Is.EqualTo(FireVerdict.Evaluated));
+        }
+
+        [Test]
+        public void AZombieOutsideTheClientsSet_OrDead_OrNotYetShown_CannotBeHit()
+        {
+            var near = _world.Spawn(new Vector3(0f, 0f, 10f), 180f);
+            _world.Step(20);
+            var far = _world.Spawn(new Vector3(0f, 0f, 200f), 180f);
+            _world.Step(20);
+            bool Can(int index, uint back, float alpha = 0f) =>
+                _world.Server.CanHit(ZombieTestWorld.Client, CrowdIds.ToEntity(index), new ViewTime(_world.Tick - back, alpha));
+            Assert.That(Can(near, 3), Is.True);
+            Assert.That(Can(near, 45), Is.False, "before it entered");
+            Assert.That(Can(far, 3), Is.False, "200 m away");
+            Assert.That(_world.Server.CanHit(77, CrowdIds.ToEntity(near), new ViewTime(_world.Tick - 3, 0f)), Is.False, "unknown client");
+
+            _world.Hit(near, ZombiePart.Head, 100);
+            _world.Step(3); // dead since 2 ticks ago
+            Assert.That(Can(near, 4), Is.True, "still alive in that picture");
+            Assert.That(Can(near, 3, 0.5f), Is.False);
+            Assert.That(Can(near, 2), Is.False);
+
+            _world.ClientAt = new Vector3(0f, 0f, 200f);
+            _world.Step(20);
+            Assert.That(Can(far, 3), Is.True);
+            _world.ClientAt = Vector3.zero;
+            _world.Step(10);
+            Assert.That(Can(far, 1), Is.False, "left the set");
+            Assert.That(Can(far, 10), Is.True, "but it was drawn back then");
+        }
+
+        // ------------------------------------------------------------------ replication
+
+        [Test]
+        public void ALateJoiner_SeesTheCutZombie_WithoutReplayedGore_AndEventsWaitForTheirTick()
+        {
+            var index = _world.Spawn(new Vector3(0f, 0f, 10f));
+            _world.ClientListens = false;
+            _world.Step(5);
+            _world.Hit(index, ZombiePart.UpperArmR, 40);
+            _world.Step(5);
+            var story = new Story();
+            _world.Crowd.Listener = story;
+            _world.ClientListens = true;
+            _world.Step(3);
+            _world.Crowd.Advance(new ViewTime(_world.Tick - 3, 0.9f));
+            Assert.That(story.Lines, Is.Empty, "its first tick is not reached yet");
+            Assert.That(_world.Crowd.AnyDrawn, Is.False);
+            _world.Crowd.Advance(new ViewTime(_world.Tick - 2, 0f));
+            Assert.That(story.Lines.Single(), Is.EqualTo($"enter {index} UpperArmR, ForearmR, HandR False"));
+
+            _world.Hit(index, ZombiePart.Head, 100, input: 9);
+            _world.Step();
+            var death = _world.Tick;
+            _world.Step(3);
+            _world.Crowd.Advance(new ViewTime(death - 1, 0.4f));
+            _world.Crowd.TryGet(index, out var ghost);
+            Assert.That(ghost.Dead, Is.False);
+            Assert.That(ghost.Hittable, Is.False, "the blend already reaches into its death");
+            Assert.That(story.Lines.Count, Is.EqualTo(1));
+            _world.Crowd.Advance(new ViewTime(death - 1, 0.5f));
+            Assert.That(ghost.Dead, Is.True);
+            Assert.That(story.Lines.Skip(1), Is.EqualTo(new[] { $"Sever Head {death}", $"Death Head {death}" }));
+        }
+
+        [Test]
+        public void ACorpse_GoesAway_AndItsIndexIsNotReusedWhileAShotCouldStillReachBack()
+        {
+            _world.Definition.Settings.CorpseMs = 2000;
+            for (var i = 0; i < 64; i++) _world.Spawn(new Vector3(i % 8 * 2f, 0f, i / 8 * 2f));
+            Assert.That(_world.Server.TrySpawn(0, Vector3.zero, 0f, _world.Tick, out _), Is.False, "full");
+            _world.Step(30);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(ZombieInterest.MaxPerClient));
+            _world.Hit(3, ZombiePart.Head, 100);
+            _world.Step(61);
+            Assert.That(_world.Crowd.TryGet(3, out _), Is.False, "the corpse left");
+            Assert.That(_world.Server.Stats.Corpses, Is.EqualTo(0));
+            Assert.That(_world.Server.TrySpawn(0, Vector3.zero, 0f, _world.Tick, out _), Is.False, "too early");
+            _world.Step((int)ZombieServer.ReuseAfterTicks);
+            Assert.That(_world.Server.TrySpawn(0, Vector3.zero, 0f, _world.Tick, out var reused), Is.True);
+            Assert.That(reused, Is.EqualTo(3));
+            _world.Step(6);
+            Assert.That(_world.Server.CanHit(ZombieTestWorld.Client, CrowdIds.ToEntity(3), new ViewTime(_world.Tick - 20, 0f)), Is.False);
+        }
+
+        [Test]
+        public void WalkingAlongACellLine_DoesNotMakeZombiesComeAndGo()
+        {
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            _world.Spawn(new Vector3(60f, 0f, 1f)); // only in reach from the cell of x >= 0
+            _world.ClientAt = new Vector3(1f, 0f, 1f);
+            _world.Step(6);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(1));
+            for (var i = 0; i < 20; i++)
+            {
+                _world.ClientAt = new Vector3(i % 2 == 0 ? 1.5f : -1.5f, 0f, 1f);
+                _world.Step(3);
+            }
+
+            Assert.That(_world.Server.Stats.Enters, Is.EqualTo(1));
+            _world.ClientAt = new Vector3(-5f, 0f, 1f);
+            _world.Step(6);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void InACrowd_TheLivingComeBeforeTheCorpses_AndTheDeadLetAKeptShotThrough()
+        {
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            for (var i = 0; i < 60; i++) _world.Spawn(new Vector3(0f, 0f, 10f + i * 0.3f));
+            _world.Step(30);
+            for (var i = 0; i < 20; i++) _world.Hit(i, ZombiePart.Head, 500, input: (uint)i + 1u);
+            _world.Step(1);
+            var died = _world.Tick;
+            Assert.That(_world.Server.IsDeadAt(CrowdIds.ToEntity(0), new ViewTime(died - 1, 0f)), Is.False);
+            Assert.That(_world.Server.IsDeadAt(CrowdIds.ToEntity(0), new ViewTime(died - 1, 0.5f)), Is.True);
+            Assert.That(_world.Server.IsDeadAt(CrowdIds.ToEntity(59), new ViewTime(died, 0f)), Is.False);
+            _world.Step(30);
+            var living = 0;
+            foreach (var ghost in _world.Crowd.Ghosts) living += _world.Zombie(ghost.Index).State == ZombieState.Dead ? 0 : 1;
+            Assert.That(living, Is.EqualTo(36), "20 without the rule; the four corpses at the player's feet may stay");
+        }
+
+        [Test]
+        public void TheCap_KeepsTheNearest_AndDoesNotFlicker()
+        {
+            for (var i = 0; i < 60; i++) _world.Spawn(new Vector3(0f, 0f, 1f + i * 0.6f));
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            _world.Step(60);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(ZombieInterest.MaxPerClient));
+            var before = _world.Server.Stats.Enters;
+            for (var i = 0; i < 60; i++)
+            {
+                _world.ClientAt = new Vector3(0f, 0f, i % 2 == 0 ? 0.5f : -0.5f);
+                _world.Step(3);
+            }
+
+            Assert.That(_world.Server.Stats.Enters, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Codec_RoundTripsEveryField_AndSurvivesGarbage()
+        {
+            var random = new System.Random(11);
+            var m = new ZombieMessage();
+            var back = new ZombieMessage();
+            for (var round = 0; round < 300; round++)
+            {
+                m.Clear();
+                m.Tick = (uint)random.Next(1000, int.MaxValue);
+                for (var i = random.Next(3); i > 0; i--) m.Leaves.Add(random.Next(65536));
+                for (var i = random.Next(3); i > 0; i--)
+                {
+                    var moving = random.Next(2) == 0;
+                    var to = Key(random, moving ? m.Tick + (uint)random.Next(1, 7) : m.Tick);
+                    m.Enters.Add(new ZombieEnter
+                    {
+                        Index = random.Next(65536), Definition = (byte)random.Next(84), Outfit = (uint)random.Next(1 << 28),
+                        Loss = ZombieAnatomy.Normalize((LimbLoss)random.Next(1 << 14)), Dead = random.Next(2) == 0,
+                        To = to, From = moving ? Key(random, m.Tick - (uint)random.Next(6)) : to,
+                    });
+                }
+
+                for (var i = random.Next(150); i > 0; i--)
+                {
+                    var size = random.Next(10) == 0 ? 5000 : 127;
+                    m.Moves.Add(new ZombieMove
+                    {
+                        Index = random.Next(65536), Yaw = (byte)random.Next(256), Flags = (ZombieKeyFlags)random.Next(16),
+                        Step = new Vector3Int(random.Next(-size - 1, size), random.Next(-size, size), random.Next(-size, size)),
+                    });
+                }
+
+                for (var i = random.Next(6); i > 0; i--)
+                {
+                    m.Events.Add(new ZombieEvent
+                    {
+                        Index = random.Next(65536), Kind = (ZombieEventKind)random.Next(4), Part = (ZombiePart)random.Next(14),
+                        Direction = (byte)random.Next(256), Data = (byte)random.Next(256), Own = random.Next(2) == 0, Tick = m.Tick,
+                        ShooterClientId = -1,
+                    });
+                }
+
+                for (var i = random.Next(3); i > 0; i--)
+                {
+                    m.Confirms.Add(new ZombieConfirm { Index = random.Next(65536), Region = (HitboxRegion)random.Next(1, 5), Killed = random.Next(2) == 0, DamageCentiHp = random.Next(65536) });
+                }
+
+                var bytes = new List<byte>();
+                var sink = new ByteSink { Bytes = bytes };
+                ZombieCodec.Write(ref sink, m);
+                var source = new ByteSource { Cursor = new ByteCursor { Bytes = bytes.ToArray() } };
+                Assert.That(ZombieCodec.Read(ref source, back), Is.True);
+                Assert.That(source.Remaining, Is.EqualTo(0));
+                Assert.That(back.Tick, Is.EqualTo(m.Tick));
+                Assert.That(back.Leaves, Is.EqualTo(m.Leaves));
+                Assert.That(back.Enters, Is.EqualTo(m.Enters));
+                Assert.That(back.Moves, Is.EqualTo(m.Moves));
+                Assert.That(back.Events, Is.EqualTo(m.Events));
+                Assert.That(back.Confirms, Is.EqualTo(m.Confirms));
+
+                // Cut short, and with flipped bytes: refused or read, but never past the end (ByteSource throws then).
+                var cut = new ByteSource { Cursor = new ByteCursor { Bytes = bytes.Take(random.Next(bytes.Count)).ToArray() } };
+                if (!ZombieCodec.Read(ref cut, back)) Assert.That(back.IsEmpty, Is.True);
+                for (var i = 0; i < 4; i++) bytes[random.Next(bytes.Count)] = (byte)random.Next(256);
+                var broken = new ByteSource { Cursor = new ByteCursor { Bytes = bytes.ToArray() } };
+                ZombieCodec.Read(ref broken, back);
+            }
+        }
+
+        private static ZombieKey Key(System.Random random, uint tick) => new ZombieKey
+        {
+            Tick = tick, Yaw = (byte)random.Next(256), Flags = (ZombieKeyFlags)random.Next(16),
+            Feet = new Vector3Int(random.Next(-50000, 50000), random.Next(-500, 500), random.Next(-50000, 50000)),
+        };
+
+        // ------------------------------------------------------------------ movement and attacks
+
+        [Test]
+        public void ItChasesRoundACorner_StopsInFront_AndHurtsThePlayer_WhoCanStepAway()
+        {
+            var index = _world.Spawn(new Vector3(0f, 0f, 8f), 180f);
+            Player(Vector3.zero);
+            _world.Step(30 * 5);
+            var z = _world.Zombie(index);
+            Assert.That(z.To.Position.magnitude, Is.InRange(0.6f, 1.2f));
+            Assert.That(_world.PlayerHits.Hits, Is.Not.Empty);
+            Assert.That(_world.PlayerHits.Damage, Is.All.EqualTo(1500));
+            var hit = _world.PlayerHits.Hits[0];
+            Assert.That(hit.VictimId, Is.EqualTo(PlayerId));
+            Assert.That(hit.AttackerClientId, Is.EqualTo(KillFeed.ZombieClientId));
+
+            // Step away in every windup: nothing lands.
+            var landed = _world.PlayerHits.Hits.Count;
+            for (var t = 0; t < 300; t++)
+            {
+                Player(z.Attacking ? z.To.Position + new Vector3(0f, 0f, -2.2f) : z.To.Position + new Vector3(0f, 0f, -0.9f));
+                _world.Step();
+            }
+
+            Assert.That(_world.Server.Stats.AttacksStarted, Is.GreaterThan(landed + 2));
+            Assert.That(_world.PlayerHits.Hits.Count, Is.EqualTo(landed));
+        }
+
+        [TestCase(ZombiePart.HandR, 15)]
+        [TestCase(ZombiePart.UpperArmL, 40)]
+        public void CuttingAnArmInTheWindup_BreaksOffThatAttack(ZombiePart part, int hp)
+        {
+            var index = _world.Spawn(new Vector3(0f, 0f, 1f), 180f);
+            Player(Vector3.zero);
+            var z = _world.Zombie(index);
+            for (var t = 0; t < 60 && !z.Attacking; t++) _world.Step();
+            Assert.That(z.Attacking, Is.True);
+            _world.Hit(index, part, hp);
+            _world.Step(25);
+            Assert.That(_world.PlayerHits.Hits, Is.Empty);
+            _world.Step(60);
+            Assert.That(_world.PlayerHits.Hits, Is.Not.Empty, "the next attack comes");
+        }
+
+        [Test]
+        public void CuttingALegInTheWindup_StopsTheAttack_AndHandlessItOnlyBitesForLess()
+        {
+            var index = _world.Spawn(new Vector3(0f, 0f, 1f), 180f);
+            Player(Vector3.zero);
+            var z = _world.Zombie(index);
+            for (var t = 0; t < 60 && !z.Attacking; t++) _world.Step();
+            Assert.That(z.Attacking, Is.True);
+            _world.Hit(index, ZombiePart.ShinL, 45);
+            _world.Step(34);
+            Assert.That(_world.PlayerHits.Hits, Is.Empty);
+            _world.Hit(index, ZombiePart.HandL, 15, input: 2);
+            _world.Hit(index, ZombiePart.HandR, 15, input: 3);
+            _world.Step(120);
+            Assert.That(_world.PlayerHits.Damage, Is.Not.Empty);
+            Assert.That(_world.PlayerHits.Damage, Is.All.EqualTo(600));
+        }
+
+        [Test]
+        public void AWallHidesThePlayer_AndStopsTheBody_AndTheLedgeIsNotWalkedOff()
+        {
+            _world.Level.Walls.Add(new Bounds(new Vector3(0f, 1.5f, 5f), new Vector3(40f, 3f, 0.5f)));
+            var index = _world.Spawn(new Vector3(0f, 0f, 10f), 180f);
+            Player(Vector3.zero);
+            _world.Step(60);
+            Assert.That(_world.Zombie(index).Target, Is.EqualTo(-1), "it cannot see through the wall");
+            Player(new Vector3(0f, 0f, 12f));
+            _world.Step(6);
+            Assert.That(_world.Zombie(index).Target, Is.EqualTo(PlayerId));
+            Player(Vector3.zero);
+            for (var t = 0; t < 300; t++)
+            {
+                _world.Step();
+                Assert.That(_world.Zombie(index).To.Position.z, Is.GreaterThan(5.25f + 0.3f));
+            }
+
+            _world.Level.EdgeX = 12f;
+            var edge = _world.Spawn(new Vector3(10f, 0f, 20f), 90f);
+            Player(new Vector3(25f, 0f, 20f));
+            for (var t = 0; t < 200; t++)
+            {
+                _world.Step();
+                Assert.That(_world.Zombie(edge).To.Position.x, Is.LessThanOrEqualTo(12.01f));
+            }
+        }
+
+        [Test]
+        public void ZombiesOnOneSpot_Part_AndAChasingPackKeepsItsDistance()
+        {
+            for (var i = 0; i < 8; i++) _world.Spawn(new Vector3(0f, 0f, 12f), 180f);
+            Player(Vector3.zero);
+            _world.Step(240);
+            for (var i = 0; i < 8; i++)
+            for (var j = 0; j < i; j++)
+            {
+                Assert.That(Vector3.Distance(_world.Zombie(i).To.Position, _world.Zombie(j).To.Position), Is.GreaterThan(0.25f), $"{i} and {j}");
+            }
+        }
+
+        [Test]
+        public void TheRealPhysicsMotor_SlidesAlongAWall_AndClimbsAStep()
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var step = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                foreach (var (box, at, size) in new[]
+                         {
+                             (floor, new Vector3(500f, -0.5f, 500f), new Vector3(30f, 1f, 30f)),
+                             (wall, new Vector3(502f, 1.5f, 500f), new Vector3(0.4f, 3f, 20f)),
+                             (step, new Vector3(496f, 0.125f, 500f), new Vector3(3f, 0.25f, 20f)),
+                         })
+                {
+                    box.layer = GameLayers.Level;
+                    box.transform.position = at;
+                    box.transform.localScale = size;
+                }
+
+                Physics.SyncTransforms();
+                var level = new PhysicsZombieLevel();
+                var at2 = new Vector3(500f, 0f, 500f);
+                for (var i = 0; i < 40; i++) at2 = ZombieMotor.Move(level, at2, new Vector3(0.1f, 0f, 0.05f), 0.35f, 1.7f, 0.35f);
+                Assert.That(at2.x, Is.InRange(501.3f, 501.46f));
+                Assert.That(at2.z, Is.EqualTo(502f).Within(0.1f));
+                at2 = new Vector3(499f, 0f, 500f);
+                for (var i = 0; i < 25; i++) at2 = ZombieMotor.Move(level, at2, new Vector3(-0.1f, 0f, 0f), 0.35f, 1.7f, 0.35f);
+                Assert.That(at2.y, Is.EqualTo(0.25f).Within(0.001f));
+                Assert.That(level.Blocked(new Vector3(500f, 1f, 500f), new Vector3(504f, 1f, 500f)), Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(floor);
+                Object.DestroyImmediate(wall);
+                Object.DestroyImmediate(step);
+            }
+        }
+
+        /// <summary>
+        /// Walls that are not parallel to the pose grid (review finding): the rounded step ended inside them and the next
+        /// cast no longer saw them. Zombies push and slide along one from both sides; none may ever touch it.
+        /// </summary>
+        [Test]
+        public void NobodyWalksIntoATurnedWall([Values(5f, 15f, -20f, 30f, 37f, 45f)] float degrees)
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                floor.layer = wall.layer = GameLayers.Level;
+                floor.transform.position = new Vector3(500f, -0.5f, 500f);
+                floor.transform.localScale = new Vector3(60f, 1f, 60f);
+                wall.transform.SetPositionAndRotation(new Vector3(500f, 1.5f, 500f), Quaternion.Euler(0f, degrees, 0f));
+                wall.transform.localScale = new Vector3(8f, 3f, 0.4f);
+                Physics.SyncTransforms();
+                var level = new PhysicsZombieLevel();
+                var random = new System.Random(11);
+                const float Radius = 0.35f;
+                var touched = 0;
+                var walked = 0f;
+                for (var run = 0; run < 60; run++)
+                {
+                    var side = run % 2 == 0 ? 1f : -1f;
+                    var at = PoseQuantization.Quantize(wall.transform.position + wall.transform.rotation *
+                        new Vector3((float)random.NextDouble() * 4f - 2f, -1.5f, side * 0.9f));
+                    for (var i = 0; i < 150; i++)
+                    {
+                        // Towards the wall, at any angle, also nearly along it.
+                        var turn = ((float)random.NextDouble() * 2f - 1f) * 88f;
+                        var step = wall.transform.rotation * Quaternion.Euler(0f, turn, 0f) * new Vector3(0f, 0f, -side * 0.11f);
+                        var to = ZombieMotor.MoveOnGrid(level, at, step, Radius, 1.7f, 0.35f);
+                        walked += (to - at).magnitude;
+                        at = to;
+                        Assert.That(PoseQuantization.Quantize(at), Is.EqualTo(at), "on the grid");
+                        var local = Quaternion.Inverse(wall.transform.rotation) * (at - wall.transform.position);
+                        if (Mathf.Abs(local.x) < 4f && Mathf.Abs(local.z) < 0.2f + Radius) touched++;
+                    }
+                }
+
+                Assert.That(touched, Is.EqualTo(0));
+                Assert.That(walked, Is.GreaterThan(200f), "they slide along it, they do not stick");
+            }
+            finally
+            {
+                Object.DestroyImmediate(floor);
+                Object.DestroyImmediate(wall);
+            }
+        }
+
+        [Test]
+        public void AJumpOfTheView_TakesOverOldEvents_WithoutPlayingThem()
+        {
+            var story = new Story();
+            _world.Crowd.Listener = story;
+            var index = _world.Spawn(new Vector3(0f, 0f, 6f));
+            _world.Step(3);
+            _world.Crowd.Advance(new ViewTime(_world.Tick - 1, 0f));
+            Assert.That(story.Lines, Is.EqualTo(new[] { $"enter {index} None False" }));
+            story.Lines.Clear();
+
+            _world.Hit(index, ZombiePart.ForearmL, 60); // the tab is hidden: events and messages pile up
+            _world.Step((int)ZombieCrowd.MaxCatchUpTicks + 10);
+            var late = _world.Tick;
+            var old = _world.Zombie(index).Loss;
+            Assert.That(old, Is.Not.EqualTo(LimbLoss.None));
+            _world.Hit(index, ZombiePart.ForearmR, 60, input: 2);
+            _world.Step(3);
+            _world.Crowd.Advance(new ViewTime(_world.Tick - 1, 0f));
+            _world.Crowd.TryGet(index, out var ghost);
+            Assert.That(ghost.Loss, Is.EqualTo(_world.Zombie(index).Loss));
+            Assert.That(story.Lines.Take(2), Is.EqualTo(new[] { $"left {index}", $"enter {index} {old} False" }), "shown again as it is now");
+            Assert.That(story.Lines.Count, Is.GreaterThan(2), "recent events still play");
+            Assert.That(story.Lines.Skip(2).All(line => uint.Parse(line.Split(' ')[2]) > late), Is.True, string.Join("; ", story.Lines));
+        }
+
+        // ------------------------------------------------------------------ cost
+
+        [Test]
+        public void AFullCrowd_FitsTheTrafficBudget_AllocatesNothing_AndRewindsFast()
+        {
+            _world.Dispose();
+            _world = new ZombieTestWorld(150);
+            var random = new System.Random(3);
+            for (var i = 0; i < 150; i++) _world.Spawn(new Vector3(random.Next(-35, 35), 0f, random.Next(-35, 35)), random.Next(360));
+            var angle = 0f;
+            void Move()
+            {
+                // A player running in a circle keeps the whole crowd chasing.
+                angle += 0.01f;
+                _world.Players[0] = new ZombiePrey { EntityId = PlayerId, Feet = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * 14f };
+                _world.ClientAt = _world.Players[0].Feet;
+            }
+
+            _world.Players.Add(default);
+            for (var t = 0; t < 120; t++)
+            {
+                Move();
+                _world.Step();
+            }
+
+            long bytes = 0;
+            var moves = _world.Server.Stats.Moves;
+            for (var t = 0; t < 300; t++)
+            {
+                Move();
+                _world.Step();
+                bytes += _world.LastBytes + 9; // FishNet's broadcast header: packet id 2, key 2, length up to 5
+            }
+
+            var kbit = bytes * 8 / 10f / 1000f;
+            moves = _world.Server.Stats.Moves - moves;
+
+            _world.ClientListens = false;
+            var out_ = new ZombieMessage();
+            Assert.That(() =>
+            {
+                for (var t = 0; t < 60; t++)
+                {
+                    Move();
+                    _world.Tick++;
+                    _world.Server.Step(_world.Tick, _world.Players, _world.Validation, _world.PlayerHits);
+                    _world.Server.Compose(ZombieTestWorld.Client, _world.ClientAt, _world.Tick, out_);
+                }
+            }, Is.Not.AllocatingGCMemory());
+
+            var tick = new List<double>();
+            var rewind = new List<double>();
+            for (var t = 0; t < 300; t++)
+            {
+                Move();
+                _world.Tick++;
+                var start = Stopwatch.GetTimestamp();
+                _world.Server.Step(_world.Tick, _world.Players, _world.Validation, _world.PlayerHits);
+                _world.Server.Compose(ZombieTestWorld.Client, _world.ClientAt, _world.Tick, out_);
+                tick.Add((Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency);
+                start = Stopwatch.GetTimestamp();
+                using (_world.Validation.History.Rewind(new ViewTime(_world.Tick - 5, 0.5f)))
+                {
+                    _world.Validation.History.Raycast(new Vector3(0f, 1.6f, 0f), Quaternion.Euler(0f, t * 7f, 0f) * Vector3.forward, 100f, -1, out _);
+                }
+
+                rewind.Add((Stopwatch.GetTimestamp() - start) * 1e6 / Stopwatch.Frequency);
+            }
+
+            tick.Sort();
+            rewind.Sort();
+            Debug.Log($"[Zombies] 150 bodies: {kbit:0.0} kbit/s to one client with {moves / 100f:0.0} of 40 moving; editor step p50 " +
+                      $"{tick[150]:0.000} p99 {tick[297]:0.000} ms; rewind and ray p50 {rewind[150]:0.0} p99 {rewind[297]:0.0} us");
+            Assert.That(kbit, Is.LessThan(32f));
+        }
+    }
+}

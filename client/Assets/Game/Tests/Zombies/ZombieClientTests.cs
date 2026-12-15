@@ -1,0 +1,86 @@
+using System.Collections.Generic;
+using System.Linq;
+using Game.Net;
+using Game.Net.Combat;
+using Game.UI;
+using Game.Zombies;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Game.Tests.Zombies
+{
+    /// <summary>Launch options, the texts a player reads, and the bodies of a clean clone.</summary>
+    public sealed class ZombieClientTests
+    {
+        [Test]
+        public void LaunchOptions_TheLastWins_AndNonsenseIsReported()
+        {
+            var warnings = new List<string>();
+            var none = ZombieLaunchOptions.Parse(new[] { "game", "-batchmode" }, _ => null, warnings);
+            Assert.That(none.Count, Is.EqualTo(0));
+            Assert.That(ZombieLaunchOptions.Parse(new[] { "game" }, n => n == "GAMESERVER_ZOMBIES" ? "12" : null).Count, Is.EqualTo(12));
+            var o = ZombieLaunchOptions.Parse(new[] { "-zombies", "5", "-zombieArea", "12.5", "-zombies", "30", "-zombieRespawn", "0" }, _ => "7", warnings);
+            Assert.That((o.Count, o.AreaM, o.RespawnS), Is.EqualTo((30, 12.5f, 0f)));
+            Assert.That(warnings, Is.Empty);
+            Assert.That(ZombieLaunchOptions.Parse(new[] { "-zombies", "-4" }, null, warnings).Count, Is.EqualTo(0));
+            Assert.That(ZombieLaunchOptions.Parse(new[] { "-zombies", "99999" }, null, warnings).Count, Is.EqualTo(0));
+            Assert.That(warnings.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void TheHud_NamesTheZombie()
+        {
+            var feed = new KillFeedLine { KillerClientId = KillFeed.ZombieClientId, VictimClientId = 3, WeaponIndex = -1 };
+            Assert.That(HudText.KillFeedText(feed, 1, null), Is.EqualTo("Zombie killed Player 3"));
+            Assert.That(HudText.KillFeedText(feed, 3, null), Is.EqualTo("Zombie killed You"));
+            Assert.That(HudText.DeathLine(new LocalDeathInfo { KillerClientId = KillFeed.ZombieClientId }), Does.StartWith("Killed by a zombie"));
+            Assert.That(HudText.DeathLine(new LocalDeathInfo { KillerClientId = -1 }), Does.StartWith("You died"));
+        }
+
+        [Test]
+        public void TheGreyBoxBody_ShowsWhatCanBeHit_AndIsReused()
+        {
+            var world = new ZombieTestWorld();
+            var root = new GameObject("views").transform;
+            try
+            {
+                var index = world.Spawn(new Vector3(0f, 0f, 5f));
+                world.Step(3);
+                world.Crowd.Advance(new ViewTime(world.Tick - 1, 0f));
+                world.Crowd.TryGet(index, out var ghost);
+                var view = new GreyBoxZombieView(root, null);
+                view.Show(ghost);
+                int Visible() => root.GetComponentsInChildren<MeshRenderer>().Length;
+                Assert.That(Visible(), Is.EqualTo(ZombieAnatomy.Count));
+                var top = root.GetComponentsInChildren<MeshRenderer>().Max(r => r.bounds.max.y);
+                Assert.That(top, Is.InRange(1.5f, 2f));
+
+                world.Hit(index, ZombiePart.ThighL, 60);
+                world.Step(6);
+                world.Crowd.Advance(new ViewTime(world.Tick - 1, 0f));
+                view.Place(ghost, 5f, true);
+                Assert.That(Visible(), Is.EqualTo(ZombieAnatomy.Count - 3));
+                Assert.That(root.GetComponentsInChildren<MeshRenderer>().Max(r => r.bounds.max.y), Is.LessThan(0.9f), "it crawls");
+                view.Hide();
+                Assert.That(Visible(), Is.EqualTo(0));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root.gameObject);
+                world.Dispose();
+            }
+        }
+
+        [Test]
+        public void TheEarliestEnterTick_IsWhatAShotWithoutADrawnZombieMustStayBefore()
+        {
+            var world = new ZombieTestWorld();
+            Assert.That(world.Crowd.EarliestEnterTick, Is.EqualTo(uint.MaxValue));
+            world.Spawn(new Vector3(0f, 0f, 5f));
+            world.Step();
+            Assert.That(world.Crowd.EarliestEnterTick, Is.EqualTo(world.Tick));
+            Assert.That(world.Server.CanHit(ZombieTestWorld.Client, CrowdIds.First, new ViewTime(world.Tick - 1, 0f)), Is.False);
+            world.Dispose();
+        }
+    }
+}

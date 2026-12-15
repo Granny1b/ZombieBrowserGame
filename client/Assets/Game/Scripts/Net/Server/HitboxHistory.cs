@@ -108,12 +108,18 @@ namespace Game.Net.Server
             }
 
             var frame = _frames[_newest];
-            for (var i = 0; i < frame.Count; i++)
+
+            // Crowd members are recorded exactly once per tick by one loop (ADR 006), so they skip the search for an
+            // earlier pose of the same tick, which would cost the square of the crowd.
+            if (!CrowdIds.IsCrowd(entityId))
             {
-                if (frame.Poses[i].EntityId == entityId)
+                for (var i = 0; i < frame.Count; i++)
                 {
-                    frame.Poses[i] = pose;
-                    return;
+                    if (frame.Poses[i].EntityId == entityId)
+                    {
+                        frame.Poses[i] = pose;
+                        return;
+                    }
                 }
             }
 
@@ -214,6 +220,8 @@ namespace Game.Net.Server
                     pose.Yaw = PoseInterpolation.Yaw(pose.Yaw, next.Yaw, alpha);
                     pose.Pitch = PoseInterpolation.Pitch(pose.Pitch, next.Pitch, alpha);
                     pose.Posture = PoseInterpolation.Discrete(pose.Posture, next.Posture, alpha);
+                    pose.Body = PoseInterpolation.Discrete(pose.Body, next.Body, alpha);
+                    pose.Missing = PoseInterpolation.Discrete(pose.Missing, next.Missing, alpha);
                 }
 
                 _blend.Poses[_blend.Count++] = pose;
@@ -352,10 +360,10 @@ namespace Game.Net.Server
                     continue;
                 }
 
-                if (HitboxLayout.Raycast(pose, origin, direction, nearest, out var region, out var distance, inflate))
+                if (HitboxLayout.Raycast(pose, origin, direction, nearest, out HitboxHit candidate, inflate))
                 {
-                    nearest = distance;
-                    hit = new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance };
+                    nearest = candidate.Distance;
+                    hit = candidate;
                 }
             }
 
@@ -367,7 +375,8 @@ namespace Game.Net.Server
         /// <paramref name="radius"/>, the segment reaches (distance 0 for one in front of the look it starts inside),
         /// ignoring the shooter and players <paramref name="targets"/> does not allow (<see cref="HitboxLayout.Sweep"/>).
         /// With <paramref name="level"/>, a player whose reached axis point the level hides from <paramref name="origin"/>
-        /// is skipped (an inflated capsule must not reach through a thin wall, review finding on round 2).
+        /// is skipped (an inflated capsule must not reach through a thin wall, review finding on round 2). Of several bodies
+        /// the swing starts inside, the one it passes nearest is hit, whatever order they were recorded in (ADR 006 review).
         /// </summary>
         public bool Sweep(Vector3 origin, Vector3 direction, float length, float radius, int ignoreEntityId,
             out HitboxHit hit, IHitTargetFilter targets = null, ILevelRaycaster level = null)
@@ -380,7 +389,6 @@ namespace Game.Net.Server
 
             var frame = ActiveFrame;
             var view = ActiveView;
-            var nearest = length;
             for (var i = 0; i < frame.Count; i++)
             {
                 var pose = frame.Poses[i];
@@ -389,12 +397,13 @@ namespace Game.Net.Server
                     continue;
                 }
 
-                if (HitboxLayout.Sweep(pose, origin, direction, nearest, radius, out var region, out var distance,
-                        out var point) &&
-                    (!hit.IsHit || distance < nearest) && !Occluded(level, origin, point))
+                // Always the whole swing: the gap to a body is measured along it.
+                if (HitboxLayout.Sweep(pose, origin, direction, length, radius, out HitboxHit candidate, out var point) &&
+                    (!hit.IsHit || candidate.Distance < hit.Distance ||
+                     (candidate.Distance <= hit.Distance && candidate.InsideGap < hit.InsideGap)) &&
+                    !Occluded(level, origin, point))
                 {
-                    nearest = distance;
-                    hit = new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance };
+                    hit = candidate;
                 }
             }
 
