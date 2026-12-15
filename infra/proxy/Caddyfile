@@ -1,6 +1,6 @@
 # Caddy reverse proxy (mounted at /etc/caddy/Caddyfile by infra/docker-compose.yml).
 #
-# Two sites with the same routes (snippet "zgz_routes"):
+# Two sites with the same routes (snippet "zgz_routes"), except that the HTTPS site hides /api/admin:
 #   http://:8000      plain-HTTP dev site. Container port 8000, published on the host as
 #                     ${PROXY_HTTP_PORT} (default 8000). PC, SSH tunnels, owner-only on the VM.
 #   {$PUBLIC_HOST}    HTTPS site. On the VM a real public name (<vm-ip-with-dashes>.sslip.io, e.g. 203-0-113-10.sslip.io) with a
@@ -11,6 +11,8 @@
 # PUBLIC_HOST comes from the proxy service's "environment:" in docker-compose.yml.
 #
 # Routes:
+#   /api/admin/*        -> HTTPS site: 404, never forwarded. Admin tools (the Weapon Creator's publish)
+#                          use the :8000 site through an SSH tunnel; the API checks the admin token.
 #   /api, /api/*        -> api:8080 (the API itself maps every route under /api)
 #   /play/1, /play/1/*  -> gameserver-1:7770, WebSocket (Bayou). The server ignores the path, so
 #                          nothing is rewritten. 7770 is never published: Bayou trusts
@@ -88,5 +90,12 @@ http://:8000 {
 
 # HTTPS with an automatic certificate (Let's Encrypt on the VM, local CA for *.localhost).
 {$PUBLIC_HOST} {
+	# No admin endpoints on the public site (ADR 005 W15). Keep this above the import: of several matching
+	# "handle" blocks only the first one runs. The path matcher ignores case and decodes %xx first.
+	@admin path /api/admin /api/admin/*
+	handle @admin {
+		respond 404
+	}
+
 	import zgz_routes
 }

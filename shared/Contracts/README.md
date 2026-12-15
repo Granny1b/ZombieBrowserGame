@@ -21,9 +21,10 @@ Health/                 HealthResponse, HealthStatus
 Content/                weapon content (ADR 005, schema ContentSchema.Version = 1, not frozen until the first publish):
                         WeaponDefinitionDto, AmmoDefinitionDto, CombatRulesDto, FalloffKeyDto, RecoilKickDto, PelletOffsetDto,
                         ContentVersionDto, PublishContentRequest (weapons, ammo, rules, baseVersionId, publishedBy)/Response,
-                        ContentVersionListResponse, ContentSnapshotResponse (weapons, ammo, rules); string constants
+                        ContentVersionListResponse, ContentSnapshotResponse (weapons, ammo, rules), ContentErrorResponse (error
+                        body: problems, latestVersionId); string constants
                         WeaponClasses, WeaponSlots, FireModes, AttachmentSlots, RespawnRules, KillFeedModes, SpreadSeedModes.
-                        Routes ApiRoutes.ContentVersions*, AdminContentWeapons (API side: round 3)
+                        Routes ApiRoutes.ContentVersions*, AdminContentWeapons (API side: backend/Api/Content)
 <Area>/                 one folder per area: Auth/, Characters/, Stash/, ...
 ```
 
