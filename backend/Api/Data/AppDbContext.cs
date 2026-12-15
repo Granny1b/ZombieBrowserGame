@@ -11,6 +11,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<ContentVersion> ContentVersions => Set<ContentVersion>();
 
+    public DbSet<ItemDefinition> ItemDefinitions => Set<ItemDefinition>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<ContentVersion>(entity =>
@@ -19,8 +21,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).UseIdentityAlwaysColumn();
             entity.Property(e => e.PublishedAt).IsRequired();
-            entity.Property(e => e.PublishedBy).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.PublishedBy).IsRequired().HasMaxLength(ContentVersion.PublishedByMaxLength);
             entity.Property(e => e.Notes);
+            entity.Property(e => e.ContentHash).IsRequired().HasMaxLength(ContentVersion.ContentHashMaxLength);
+            entity.HasOne<ContentVersion>()
+                .WithMany()
+                .HasForeignKey(e => e.BaseVersionId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(e => e.Definitions)
+                .WithOne()
+                .HasForeignKey(e => e.ContentVersionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ItemDefinition>(entity =>
+        {
+            entity.ToTable("item_definitions");
+            entity.HasKey(e => new { e.ContentVersionId, e.DefinitionId });
+            entity.Property(e => e.DefinitionId).HasMaxLength(ItemDefinition.DefinitionIdMaxLength);
+            entity.Property(e => e.Type).IsRequired().HasMaxLength(ItemDefinition.TypeMaxLength);
+            entity.Property(e => e.Data).IsRequired().HasColumnType("jsonb");
         });
     }
 }

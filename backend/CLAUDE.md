@@ -2,7 +2,13 @@
 
 The API is the **only** component that talks to PostgreSQL.
 
-Implemented now (Phase 0): `GET /api/health` (readiness: probes PostgreSQL, returns `HealthResponse` with 200 or 503) and `GET /api/health/live` (liveness: plain `ok`, used by the Docker healthcheck). No auth exists yet.
+Implemented now:
+- **Health (Phase 0):** `GET /api/health` (readiness: probes PostgreSQL, returns `HealthResponse` with 200 or 503) and `GET /api/health/live` (liveness: plain `ok`, used by the Docker healthcheck).
+- **Versioned weapon content (Phase 3, ADR 005 W15):** anonymous `GET /api/content/versions` (list, newest first), `/versions/latest` and `/versions/{id}/weapons` (full snapshots); `POST /api/admin/content/weapons` publishes the whole catalog as a new version. Code in `backend/Api/Content`, tables `content_versions` and `item_definitions` (one `jsonb` row per weapon, ammo type and the combat rules; insert only).
+  - Publish answers: 201 new version; 200 with the existing version when the hash equals the latest one's (checked before the base, so a retry is safe); 409 when `baseVersionId` is not the latest version; 400 with every problem. Errors carry `ContentErrorResponse`.
+  - The content hash is opaque here: stored and compared, never computed. `WeaponContentValidator` repeats the client's ranges (`client/Assets/Game/Scripts/Weapons/*Definition.cs`, `Validate`), not the balance rules: change both together.
+  - `jsonb` keeps values, not key order: compare snapshots by value.
+- **Interim admin auth (until the admin JWT in Phase 5):** a static token, `Auth:ContentAdminToken` (`CONTENT_ADMIN_TOKEN`), sent as `Authorization: Bearer`. Missing, shorter than 32 characters or starting with `change-me` = every admin endpoint answers 503. Map admin endpoints only on the `admin` group in `ContentEndpoints` (it has `AdminTokenFilter`), and read the body inside the handler instead of binding it (filters run after binding, so a bound body would be parsed before the token check). The proxy answers 404 for `/api/admin` on the public HTTPS site. There are no player or game-server logins yet.
 
 Planned (Phase 5 and later), it will serve:
 - **Clients** (JWT): login, characters, stash, server list, content versions.
