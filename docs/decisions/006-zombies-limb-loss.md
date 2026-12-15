@@ -323,6 +323,32 @@ Known limits, not fixed:
 
 Tests: EditMode 608 passed, 2 skipped; PlayMode 4 passed, 1 skipped; no failures. The skips need the sound bank. With the paid assets and the local registry moved away, like a clean clone: EditMode 607 passed, 3 skipped; PlayMode 1 passed, 4 skipped; no failures. The PlayMode tests of the licensed body also skip while the active build target is the dedicated server.
 
+### Review on the new main (2026-12-15)
+
+The branch was merged with `main` (embedded FishNet with input catch-up, inventory rules, Field Kit HUD) and reviewed from four angles, the frame time work included. Fixed, each with a test that fails on the old code where one is possible:
+
+- **Zombies walked through walls that are not parallel to the pose grid.** A step ended on a rounded position that could touch the wall, and a capsule cast does not report what it already touches. A step now ends on the nearest grid point where the body stands free (`ZombieMotor.MoveOnGrid`). Side effect: near players, zombies no longer step down ledges between about 0.35 m (their step height) and 0.6 m.
+- Two attack takes (1.57 and 1.83 s) outlast the second a zombie stands still, so it slid up to 2 m in the attack pose. It now walks off when the server moves it.
+- After a hidden browser tab, every missed event played at once. Events more than 15 ticks behind the view are now taken over without effects.
+- A melee swing that starts inside several bodies hit the one recorded first. It now hits the one it passes nearest.
+- `GAMESERVER_ZOMBIES` did not reach the server container.
+
+A separate read-only review of these fixes found no defects.
+
+**Server on the merged code.** Same setup as round 3 (WSL, 8 bots, 100 s; the first row 70 s). Tick times are the median of the 5 s intervals:
+
+| Run | Tick p99 | Down per client |
+|---|---|---|
+| No zombies | 1.47 ms | 31.1 kbit/s |
+| 150 zombies, 0 ms | 1.82 ms (+0.36) | 50.2 kbit/s (+19.1) |
+| 150 zombies, 120 ms | 1.74 ms (+0.27) | 55.5 kbit/s (+24.4) |
+
+Both are inside the budgets (+1.5 ms, +32 kbit/s). Single ticks reached 44 ms without zombies and 57 ms with them.
+
+With the random spread off, two runs at 0 ms and two at 120 ms, the server confirmed **3712 of 3716** client hits (99.89%; round 3: 1361 of 1362). In three of the other four it hit another target than the client saw. One was logged in full: the client hit a zombie's legs at 2.67 m, the server the head of another one at 2.21 m, with the claimed target's pose identical on both sides. **The cause is not known.** The review fixes did not change the code for bullets.
+
+Tests: EditMode 717 passed, 2 skipped; PlayMode 4 passed, 1 skipped; no failures. Server and WebGL builds succeed, with no paid assets in the server build. Not measured again: frame time in the browser.
+
 ### Round 4: owner playtest
 
 Not done yet. The owner's notes go here.
