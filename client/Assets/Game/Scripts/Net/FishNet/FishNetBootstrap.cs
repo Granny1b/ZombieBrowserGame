@@ -1,8 +1,13 @@
 using System;
 using System.Globalization;
+using FishNet.Managing.Client;
+using FishNet.Managing.Predicting;
 using FishNet.Managing.Server;
+using FishNet.Transporting;
+using Game.Net.Combat;
 using Game.Core;
 using Game.Player;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Net.FishNet
@@ -20,7 +25,8 @@ namespace Game.Net.FishNet
     /// A local stop (Disconnect button, shutdown) and host mode never reconnect.
     /// It also installs the shared character definitions: the hitbox layout becomes <see cref="HitboxLayout.Active"/>
     /// (client claims and the server's hit validation), and the character settings hash is logged when the server
-    /// starts and when the client connects (<see cref="CharacterSettingsHash"/>), so mismatched builds are visible.
+    /// starts and when the client connects (<see cref="CharacterSettingsHash"/>), so mismatched builds are visible. The
+    /// same line carries the weapon content hash and the starter kit hash (<see cref="WeaponCatalog.Describe"/>, ADR 005 W14).
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetBootstrap : MonoBehaviour
@@ -31,9 +37,70 @@ namespace Game.Net.FishNet
         [Tooltip("Player hitboxes and eye heights; installed as HitboxLayout.Active at start-up.")]
         [SerializeField] private HitboxLayoutDefinition _hitboxes;
 
+        [Tooltip("The weapon catalog (weapons, ammo, combat rules); its content hash joins the [Defs] line.")]
+        [SerializeField] private WeaponCatalog _weapons;
+
         private readonly ReconnectBackoff _reconnect = new ReconnectBackoff();
 
+        /// <summary>
+        /// The weapon catalog of the running bootstrap (set in Awake, before any player spawns): server and owners build
+        /// the starter loadout from it (<see cref="StarterKitDefinition.TryBuild"/>). Null without one (players are unarmed).
+        /// </summary>
+        public static WeaponCatalog ActiveWeapons { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            ActiveWeapons = null;
+            _bakedFor = null;
+            _baked = null;
+        }
+
+        private static WeaponCatalog _bakedFor;
+        private static WeaponSettings[] _baked;
+        private static bool[] _bakedValid;
+
+        /// <summary>
+        /// The baked settings of the catalog weapon at wire index <paramref name="index"/> (client shot effects of other
+        /// players, ADR 005 W11). Baked once per catalog, so a shot never bakes (no allocation per shot). False for -1, an
+        /// index outside the catalog or no catalog.
+        /// </summary>
+        public static bool TryGetWeaponSettings(int index, out WeaponSettings settings)
+        {
+            settings = default;
+            var catalog = ActiveWeapons;
+            var weapons = catalog != null ? catalog.Weapons : null;
+            if (weapons == null || index < 0 || index >= weapons.Length || weapons[index] == null)
+            {
+                return false;
+            }
+
+            if (_bakedFor != catalog || _baked == null || _baked.Length != weapons.Length)
+            {
+                _bakedFor = catalog;
+                _baked = new WeaponSettings[weapons.Length];
+                _bakedValid = new bool[weapons.Length];
+            }
+
+            if (!_bakedValid[index])
+            {
+                _baked[index] = catalog.Bake(weapons[index]);
+                _bakedValid[index] = true;
+            }
+
+            settings = _baked[index];
+            return true;
+        }
+
+        /// <summary>The id of the catalog weapon at wire index <paramref name="index"/>, or null.</summary>
+        public static string WeaponIdAt(int index)
+        {
+            var weapons = ActiveWeapons != null ? ActiveWeapons.Weapons : null;
+            return weapons != null && index >= 0 && index < weapons.Length && weapons[index] != null ? weapons[index].Id : null;
+        }
+
         private FishNetSession _session;
+        private ClientManager _clientManager;
         private LaunchOptions _launch;
         private float _nextBotLogTime;
 
@@ -41,6 +108,8 @@ namespace Game.Net.FishNet
         {
             _session = GetComponent<FishNetSession>();
             HitboxLayout.SetActive(_hitboxes != null ? _hitboxes.Bake() : null);
+            ActiveWeapons = _weapons;
+            WeaponCatalog.SetActive(_weapons); // the HUD's netcode-free view of the same catalog
             if (_movement == null || _hitboxes == null)
             {
                 Debug.LogWarning("[Defs] the bootstrap is missing a character definition; code defaults are used " +
@@ -83,6 +152,12 @@ namespace Game.Net.FishNet
 
             _session.ClientStateChanged += OnClientStateChanged;
             _session.ServerStateChanged += OnServerStateChanged;
+            _clientManager = GetComponent<ClientManager>();
+            if (_clientManager != null)
+            {
+                _clientManager.OnAuthenticated += RequestBotWeapon; // the server registers it requiring authentication
+            }
+
             switch (_launch.Mode)
             {
                 case LaunchMode.Server:
@@ -106,6 +181,17 @@ namespace Game.Net.FishNet
                         return;
                     }
 
+                    if (_launch.Mode == LaunchMode.Bot && _launch.BotSpeedhack)
+                    {
+                        // Test of the server's input step budget (ADR 005 W22): two inputs per server tick.
+                        var time = GetComponent<global::FishNet.Managing.Timing.TimeManager>();
+                        if (time != null)
+                        {
+                            time.SetTickRate((ushort)(time.TickRate * 2));
+                            Debug.LogWarning($"[Bot] speedhack test: ticking at {time.TickRate} Hz (two inputs per server tick)");
+                        }
+                    }
+
                     _session.StartClient(endpoint);
                     break;
             }
@@ -119,6 +205,11 @@ namespace Game.Net.FishNet
                 _session.ServerStateChanged -= OnServerStateChanged;
             }
 
+            if (_clientManager != null)
+            {
+                _clientManager.OnAuthenticated -= RequestBotWeapon;
+            }
+
             if (NetServices.Reconnect == _reconnect)
             {
                 NetServices.Reconnect = null;
@@ -129,6 +220,32 @@ namespace Game.Net.FishNet
         {
             if (state == NetConnectionState.Started)
             {
+                var validation = NetServices.HitValidation;
+                if (validation != null)
+                {
+                    validation.LogPolicy = _launch.FireLog; // -fireLog; off by default (ADR 005 round 1)
+                    validation.ZeroSpread = _launch.ZeroSpread; // -zeroSpread: dev measurements only (ADR 005 W6)
+                }
+
+                // The combat rules (spread seed mode, health, kill feed) from the catalog; code defaults without one.
+                var rules = _weapons != null ? _weapons.BakeRules() : Game.Net.Combat.CombatRulesSettings.Default;
+                validation?.Configure(rules);
+                NetServices.Damage?.Configure(rules);
+                Debug.Log($"[Combat] server: health {rules.MaxHealthCentiHp / 100f:0.##} HP, kill feed {rules.KillFeedMode}, " +
+                          $"spread {rules.SpreadSeedMode}{(_launch.ZeroSpread ? " (zeroSpread)" : string.Empty)}, " +
+                          $"damage service {(NetServices.Damage != null ? "on" : "MISSING")}");
+
+                // ADR 005 W22: the input catch-up runs in FishNetPredictedMotor (embedded FishNet, ZGZ patch (a)).
+                // -replicateCap is for measurements only: FishNet's server input queue cap (the scene's is 15).
+                var prediction = GetComponent<PredictionManager>();
+                if (prediction != null && _launch.ReplicateCap > 0)
+                {
+                    prediction.SetMaximumServerReplicates((byte)Mathf.Clamp(_launch.ReplicateCap, 2, 255));
+                }
+
+                Debug.Log($"[Net] server input queue: cap {(prediction != null ? prediction.GetMaximumServerReplicates() : 0)}, " +
+                          _launch.InputCatchUp.Describe());
+
                 LogDefinitions("server");
             }
         }
@@ -166,9 +283,37 @@ namespace Game.Net.FishNet
             }
         }
 
+        /// <summary>
+        /// Bots with <c>-botWeapon</c> (ADR 005 round 2): ask the server, once authenticated (before the start scene
+        /// loaded, so it reaches the server before the player is spawned; reliable and ordered), to put that catalog weapon
+        /// in this client's starter kit. The server decides (<see cref="FishNetPlayerSpawner"/>, <see cref="DevLoadoutGate"/>:
+        /// only with <c>-allowDevLoadout</c> or on an editor host) and tells the owner with the spawn.
+        /// </summary>
+        private void RequestBotWeapon()
+        {
+            if (_launch.Mode != LaunchMode.Bot || _launch.BotWeapon == null)
+            {
+                return;
+            }
+
+            var index = _weapons != null ? _weapons.IndexOf(_launch.BotWeapon) : -1;
+            if (index < 0 || index >= 255)
+            {
+                Debug.LogWarning($"[Bot] -botWeapon {_launch.BotWeapon} is not in the weapon catalog; using the plain starter kit");
+                return;
+            }
+
+            var client = GetComponent<ClientManager>();
+            if (client != null)
+            {
+                client.Broadcast(new DevLoadoutBroadcast { WeaponIndex = (byte)index }, Channel.Reliable);
+                Debug.Log($"[Bot] asked the server for {_launch.BotWeapon} (catalog index {index}) in the starter kit");
+            }
+        }
+
         /// <summary>One <c>[Defs]</c> line: compare the server's with each client's to spot mismatched builds.</summary>
         public void LogDefinitions(string side) =>
-            Debug.Log($"[Defs] {side}: {CharacterSettingsHash.Describe(_movement, _hitboxes)}");
+            Debug.Log($"[Defs] {side}: {CharacterSettingsHash.Describe(_movement, _hitboxes)}; {WeaponCatalog.Describe(_weapons)}");
 
         private bool ShouldReconnect()
         {
@@ -218,18 +363,29 @@ namespace Game.Net.FishNet
                 : "none";
             var prediction = _session.Prediction;
             var traffic = _session.ClientTraffic;
-            var fire = player != null ? player.GetComponent<FishNetDebugFire>() : null;
             var motor = player != null ? player.GetComponent<FishNetPredictedMotor>() : null;
             var view = FishNetRemoteView.Clock;
+            var bot = BotAim.Totals;
+            var weaponId = motor != null && motor.State.Armed
+                ? WeaponIdAt(motor.Loadout.Get(motor.State.Weapon.Slot).WeaponIndex) ?? "?"
+                : "none";
+            // Counters are totals of this bot process (they survive respawns, which are new player objects).
             Debug.Log(string.Format(c,
                 "[Bot] {0} tick {1} rtt {2} ms player {3} | reconciles {4}, corrections {5} (last {6:0.000} m, mean {7:0.000} m, max {8:0.000} m) " +
-                "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}, skipped {16}) | vaults {17} | view {14:0.00} ticks behind newest (resyncs {15})",
+                "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}, unaimed {16}) | vaults {17} | view {14:0.00} ticks behind newest (resyncs {15}) " +
+                "| weapon pred {18}/{19} reconciles off ({20}), inventory corrections {21}/{22}, reloads {23}, switches {24} (melee {26}), trigger drops {25}, spells {27}, presses {28}, engaged ticks {29} " +
+                "| weapon {30}{31} | hit confirms {32} (head {33}), kills {34}, damage taken {35}, deaths {36}, lives {37}",
                 _session.ClientState, _session.Tick, _session.RoundTripMs, position,
                 prediction.Reconciles, prediction.Corrections, prediction.Last, prediction.MeanCorrection, prediction.Max,
                 traffic.BytesInPerSecond / 1024f, traffic.PacketsInPerSecond, traffic.BytesOutPerSecond / 1024f,
-                fire != null ? fire.ShotsFired : 0, fire != null ? fire.ClaimedHits : 0,
+                WeaponFireSender.TotalShotsFired, WeaponFireSender.TotalClaimedHits,
                 view.IsRunning ? view.NewestTick - view.Current.Value : 0d, view.Resyncs,
-                fire != null ? fire.BotShotsSkipped : 0, motor != null ? motor.OwnerVaults : 0));
+                BotAim.ShotsUnaimed, motor != null ? motor.OwnerVaults : 0,
+                prediction.Weapon.Mismatched, prediction.Weapon.Compared, prediction.Weapon.Describe(),
+                prediction.Weapon.InventoryCorrections, prediction.Weapon.InventoryMessages,
+                bot.Reloads, bot.Switches, bot.TriggerDrops, bot.MeleeSwitches, bot.Spells, bot.Presses, bot.EngagedTicks,
+                weaponId, motor != null && motor.IsDeadView ? " (dead)" : string.Empty,
+                BotAim.HitConfirms, BotAim.HeadHits, BotAim.Kills, BotAim.DamageTaken, BotAim.Deaths, BotAim.Spawns));
         }
     }
 }

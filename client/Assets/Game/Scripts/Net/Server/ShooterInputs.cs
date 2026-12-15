@@ -30,6 +30,25 @@ namespace Game.Net.Server
 
         public bool HasShot;
 
+        /// <summary>The player died (ADR 005 W10): inputs the server simulated after <see cref="DeathServerTick"/> never count.</summary>
+        public bool Dead;
+
+        /// <summary>The server tick of the flush that killed it (valid while <see cref="Dead"/>).</summary>
+        public uint DeathServerTick;
+
+        /// <summary>Recorded inputs kept (at most <see cref="Capacity"/>).</summary>
+        public int Count => _count;
+
+        /// <summary>The <paramref name="i"/>-th kept input, oldest first (0 .. <see cref="Count"/> - 1).</summary>
+        public ref readonly ShooterSnapshot OldestFirst(int i) =>
+            ref _ring[(_newest - (_count - 1) + i + Capacity * 2) % Capacity];
+
+        /// <summary>
+        /// Whether an input the server simulated in <paramref name="serverTick"/> ran while the player was dead (after the
+        /// flush that killed it): such an input cannot have fired.
+        /// </summary>
+        public bool RanAfterDeath(uint serverTick) => Dead && serverTick > DeathServerTick;
+
         public void Record(in ShooterSnapshot snapshot)
         {
             if (_count > 0 && snapshot.InputTick <= _ring[_newest].InputTick)
@@ -83,6 +102,8 @@ namespace Game.Net.Server
             Waiting.Clear();
             HasShot = false;
             LastShotInputTick = 0;
+            Dead = false;
+            DeathServerTick = 0;
         }
     }
 }

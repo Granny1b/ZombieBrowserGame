@@ -91,11 +91,14 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void InputFallback_DefaultsToRepeat_StandSelectsThePhase1Behaviour_HoldSkipsTheStep()
+        public void InputFallback_DefaultsToHold_StandSelectsThePhase1Behaviour_RepeatRepeats()
         {
             var defaults = Parse("x -server", dedicated: true);
-            Assert.That(defaults.InputFallback, Is.EqualTo(LostInputFallback.Repeat));
-            Assert.That(defaults.Describe(), Does.Contain("inputFallback=repeat"));
+            Assert.That(defaults.InputFallback, Is.EqualTo(LostInputFallback.Hold), "owner decision W27");
+            Assert.That(defaults.Describe(), Does.Contain("inputFallback=hold"));
+            var repeat = Parse("x -server -inputFallback Repeat", dedicated: true);
+            Assert.That(repeat.InputFallback, Is.EqualTo(LostInputFallback.Repeat));
+            Assert.That(repeat.Describe(), Does.Contain("inputFallback=repeat"));
             var stand = Parse("x -server -inputFallback stand", dedicated: true);
             Assert.That(stand.InputFallback, Is.EqualTo(LostInputFallback.Stand));
             Assert.That(stand.Describe(), Does.Contain("inputFallback=stand"));
@@ -107,8 +110,96 @@ namespace Game.Tests.EditMode
                 Is.EqualTo(LostInputFallback.Repeat), "the last one wins");
 
             var bad = Parse("x -server -inputFallback jump");
-            Assert.That(bad.InputFallback, Is.EqualTo(LostInputFallback.Repeat));
+            Assert.That(bad.InputFallback, Is.EqualTo(LostInputFallback.Hold));
             Assert.That(bad.Warnings, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void InputCatchUp_DefaultsToAuto_OnWithHold_OffWithRepeat_AndParsesADepthTheSlackAndTheWindow()
+        {
+            // ADR 005 W22: auto by default, which follows the D8 fallback: on with the default hold (depth 6, W27), off with
+            // repeat (measured worse than no catch-up); the step budget is always on.
+            var defaults = Parse("x -server", dedicated: true);
+            Assert.That(defaults.InputFallback, Is.EqualTo(LostInputFallback.Hold));
+            Assert.That(defaults.InputCatchUp.Auto, Is.True);
+            Assert.That(defaults.InputCatchUp.Enabled, Is.True);
+            Assert.That(defaults.InputCatchUp.AboveDepth, Is.EqualTo(6));
+            Assert.That(defaults.InputCatchUp.Slack, Is.EqualTo(4));
+            Assert.That(defaults.InputCatchUp.WindowSeconds, Is.EqualTo(2f));
+            Assert.That(defaults.InputCatchUp.WindowTicks(30), Is.EqualTo(60));
+            Assert.That(defaults.ReplicateCap, Is.EqualTo(0));
+            Assert.That(defaults.Describe(), Does.Contain("inputFallback=hold"));
+            Assert.That(defaults.Describe(), Does.Contain("inputCatchUp=6(auto) slack=4 window=2s"));
+            Assert.That(defaults.Describe(), Does.Not.Contain("replicateCap"));
+            Assert.That(InputCatchUpSettings.Default.ForFallback(LaunchOptions.DefaultInputFallback).Enabled, Is.True,
+                "the code default (no launch options, e.g. an editor host) matches");
+
+            var repeat = Parse("x -server -inputFallback repeat");
+            Assert.That(repeat.InputCatchUp.Enabled, Is.False);
+            Assert.That(repeat.Describe(), Does.Contain("inputCatchUp=off(auto) slack=4 window=2s"));
+            Assert.That(Parse("x -server -inputFallback stand").InputCatchUp.Enabled, Is.False);
+            Assert.That(Parse("x -server -inputFallback hold -inputCatchUp auto").InputCatchUp.Enabled, Is.True);
+
+            var off = Parse("x -server -inputCatchUp OFF -inputFallback hold");
+            Assert.That(off.InputCatchUp.Enabled, Is.False, "given explicitly, it wins over auto");
+            Assert.That(off.Describe(), Does.Contain("inputCatchUp=off slack=4"));
+            var on = Parse("x -server -inputFallback repeat -inputCatchUp on");
+            Assert.That(on.InputCatchUp.Enabled, Is.True, "on with repeat, for measurements");
+            Assert.That(on.Describe(), Does.Contain("inputCatchUp=6 slack=4"));
+            var depth = Parse("x -server -inputCatchUp 5 -inputSlack 0 -inputWindowSeconds 1.5 -replicateCap 30");
+            Assert.That(depth.InputCatchUp.Enabled, Is.True);
+            Assert.That(depth.InputCatchUp.AboveDepth, Is.EqualTo(5));
+            Assert.That(depth.InputCatchUp.Slack, Is.EqualTo(0));
+            Assert.That(depth.InputCatchUp.WindowSeconds, Is.EqualTo(1.5f));
+            Assert.That(depth.InputCatchUp.WindowTicks(30), Is.EqualTo(45));
+            Assert.That(depth.ReplicateCap, Is.EqualTo(30));
+            Assert.That(depth.Describe(), Does.Contain("inputCatchUp=5 slack=0 window=1.5s replicateCap=30"));
+            Assert.That(depth.Warnings, Is.Empty);
+            Assert.That(Parse("x -server -inputCatchUp off -inputCatchUp on").InputCatchUp.Enabled, Is.True, "the last one wins");
+
+            var bad = Parse("x -server -inputCatchUp 0 -inputSlack 17 -inputWindowSeconds 0.5 -replicateCap 1");
+            Assert.That(bad.InputCatchUp.Auto, Is.True);
+            Assert.That(bad.InputCatchUp.Enabled, Is.True, "auto with the default hold");
+            Assert.That(bad.InputCatchUp.AboveDepth, Is.EqualTo(6));
+            Assert.That(bad.InputCatchUp.Slack, Is.EqualTo(4));
+            Assert.That(bad.InputCatchUp.WindowSeconds, Is.EqualTo(2f), "under the 1 s minimum");
+            Assert.That(bad.ReplicateCap, Is.EqualTo(0));
+            Assert.That(bad.Warnings, Has.Count.EqualTo(4));
+            Assert.That(Parse("x -server -inputWindowSeconds 11").Warnings, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void FireLog_DefaultsToOff_AndParsesRejectedAllAndASampleInterval()
+        {
+            var defaults = Parse("x -server", dedicated: true);
+            Assert.That(defaults.FireLog.Mode, Is.EqualTo(FireLogMode.Off));
+            Assert.That(defaults.Describe(), Does.Contain("fireLog=off"));
+            Assert.That(Parse("x -server -fireLog rejected").FireLog.Mode, Is.EqualTo(FireLogMode.Rejected));
+            Assert.That(Parse("x -server -fireLog ALL").FireLog.Mode, Is.EqualTo(FireLogMode.All));
+            var sampled = Parse("x -server -fireLog 20");
+            Assert.That(sampled.FireLog.Mode, Is.EqualTo(FireLogMode.Sampled));
+            Assert.That(sampled.FireLog.SampleEvery, Is.EqualTo(20));
+            Assert.That(sampled.Describe(), Does.Contain("fireLog=20"));
+            var bad = Parse("x -server -fireLog 0");
+            Assert.That(bad.FireLog.Mode, Is.EqualTo(FireLogMode.Off));
+            Assert.That(bad.Warnings, Has.Count.EqualTo(1));
+
+            var policy = sampled.FireLog;
+            Assert.That(policy.ShouldLog(false, 0), Is.True);
+            Assert.That(policy.ShouldLog(false, 7), Is.False);
+            Assert.That(policy.ShouldLog(true, 7), Is.True, "every rejection");
+            Assert.That(FireLogPolicy.Off.ShouldLog(true, 0), Is.False);
+        }
+
+        [Test]
+        public void FireClaims_DefaultByBuildAndMode_AndTheFlagOverrides()
+        {
+            Assert.That(Parse("x -connect ws://a:1").SendsFireClaims(isDebugBuild: false), Is.False, "release client");
+            Assert.That(Parse("x -connect ws://a:1").SendsFireClaims(isDebugBuild: true), Is.True, "editor, development build");
+            Assert.That(Parse("x -bot").SendsFireClaims(isDebugBuild: false), Is.True, "bots measure client vs server");
+            Assert.That(Parse("x -bot -fireClaim off").SendsFireClaims(isDebugBuild: true), Is.False);
+            Assert.That(Parse("x -connect ws://a:1 -fireClaim on").SendsFireClaims(isDebugBuild: false), Is.True);
+            Assert.That(Parse("x -fireClaim maybe").Warnings, Has.Count.EqualTo(1));
         }
 
         [TestCase("https://203-0-113-10.sslip.io/", "wss://203-0-113-10.sslip.io:443/play/1")]

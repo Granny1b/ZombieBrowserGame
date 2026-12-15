@@ -1,0 +1,83 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05b73c8b6671b8b4ea62e6a207c0c025, type: 3}
+  m_Name: weapon.sniper_bolt
+  m_EditorClassIdentifier: Game.Weapons::Game.Weapons.WeaponDefinition
+  Id: weapon.sniper_bolt
+  DisplayName: Bolt-action rifle
+  Class: 3
+  Slot: 0
+  FireModes: 1
+  DefaultFireMode: 0
+  Rpm: 45
+  BurstCount: 3
+  BurstRpm: 900
+  BurstCooldownMs: 250
+  DamageCentiHp: 8500
+  PelletCount: 1
+  HeadMultiplierPermille: 2500
+  TorsoOverridePermille: 0
+  LegsOverridePermille: 0
+  Falloff:
+  - DistanceCm: 15000
+    MultiplierPermille: 1000
+  - DistanceCm: 40000
+    MultiplierPermille: 850
+  ArmorPenetrationPermille: 600
+  MaxRangeCm: 30000
+  EffectiveRangeCm: 15000
+  AllowOneShotHeadshot: 0
+  AmmoId: ammo.762
+  CompatibleAmmoIds: []
+  MagazineSize: 5
+  ReloadTacticalMs: 3000
+  ReloadEmptyMs: 3600
+  PerShellReload: 0
+  ReloadStartMs: 0
+  ReloadPerRoundMs: 0
+  ReloadEndMs: 0
+  EquipMs: 1000
+  HolsterMs: 700
+  SpreadHipMillideg: 6000
+  SpreadAdsMillideg: 50
+  SpreadMovingMillidegPerMps: 1333
+  CrouchSpreadPermille: 800
+  BloomPerShotMillideg: 0
+  BloomMaxMillideg: 0
+  PelletPattern: []
+  PelletJitterPermille: 0
+  RecoilPattern:
+  - PitchMillideg: 4000
+    YawMillideg: 0
+  RecoilLoopStart: 0
+  RecoveryPerSecond: 3
+  AdsRecoilPermille: 700
+  Projectile: 1
+  MuzzleVelocityCmPerS: 45000
+  GravityPermille: 1000
+  ZeroDistanceCm: 5000
+  MaxFlightMs: 1000
+  WindupMs: 0
+  ActiveMs: 0
+  RecoveryMs: 0
+  ReachCm: 0
+  SweepRadiusCm: 0
+  NoiseRadiusCm: 18000
+  AttachmentSlots: 0
+  ModelId: weapon.sniper_bolt
+  IconId: icon.weapon.sniper_bolt
+  FireSoundId: sfx.weapon.sniper_bolt.fire
+  DryFireSoundId: sfx.weapon.sniper_bolt.dryfire
+  ReloadSoundId: sfx.weapon.sniper_bolt.reload
+  MuzzleFlashFxId: fx.muzzle.sniper_bolt
+  TracerFxId: fx.tracer.default
+  ImpactFxId: fx.impact.default

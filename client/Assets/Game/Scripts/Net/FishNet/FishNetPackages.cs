@@ -11,7 +11,10 @@ namespace Game.Net.FishNet
     /// </remarks>
     public static class FishNetPackages
     {
-        /// <summary>FishNet code version: UPM git dependency pinned to commit 9de55ee (Apache-2.0 relicence, code 4.7.5).</summary>
+        /// <summary>
+        /// FishNet code version: 4.7.5 (upstream commit 9de55ee, Apache-2.0 relicence), embedded in
+        /// Packages/com.firstgeargames.fishnet with local patches listed in its ZGZ-PATCHES.txt (ADR 005 W22).
+        /// </summary>
         public const string FishNetVersion = global::FishNet.Managing.NetworkManager.FISHNET_VERSION;
 
         /// <summary>Browser (WebSocket) transport: Bayou 4.1.5, vendored and patched in Packages/com.firstgeargames.fishnet.bayou.</summary>

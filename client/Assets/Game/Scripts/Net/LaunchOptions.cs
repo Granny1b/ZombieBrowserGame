@@ -46,8 +46,18 @@ namespace Game.Net
     /// <code>
     /// -server  -port 7770  -udpPort 7771  -serverId 1  -dummies 50  -statsInterval 5
     /// -connect ws://host:7770/play/1      (client)
-    /// -bot -connect ws://gameserver-1:7770 [-strafe]
-    /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default repeat)
+    /// -bot -connect ws://gameserver-1:7770 [-strafe] [-botWeapon weapon.sniper_bolt] [-botSpeedhack]
+    /// -allowDevLoadout                    (server: honour the bots' -botWeapon requests; off by default, never on a public server)
+    /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default hold)
+    /// -inputCatchUp auto|on|off|N         (server: run 1 extra queued input per tick while more than N (default 6) waited,
+    ///                                      ADR 005 W22; off = one input per tick, FishNet's upstream behaviour; auto, the
+    ///                                      default = on only with -inputFallback hold)
+    /// -inputSlack N  -inputWindowSeconds S (server: the catch-up step budget: N slack steps (default 4, once per player),
+    ///                                      a stall's credit expires after S seconds (1-10, default 2); always on)
+    /// -replicateCap N                     (server, measurements only: FishNet's server input queue cap, default the scene's 15)
+    /// -fireLog off|rejected|all|N         (server: per-shot [Fire] lines; N = every rejection plus 1 in N shots; default off)
+    /// -fireClaim on|off                   (client/bot: send the debug FireClaim with each shot; default on in the editor,
+    ///                                      development builds and bots, off in release clients)
     /// env: GAMESERVER_PORT, GAMESERVER_UDP_PORT, GAMESERVER_ID, GAMESERVER_DUMMIES, GAMESERVER_STATS_INTERVAL, GAMESERVER_CONNECT
     /// </code>
     /// The mode is explicit: <c>-bot</c> wins, then <c>-server</c>, then <c>-connect</c>; without any of them the
@@ -67,10 +77,70 @@ namespace Game.Net
         public bool Strafe;
 
         /// <summary>
+        /// Bot only (<c>-botWeapon &lt;id&gt;</c>, ADR 005 round 2): the weapon id (<c>weapon.sniper_bolt</c>, or without the
+        /// <c>weapon.</c> prefix) the bot asks the server to put in its starter kit's matching slot and to start with; the bot
+        /// then keeps that slot (no voluntary switches). Null = the plain starter kit with slot switches. The server decides
+        /// (<c>DevLoadoutBroadcast</c>): only a server started with <see cref="AllowDevLoadout"/> (or an editor host) honours
+        /// it, once per connection before its first spawn; otherwise, or for an unknown id, the plain kit is used.
+        /// </summary>
+        public string BotWeapon;
+
+        /// <summary>
+        /// Bot only, a test of the server's input step budget (<c>-botSpeedhack</c>, ADR 005 W22): the bot ticks at twice
+        /// the tick rate, so it sends two inputs per server tick, as a speed hack would (its own prediction runs at half
+        /// steps and is corrected constantly). The server must run them at tick rate (<c>inputQueue.throttled</c>).
+        /// </summary>
+        public bool BotSpeedhack;
+
+        /// <summary>
+        /// Server (<c>-allowDevLoadout</c>, ADR 005 round 2): honour the dev weapon requests bots with <c>-botWeapon</c>
+        /// send (<c>DevLoadoutBroadcast</c>). Off by default: without it the server ignores every such request (counted,
+        /// one warning), so no client can pick its own loadout on a real server (root rule 1). Logged in the launch line.
+        /// </summary>
+        public bool AllowDevLoadout;
+
+        /// <summary>The D8 default (owner decision ADR 005 W27, 2026-12-15, after the VM runs): hold.</summary>
+        public const LostInputFallback DefaultInputFallback = LostInputFallback.Hold;
+
+        /// <summary>
         /// Server: what a player's tick without input simulates (<c>-inputFallback repeat|stand|hold</c>, ADR 003 D8). Kept
         /// switchable so the correction counts can be compared under jitter (late inputs) and loss.
         /// </summary>
-        public LostInputFallback InputFallback = LostInputFallback.Repeat;
+        public LostInputFallback InputFallback = DefaultInputFallback;
+
+        /// <summary>
+        /// Server: the bounded input catch-up and its step budget (ADR 005 W22; <c>-inputCatchUp</c>, <c>-inputSlack</c>,
+        /// <c>-inputWindowSeconds</c>). Default auto (on only with <c>-inputFallback hold</c>, the D8 default), depth 6, slack 4, window 2 s; resolved against <see cref="InputFallback"/> by
+        /// <see cref="Parse"/>; logged in the launch line.
+        /// </summary>
+        public InputCatchUpSettings InputCatchUp = InputCatchUpSettings.Default;
+
+        /// <summary>
+        /// Server, measurements only (<c>-replicateCap N</c>, 2-255): FishNet's server input queue cap
+        /// (<c>PredictionManager.SetMaximumServerReplicates</c>); 0 = the scene's value (15). Logged in the launch line.
+        /// </summary>
+        public int ReplicateCap;
+
+        /// <summary>Server: which shots get a <c>[Fire]</c> log line (<c>-fireLog</c>; default off, ADR 005 round 1).</summary>
+        public FireLogPolicy FireLog = FireLogPolicy.Off;
+
+        /// <summary>
+        /// Server: <c>-zeroSpread</c> turns the server's spread cone off (every pellet on its authored pattern, every bullet
+        /// on the client's ray; ADR 005 W6), for direction and hitbox measurements only. Never on in a match.
+        /// </summary>
+        public bool ZeroSpread;
+
+        /// <summary>
+        /// Client/bot: <c>-fireClaim on|off</c>, or null when not given (then <see cref="SendsFireClaims"/> decides by build
+        /// type and mode).
+        /// </summary>
+        public bool? FireClaims;
+
+        /// <summary>
+        /// Whether this client sends the debug <see cref="FireClaim"/> (what it believes it hit, and its origin) with each
+        /// shot: <see cref="FireClaims"/> when given, else on for bots and debug builds (editor, development builds).
+        /// </summary>
+        public bool SendsFireClaims(bool isDebugBuild) => FireClaims ?? (Mode == LaunchMode.Bot || isDebugBuild);
 
         /// <summary>Problems found while parsing (bad numbers); the defaults were kept.</summary>
         public readonly List<string> Warnings = new List<string>();
@@ -87,6 +157,10 @@ namespace Game.Net
             var server = HasFlag(args, "-server");
             var bot = HasFlag(args, "-bot");
             options.Strafe = HasFlag(args, "-strafe");
+            options.ZeroSpread = HasFlag(args, "-zeroSpread");
+            options.AllowDevLoadout = HasFlag(args, "-allowDevLoadout");
+            options.BotWeapon = NormalizeWeaponId(Value(args, "-botWeapon"));
+            options.BotSpeedhack = HasFlag(args, "-botSpeedhack");
             options.ConnectUrl = Value(args, "-connect") ?? NullIfEmpty(getEnvironment("GAMESERVER_CONNECT"));
             var connectArg = Value(args, "-connect") != null;
 
@@ -115,7 +189,35 @@ namespace Game.Net
                 }
                 else
                 {
-                    options.Warnings.Add($"-inputFallback: '{fallback}' is not repeat, stand or hold, using repeat");
+                    options.Warnings.Add($"-inputFallback: '{fallback}' is not repeat, stand or hold, using {FallbackName(options.InputFallback)}");
+                }
+            }
+
+            ParseCatchUp(options, args);
+
+            var fireLog = Value(args, "-fireLog");
+            if (fireLog != null)
+            {
+                if (!TryParseFireLog(fireLog, out options.FireLog))
+                {
+                    options.Warnings.Add($"-fireLog: '{fireLog}' is not off, rejected, all or a whole number >= 1, using off");
+                }
+            }
+
+            var fireClaim = Value(args, "-fireClaim");
+            if (fireClaim != null)
+            {
+                if (string.Equals(fireClaim, "on", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.FireClaims = true;
+                }
+                else if (string.Equals(fireClaim, "off", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.FireClaims = false;
+                }
+                else
+                {
+                    options.Warnings.Add($"-fireClaim: '{fireClaim}' is not on or off, using the build default");
                 }
             }
 
@@ -147,14 +249,145 @@ namespace Game.Net
                 case LaunchMode.Server:
                     return $"server id={Server.ServerId} port={Server.Port} udpPort={Server.UdpPort} " +
                            $"dummies={Server.Dummies} statsInterval={Server.StatsIntervalSeconds.ToString(CultureInfo.InvariantCulture)}s " +
-                           $"inputFallback={FallbackName(InputFallback)}";
+                           $"inputFallback={FallbackName(InputFallback)} fireLog={FireLog}" +
+                           (ZeroSpread ? " zeroSpread" : string.Empty) +
+                           (AllowDevLoadout ? " allowDevLoadout" : string.Empty) +
+                           " " + InputCatchUp.Describe() +
+                           (ReplicateCap > 0 ? $" replicateCap={ReplicateCap}" : string.Empty);
                 case LaunchMode.Bot:
-                    return $"bot connect={ConnectUrl}{(Strafe ? " strafe" : string.Empty)}";
+                    return $"bot connect={ConnectUrl}{(Strafe ? " strafe" : string.Empty)}" +
+                           (BotWeapon != null ? $" botWeapon={BotWeapon}" : string.Empty) +
+                           (BotSpeedhack ? " botSpeedhack" : string.Empty);
                 case LaunchMode.Client:
                     return $"client connect={ConnectUrl}";
                 default:
                     return "interactive";
             }
+        }
+
+        private static void ParseCatchUp(LaunchOptions options, IReadOnlyList<string> args)
+        {
+            var catchUp = options.InputCatchUp;
+            var mode = Value(args, "-inputCatchUp");
+            if (mode != null)
+            {
+                if (string.Equals(mode, "auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    catchUp.Auto = true;
+                }
+                else if (string.Equals(mode, "on", StringComparison.OrdinalIgnoreCase))
+                {
+                    catchUp.Auto = false;
+                    catchUp.Enabled = true;
+                }
+                else if (string.Equals(mode, "off", StringComparison.OrdinalIgnoreCase))
+                {
+                    catchUp.Auto = false;
+                    catchUp.Enabled = false;
+                }
+                else if (int.TryParse(mode, NumberStyles.None, CultureInfo.InvariantCulture, out var depth) && depth >= 1 &&
+                         depth <= InputCatchUpSettings.MaxAboveDepth)
+                {
+                    catchUp.Auto = false;
+                    catchUp.Enabled = true;
+                    catchUp.AboveDepth = depth;
+                }
+                else
+                {
+                    options.Warnings.Add($"-inputCatchUp: '{mode}' is not auto, on, off or a depth 1-" +
+                                         $"{InputCatchUpSettings.MaxAboveDepth}, using auto");
+                }
+            }
+
+            var slack = Value(args, "-inputSlack");
+            if (slack != null)
+            {
+                if (int.TryParse(slack, NumberStyles.None, CultureInfo.InvariantCulture, out var value) &&
+                    value <= InputCatchUpSettings.MaxSlack)
+                {
+                    catchUp.Slack = value;
+                }
+                else
+                {
+                    options.Warnings.Add($"-inputSlack: '{slack}' is not a whole number 0-{InputCatchUpSettings.MaxSlack}, " +
+                                         $"using {InputCatchUpSettings.DefaultSlack}");
+                }
+            }
+
+            var window = Value(args, "-inputWindowSeconds");
+            if (window != null)
+            {
+                if (float.TryParse(window, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) &&
+                    seconds >= InputCatchUpSettings.MinWindowSeconds && seconds <= InputCatchUpSettings.MaxWindowSeconds)
+                {
+                    catchUp.WindowSeconds = seconds;
+                }
+                else
+                {
+                    options.Warnings.Add($"-inputWindowSeconds: '{window}' is not a number of seconds " +
+                                         $"{InputCatchUpSettings.MinWindowSeconds.ToString(CultureInfo.InvariantCulture)}-" +
+                                         $"{InputCatchUpSettings.MaxWindowSeconds.ToString(CultureInfo.InvariantCulture)}, " +
+                                         $"using {InputCatchUpSettings.DefaultWindowSeconds.ToString(CultureInfo.InvariantCulture)}");
+                }
+            }
+
+            // Auto follows the D8 fallback (parsed before this): on only with hold (ADR 005 W22 results).
+            options.InputCatchUp = catchUp.ForFallback(options.InputFallback);
+
+            var cap = Value(args, "-replicateCap");
+            if (cap != null)
+            {
+                if (int.TryParse(cap, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value >= 2 && value <= 255)
+                {
+                    options.ReplicateCap = value;
+                }
+                else
+                {
+                    options.Warnings.Add($"-replicateCap: '{cap}' is not a whole number 2-255, using the scene's cap");
+                }
+            }
+        }
+
+        /// <summary>A weapon id as the catalog spells it: <c>weapon.</c> added when missing; null for null or blank.</summary>
+        public static string NormalizeWeaponId(string value)
+        {
+            value = NullIfEmpty(value);
+            if (value == null)
+            {
+                return null;
+            }
+
+            return value.StartsWith("weapon.", StringComparison.OrdinalIgnoreCase) ? value : "weapon." + value;
+        }
+
+        /// <summary>Parses a <c>-fireLog</c> value: off, rejected, all, or N (every rejection plus one shot in N).</summary>
+        public static bool TryParseFireLog(string value, out FireLogPolicy policy)
+        {
+            policy = FireLogPolicy.Off;
+            if (string.Equals(value, "off", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.Equals(value, "rejected", StringComparison.OrdinalIgnoreCase))
+            {
+                policy.Mode = FireLogMode.Rejected;
+                return true;
+            }
+
+            if (string.Equals(value, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                policy = FireLogPolicy.All;
+                return true;
+            }
+
+            if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var every) && every >= 1)
+            {
+                policy = every == 1 ? FireLogPolicy.All : new FireLogPolicy { Mode = FireLogMode.Sampled, SampleEvery = every };
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>The <c>-inputFallback</c> value of <paramref name="mode"/>.</summary>

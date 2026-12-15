@@ -8,7 +8,10 @@
         "Game.Net",
         "Game.Net.Server",
         "Game.Player",
-        "Game.DevTools.Editor"
+        "Game.DevTools.Editor",
+        "Game.Weapons",
+        "Game.UI",
+        "Game.Contracts"
     ],
     "includePlatforms": [
         "Editor"

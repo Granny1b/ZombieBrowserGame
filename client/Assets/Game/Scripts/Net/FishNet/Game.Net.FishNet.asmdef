@@ -5,6 +5,7 @@
         "Game.Core",
         "Game.Net",
         "Game.Player",
+        "Game.Weapons",
         "FishNet.Runtime",
         "GameKit.Dependencies",
         "Bayou"

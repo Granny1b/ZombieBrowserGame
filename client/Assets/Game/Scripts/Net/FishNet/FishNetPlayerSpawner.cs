@@ -1,18 +1,42 @@
 using System.Collections.Generic;
 using System.Globalization;
+using FishNet.Broadcast;
 using FishNet.Connection;
 using FishNet.Managing;
 using FishNet.Managing.Scened;
 using FishNet.Object;
+using FishNet.Transporting;
+using Game.Net.Combat;
 using UnityEngine;
 
 namespace Game.Net.FishNet
 {
     /// <summary>
+    /// Client -> server, once after authenticating (bots with <c>-botWeapon</c>, ADR 005 round 2): the catalog weapon the
+    /// client asks for in its starter kit (a Phase 3 dev loadout; Phase 4 replaces the kit with real inventories). The
+    /// server decides (<see cref="DevLoadoutGate"/>): only a server started with <c>-allowDevLoadout</c> (or an editor host)
+    /// honours it, once per connection and before its first spawn; everything else is ignored and counted.
+    /// </summary>
+    public struct DevLoadoutBroadcast : IBroadcast
+    {
+        public byte WeaponIndex;
+    }
+
+    /// <summary>
     /// Server: spawns one player object per client as soon as the client is ready (has loaded the start scene),
     /// owned by that client. FishNet despawns it by itself when the client disconnects
     /// (NetworkObject "prevent despawn on disconnect" stays off); this component logs that despawn, so server logs
     /// show that a dropped client left nothing behind.
+    /// <para>
+    /// Respawn (ADR 005 W10, round 2 step 4): when a player dies (<see cref="FishNetPlayerCombat.ServerDied"/>) the dead
+    /// object stays (input-locked, falling, out of lag compensation) for the combat rules' death screen time
+    /// (<see cref="CombatRulesSettings.DeathScreenMs"/>, 5 s); then it is despawned (the path a disconnect takes: the shot
+    /// buffer, projectiles, damage registration and the clients' drawing reports are cleaned up there) and a fresh player
+    /// is spawned for the same connection at the spawn point the rules pick (<see cref="RespawnPoints"/>: by default the
+    /// one farthest from the killer's position at that moment), with the starter kit (and the client's dev weapon
+    /// override, <see cref="DevLoadoutBroadcast"/>, when <see cref="DevLoadout"/> accepted one). No death logic is tied to
+    /// the disconnect.
+    /// </para>
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetPlayerSpawner : MonoBehaviour
@@ -23,16 +47,37 @@ namespace Game.Net.FishNet
         [Tooltip("Random offset around the spawn point so players spawning together do not overlap, metres.")]
         [SerializeField] private float _spawnSpread = 3f;
 
+        private struct PendingRespawn
+        {
+            public NetworkObject Victim;
+            public int VictimClientId;
+            public int KillerId;
+            public Vector3 KillerPosition; // at the death, if the killer is gone by the respawn
+            public bool HasKiller;
+            public uint DueTick;
+        }
+
         private NetworkManager _networkManager;
         private SceneManager _sceneManager;
         private int _nextSpawnPoint;
+        private bool _broadcastRegistered;
 
         // Player object id -> owning client id, to log the despawn (the owner is already cleared by then).
         private readonly Dictionary<int, int> _players = new Dictionary<int, int>();
+        private DevLoadoutGate _devLoadout = new DevLoadoutGate(false);
+        private bool _loggedDevLoadoutIgnored;
+        private readonly List<PendingRespawn> _respawns = new List<PendingRespawn>();
+        private readonly List<Vector3> _pointPositions = new List<Vector3>();
         private bool _watchingDespawns;
 
         /// <summary>Spawned player objects (server).</summary>
         public int PlayerCount => _players.Count;
+
+        /// <summary>Respawns done since start (server).</summary>
+        public int Respawns { get; private set; }
+
+        /// <summary>The dev weapon gate (server stats: allowed, accepted, ignored).</summary>
+        public DevLoadoutGate DevLoadout => _devLoadout;
 
         private void Awake()
         {
@@ -46,6 +91,24 @@ namespace Game.Net.FishNet
             {
                 _sceneManager.OnClientLoadedStartScenes += OnClientLoadedStartScenes;
             }
+
+            FishNetPlayerCombat.ServerDied += OnServerDied;
+        }
+
+        private void Start()
+        {
+            var server = _networkManager != null ? _networkManager.ServerManager : null;
+            if (server != null)
+            {
+                // Dev weapon requests (bots' -botWeapon) only with -allowDevLoadout or in the editor (review: a client must
+                // never choose its own loadout on a real server). Bots send it once authenticated, before the start scene
+                // is loaded, on the same reliable ordered channel: it arrives before the spawn.
+                var allowed = (NetServices.Launch != null && NetServices.Launch.AllowDevLoadout) || Application.isEditor;
+                _devLoadout = new DevLoadoutGate(allowed);
+                server.RegisterBroadcast<DevLoadoutBroadcast>(OnDevLoadout, requireAuthentication: true);
+                server.OnRemoteConnectionState += OnRemoteConnectionState;
+                _broadcastRegistered = true;
+            }
         }
 
         private void OnDisable()
@@ -55,6 +118,7 @@ namespace Game.Net.FishNet
                 _sceneManager.OnClientLoadedStartScenes -= OnClientLoadedStartScenes;
             }
 
+            FishNetPlayerCombat.ServerDied -= OnServerDied;
             if (_watchingDespawns && _networkManager != null && _networkManager.ServerManager != null)
             {
                 _networkManager.ServerManager.Objects.OnSpawnedRemove -= OnSpawnedRemove;
@@ -64,6 +128,51 @@ namespace Game.Net.FishNet
             _watchingDespawns = false;
         }
 
+        private void OnDestroy()
+        {
+            if (_broadcastRegistered && _networkManager != null && _networkManager.ServerManager != null)
+            {
+                _networkManager.ServerManager.UnregisterBroadcast<DevLoadoutBroadcast>(OnDevLoadout);
+                _networkManager.ServerManager.OnRemoteConnectionState -= OnRemoteConnectionState;
+            }
+        }
+
+        private void OnDevLoadout(NetworkConnection connection, DevLoadoutBroadcast message, Channel channel)
+        {
+            var catalog = FishNetBootstrap.ActiveWeapons;
+            var weapons = catalog != null ? catalog.Weapons : null;
+            var index = message.WeaponIndex;
+            var inCatalog = weapons != null && index < weapons.Length && weapons[index] != null;
+            switch (_devLoadout.Offer(connection.ClientId, index, inCatalog))
+            {
+                case DevLoadoutDecision.Accepted:
+                    // At most one line per connection (later requests are Late).
+                    Debug.Log($"[Net] client {connection.ClientId} dev loadout: {weapons[index].Id} in its starter kit");
+                    break;
+                case DevLoadoutDecision.NotInCatalog:
+                    Debug.LogWarning($"[Net] client {connection.ClientId} asked for weapon index {index}, not in the catalog; plain kit");
+                    break;
+                case DevLoadoutDecision.Disabled:
+                    if (!_loggedDevLoadoutIgnored)
+                    {
+                        // Once per process; the rest only count (server stats devLoadout.ignored).
+                        _loggedDevLoadoutIgnored = true;
+                        Debug.LogWarning($"[Net] client {connection.ClientId} sent a dev loadout request; ignored (server " +
+                                         "started without -allowDevLoadout). Further ones are only counted.");
+                    }
+
+                    break;
+            }
+        }
+
+        private void OnRemoteConnectionState(NetworkConnection connection, RemoteConnectionStateArgs args)
+        {
+            if (args.ConnectionState == RemoteConnectionState.Stopped)
+            {
+                _devLoadout.Forget(connection.ClientId); // client ids are reused by later connections
+            }
+        }
+
         private void OnClientLoadedStartScenes(NetworkConnection connection, bool asServer)
         {
             if (!asServer)
@@ -71,6 +180,12 @@ namespace Game.Net.FishNet
                 return;
             }
 
+            GetSpawnPose(-1, out var position, out var rotation);
+            SpawnPlayer(connection, position, rotation, "spawned");
+        }
+
+        private void SpawnPlayer(NetworkConnection connection, Vector3 position, Quaternion rotation, string verb)
+        {
             if (_playerPrefab == null)
             {
                 Debug.LogError("[Net] FishNetPlayerSpawner has no player prefab. Regenerate the scene.");
@@ -85,14 +200,110 @@ namespace Game.Net.FishNet
                 _watchingDespawns = true;
             }
 
-            GetSpawnPose(out var position, out var rotation);
             var player = _networkManager.GetPooledInstantiated(_playerPrefab, position, rotation, true);
+            _devLoadout.OnSpawned(connection.ClientId); // a dev weapon request after the first spawn is late
+            var hasKit = _devLoadout.TryGet(connection.ClientId, out var kitWeapon);
+            if (hasKit && player.TryGetComponent<FishNetPredictedMotor>(out var motor))
+            {
+                motor.ServerSetKitOverride(kitWeapon); // before the spawn: it travels with the spawn message
+            }
+
             _networkManager.ServerManager.Spawn(player, connection);
             _players[player.ObjectId] = connection.ClientId;
-            Debug.Log($"[Net] spawned player (object {player.ObjectId}) for client {connection.ClientId} at " +
+            Debug.Log($"[Net] {verb} player (object {player.ObjectId}) for client {connection.ClientId} at " +
                       $"({position.x.ToString("0.0", CultureInfo.InvariantCulture)}, " +
                       $"{position.y.ToString("0.0", CultureInfo.InvariantCulture)}, " +
-                      $"{position.z.ToString("0.0", CultureInfo.InvariantCulture)})");
+                      $"{position.z.ToString("0.0", CultureInfo.InvariantCulture)})" +
+                      (hasKit ? $" with {FishNetBootstrap.WeaponIdAt(kitWeapon)}" : string.Empty));
+        }
+
+        private void OnServerDied(FishNetPlayerCombat victim, DeathEvent death)
+        {
+            if (victim == null || _networkManager == null || !_networkManager.IsServerStarted)
+            {
+                return;
+            }
+
+            var rules = NetServices.Damage?.Rules ?? CombatRulesSettings.Default;
+            FishNetPredictedMotor killer = null;
+            var hasKiller = death.KillerId != victim.ObjectId && FishNetPredictedMotor.TryGetSpawned(death.KillerId, out killer);
+            _respawns.Add(new PendingRespawn
+            {
+                Victim = victim.NetworkObject,
+                VictimClientId = death.VictimClientId,
+                KillerId = death.KillerId,
+                HasKiller = hasKiller,
+                KillerPosition = hasKiller ? killer.transform.position : Vector3.zero,
+                DueTick = _networkManager.TimeManager.Tick + (uint)RespawnPoints.DelayTicks(rules),
+            });
+        }
+
+        private void Update()
+        {
+            if (_respawns.Count == 0 || _networkManager == null || !_networkManager.IsServerStarted)
+            {
+                if (_networkManager != null && !_networkManager.IsServerStarted)
+                {
+                    _respawns.Clear();
+                }
+
+                return;
+            }
+
+            var now = _networkManager.TimeManager.Tick;
+            for (var i = _respawns.Count - 1; i >= 0; i--)
+            {
+                var pending = _respawns[i];
+                if (now < pending.DueTick)
+                {
+                    continue;
+                }
+
+                _respawns.RemoveAt(i);
+                Respawn(pending);
+            }
+        }
+
+        private void Respawn(in PendingRespawn pending)
+        {
+            var victim = pending.Victim;
+            if (victim == null || !victim.IsSpawned)
+            {
+                return; // disconnected meanwhile: the disconnect despawned it
+            }
+
+            var connection = victim.Owner;
+            var killerPosition = pending.KillerPosition;
+            var hasKiller = pending.HasKiller;
+            if (FishNetPredictedMotor.TryGetSpawned(pending.KillerId, out var killer) && killer.NetworkObject != victim)
+            {
+                killerPosition = killer.transform.position; // where the killer is now
+                hasKiller = true;
+            }
+
+            var objectId = victim.ObjectId;
+            _networkManager.ServerManager.Despawn(victim.gameObject);
+            if (connection == null || !connection.IsActive)
+            {
+                return;
+            }
+
+            var rules = NetServices.Damage?.Rules ?? CombatRulesSettings.Default;
+            _pointPositions.Clear();
+            foreach (var point in _spawnPoints)
+            {
+                if (point != null)
+                {
+                    _pointPositions.Add(point.position);
+                }
+            }
+
+            var index = RespawnPoints.Choose(rules.RespawnRule, _pointPositions, hasKiller, killerPosition,
+                rules.RespawnRule == RespawnRule.Random ? Random.Range(0, int.MaxValue) : _nextSpawnPoint++);
+            GetSpawnPose(index, out var position, out var rotation);
+            Respawns++;
+            SpawnPlayer(connection, position, rotation,
+                $"respawned (was object {objectId}, {rules.RespawnRule}{(hasKiller ? string.Format(CultureInfo.InvariantCulture, ", killer at ({0:0.0}, {1:0.0})", killerPosition.x, killerPosition.z) : string.Empty)})");
         }
 
         private void OnSpawnedRemove(int objectId, NetworkObject networkObject)
@@ -103,15 +314,38 @@ namespace Game.Net.FishNet
             }
         }
 
-        private void OnSpawnedClear() => _players.Clear(); // server stopped: everything was destroyed
+        private void OnSpawnedClear()
+        {
+            _players.Clear(); // server stopped: everything was destroyed
+            _respawns.Clear();
+        }
 
-        private void GetSpawnPose(out Vector3 position, out Quaternion rotation)
+        /// <summary>The pose at spawn point <paramref name="pointIndex"/> among the live points (-1 = the next in turn), plus the spread.</summary>
+        private void GetSpawnPose(int pointIndex, out Vector3 position, out Quaternion rotation)
         {
             position = Vector3.zero;
             rotation = Quaternion.identity;
             if (_spawnPoints != null && _spawnPoints.Length > 0)
             {
-                var point = _spawnPoints[_nextSpawnPoint++ % _spawnPoints.Length];
+                Transform point = null;
+                if (pointIndex >= 0)
+                {
+                    // An index into the non-null points (as RespawnPoints saw them).
+                    var seen = 0;
+                    foreach (var candidate in _spawnPoints)
+                    {
+                        if (candidate != null && seen++ == pointIndex)
+                        {
+                            point = candidate;
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    point = _spawnPoints[_nextSpawnPoint++ % _spawnPoints.Length];
+                }
+
                 if (point != null)
                 {
                     position = point.position;

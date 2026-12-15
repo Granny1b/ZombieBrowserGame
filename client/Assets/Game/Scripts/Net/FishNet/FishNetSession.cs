@@ -124,6 +124,7 @@ namespace Game.Net.FishNet
             if (_clientManager != null)
             {
                 _clientManager.RegisterBroadcast<PlayerStatesBroadcast>(OnPlayerStates);
+                _clientManager.RegisterBroadcast<KillFeedBroadcast>(FishNetCombatOutput.OnKillFeed);
                 _broadcastRegistered = true;
             }
 
@@ -162,6 +163,7 @@ namespace Game.Net.FishNet
             if (_broadcastRegistered && _clientManager != null)
             {
                 _clientManager.UnregisterBroadcast<PlayerStatesBroadcast>(OnPlayerStates);
+                _clientManager.UnregisterBroadcast<KillFeedBroadcast>(FishNetCombatOutput.OnKillFeed);
             }
 
             if (_ackBroadcastRegistered && _serverManager != null)
@@ -299,6 +301,7 @@ namespace Game.Net.FishNet
                 // FishNet's tick clock restarts at 0 with every server start in this process; recorded hitbox
                 // poses from a previous server would be newer than the new ticks (and are stale anyway).
                 NetServices.HitValidation?.Reset();
+                NetServices.Damage?.Reset();
                 SetSendingPlayerStates(state == NetConnectionState.Started);
             }
 
@@ -320,10 +323,12 @@ namespace Game.Net.FishNet
 
             if (send)
             {
+                timeManager.OnPostTick += RunCombat; // before the states: a death is known in the tick it happened
                 timeManager.OnPostTick += SendPlayerStates;
             }
             else
             {
+                timeManager.OnPostTick -= RunCombat;
                 timeManager.OnPostTick -= SendPlayerStates;
             }
 
@@ -331,6 +336,26 @@ namespace Game.Net.FishNet
         }
 
         private void SendPlayerStates() => FishNetPlayerStates.Send(_serverManager, _networkManager.TimeManager.Tick);
+
+        /// <summary>
+        /// Server, after every tick (ADR 005 W7, W9): every projectile in flight flies its chord of this tick, then the
+        /// damage service applies the tick's hits in one deterministic batch (same-tick trades) and reports damage and
+        /// deaths through <see cref="FishNetCombatOutput"/>. Runs before the players' own post-tick recorded this tick's
+        /// poses; projectiles rewind to older view times only, so they never need them.
+        /// </summary>
+        private void RunCombat()
+        {
+            var tick = (uint)_networkManager.TimeManager.Tick;
+            NetServices.HitValidation?.Tick(tick);
+            var damage = NetServices.Damage;
+            if (damage != null)
+            {
+                _combatOutput ??= new FishNetCombatOutput(_serverManager);
+                damage.Flush(tick, _combatOutput);
+            }
+        }
+
+        private FishNetCombatOutput _combatOutput;
 
         private void OnRemoteConnectionState(NetworkConnection connection, RemoteConnectionStateArgs args)
         {

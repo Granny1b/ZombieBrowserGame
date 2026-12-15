@@ -35,13 +35,13 @@ namespace Game.Tests.EditMode
             new HitValidationService(HitboxHistory.DefaultCapacity, FakeLevel.Empty) { LogShots = false };
 
         /// <summary>
-        /// Validates <paramref name="request"/> as if the server had simulated its input with the shooter's eye at the
-        /// request's origin, looking along its direction (step S10 rebuilds the origin from that recorded state).
+        /// Validates <paramref name="request"/> as if the server had simulated its input with the shooter's eye at
+        /// <paramref name="eye"/>, looking along its direction (step S10 rebuilds the origin from that recorded state).
         /// </summary>
         private static FireResult Validate(HitValidationService service, NetTick serverTick, double roundTrip,
-            FireRequest request, FireClaim claim, IHitTargetFilter targets = null) =>
+            Vector3 eye, FireRequest request, FireClaim claim, IHitTargetFilter targets = null) =>
             service.ValidateFire(Shooter, 1,
-                ShotValidationTests.Aimed(request.Origin, request.Direction, serverTick: serverTick.Value), serverTick,
+                ShotValidationTests.Aimed(eye, request.Direction, serverTick: serverTick.Value), serverTick,
                 roundTrip, request, claim, targets);
 
         /// <summary>A shot along +Z at the given x and height.</summary>
@@ -174,8 +174,8 @@ namespace Game.Tests.EditMode
             }
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
-            var shot = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = 109 };
-            Validate(service, new NetTick(110), SlowRoundTrip, shot, FireClaim.Miss);
+            var shot = new FireRequest { Direction = Vector3.forward, Tick = 109 };
+            Validate(service, new NetTick(110), SlowRoundTrip, eye, shot, FireClaim.Miss);
             Assert.That(service.Stats.Shots, Is.EqualTo(1));
 
             service.Reset();
@@ -287,7 +287,7 @@ namespace Game.Tests.EditMode
             }
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
-            FireResult Check(double roundTrip, uint viewTick, float alpha) => Validate(service, new NetTick(121), roundTrip, new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
+            FireResult Check(double roundTrip, uint viewTick, float alpha) => Validate(service, new NetTick(121), roundTrip, eye, new FireRequest { Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
                 FireClaim.Miss);
 
             // 10 ms (0.3 ticks): 0.3 + 3 interpolation + 3 alignment = 6.3 ticks.
@@ -321,15 +321,15 @@ namespace Game.Tests.EditMode
             }
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
-            var shot = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = 111, Alpha = 0.5f }; // age 9.5
-            Assert.That(Validate(service, new NetTick(121), rtt.TicksOrNotMeasured, shot,
+            var shot = new FireRequest { Direction = Vector3.forward, Tick = 111, Alpha = 0.5f }; // age 9.5
+            Assert.That(Validate(service, new NetTick(121), rtt.TicksOrNotMeasured, eye, shot,
                 FireClaim.Miss).Verdict, Is.EqualTo(FireVerdict.Evaluated));
 
             // Once measured, the shooter's own round trip applies.
             rtt.OnPingSent(100);
             rtt.OnPong(100, 101);
             Assert.That(rtt.TicksOrNotMeasured, Is.EqualTo(1d));
-            Assert.That(Validate(service, new NetTick(121), rtt.TicksOrNotMeasured, shot,
+            Assert.That(Validate(service, new NetTick(121), rtt.TicksOrNotMeasured, eye, shot,
                 FireClaim.Miss).Verdict, Is.EqualTo(FireVerdict.RejectedTooOld));
         }
 
@@ -668,14 +668,14 @@ namespace Game.Tests.EditMode
             }
 
             // The client saw the target at x = 15 (tick 15) and shot from the eye of a shooter at x = 15.
+            var eye = new Vector3(15f, HitboxLayout.EyeHeight, -20f);
             var request = new FireRequest
             {
-                Origin = new Vector3(15f, HitboxLayout.EyeHeight, -20f),
-                Direction = (new Vector3(15f, 1.2f, 10f) - new Vector3(15f, HitboxLayout.EyeHeight, -20f)).normalized,
+                Direction = (new Vector3(15f, 1.2f, 10f) - eye).normalized,
                 Tick = 15,
             };
             var claim = new FireClaim { TargetId = Target, Region = HitboxRegion.Torso, TargetPose = new HitboxPose { EntityId = Target, Feet = new Vector3(15f, 0f, 10f) } };
-            var result = Validate(service, new NetTick(20), SlowRoundTrip, request, claim);
+            var result = Validate(service, new NetTick(20), SlowRoundTrip, eye, request, claim);
 
             Assert.That(result.Verdict, Is.EqualTo(FireVerdict.Evaluated));
             Assert.That(result.Rewound, Is.EqualTo(new ViewTime(15, 0f)));
@@ -695,17 +695,18 @@ namespace Game.Tests.EditMode
             // The shot arrives in server tick 101 and its input ran then: tick 100 (recorded) is the newest view it can have drawn.
             var shooter = ShotValidationTests.Aimed(eye, Vector3.forward, serverTick: 101);
 
-            var old = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = (uint)(101 - HitValidationService.MaxRewindTicks - 1) };
+            var old = new FireRequest { Direction = Vector3.forward, Tick = (uint)(101 - HitValidationService.MaxRewindTicks - 1) };
             Assert.That(service.ValidateFire(Shooter, 1, shooter, new NetTick(101), SlowRoundTrip, old, FireClaim.Miss).Verdict,
                 Is.EqualTo(FireVerdict.RejectedTooOld));
 
-            // Step S10: the origin is the shooter's recorded eye; the client's is only logged (no 3 m check any more).
-            var far = new FireRequest { Origin = eye + Vector3.right * 10f, Direction = Vector3.forward, Tick = 100 };
-            var farResult = service.ValidateFire(Shooter, 1, shooter, new NetTick(101), SlowRoundTrip, far, FireClaim.Miss);
+            // Step S10: the origin is the shooter's recorded eye; the client's (debug claim only) is only logged.
+            var far = new FireRequest { Direction = Vector3.forward, Tick = 100 };
+            var farClaim = new FireClaim { TargetId = -1, ClientOrigin = eye + Vector3.right * 10f };
+            var farResult = service.ValidateFire(Shooter, 1, shooter, new NetTick(101), SlowRoundTrip, far, farClaim);
             Assert.That(farResult.Verdict, Is.EqualTo(FireVerdict.Evaluated));
             Assert.That(farResult.Origin, Is.EqualTo(eye));
 
-            var zero = new FireRequest { Origin = eye, Direction = Vector3.zero, Tick = 100 };
+            var zero = new FireRequest { Direction = Vector3.zero, Tick = 100 };
             Assert.That(service.ValidateFire(Shooter, 1, shooter, new NetTick(101), SlowRoundTrip, zero, FireClaim.Miss).Verdict,
                 Is.EqualTo(FireVerdict.RejectedInvalid));
 
@@ -811,9 +812,10 @@ namespace Game.Tests.EditMode
             // Drawn at 14.6: the target stood at x = 14.6, 0.4 m from tick 15 and 0.6 m from tick 14, so only an exact
             // fractional rewind hits the torso (radius 0.25 m) of a shot aimed at x = 14.6.
             var origin = new Vector3(14.6f, 1.2f, -20f);
-            var request = new FireRequest { Origin = origin + Vector3.up * 0.4f, Direction = Vector3.forward, Tick = 14, Alpha = 0.6f };
+            var eye = origin + Vector3.up * 0.4f;
+            var request = new FireRequest { Direction = Vector3.forward, Tick = 14, Alpha = 0.6f };
             var claim = new FireClaim { TargetId = Target, Region = HitboxRegion.Torso, TargetPose = new HitboxPose { EntityId = Target, Feet = new Vector3(14.6f, 0f, 10f) } };
-            var result = Validate(service, new NetTick(21), SlowRoundTrip, request, claim);
+            var result = Validate(service, new NetTick(21), SlowRoundTrip, eye, request, claim);
             Assert.That(result.Verdict, Is.EqualTo(FireVerdict.Evaluated));
             Assert.That(result.Rewound, Is.EqualTo(new ViewTime(14, 0.6f)));
             Assert.That(result.AgeTicks, Is.EqualTo(21d - 14.6d).Within(1e-5));
@@ -822,7 +824,7 @@ namespace Game.Tests.EditMode
 
             var wholeTick = request;
             wholeTick.Alpha = 0f; // tick 14: the target stood 0.6 m to the left
-            Assert.That(Validate(service, new NetTick(21), SlowRoundTrip, wholeTick, FireClaim.Miss).Hit.IsHit,
+            Assert.That(Validate(service, new NetTick(21), SlowRoundTrip, eye, wholeTick, FireClaim.Miss).Hit.IsHit,
                 Is.False);
         }
 
@@ -837,7 +839,7 @@ namespace Game.Tests.EditMode
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
             FireVerdict Check(uint viewTick, float alpha) => Validate(service, new NetTick(121),
-                SlowRoundTrip, new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
+                SlowRoundTrip, eye, new FireRequest { Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
                 FireClaim.Miss).Verdict;
 
             // Newest recorded tick is 120 (121 is being simulated): 120 + 0 is the newest possible view.

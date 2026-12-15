@@ -1,0 +1,101 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05b73c8b6671b8b4ea62e6a207c0c025, type: 3}
+  m_Name: weapon.ar_carbine
+  m_EditorClassIdentifier: Game.Weapons::Game.Weapons.WeaponDefinition
+  Id: weapon.ar_carbine
+  DisplayName: Carbine
+  Class: 2
+  Slot: 0
+  FireModes: 7
+  DefaultFireMode: 2
+  Rpm: 700
+  BurstCount: 3
+  BurstRpm: 900
+  BurstCooldownMs: 250
+  DamageCentiHp: 1900
+  PelletCount: 1
+  HeadMultiplierPermille: 2000
+  TorsoOverridePermille: 0
+  LegsOverridePermille: 0
+  Falloff:
+  - DistanceCm: 3000
+    MultiplierPermille: 1000
+  - DistanceCm: 10000
+    MultiplierPermille: 700
+  ArmorPenetrationPermille: 300
+  MaxRangeCm: 30000
+  EffectiveRangeCm: 6000
+  AllowOneShotHeadshot: 0
+  AmmoId: ammo.556
+  CompatibleAmmoIds: []
+  MagazineSize: 30
+  ReloadTacticalMs: 2200
+  ReloadEmptyMs: 2800
+  PerShellReload: 0
+  ReloadStartMs: 0
+  ReloadPerRoundMs: 0
+  ReloadEndMs: 0
+  EquipMs: 800
+  HolsterMs: 600
+  SpreadHipMillideg: 3000
+  SpreadAdsMillideg: 250
+  SpreadMovingMillidegPerMps: 556
+  CrouchSpreadPermille: 800
+  BloomPerShotMillideg: 150
+  BloomMaxMillideg: 1500
+  PelletPattern: []
+  PelletJitterPermille: 0
+  RecoilPattern:
+  - PitchMillideg: 450
+    YawMillideg: 0
+  - PitchMillideg: 450
+    YawMillideg: 0
+  - PitchMillideg: 450
+    YawMillideg: 0
+  - PitchMillideg: 450
+    YawMillideg: 0
+  - PitchMillideg: 450
+    YawMillideg: 0
+  - PitchMillideg: 300
+    YawMillideg: 150
+  - PitchMillideg: 300
+    YawMillideg: -150
+  - PitchMillideg: 300
+    YawMillideg: 150
+  - PitchMillideg: 300
+    YawMillideg: -150
+  - PitchMillideg: 300
+    YawMillideg: 150
+  RecoilLoopStart: 5
+  RecoveryPerSecond: 15
+  AdsRecoilPermille: 700
+  Projectile: 0
+  MuzzleVelocityCmPerS: 0
+  GravityPermille: 1000
+  ZeroDistanceCm: 0
+  MaxFlightMs: 1000
+  WindupMs: 0
+  ActiveMs: 0
+  RecoveryMs: 0
+  ReachCm: 0
+  SweepRadiusCm: 0
+  NoiseRadiusCm: 11000
+  AttachmentSlots: 0
+  ModelId: weapon.ar_carbine
+  IconId: icon.weapon.ar_carbine
+  FireSoundId: sfx.weapon.ar_carbine.fire
+  DryFireSoundId: sfx.weapon.ar_carbine.dryfire
+  ReloadSoundId: sfx.weapon.ar_carbine.reload
+  MuzzleFlashFxId: fx.muzzle.ar_carbine
+  TracerFxId: fx.tracer.default
+  ImpactFxId: fx.impact.default

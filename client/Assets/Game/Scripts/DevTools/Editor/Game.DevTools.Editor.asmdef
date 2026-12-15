@@ -7,6 +7,7 @@
         "Game.DevTools",
         "Game.Net",
         "Game.Player",
+        "Game.Weapons",
         "Game.Net.FishNet.Editor"
     ],
     "includePlatforms": [

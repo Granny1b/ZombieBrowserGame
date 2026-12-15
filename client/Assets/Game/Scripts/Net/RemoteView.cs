@@ -86,8 +86,10 @@ namespace Game.Net
 
     /// <summary>
     /// Discrete per-player state in the remote-state broadcast (ADR 003, "Remote-state broadcast"): bits 0-1 the
-    /// <see cref="Net.Posture"/> (Prone reserved), then aiming, airborne, vaulting (step S12), sprinting; bits 6-7 spare.
-    /// No shoulder bit (D5). Use <see cref="PoseFlagBits"/> to pack and read it.
+    /// <see cref="Net.Posture"/> (Prone reserved), then aiming, airborne, vaulting (step S12), sprinting, and (ADR 005
+    /// W11, round 2) bit 6 fired (the weapon step of this tick fired a shot or started a melee swing) and bit 7
+    /// reloading. Every bit is defined since then. No shoulder bit (D5). Use <see cref="PoseFlagBits"/> to pack and
+    /// read it.
     /// </summary>
     [Flags]
     public enum PoseFlags : byte
@@ -105,20 +107,32 @@ namespace Game.Net
 
         Sprinting = 32,
 
-        /// <summary>Every defined bit; the spare ones are cleared when a message is read.</summary>
-        Known = PostureMask | Aiming | Airborne | Vaulting | Sprinting,
+        /// <summary>
+        /// The server's weapon step of this tick fired a shot or started a melee swing (ADR 005 W11: one bit is enough,
+        /// at most one shot per tick). Observers draw the muzzle flash and tracer when their view reaches this tick.
+        /// </summary>
+        Fired = 64,
+
+        /// <summary>A reload runs after this tick (<see cref="Combat.WeaponPhase.Reloading"/>; ADR 005 W11).</summary>
+        Reloading = 128,
+
+        /// <summary>Every defined bit (all eight since ADR 005 round 2).</summary>
+        Known = PostureMask | Aiming | Airborne | Vaulting | Sprinting | Fired | Reloading,
     }
 
     /// <summary>Packs and reads <see cref="PoseFlags"/>.</summary>
     public static class PoseFlagBits
     {
-        public static PoseFlags Pack(Posture posture, bool aiming, bool airborne, bool vaulting, bool sprinting)
+        public static PoseFlags Pack(Posture posture, bool aiming, bool airborne, bool vaulting, bool sprinting,
+            bool fired = false, bool reloading = false)
         {
             var flags = (PoseFlags)((byte)posture <= (byte)Posture.Prone ? (byte)posture : (byte)Posture.Stand);
             if (aiming) flags |= PoseFlags.Aiming;
             if (airborne) flags |= PoseFlags.Airborne;
             if (vaulting) flags |= PoseFlags.Vaulting;
             if (sprinting) flags |= PoseFlags.Sprinting;
+            if (fired) flags |= PoseFlags.Fired;
+            if (reloading) flags |= PoseFlags.Reloading;
             return flags;
         }
 
@@ -150,6 +164,12 @@ namespace Game.Net
         public bool Airborne => PoseFlagBits.Has(Flags, PoseFlags.Airborne);
         public bool Sprinting => PoseFlagBits.Has(Flags, PoseFlags.Sprinting);
         public bool Vaulting => PoseFlagBits.Has(Flags, PoseFlags.Vaulting);
+
+        /// <summary>The weapon fired (or a melee swing started) in this tick (ADR 005 W11).</summary>
+        public bool Fired => PoseFlagBits.Has(Flags, PoseFlags.Fired);
+
+        /// <summary>A reload runs after this tick (ADR 005 W11).</summary>
+        public bool Reloading => PoseFlagBits.Has(Flags, PoseFlags.Reloading);
     }
 
     /// <summary>
@@ -176,6 +196,18 @@ namespace Game.Net
         }
 
         public int Count => _count;
+
+        /// <summary>The <paramref name="index"/>-th stored state, oldest first (0 .. <see cref="Count"/> - 1).</summary>
+        public PoseSample Get(int index)
+        {
+            if ((uint)index >= (uint)_count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index));
+            }
+
+            return At(index);
+        }
+
         public uint NewestTick => _count > 0 ? At(_count - 1).Tick : 0u;
         public uint OldestTick => _count > 0 ? At(0).Tick : 0u;
 
@@ -694,10 +726,12 @@ namespace Game.Net
 
         /// <summary>
         /// The broadcast entry of a player in <paramref name="state"/>: feet, yaw and pitch quantized, plus the flags
-        /// (posture, aiming, airborne = not grounded, vaulting = a vault is running (step S12), sprinting). A vaulting
-        /// player keeps its Stand posture, so its hitboxes are the standing ones at the interpolated feet.
+        /// (posture, aiming, airborne = not grounded, vaulting = a vault is running (step S12), sprinting, and ADR 005
+        /// W11: <paramref name="fired"/> = the weapon step of this tick fired or started a swing, reloading = the armed
+        /// weapon's phase is <see cref="Combat.WeaponPhase.Reloading"/>). A vaulting player keeps its Stand posture, so
+        /// its hitboxes are the standing ones at the interpolated feet.
         /// </summary>
-        public static QuantizedPose Quantize(int objectId, in MotorState state) => new QuantizedPose
+        public static QuantizedPose Quantize(int objectId, in MotorState state, bool fired = false) => new QuantizedPose
         {
             ObjectId = objectId,
             Feet = ToGrid(state.Position),
@@ -705,7 +739,8 @@ namespace Game.Net
             Pitch = PackPitch(state.Pitch),
             Flags = PoseFlagBits.Pack(state.Posture, state.Aiming, airborne: !state.Grounded,
                 vaulting: state.VaultTicksLeft > 0,
-                state.Sprinting),
+                state.Sprinting, fired,
+                reloading: state.Armed && state.Weapon.Phase == Combat.WeaponPhase.Reloading),
         };
 
         /// <summary>

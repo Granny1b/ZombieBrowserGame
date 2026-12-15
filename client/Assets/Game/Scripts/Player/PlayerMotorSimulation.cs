@@ -1,5 +1,6 @@
 using System;
 using Game.Net;
+using Game.Net.Combat;
 using UnityEngine;
 
 namespace Game.Player
@@ -318,6 +319,9 @@ namespace Game.Player
     {
         MotorState State { get; }
         PlayerMotorSettings Settings { get; }
+
+        /// <summary>The player's weapons (ADR 005; the owner's last-known holstered magazines and reserve).</summary>
+        WeaponLoadout Loadout { get; }
     }
 
     /// <summary>
@@ -328,11 +332,72 @@ namespace Game.Player
     public static class PlayerMotorSimulation
     {
         /// <summary>The buttons the simulation and the netcode know; anything else in a received input is dropped.</summary>
-        public const PlayerButtons KnownButtons = PlayerButtons.Jump | PlayerButtons.Sprint | PlayerButtons.Fire |
+        public const PlayerButtons KnownButtons = PlayerButtons.Jump | PlayerButtons.Sprint | PlayerButtons.Trigger |
                                                   PlayerButtons.Walk | PlayerButtons.Aim;
 
-        /// <summary>Buttons that are presses (edges), not held states: never repeated for a lost input (D8).</summary>
-        public const PlayerButtons EdgeButtons = PlayerButtons.Jump | PlayerButtons.Fire;
+        /// <summary>
+        /// Buttons that are presses (edges), not held states: never repeated for a lost input (D8). Only Jump since ADR 005
+        /// W3 (the trigger is held and its presses are counted in <see cref="PlayerInput.Weapon"/>).
+        /// </summary>
+        public const PlayerButtons EdgeButtons = PlayerButtons.Jump;
+
+        /// <summary>
+        /// One tick of a player: the motor step, then (ADR 005 W1) the weapon step on the new state, so both use the
+        /// same tick's input and the weapon sees this tick's sprint (it never fires while sprinting; Sprint counts as
+        /// released while Trigger is held, <see cref="Sanitize"/>). The weapon step runs only when the state is
+        /// <see cref="MotorState.Armed"/> and <see cref="WeaponSimulation.Runs"/> allows it: never on a server fallback tick
+        /// (<paramref name="inputReceived"/> false: the server never fires or spends ammo on a tick the client never sent),
+        /// never on a vault tick (<see cref="IsVaultTick"/>), never while dead. The loadout is
+        /// read-only: <paramref name="weapon"/> reports what the caller applies (<see cref="WeaponLoadout.Apply"/>).
+        /// </summary>
+        public static MotorState Step(in MotorState state, in PlayerInput input, float dt, in PlayerMotorSettings settings,
+            IMotorBody body, Vector3 externalVelocity, in WeaponLoadout loadout, bool inputReceived,
+            out WeaponStepResult weapon) =>
+            Step(state, input, dt, settings, body, externalVelocity, loadout, inputReceived, alive: true, out weapon);
+
+        /// <summary>
+        /// The same with the player's life (ADR 005 W10): a dead player (<paramref name="alive"/> false) is input-locked,
+        /// it simulates <see cref="DeathInput"/> instead of <paramref name="input"/> (no move, no buttons, its posture and
+        /// look kept: it settles under gravity and stops), and its weapon step never runs (no shot, no reload, no
+        /// switch).
+        /// </summary>
+        public static MotorState Step(in MotorState state, in PlayerInput input, float dt, in PlayerMotorSettings settings,
+            IMotorBody body, Vector3 externalVelocity, in WeaponLoadout loadout, bool inputReceived, bool alive,
+            out WeaponStepResult weapon)
+        {
+            var next = Step(state, alive ? input : DeathInput(state), dt, settings, body, externalVelocity);
+            next.Armed = state.Armed;
+            next.Weapon = state.Weapon;
+            weapon = default;
+            if (state.Armed && WeaponSimulation.Runs(alive, inputReceived, IsVaultTick(state, next)))
+            {
+                var context = new WeaponContext { Sprinting = next.Sprinting };
+                weapon = WeaponSimulation.Step(ref next.Weapon, input.WeaponInput, loadout, context);
+            }
+
+            return next;
+        }
+
+        /// <summary>
+        /// What a dead player simulates (ADR 005 W10, input lock): no move and no buttons (so no jump, sprint, aim or
+        /// trigger), the state's own yaw, pitch and posture, the weapon byte of the state (its counters already consumed,
+        /// so nothing is pending). It slows to a stop and falls to the ground like a player without input.
+        /// </summary>
+        public static PlayerInput DeathInput(in MotorState state) => new PlayerInput
+        {
+            Move = Vector2.zero,
+            Yaw = state.Yaw,
+            Pitch = state.Pitch,
+            Buttons = PlayerButtons.None,
+            RequestedPosture = SimulatedPosture(state.Posture),
+            Weapon = new WeaponInput
+            {
+                RequestedSlot = state.Weapon.Slot,
+                RequestedFireMode = state.Weapon.Mode,
+                TriggerSeq = state.Weapon.SeenTriggerSeq,
+                ReloadSeq = state.Weapon.SeenReloadSeq,
+            }.Pack(),
+        };
 
         /// <summary>
         /// Advances <paramref name="state"/> by one tick of <paramref name="dt"/> seconds.
@@ -936,7 +1001,10 @@ namespace Game.Player
         /// Makes a received input safe to simulate: a NaN or infinite yaw keeps the state's yaw (0 if that is not finite
         /// either), a non-finite move becomes zero (stand still), a non-finite pitch keeps the state's pitch (0 if that
         /// is not finite either) and every pitch is clamped to the limits of the state's posture, a requested posture
-        /// other than Stand or Crouch becomes Stand (Prone is reserved, D4), and unknown button bits are cleared.
+        /// other than Stand or Crouch becomes Stand (Prone is reserved, D4), and unknown button bits are cleared. Sprint
+        /// counts as released while Trigger is held (ADR 005 "Rules in WeaponSimulation.Step"; like Aim, it stops a sprint,
+        /// and it does not ask a crouched player to stand up either), so the motor and the weapon step agree that a held
+        /// trigger never sprints. The weapon byte needs nothing: every value is valid.
         /// Without this a modified client could push NaN into the authoritative state or look through the floor.
         /// </summary>
         public static PlayerInput Sanitize(in PlayerInput input, in MotorState state, in PlayerMotorSettings settings)
@@ -964,6 +1032,11 @@ namespace Game.Player
             }
 
             safe.Buttons &= KnownButtons;
+            if (safe.Has(PlayerButtons.Trigger))
+            {
+                safe.Buttons &= ~PlayerButtons.Sprint;
+            }
+
             return safe;
         }
 
@@ -971,14 +1044,16 @@ namespace Game.Player
         /// The input the server simulates for a tick whose input did not arrive (ADR 003, D8); <paramref name="missedTicks"/>
         /// counts the missing ticks in a row including this one (1 for the first). Up to
         /// <see cref="PlayerMotorSettings.InputRepeatTicks"/> of them: <see cref="LostInputFallback.Repeat"/> =
-        /// <paramref name="lastKnown"/> without its edge buttons (a press must happen once, never twice), so a player who
+        /// <paramref name="lastKnown"/> without its edge button and without the Trigger (ADR 005 W3; a Sprint held with it
+        /// is dropped too, since the trigger had released it), so a press happens once, never twice, and a player who
         /// keeps walking, aiming or crouching is not stopped for a late tick; <see cref="LostInputFallback.Stand"/> (the
         /// Phase 1 behaviour, kept for A/B measurements) = stand still, keep facing, pitch and posture, no buttons;
         /// <see cref="LostInputFallback.Hold"/> skips the step instead (<see cref="HoldsState"/>; this method then
         /// gives the stop input). From the next missing tick on, whatever the mode: stop (move zero, no Sprint, Walk,
-        /// Jump or Fire), keep facing, pitch, posture and, except under <c>Stand</c>, the last known Aim, so a client
+        /// Jump or Trigger), keep facing, pitch, posture and, except under <c>Stand</c>, the last known Aim, so a client
         /// that stops sending while still connected (a frozen window, a background browser tab) does not walk on for
-        /// the server.
+        /// the server. Every mode keeps the weapon byte (counters, slot and mode unchanged); the weapon step does not run
+        /// on a fallback tick anyway.
         /// </summary>
         public static PlayerInput FallbackInput(in PlayerInput lastKnown, in MotorState state, LostInputFallback mode,
             int missedTicks, in PlayerMotorSettings settings)
@@ -987,7 +1062,12 @@ namespace Game.Player
             if (mode == LostInputFallback.Repeat && withinRepeat)
             {
                 var repeated = lastKnown;
-                repeated.Buttons &= ~EdgeButtons;
+                if (repeated.Has(PlayerButtons.Trigger))
+                {
+                    repeated.Buttons &= ~PlayerButtons.Sprint;
+                }
+
+                repeated.Buttons &= ~(EdgeButtons | PlayerButtons.Trigger);
                 return repeated;
             }
 
@@ -997,6 +1077,7 @@ namespace Game.Player
                 Pitch = state.Pitch,
                 RequestedPosture = state.Posture,
                 Buttons = mode == LostInputFallback.Stand ? PlayerButtons.None : lastKnown.Buttons & PlayerButtons.Aim,
+                Weapon = lastKnown.Weapon,
             };
         }
 
@@ -1006,6 +1087,14 @@ namespace Game.Player
         /// </summary>
         public static bool HoldsState(LostInputFallback mode, int missedTicks, in PlayerMotorSettings settings) =>
             mode == LostInputFallback.Hold && missedTicks <= settings.InputRepeatTicks;
+
+        /// <summary>
+        /// True when a tick without input repeats the player's last input (<see cref="LostInputFallback.Repeat"/>, within
+        /// <see cref="PlayerMotorSettings.InputRepeatTicks"/> missing ticks in a row): the player moves as if an input ran.
+        /// The server's input catch-up counts such a tick as a step (ADR 005 W22, <c>InputCatchUp.CountRepeatedStep</c>).
+        /// </summary>
+        public static bool RepeatsInput(LostInputFallback mode, int missedTicks, in PlayerMotorSettings settings) =>
+            mode == LostInputFallback.Repeat && missedTicks <= settings.InputRepeatTicks;
 
         private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 

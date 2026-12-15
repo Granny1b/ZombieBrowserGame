@@ -36,14 +36,52 @@ namespace Game.Net.FishNet.Tests
             TestContext.WriteLine(report);
             Assert.That(ok, Is.True, report);
             Assert.That(report, Does.Contain("rest 33 B").And.Contain("run 33 B").And.Contain("air 37 B")
-                .And.Contain("vault 66 B").And.Contain("odd 70 B"));
+                .And.Contain("vault 66 B").And.Contain("odd 78 B").And.Contain("armed 36 B").And.Contain("firing 41 B"));
+        }
+
+        [Test]
+        public void TheSlimFireRequest_Is12Bytes_ThroughFishNet()
+        {
+            // ADR 005 W2: the ServerRpc argument goes through FishNetFireSerializers (FireRequestCodec's 12 bytes), not a
+            // generated writer that would pack the uints as varints.
+            RunGeneratedInitializer("GeneratedWriters___Internal");
+            RunGeneratedInitializer("GeneratedReaders___Internal");
+            Assert.That(global::FishNet.Serializing.GenericWriter<FireRequestWire>.Write.Method.DeclaringType,
+                Is.EqualTo(typeof(FishNetFireSerializers)));
+            Assert.That(global::FishNet.Serializing.GenericReader<FireRequestWire>.Read.Method.DeclaringType,
+                Is.EqualTo(typeof(FishNetFireSerializers)));
+
+            var wire = new FireRequestWire
+            {
+                InputTick = 0xDEADBEEFu, DirectionU = 1234, DirectionV = 65000, ViewTickLow = 4321, Alpha = 200, Kind = 2,
+            };
+            var writer = global::FishNet.Serializing.WriterPool.Retrieve();
+            try
+            {
+                writer.Write(wire);
+                var segment = writer.GetArraySegment();
+                Assert.That(segment.Count, Is.EqualTo(FireRequestCodec.Bytes).And.EqualTo(12));
+                var reader = new global::FishNet.Serializing.Reader(segment, null);
+                var back = reader.Read<FireRequestWire>();
+                Assert.That(reader.Remaining, Is.Zero);
+                Assert.That(back.InputTick, Is.EqualTo(wire.InputTick));
+                Assert.That(back.DirectionU, Is.EqualTo(wire.DirectionU));
+                Assert.That(back.DirectionV, Is.EqualTo(wire.DirectionV));
+                Assert.That(back.ViewTickLow, Is.EqualTo(wire.ViewTickLow));
+                Assert.That(back.Alpha, Is.EqualTo(wire.Alpha));
+                Assert.That(back.Kind, Is.EqualTo(wire.Kind));
+            }
+            finally
+            {
+                global::FishNet.Serializing.WriterPool.Store(writer);
+            }
         }
 
         [Test]
         public void ACorruptReconcile_IsMarked_NotApplied()
         {
             RunGeneratedInitializer("GeneratedReaders___Internal");
-            var bytes = new byte[] { 0x80 }; // reserved bit
+            var bytes = new byte[] { 0x30 }; // posture 3 (the reserved bit became the weapon flag in ADR 005 round 1)
             var reader = new global::FishNet.Serializing.Reader(new ArraySegment<byte>(bytes), null);
             var data = reader.Read<FishNetPredictedMotor.ReconcileData>();
             Assert.That(data.Corrupt, Is.True);
@@ -55,7 +93,7 @@ namespace Game.Net.FishNet.Tests
             // Review round 4: a rejected reconcile is still read to the size its flag byte implies, so whatever follows
             // it in the packet is not parsed as part of it (or it as further messages).
             var followed = new byte[MotorStateCodec.MinBytes + 4 + 7];
-            followed[0] = 0x80; // reserved bit, vertical velocity present: 37 B implied
+            followed[0] = 0x30; // posture 3, vertical velocity present: 37 B implied
             var rest = new global::FishNet.Serializing.Reader(new ArraySegment<byte>(followed), null);
             Assert.That(rest.Read<FishNetPredictedMotor.ReconcileData>().Corrupt, Is.True);
             Assert.That(rest.Remaining, Is.EqualTo(7));

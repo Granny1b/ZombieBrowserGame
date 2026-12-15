@@ -4,6 +4,7 @@
     "references": [
         "Game.Core",
         "Game.Net",
+        "Game.Weapons",
         "Unity.InputSystem"
     ],
     "includePlatforms": [],

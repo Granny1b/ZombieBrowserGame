@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using Game.Net.Combat;
 using UnityEngine;
 
 namespace Game.Net
@@ -16,7 +17,8 @@ namespace Game.Net
     /// </para>
     /// <list type="number">
     /// <item>flags, 1 byte (<see cref="Flags"/>): Grounded, Aiming, Sprinting, "vault block follows", Posture (2 bits),
-    /// "vertical velocity omitted" (it is exactly +0, as on the ground and during a vault), 1 reserved bit (must be 0);</item>
+    /// "vertical velocity omitted" (it is exactly +0, as on the ground and during a vault), "weapon block follows"
+    /// (<see cref="MotorState.Armed"/>, ADR 005; this was the reserved bit);</item>
     /// <item>PostureTicks, 1 byte;</item>
     /// <item>Position x, y, z, 12 bytes; Yaw, 4 bytes;</item>
     /// <item>VerticalVelocity, 4 bytes, unless omitted;</item>
@@ -24,18 +26,25 @@ namespace Game.Net
     /// <item>Stamina, 2 bytes; RegenDelayTicks, 1 byte;</item>
     /// <item>only while a vault runs (<see cref="MotorState.VaultTicksLeft"/> &gt; 0): VaultTicksLeft 1, VaultStart 12,
     /// VaultEnd 12, VaultArcHeight 4, VaultRise 4 bytes (review round 4). Without it the reader sets them to zero, which is
-    /// what the simulation stores when no vault runs (and what it never reads then).</item>
+    /// what the simulation stores when no vault runs (and what it never reads then);</item>
+    /// <item>only while armed: the weapon core, 3 bytes (ADR 005 "The model"): B0 = slot 2 b, fire mode 2 b, phase 2 b,
+    /// "timer block follows" 1 b, 1 spare bit (must be 0); B1 = magazine; B2 = seen TriggerSeq 2 b, seen ReloadSeq 2 b,
+    /// 4 spare bits (must be 0); then the timer block, 5 bytes, unless every timer field is at its rest value
+    /// (<see cref="WeaponState.TimersAtRest"/>: credit exactly 1800, the others 0; the reader restores exactly those):
+    /// phase ticks 1, credit 2 (little-endian), spray index 1, recovery sub-counter 6 b + stage/burstLeft 2 b.</item>
     /// </list>
     /// <para>
-    /// 33 bytes on the ground (<see cref="MinBytes"/>), 37 in the air, 66 during a vault, at most <see cref="MaxBytes"/>;
-    /// FishNet's auto-generated serializer wrote <see cref="AutoSerializedBytes"/> every tick before the vault rise.
+    /// Unarmed: 33 bytes on the ground (<see cref="MinBytes"/>), 37 in the air, 66 during a vault. Armed: 36 B idle on the
+    /// ground, 41 B while firing, reloading or recovering (40 / 45 in the air, +3 / +8 on 66-70 while vaulting), at most
+    /// <see cref="MaxBytes"/>. FishNet's auto-generated serializer wrote <see cref="AutoSerializedBytes"/> every tick
+    /// before the vault rise.
     /// </para>
     /// <para>
     /// Postures: Stand, Crouch and the reserved Prone round-trip; any other value (the simulation never stores one, see
     /// <c>PlayerMotorSimulation.SimulatedPosture</c>) is written as Stand, the posture the simulation treats it as.
     /// The reader never trusts the data: it returns false without reading past <see cref="IStateByteReader.Remaining"/>
-    /// when the bytes are cut short, the reserved bit is set, the posture field holds the unused value 3, or a vault block
-    /// says 0 ticks (the writer never writes any of these). A rejected reconcile is still read to the end of the size its
+    /// when the bytes are cut short, the posture field holds the unused value 3, a vault block says 0 ticks, a weapon
+    /// spare bit is set or the fire mode is the reserved 3 (the writer never writes any of these). A rejected reconcile is still read to the end of the size its
     /// flag byte implies (as far as the data goes; review round 4): FishNet does not skip to the end of a reconcile it
     /// handed to the reader, so stopping early would make it parse the rest as further messages.
     /// </para>
@@ -60,9 +69,18 @@ namespace Game.Net
             /// <summary><see cref="MotorState.VerticalVelocity"/> is exactly +0 and not sent.</summary>
             NoVerticalVelocity = 1 << 6,
 
-            /// <summary>Reserved; a set bit makes the reconcile invalid.</summary>
-            Reserved = 1 << 7,
+            /// <summary>The weapon block follows (<see cref="MotorState.Armed"/>; ADR 005 "The model").</summary>
+            Weapon = 1 << 7,
         }
+
+        /// <summary>The weapon core's first byte: "timer block follows".</summary>
+        public const byte WeaponTimersBit = 1 << 6;
+
+        /// <summary>The weapon core's first byte: spare, must be 0.</summary>
+        public const byte WeaponCoreSpare0 = 1 << 7;
+
+        /// <summary>The weapon core's third byte: spare bits, must be 0.</summary>
+        public const byte WeaponCoreSpare2 = 0xF0;
 
         private const int PostureShift = 4;
 
@@ -75,8 +93,14 @@ namespace Game.Net
         /// <summary>VaultTicksLeft 1, VaultStart 12, VaultEnd 12, VaultArcHeight 4, VaultRise 4.</summary>
         public const int VaultBlockBytes = 1 + 12 + 12 + 4 + 4;
 
-        /// <summary>The largest reconcile: in the air (or rising) during a vault.</summary>
-        public const int MaxBytes = MinBytes + VerticalVelocityBytes + VaultBlockBytes;
+        /// <summary>Slot/mode/phase byte, magazine, seen press counters (ADR 005: always with a weapon).</summary>
+        public const int WeaponCoreBytes = 3;
+
+        /// <summary>Phase ticks 1, credit 2, spray index 1, recovery sub-counter and stage 1 (omitted at rest).</summary>
+        public const int WeaponTimerBytes = 5;
+
+        /// <summary>The largest reconcile: armed and firing, in the air (or rising) during a vault.</summary>
+        public const int MaxBytes = MinBytes + VerticalVelocityBytes + VaultBlockBytes + WeaponCoreBytes + WeaponTimerBytes;
 
         /// <summary>
         /// What FishNet's generated serializer wrote for <see cref="MotorState"/> before this codec (every field, the
@@ -114,7 +138,29 @@ namespace Game.Net
                 WriteFloat(ref writer, state.VaultArcHeight);
                 WriteFloat(ref writer, state.VaultRise);
             }
+
+            if ((flags & Flags.Weapon) != 0)
+            {
+                var weapon = state.Weapon;
+                var timers = !weapon.TimersAtRest;
+                writer.WriteByte(WeaponCore0(weapon, timers));
+                writer.WriteByte(weapon.Magazine);
+                writer.WriteByte((byte)((weapon.SeenTriggerSeq & 3) | (weapon.SeenReloadSeq & 3) << 2));
+                if (timers)
+                {
+                    writer.WriteByte(weapon.PhaseTicks);
+                    writer.WriteByte((byte)weapon.Credit);
+                    writer.WriteByte((byte)(weapon.Credit >> 8));
+                    writer.WriteByte(weapon.SprayIndex);
+                    writer.WriteByte((byte)((weapon.RecoverySub & 0x3F) | (weapon.Stage & 3) << 6));
+                }
+            }
         }
+
+        /// <summary>The weapon core's first byte: slot, mode, phase, "timer block follows".</summary>
+        private static byte WeaponCore0(in WeaponState weapon, bool timers) =>
+            (byte)((weapon.Slot & 3) | ((int)weapon.Mode & 3) << 2 | ((int)weapon.Phase & 3) << 4 |
+                   (timers ? WeaponTimersBit : 0));
 
         /// <summary>
         /// Reads one reconcile into <paramref name="state"/>. Returns false (and the default state) when the data is cut
@@ -132,16 +178,16 @@ namespace Game.Net
 
             var flags = (Flags)reader.ReadByte();
             var posture = (int)(flags & Flags.PostureMask) >> PostureShift;
-            if ((flags & Flags.Reserved) != 0 || posture > (int)Posture.Prone)
+            if (posture > (int)Posture.Prone)
             {
-                Skip(ref reader, ImpliedSize(flags) - 1);
+                SkipRest(ref reader, flags);
                 return false;
             }
 
             var hasVerticalVelocity = (flags & Flags.NoVerticalVelocity) == 0;
             if (reader.Remaining < MinBytes - 1 + (hasVerticalVelocity ? VerticalVelocityBytes : 0))
             {
-                Skip(ref reader, ImpliedSize(flags) - 1);
+                SkipRest(ref reader, flags);
                 return false;
             }
 
@@ -166,6 +212,7 @@ namespace Game.Net
                 if (reader.Remaining < VaultBlockBytes)
                 {
                     Skip(ref reader, VaultBlockBytes);
+                    SkipWeapon(ref reader, flags);
                     return false;
                 }
 
@@ -173,6 +220,7 @@ namespace Game.Net
                 if (read.VaultTicksLeft == 0)
                 {
                     Skip(ref reader, VaultBlockBytes - 1);
+                    SkipWeapon(ref reader, flags);
                     return false;
                 }
 
@@ -182,20 +230,95 @@ namespace Game.Net
                 read.VaultRise = ReadFloat(ref reader);
             }
 
+            if ((flags & Flags.Weapon) != 0)
+            {
+                if (reader.Remaining < WeaponCoreBytes)
+                {
+                    Skip(ref reader, WeaponCoreBytes);
+                    return false;
+                }
+
+                var core0 = reader.ReadByte();
+                var magazine = reader.ReadByte();
+                var core2 = reader.ReadByte();
+                var timers = (core0 & WeaponTimersBit) != 0;
+                if ((core0 & WeaponCoreSpare0) != 0 || (core2 & WeaponCoreSpare2) != 0 || ((core0 >> 2) & 3) == 3 ||
+                    timers && reader.Remaining < WeaponTimerBytes)
+                {
+                    if (timers)
+                    {
+                        Skip(ref reader, WeaponTimerBytes);
+                    }
+
+                    return false;
+                }
+
+                var weapon = new WeaponState
+                {
+                    Slot = (byte)(core0 & 3),
+                    Mode = (FireMode)((core0 >> 2) & 3),
+                    Phase = (WeaponPhase)((core0 >> 4) & 3),
+                    Magazine = magazine,
+                    SeenTriggerSeq = (byte)(core2 & 3),
+                    SeenReloadSeq = (byte)((core2 >> 2) & 3),
+                    Credit = WeaponState.RestCredit,
+                };
+                if (timers)
+                {
+                    weapon.PhaseTicks = reader.ReadByte();
+                    weapon.Credit = (ushort)(reader.ReadByte() | reader.ReadByte() << 8);
+                    weapon.SprayIndex = reader.ReadByte();
+                    var last = reader.ReadByte();
+                    weapon.RecoverySub = (byte)(last & 0x3F);
+                    weapon.Stage = (byte)(last >> 6);
+                }
+
+                read.Armed = true;
+                read.Weapon = weapon;
+            }
+
             state = read;
             return true;
         }
 
+        /// <summary>
+        /// Consumes the rest of a rejected reconcile whose flag byte was read: up to the size it implies (the weapon
+        /// core's first byte says whether a timer block follows), as far as the data goes.
+        /// </summary>
+        private static void SkipRest<TReader>(ref TReader reader, Flags flags) where TReader : struct, IStateByteReader
+        {
+            Skip(ref reader, ImpliedSize(flags) - 1 - ((flags & Flags.Weapon) != 0 ? WeaponCoreBytes : 0));
+            SkipWeapon(ref reader, flags);
+        }
+
+        /// <summary>Consumes the weapon block (if the flags have one): its core, and the timer block when the core says so.</summary>
+        private static void SkipWeapon<TReader>(ref TReader reader, Flags flags) where TReader : struct, IStateByteReader
+        {
+            if ((flags & Flags.Weapon) == 0 || reader.Remaining < 1)
+            {
+                return;
+            }
+
+            var core0 = reader.ReadByte();
+            Skip(ref reader, WeaponCoreBytes - 1 + ((core0 & WeaponTimersBit) != 0 ? WeaponTimerBytes : 0));
+        }
+
         /// <summary>Bytes <see cref="Write{TWriter}"/> uses for <paramref name="state"/> (tests, budgets, server stats).</summary>
-        public static int Size(in MotorState state) => ImpliedSize(FlagsOf(state));
+        public static int Size(in MotorState state) =>
+            ImpliedSize(FlagsOf(state), state.Armed && !state.Weapon.TimersAtRest ? WeaponTimersBit : (byte)0);
 
         /// <summary>
-        /// The size of a reconcile that starts with <paramref name="flags"/>, from its "vertical velocity omitted" and
-        /// "vault block follows" bits (also for a flag byte the reader rejects: that many bytes are consumed).
+        /// The size of a reconcile that starts with <paramref name="flags"/>, from its "vertical velocity omitted",
+        /// "vault block follows" and "weapon block follows" bits, and, for the weapon block, the "timer block follows" bit
+        /// of the weapon core's first byte <paramref name="weaponCore0"/> (also for data the reader rejects: that many bytes
+        /// are consumed).
         /// </summary>
-        public static int ImpliedSize(Flags flags) =>
+        public static int ImpliedSize(Flags flags, byte weaponCore0 = 0) =>
             MinBytes + ((flags & Flags.NoVerticalVelocity) == 0 ? VerticalVelocityBytes : 0) +
-            ((flags & Flags.Vault) != 0 ? VaultBlockBytes : 0);
+            ((flags & Flags.Vault) != 0 ? VaultBlockBytes : 0) +
+            ((flags & Flags.Weapon) != 0
+                ? WeaponCoreBytes + ((weaponCore0 & WeaponTimersBit) != 0 ? WeaponTimerBytes : 0)
+                : 0);
 
         /// <summary>Reads and drops up to <paramref name="count"/> bytes, never past the end.</summary>
         private static void Skip<TReader>(ref TReader reader, int count) where TReader : struct, IStateByteReader
@@ -214,6 +337,7 @@ namespace Game.Net
             if (state.Aiming) flags |= Flags.Aiming;
             if (state.Sprinting) flags |= Flags.Sprinting;
             if (state.VaultTicksLeft > 0) flags |= Flags.Vault;
+            if (state.Armed) flags |= Flags.Weapon;
             if (Bits(state.VerticalVelocity) == 0u) flags |= Flags.NoVerticalVelocity; // +0 only: -0 is sent as it is
             var posture = state.Posture <= Posture.Prone ? state.Posture : Posture.Stand;
             return flags | (Flags)((int)posture << PostureShift);

@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using FishNet.Serializing;
+using Game.Net.Combat;
 using UnityEngine;
 
 namespace Game.Net.FishNet
@@ -127,7 +128,7 @@ namespace Game.Net.FishNet
             a.PostureTicks == b.PostureTicks && a.Aiming == b.Aiming && a.Sprinting == b.Sprinting &&
             a.Stamina == b.Stamina && a.RegenDelayTicks == b.RegenDelayTicks && a.VaultTicksLeft == b.VaultTicksLeft &&
             Same(a.VaultStart, b.VaultStart) && Same(a.VaultEnd, b.VaultEnd) && Same(a.VaultArcHeight, b.VaultArcHeight) &&
-            Same(a.VaultRise, b.VaultRise);
+            Same(a.VaultRise, b.VaultRise) && a.Armed == b.Armed && (!a.Armed || a.Weapon.Equals(b.Weapon));
 
         private static bool Same(float a, float b) => MotorStateCodec.Bits(a) == MotorStateCodec.Bits(b);
         private static bool Same(Vector3 a, Vector3 b) => Same(a.x, b.x) && Same(a.y, b.y) && Same(a.z, b.z);
@@ -160,7 +161,32 @@ namespace Game.Net.FishNet
                 VerticalVelocity = -0f, HorizontalVelocity = new Vector2(float.Epsilon, -float.MaxValue),
                 Pitch = MotorStateCodec.FromBits(0x7FC00001u), Posture = Posture.Prone, Stamina = ushort.MaxValue,
                 RegenDelayTicks = byte.MaxValue, VaultTicksLeft = byte.MaxValue, VaultArcHeight = float.NaN,
-                VaultRise = -0f,
+                VaultRise = -0f, Armed = true,
+                Weapon = new WeaponState
+                {
+                    Slot = 3, Mode = FireMode.Burst, Phase = WeaponPhase.Swing, Magazine = 255, SeenTriggerSeq = 3,
+                    SeenReloadSeq = 3, PhaseTicks = 255, Credit = ushort.MaxValue, SprayIndex = 255, RecoverySub = 63,
+                    Stage = 3,
+                },
+            }),
+            // ADR 005 round 1: armed idle on the ground (36 B) and firing (41 B).
+            ("armed", new MotorState
+            {
+                Position = new Vector3(3.25f, 0.08f, -12.5f), Yaw = 91.5f, Grounded = true, Stamina = 10000, Armed = true,
+                Weapon = new WeaponState
+                {
+                    Slot = 0, Mode = FireMode.Auto, Magazine = 30, Credit = WeaponState.RestCredit,
+                },
+            }),
+            ("firing", new MotorState
+            {
+                Position = new Vector3(-40.1f, 1.2f, 7.7f), Yaw = 359.9f, Grounded = true,
+                HorizontalVelocity = new Vector2(1.1f, -1.2f), Pitch = 2.3f, Aiming = true, Stamina = 4350, Armed = true,
+                Weapon = new WeaponState
+                {
+                    Slot = 1, Mode = FireMode.Auto, Magazine = 17, SeenTriggerSeq = 2, SeenReloadSeq = 1,
+                    Credit = 1230, SprayIndex = 13, RecoverySub = 4,
+                },
             }),
         };
 

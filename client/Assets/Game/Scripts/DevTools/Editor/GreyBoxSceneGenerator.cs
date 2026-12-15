@@ -43,6 +43,8 @@ namespace Game.DevTools.Editor
 
         /// <summary>The local player's debug shot tracer (client-only visual, step S10).</summary>
         public const string TracerMaterialPath = MaterialsFolder + "/GreyBox_Tracer.mat";
+        public const string MuzzleFlashMaterialPath = MaterialsFolder + "/GreyBox_MuzzleFlash.mat";
+        public const string ImpactMaterialPath = MaterialsFolder + "/GreyBox_Impact.mat";
         public const string CameraDefinitionPath = NetSceneSetup.CharacterContentFolder + "/PlayerCamera.asset";
 
         /// <summary>Unity's template scene. It is kept in the project but removed from the build list (see <see cref="UpdateBuildSettings"/>).</summary>
@@ -89,6 +91,8 @@ namespace Game.DevTools.Editor
             var playerMaterial = CreateOrUpdateMaterial(PlayerMaterialPath, lit, new Color(0.85f, 0.45f, 0.15f));
             var dummyMaterial = CreateOrUpdateMaterial(DummyMaterialPath, lit, new Color(0.35f, 0.55f, 0.3f));
             var tracerMaterial = CreateOrUpdateMaterial(TracerMaterialPath, lit, new Color(1f, 0.85f, 0.2f));
+            var flashMaterial = CreateOrUpdateMaterial(MuzzleFlashMaterialPath, lit, new Color(1f, 0.95f, 0.6f));
+            var impactMaterial = CreateOrUpdateMaterial(ImpactMaterialPath, lit, new Color(0.12f, 0.1f, 0.08f));
 
             NetSceneSetup.CheckLayers();
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -100,7 +104,8 @@ namespace Game.DevTools.Editor
             BuildCamera(cameraDefinition);
             BuildLevel(groundMaterial, blockMaterial);
             var spawnPoints = BuildSpawnPoints();
-            NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, tracerMaterial, spawnPoints);
+            StarterWeaponsGenerator.Ensure(); // the weapon catalog the bootstrap references (existing assets kept)
+            NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, tracerMaterial, flashMaterial, impactMaterial, spawnPoints);
 
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {

@@ -12,8 +12,10 @@ namespace Game.Player
     }
 
     /// <summary>
-    /// Headless load-test input: runs in a random direction for a few seconds, turns, sometimes jumps, presses Fire
-    /// every few seconds (debug fire, aimed by the netcode adapter), and heads back towards the map centre when it
+    /// Headless load-test input: runs in a random direction for a few seconds, turns, sometimes jumps, holds the trigger
+    /// for a short spell (<see cref="MinTriggerTicks"/>-<see cref="MaxTriggerTicks"/> ticks, own random stream) every few
+    /// seconds (ADR 005: the weapon byte, aim, reloads and switches are added by the netcode adapter's BotAim; never
+    /// while Sprint is held, which the trigger would release), and heads back towards the map centre when it
     /// strays too far. About every third leg is a sprint leg (ADR 003 step S7): Sprint held straight forward, standing,
     /// without Aim (which would stop it), for <see cref="SprintLegExtraSeconds"/> more than a normal leg, longer than a full stamina bar
     /// lasts, so the bot sprints to exhaustion and then in short bursts each time it has recovered to the restart
@@ -42,6 +44,11 @@ namespace Game.Player
         private const float MinFireInterval = 1.5f;
         private const float MaxFireInterval = 4f;
 
+        /// <summary>A trigger spell holds the trigger this many ticks (0.2-0.5 s: a short auto burst, one press).</summary>
+        public const int MinTriggerTicks = 6;
+
+        public const int MaxTriggerTicks = 15;
+
         /// <summary>Pitch sweep: a triangle wave between these limits (degrees, positive down) over this many ticks.</summary>
         private const float SweepMinPitch = -30f;
         private const float SweepMaxPitch = 45f;
@@ -53,6 +60,8 @@ namespace Game.Player
         private float _yaw;
         private float _legTimeLeft;
         private float _fireTimeLeft;
+        private int _triggerTicksLeft;
+        private readonly System.Random _triggerRandom;
         private bool _sprint;
         private float _strafeSign = 1f;
         private int _ticks;
@@ -91,6 +100,7 @@ namespace Game.Player
         {
             _vaultRoute = vaultRoute != null && vaultRoute.Points.Length >= 2 ? vaultRoute : null;
             _vaultRandom = new System.Random(unchecked(seed * 197 + 41));
+            _triggerRandom = new System.Random(unchecked(seed * 263 + 53));
             _random = new System.Random(seed);
             _extras = new System.Random(unchecked(seed * 31 + 7));
             _route = route != null && route.Points.Length >= 3 ? route : null;
@@ -143,7 +153,13 @@ namespace Game.Player
             if (_fireTimeLeft <= 0f)
             {
                 _fireTimeLeft = NextFireInterval();
-                buttons |= PlayerButtons.Fire;
+                _triggerTicksLeft = _triggerRandom.Next(MinTriggerTicks, MaxTriggerTicks + 1);
+            }
+
+            if (_triggerTicksLeft > 0)
+            {
+                _triggerTicksLeft--;
+                buttons |= PlayerButtons.Trigger;
             }
 
             if (_routeStage >= 0)
@@ -206,6 +222,7 @@ namespace Game.Player
             if (_sprint)
             {
                 buttons |= PlayerButtons.Sprint;
+                buttons &= ~PlayerButtons.Trigger; // the trigger would release the sprint (ADR 005)
             }
 
             if (_walk)
@@ -325,6 +342,7 @@ namespace Game.Player
             if (_vaultSprint && _vaultStage != 0)
             {
                 buttons |= PlayerButtons.Sprint;
+                buttons &= ~PlayerButtons.Trigger; // the trigger would release the sprint (ADR 005)
             }
 
             return new PlayerInput

@@ -18,5 +18,33 @@ namespace Game.Contracts.Api
         /// healthchecks (infra/docker-compose.yml repeats this literal path; keep them in sync).
         /// </summary>
         public const string HealthLive = Health + "/live";
+
+        /// <summary>
+        /// GET. Published content versions, newest first. Returns <see cref="Content.ContentVersionListResponse"/>.
+        /// Implemented with the Weapon Creator's publish (ADR 005 W15, round 3).
+        /// </summary>
+        public const string ContentVersions = Prefix + "/content/versions";
+
+        /// <summary>GET. The newest version's catalog. Returns <see cref="Content.ContentSnapshotResponse"/>.</summary>
+        public const string ContentVersionsLatest = ContentVersions + "/latest";
+
+        /// <summary>
+        /// GET. One version's catalog; replace <c>{id}</c> with the version id (<see cref="ContentVersionWeaponsFor"/>).
+        /// Returns <see cref="Content.ContentSnapshotResponse"/>.
+        /// </summary>
+        public const string ContentVersionWeapons = ContentVersions + "/{id}/weapons";
+
+        /// <summary>Common prefix of the admin routes (admin role required).</summary>
+        public const string AdminPrefix = Prefix + "/admin";
+
+        /// <summary>
+        /// POST. Publishes the whole weapon catalog as a new content version. Admin only. Body
+        /// <see cref="Content.PublishContentRequest"/>, returns <see cref="Content.PublishContentResponse"/>.
+        /// </summary>
+        public const string AdminContentWeapons = AdminPrefix + "/content/weapons";
+
+        /// <summary><see cref="ContentVersionWeapons"/> for version <paramref name="id"/>.</summary>
+        public static string ContentVersionWeaponsFor(long id) =>
+            ContentVersions + "/" + id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/weapons";
     }
 }

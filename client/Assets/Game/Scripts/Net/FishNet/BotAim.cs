@@ -1,0 +1,197 @@
+using Game.Net.Combat;
+using Game.Player;
+using UnityEngine;
+
+namespace Game.Net.FishNet
+{
+    /// <summary>
+    /// Bots only (split out of the Phase 2 debug fire in ADR 005 round 1; combat behaviour in round 2). Before every tick
+    /// is simulated it picks the nearest living player it draws, measures whether its eye can see that player's torso and
+    /// whether the look can turn onto it, and lets <see cref="BotCombat"/> (pure, Game.Player) decide the weapon byte and
+    /// the trigger: held-trigger bursts at a visible target in range, presses for Semi/Burst/melee, a fire mode per spell,
+    /// reload at empty, slot switches (every few spells, to melee within 2 m, out of ammo), a forced slot with
+    /// <c>-botWeapon</c>. While the trigger is held it turns the input's look to the target's torso (keeping the world
+    /// direction of the move); with a melee weapon it runs at a target within <see cref="MeleeChaseRange"/>. The trigger is
+    /// held back before the tick when the shot could not be honest (round 1 leftover: it used to skip the request after
+    /// the step had already fired), so every shot the step fires gets a request: at the torso when it was aimed, else
+    /// along the look. No client-side spread (spread is the server's, ADR 005 W6). Counters live in <see cref="Totals"/>,
+    /// so they survive respawns (a respawn is a fresh player object). No network traffic of its own.
+    /// </summary>
+    [RequireComponent(typeof(FishNetPredictedMotor))]
+    public sealed class BotAim : MonoBehaviour
+    {
+        /// <summary>With a melee weapon in hand the bot runs at a visible target closer than this, metres.</summary>
+        public const float MeleeChaseRange = 25f;
+
+        /// <summary>This process's bot counters (one bot per process), kept across respawns.</summary>
+        public static readonly BotCombatStats Totals = new BotCombatStats();
+
+        /// <summary>Shots whose target could not be seen from the eye when the step fired them (sent along the look).</summary>
+        public static int ShotsUnaimed { get; private set; }
+
+        /// <summary>Server hit confirms, head hits and kills this bot got; damage notices and deaths it took; respawns.</summary>
+        public static int HitConfirms { get; private set; }
+
+        public static int HeadHits { get; private set; }
+        public static int Kills { get; private set; }
+        public static int DamageTaken { get; private set; }
+        public static int Deaths { get; private set; }
+        public static int Spawns { get; private set; }
+
+        private static bool _subscribed;
+
+        private FishNetPredictedMotor _motor;
+        private BotCombat _combat;
+
+        // The player the shot of this tick aims at (chosen before the tick is simulated).
+        private FishNetPredictedMotor _target;
+
+        /// <summary>This process is a bot (<c>-bot</c>).</summary>
+        public static bool IsBot => NetServices.Launch != null && NetServices.Launch.Mode == LaunchMode.Bot;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Totals.Spells = Totals.Presses = Totals.Reloads = Totals.Switches = 0;
+            Totals.MeleeSwitches = Totals.TriggerDrops = Totals.EngagedTicks = 0;
+            ShotsUnaimed = HitConfirms = HeadHits = Kills = DamageTaken = Deaths = Spawns = 0;
+            _subscribed = false;
+        }
+
+        private void Awake() => _motor = GetComponent<FishNetPredictedMotor>();
+
+        /// <summary>
+        /// <c>-bot -strafe</c>: the M6 shooting target. It never fires, switches or chases (review finding on round 2:
+        /// combat planning had made the target fight back); the input source's strafing passes through.
+        /// </summary>
+        public static bool IsPassiveTarget => NetServices.Launch != null && NetServices.Launch.Strafe;
+
+        /// <summary>The bot's own player spawned (first spawn or a respawn): fresh decisions, totals kept.</summary>
+        public void OnOwnerSpawned(int seed, int forcedSlot)
+        {
+            _combat = new BotCombat(seed, forcedSlot, Totals, IsPassiveTarget);
+            Spawns++;
+            if (!_subscribed)
+            {
+                _subscribed = true;
+                ClientCombatEvents.HitConfirmed += info =>
+                {
+                    HitConfirms++;
+                    if (info.Region == HitboxRegion.Head) HeadHits++;
+                    if (info.Killed) Kills++;
+                };
+                ClientCombatEvents.Damaged += _ => DamageTaken++;
+                ClientCombatEvents.LocalDied += _ => Deaths++;
+            }
+        }
+
+        /// <summary>
+        /// Owner, bots only, before every tick is simulated: the weapon byte and the trigger (<see cref="BotCombat"/>), the
+        /// look turned to the target while the trigger is held, the run at a target with a melee weapon.
+        /// </summary>
+        public PlayerInput PrepareInput(PlayerInput input)
+        {
+            _target = null;
+            var state = _motor.State;
+            _combat ??= new BotCombat(_motor.ObjectId, -1, Totals, IsPassiveTarget);
+            if (_combat.Passive)
+            {
+                return _combat.Plan(input, state, _motor.Loadout, default); // no target, no aim, no chase
+            }
+
+            var eye = HitboxLayout.Eye(state.Position, state.Posture);
+            var target = NearestOtherPlayer(eye);
+            var info = default(BotTarget);
+            var yaw = 0f;
+            var pitch = 0f;
+            if (target != null)
+            {
+                var torso = HitboxLayout.TorsoCentre(target.VisualPose);
+                var toTarget = torso - eye;
+                AimMath.YawPitch(toTarget, out yaw, out pitch);
+                var limits = _motor.Settings.Pitch(state.Posture);
+                info = new BotTarget
+                {
+                    Exists = true,
+                    Distance = toTarget.magnitude,
+                    Visible = !PhysicsLevelRaycaster.Instance.Raycast(eye, toTarget.normalized, toTarget.magnitude, out _),
+                    CanAim = !input.Has(PlayerButtons.Sprint) && !input.Has(PlayerButtons.Jump) && state.VaultTicksLeft == 0 &&
+                             Mathf.Approximately(limits.Clamp(pitch), pitch),
+                };
+            }
+
+            var armed = state.Armed;
+            var melee = armed && _motor.Loadout.Get(state.Weapon.Slot).Settings.IsMelee;
+            if (melee && info.Exists && info.Visible && info.Distance < MeleeChaseRange && state.VaultTicksLeft == 0)
+            {
+                // Run at it (no sprint: the swing's trigger would end it anyway), facing it.
+                input.Buttons &= ~(PlayerButtons.Sprint | PlayerButtons.Jump);
+                input.Move = Vector2.up;
+                input.Yaw = yaw;
+                info.CanAim = Mathf.Approximately(_motor.Settings.Pitch(state.Posture).Clamp(pitch), pitch);
+            }
+
+            input = _combat.Plan(input, state, _motor.Loadout, info);
+            if (target != null && input.Has(PlayerButtons.Trigger))
+            {
+                // Same world move direction under the new facing.
+                var move = Quaternion.Euler(0f, input.Yaw - yaw, 0f) * new Vector3(input.Move.x, 0f, input.Move.y);
+                input.Move = new Vector2(move.x, move.z);
+                input.Yaw = yaw;
+                input.Pitch = pitch;
+                _target = target;
+            }
+
+            return input;
+        }
+
+        /// <summary>
+        /// Owner, bots only, after a tick whose weapon step fired: the shot's direction from <paramref name="eye"/>: at the
+        /// torso of the target chosen in <see cref="PrepareInput"/> (<paramref name="aimed"/>), else along
+        /// <paramref name="look"/>. Never refuses a shot the step fired: a target the eye cannot see any more gets the shot
+        /// along the look (counted in <see cref="ShotsUnaimed"/>).
+        /// </summary>
+        public Vector3 Aim(Vector3 eye, Vector3 look, out bool aimed)
+        {
+            var target = _target;
+            _target = null;
+            aimed = false;
+            if (target == null || !target.IsDrawn)
+            {
+                return look;
+            }
+
+            var toTarget = HitboxLayout.TorsoCentre(target.VisualPose) - eye;
+            if (PhysicsLevelRaycaster.Instance.Raycast(eye, toTarget.normalized, toTarget.magnitude, out _))
+            {
+                ShotsUnaimed++;
+                return look;
+            }
+
+            aimed = true;
+            return toTarget.normalized;
+        }
+
+        private FishNetPredictedMotor NearestOtherPlayer(Vector3 origin)
+        {
+            FishNetPredictedMotor nearest = null;
+            var best = NetInterest.PlayerViewDistance * NetInterest.PlayerViewDistance;
+            foreach (var other in FishNetPredictedMotor.Spawned)
+            {
+                if (other == _motor || !other.IsDrawn || other.IsDeadView)
+                {
+                    continue;
+                }
+
+                var distance = (other.VisualPosition - origin).sqrMagnitude;
+                if (distance < best)
+                {
+                    best = distance;
+                    nearest = other;
+                }
+            }
+
+            return nearest;
+        }
+    }
+}

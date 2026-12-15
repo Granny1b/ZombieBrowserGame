@@ -15,9 +15,15 @@ Contracts.csproj        netstandard2.1, C# 9, assembly Game.Contracts (used by d
 Directory.Build.props   sends dotnet build output to bin~/ and obj~/
 package.json            UPM manifest (Unity only)
 Game.Contracts.asmdef   Unity assembly: noEngineReferences, autoReferenced
-Api/ApiRoutes.cs        route constants (ApiRoutes.Health = "/api/health", ApiRoutes.HealthLive = "/api/health/live")
+Api/ApiRoutes.cs        route constants (ApiRoutes.Health = "/api/health", ApiRoutes.HealthLive = "/api/health/live", content routes)
 Common/                 wire-format conventions (ContractFormats)
 Health/                 HealthResponse, HealthStatus
+Content/                weapon content (ADR 005, schema ContentSchema.Version = 1, not frozen until the first publish):
+                        WeaponDefinitionDto, AmmoDefinitionDto, CombatRulesDto, FalloffKeyDto, RecoilKickDto, PelletOffsetDto,
+                        ContentVersionDto, PublishContentRequest (weapons, ammo, rules, baseVersionId, publishedBy)/Response,
+                        ContentVersionListResponse, ContentSnapshotResponse (weapons, ammo, rules); string constants
+                        WeaponClasses, WeaponSlots, FireModes, AttachmentSlots, RespawnRules, KillFeedModes, SpreadSeedModes.
+                        Routes ApiRoutes.ContentVersions*, AdminContentWeapons (API side: round 3)
 <Area>/                 one folder per area: Auth/, Characters/, Stash/, ...
 ```
 

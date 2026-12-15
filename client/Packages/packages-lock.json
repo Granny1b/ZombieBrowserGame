@@ -18,9 +18,9 @@
       "hash": "81542a7e86292b5c4c21b1782c5af23b567f45ce"
     },
     "com.firstgeargames.fishnet": {
-      "version": "https://github.com/FirstGearGames/FishNet.git?path=Assets/FishNet#9de55ee581bffffa08ae91f378b9bc0b08d518d8",
+      "version": "file:com.firstgeargames.fishnet",
       "depth": 0,
-      "source": "git",
+      "source": "embedded",
       "dependencies": {
         "com.unity.nuget.newtonsoft-json": "3.2.1",
         "com.unity.ugui": "1.0.0",
@@ -30,8 +30,7 @@
         "com.unity.modules.physics": "1.0.0",
         "com.unity.modules.physics2d": "1.0.0",
         "com.unity.modules.ui": "1.0.0"
-      },
-      "hash": "9de55ee581bffffa08ae91f378b9bc0b08d518d8"
+      }
     },
     "com.firstgeargames.fishnet.bayou": {
       "version": "file:com.firstgeargames.fishnet.bayou",

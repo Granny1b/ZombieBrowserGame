@@ -73,6 +73,14 @@ namespace Game.Net
         [Tooltip("Server: at most this many shots of one player wait for their input at a time; more are rejected.")]
         public int MaxPendingShots;
 
+        [Tooltip("Server, counter only (ADR 005 W7): a shot whose view time is more than this many ticks older than the " +
+                 "latency-based estimate (arrival - round trip / 2 - interpolation delay) counts as viewTimeSuspect. " +
+                 "Not enforced until the measurements show honest shots never trip it.")]
+        public int ViewTimeSuspectTicks;
+
+        /// <summary>Upper bound of <see cref="ViewTimeSuspectTicks"/>.</summary>
+        public const int MaxViewTimeSuspectTicks = 30;
+
         public static ShotRules Default => new ShotRules
         {
             MaxRange = 300f,
@@ -81,7 +89,8 @@ namespace Game.Net
             NearMissMargin = 0.1f,
             InputWindowTicks = 10,
             BufferTimeoutTicks = 20,
-            MaxPendingShots = 8,
+            MaxPendingShots = 24, // ADR 005 round 1: one shot per tick (the 1800 RPM cap) behind a 15-input server queue, plus jitter
+            ViewTimeSuspectTicks = 6, // ADR 005 W7, W29: counter only
         };
 
         /// <summary>
@@ -109,6 +118,7 @@ namespace Game.Net
             if (InputWindowTicks < 1 || InputWindowTicks > MaxInputWindowTicks) problems.Add($"Shots: input window {InputWindowTicks} must be 1..{MaxInputWindowTicks} ticks.");
             if (BufferTimeoutTicks < 1 || BufferTimeoutTicks > MaxBufferTimeoutTicks) problems.Add($"Shots: buffer timeout {BufferTimeoutTicks} must be 1..{MaxBufferTimeoutTicks} ticks.");
             if (MaxPendingShots < 1 || MaxPendingShots > 64) problems.Add($"Shots: max pending shots {MaxPendingShots} must be 1..64.");
+            if (ViewTimeSuspectTicks < 1 || ViewTimeSuspectTicks > MaxViewTimeSuspectTicks) problems.Add($"Shots: view-time suspect threshold {ViewTimeSuspectTicks} must be 1..{MaxViewTimeSuspectTicks} ticks.");
             return problems;
         }
 
@@ -124,6 +134,7 @@ namespace Game.Net
             if (s.InputWindowTicks < 1 || s.InputWindowTicks > MaxInputWindowTicks) s.InputWindowTicks = d.InputWindowTicks;
             if (s.BufferTimeoutTicks < 1 || s.BufferTimeoutTicks > MaxBufferTimeoutTicks) s.BufferTimeoutTicks = d.BufferTimeoutTicks;
             if (s.MaxPendingShots < 1 || s.MaxPendingShots > 64) s.MaxPendingShots = d.MaxPendingShots;
+            if (s.ViewTimeSuspectTicks < 1 || s.ViewTimeSuspectTicks > MaxViewTimeSuspectTicks) s.ViewTimeSuspectTicks = d.ViewTimeSuspectTicks;
             return s;
         }
     }
@@ -261,6 +272,70 @@ namespace Game.Net
             return region != HitboxRegion.None;
         }
 
+        /// <summary>
+        /// A melee sweep against the capsules of a player in <paramref name="posture"/> at <paramref name="feet"/>, each
+        /// inflated by <paramref name="radius"/> (<see cref="HitboxLayout.Sweep"/>): the nearest entry along the segment, or
+        /// distance 0 when the segment starts inside an inflated capsule. The inside case (point-blank, players overlap
+        /// since they do not collide) follows the look like an entry does (review findings on round 2):
+        /// <list type="bullet">
+        /// <item>only a capsule whose axis point nearest the eye lies in front of the look counts
+        /// (dot(closest - origin, direction) &gt;= 0), so a player behind the attacker is never hit;</item>
+        /// <item>its region is the inside capsule whose axis the swept segment passes nearest (a level look at a head
+        /// 0.3 m away is a head hit, a swing pitched down at the same player a torso hit), not the first in head, torso,
+        /// legs order.</item>
+        /// </list>
+        /// <paramref name="point"/> is the point on the hit capsule's axis the swing reaches (nearest the swept segment), so
+        /// the caller can check the level between the eye and the body (<c>HitboxHistory.Sweep</c>).
+        /// </summary>
+        public bool Sweep(Posture posture, Vector3 feet, Vector3 origin, Vector3 direction, float length, float radius,
+            out HitboxRegion region, out float distance, out Vector3 point)
+        {
+            region = HitboxRegion.None;
+            distance = length;
+            point = default;
+            var inside = false;
+            var insideGap = float.PositiveInfinity;
+            var end = origin + direction * length;
+            var capsules = posture == Posture.Crouch ? _crouch : _stand;
+            foreach (var capsule in capsules)
+            {
+                var a = feet + Vector3.up * (capsule.Bottom + capsule.Radius);
+                var b = feet + Vector3.up * (capsule.Top - capsule.Radius);
+                var r = capsule.Radius + radius;
+                var closest = HitMath.ClosestPointOnSegment(origin, a, b);
+                var toClosest = closest - origin;
+                if (toClosest.sqrMagnitude <= r * r)
+                {
+                    // The segment starts inside (a ray from inside never "enters" it): a hit only in front of the look.
+                    if (Vector3.Dot(toClosest, direction) < 0f)
+                    {
+                        continue;
+                    }
+
+                    var gap = HitMath.SegmentDistance(origin, end, a, b, out var onAxis);
+                    if (!inside || gap < insideGap)
+                    {
+                        inside = true;
+                        insideGap = gap;
+                        region = capsule.Region;
+                        distance = 0f;
+                        point = onAxis;
+                    }
+
+                    continue;
+                }
+
+                if (!inside && HitMath.RaycastCapsule(origin, direction, a, b, r, out var t) && t <= distance)
+                {
+                    distance = t;
+                    region = capsule.Region;
+                    point = HitMath.ClosestPointOnSegment(origin + direction * t, a, b);
+                }
+            }
+
+            return region != HitboxRegion.None;
+        }
+
         /// <summary>Stable hash of every value (same bits, same hash, on every platform).</summary>
         public uint ComputeHash()
         {
@@ -273,7 +348,8 @@ namespace Game.Net
             hash = StableHash.Add(hash, Shots.NearMissMargin);
             hash = StableHash.Add(hash, Shots.InputWindowTicks);
             hash = StableHash.Add(hash, Shots.BufferTimeoutTicks);
-            return StableHash.Add(hash, Shots.MaxPendingShots);
+            hash = StableHash.Add(hash, Shots.MaxPendingShots);
+            return StableHash.Add(hash, Shots.ViewTimeSuspectTicks);
         }
 
         private static uint Add(uint hash, in PostureHitboxes p)

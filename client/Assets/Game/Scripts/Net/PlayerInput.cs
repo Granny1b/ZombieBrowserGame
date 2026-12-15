@@ -1,11 +1,12 @@
 using System;
+using Game.Net.Combat;
 using UnityEngine;
 
 namespace Game.Net
 {
     /// <summary>
-    /// Buttons of one input sample (ADR 003, "Input"). Jump and Fire are edges (pressed since the last tick); the others
-    /// are held states. 16 bits on the wire, so later buttons do not change the format.
+    /// Buttons of one input sample (ADR 003, "Input"; ADR 005 W3). Jump is the only edge (pressed since the last tick);
+    /// the others are held states. 16 bits on the wire, so later buttons do not change the format.
     /// </summary>
     [Flags]
     public enum PlayerButtons : ushort
@@ -13,7 +14,13 @@ namespace Game.Net
         None = 0,
         Jump = 1,
         Sprint = 2,
-        Fire = 4,
+
+        /// <summary>
+        /// The trigger (left mouse), held and latched: held at the tick or pressed at any time during it (ADR 005 W3; it
+        /// was the Fire edge until Phase 3). Presses are counted separately (<see cref="WeaponInput.TriggerSeq"/> in
+        /// <see cref="PlayerInput.Weapon"/>). While held, Sprint counts as released (<c>PlayerMotorSimulation.Sanitize</c>).
+        /// </summary>
+        Trigger = 4,
 
         /// <summary>Walk gait (a toggle in the sampler, sent as a held state): <c>PlayerMotorSettings.WalkSpeed</c> instead of run.</summary>
         Walk = 8,
@@ -33,7 +40,7 @@ namespace Game.Net
     public enum LostInputFallback : byte
     {
         /// <summary>
-        /// Repeat the player's last known input without its edge buttons (Jump, Fire). The default (D8). Ends exactly on
+        /// Repeat the player's last known input without its edge button (Jump) and the Trigger (ADR 005 W3). The default until ADR 005 W27. Ends exactly on
         /// the owner's prediction when the input is lost, but one step ahead of it when the input is only late (FishNet
         /// still simulates the late input on a later tick).
         /// </summary>
@@ -44,7 +51,7 @@ namespace Game.Net
 
         /// <summary>
         /// Skip the step: the state stays exactly as it was (no move, no gravity). A late input then catches up exactly;
-        /// a lost one costs the player that tick. For the D8 A/B measurement.
+        /// a lost one costs the player that tick. The default since ADR 005 W27 (measured on the VM).
         /// </summary>
         Hold = 2,
     }
@@ -77,7 +84,17 @@ namespace Game.Net
         /// </summary>
         public Posture RequestedPosture;
 
+        /// <summary>
+        /// The weapon byte (ADR 005 W3, <see cref="Combat.WeaponInput.Pack"/>): requested slot 2 b, requested fire mode 2 b,
+        /// TriggerSeq 2 b, ReloadSeq 2 b. Absolute values and rolling press counters, never edges: a lost input is
+        /// recovered by the next one, a repeated one adds nothing. Every value is valid (an unsupported mode is ignored).
+        /// </summary>
+        public byte Weapon;
+
         public bool Has(PlayerButtons button) => (Buttons & button) != 0;
+
+        /// <summary>The weapon part of this input: <see cref="Weapon"/> plus the held <see cref="PlayerButtons.Trigger"/>.</summary>
+        public WeaponInput WeaponInput => WeaponInput.Unpack(Weapon, Has(PlayerButtons.Trigger));
     }
 
     /// <summary>The simulated state of a player's movement; what the server reconciles clients to.</summary>
@@ -147,24 +164,38 @@ namespace Game.Net
         /// over the obstacle, so the body never passes through it.
         /// </summary>
         public float VaultRise;
+
+        /// <summary>
+        /// The player carries weapons (ADR 005 W1): <see cref="Weapon"/> is simulated and reconciled
+        /// (<c>MotorStateCodec</c> flag bit 7 = weapon block follows). False = unarmed; <see cref="Weapon"/> is then
+        /// default and not sent.
+        /// </summary>
+        public bool Armed;
+
+        /// <summary>
+        /// The active weapon's predicted state (slot, mode, phase, magazine, press counters, timers), stepped by
+        /// <c>WeaponSimulation.Step</c> after the motor in the same tick (<c>PlayerMotorSimulation.Step</c> with a loadout).
+        /// Holstered magazines and reserve ammo are server-owned (<see cref="WeaponLoadout"/>, the WeaponInventory message).
+        /// </summary>
+        public WeaponState Weapon;
     }
 
     /// <summary>
-    /// A shot request from a client: the server decides whether it hit (ADR 001, M6; ADR 003, D5). The server rebuilds
-    /// the origin from its own state of the shooter after <see cref="InputTick"/> and checks <see cref="Direction"/>
-    /// against that input's look; the range is <see cref="ShotRules.MaxRange"/>.
+    /// A shot request from a client as the server validates it: the server decides whether it hit (ADR 001, M6; ADR 003,
+    /// D5). The server rebuilds the origin from its own state of the shooter after <see cref="InputTick"/>, requires that
+    /// its own weapon step produced a shot on that input (ADR 005 W2) and checks <see cref="Direction"/> against that
+    /// input's look; the range is <see cref="ShotRules.MaxRange"/>. On the wire it is the slim
+    /// <see cref="FireRequestWire"/> (12 B, <see cref="FireRequestCodec"/>): direction octahedral, view tick as its low
+    /// 16 bits (unwrapped against the arrival tick), alpha in 1/256.
     /// </summary>
     public struct FireRequest
     {
-        /// <summary>Where the client started the shot (its predicted eye). Logged only; never used for the result.</summary>
-        public Vector3 Origin;
-
         /// <summary>Shot direction (normalised by the server): from the eye to the aim point the camera picked.</summary>
         public Vector3 Direction;
 
         /// <summary>
-        /// The owner's tick of the input that carried the Fire press: the tick FishNet gives that replicate (the owner's
-        /// local tick when it ran it), so the server can find its own simulation of exactly that input.
+        /// The owner's tick of the input whose weapon step fired the shot: the tick FishNet gives that replicate (the
+        /// owner's local tick when it ran it), so the server can find its own simulation of exactly that input.
         /// </summary>
         public uint InputTick;
 
@@ -177,6 +208,9 @@ namespace Game.Net
 
         /// <summary>0 (inclusive) to 1 (exclusive); anything else is rejected.</summary>
         public float Alpha;
+
+        /// <summary>The kind of shot the client's weapon step produced (bullet, pellets, projectile, melee; ADR 005 W7).</summary>
+        public ShotKind Kind;
 
         /// <remarks>A method, not a property, so the netcode serializer only sees the fields.</remarks>
         public ViewTime GetViewTime() => new ViewTime(Tick, Alpha);
