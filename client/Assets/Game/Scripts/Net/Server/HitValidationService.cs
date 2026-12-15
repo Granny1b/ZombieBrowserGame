@@ -858,6 +858,7 @@ namespace Game.Net.Server
                     AttackerClientId = submission.ShooterClientId,
                     VictimId = pending.Hit.EntityId,
                     Region = pending.Hit.Region,
+                    Part = pending.Hit.Part,
                     DistanceCm = Mathf.RoundToInt(pending.Hit.Distance * 100f),
                     Kind = shooter.Kind,
                     InputTick = shooter.InputTick,

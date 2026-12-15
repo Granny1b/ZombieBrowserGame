@@ -291,48 +291,20 @@ namespace Game.Net
             out HitboxRegion region, out float distance, out Vector3 point)
         {
             region = HitboxRegion.None;
-            distance = length;
-            point = default;
-            var inside = false;
-            var insideGap = float.PositiveInfinity;
-            var end = origin + direction * length;
+            var sweep = new CapsuleSweep(origin, direction, length, radius);
             var capsules = posture == Posture.Crouch ? _crouch : _stand;
             foreach (var capsule in capsules)
             {
                 var a = feet + Vector3.up * (capsule.Bottom + capsule.Radius);
                 var b = feet + Vector3.up * (capsule.Top - capsule.Radius);
-                var r = capsule.Radius + radius;
-                var closest = HitMath.ClosestPointOnSegment(origin, a, b);
-                var toClosest = closest - origin;
-                if (toClosest.sqrMagnitude <= r * r)
+                if (sweep.Test(a, b, capsule.Radius))
                 {
-                    // The segment starts inside (a ray from inside never "enters" it): a hit only in front of the look.
-                    if (Vector3.Dot(toClosest, direction) < 0f)
-                    {
-                        continue;
-                    }
-
-                    var gap = HitMath.SegmentDistance(origin, end, a, b, out var onAxis);
-                    if (!inside || gap < insideGap)
-                    {
-                        inside = true;
-                        insideGap = gap;
-                        region = capsule.Region;
-                        distance = 0f;
-                        point = onAxis;
-                    }
-
-                    continue;
-                }
-
-                if (!inside && HitMath.RaycastCapsule(origin, direction, a, b, r, out var t) && t <= distance)
-                {
-                    distance = t;
                     region = capsule.Region;
-                    point = HitMath.ClosestPointOnSegment(origin + direction * t, a, b);
                 }
             }
 
+            distance = sweep.Distance;
+            point = sweep.Point;
             return region != HitboxRegion.None;
         }
 

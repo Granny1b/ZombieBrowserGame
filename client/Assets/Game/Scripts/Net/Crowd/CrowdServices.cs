@@ -1,0 +1,86 @@
+using Game.Net.Combat;
+using UnityEngine;
+
+namespace Game.Net
+{
+    /// <summary>
+    /// Entity ids of crowd members (zombies; ADR 006 Z1). They share the hitbox history and the damage events with
+    /// players, whose ids are network object ids of at most 16 bits, so a crowd id can never be a player's.
+    /// </summary>
+    public static class CrowdIds
+    {
+        public const int First = 1 << 16;
+
+        public static bool IsCrowd(int entityId) => entityId >= First;
+
+        public static int ToEntity(int index) => First + index;
+
+        public static int ToIndex(int entityId) => entityId - First;
+    }
+
+    /// <summary>Server: the crowd as the shared combat code and the session's tick loop see it. Implemented by the adapter.</summary>
+    public interface ICrowdServer
+    {
+        /// <summary>
+        /// Once per tick, after projectiles flew and before the players' damage is applied: applies the tick's hits on the
+        /// crowd, steps it, records its poses for lag compensation, hands attacks on players to the damage service and
+        /// sends its state.
+        /// </summary>
+        void Tick(uint serverTick);
+
+        /// <summary>Whether <paramref name="clientId"/> was sent this crowd member for <paramref name="view"/> (and it lived).</summary>
+        bool CanHit(int clientId, int entityId, ViewTime view);
+
+        /// <summary>A JSON object for the server stats line.</summary>
+        void AppendJson(System.Text.StringBuilder json);
+    }
+
+    /// <summary>Client: the crowd as drawn this frame (aim, hit claims, bots). Implemented by the adapter.</summary>
+    public interface ICrowdView
+    {
+        /// <summary>At least one living crowd member is drawn, so <c>FishNetRemoteView.Current</c> is what the player sees.</summary>
+        bool AnyDrawn { get; }
+
+        /// <summary>The nearest drawn crowd member along the ray, and the pose it is drawn at.</summary>
+        bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit, out HitboxPose pose);
+
+        /// <summary>Bots: a point on a present part of the nearest drawn crowd member; the part changes with <paramref name="choice"/>.</summary>
+        bool TryGetBotTarget(Vector3 eye, int choice, out Vector3 point);
+    }
+
+    /// <summary>Where shared netcode finds the crowd. Null without one, so a game without zombies is unchanged.</summary>
+    public static class CrowdServices
+    {
+        public static ICrowdServer Server { get; set; }
+        public static ICrowdView View { get; set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Server = null;
+            View = null;
+        }
+    }
+
+    /// <summary>Sends each hit to the service that owns the victim: the crowd's, or the players' damage service.</summary>
+    public sealed class ShotResultRouter : IShotResultSink
+    {
+        private readonly IShotResultSink _players;
+        private readonly IShotResultSink _crowd;
+
+        public ShotResultRouter(IShotResultSink players, IShotResultSink crowd)
+        {
+            _players = players;
+            _crowd = crowd;
+        }
+
+        public void OnShotResolved(in FireSubmission submission, in FireResult result)
+        {
+            _players?.OnShotResolved(submission, result);
+            _crowd?.OnShotResolved(submission, result);
+        }
+
+        public void OnHit(in ShotHit hit, in WeaponSettings weapon) =>
+            (CrowdIds.IsCrowd(hit.VictimId) ? _crowd : _players)?.OnHit(hit, weapon);
+    }
+}

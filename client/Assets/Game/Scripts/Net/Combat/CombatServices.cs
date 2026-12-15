@@ -14,6 +14,9 @@ namespace Game.Net.Combat
         public int VictimId;
         public HitboxRegion Region;
 
+        /// <summary>Crowd victims (ADR 006): the body part that was hit; 0 for players.</summary>
+        public byte Part;
+
         /// <summary>From the shot's origin to the hit, centimetres (the travelled path for a projectile).</summary>
         public int DistanceCm;
 
@@ -210,6 +213,11 @@ namespace Game.Net.Combat
     /// <summary>Who receives a kill feed line (ADR 005 W10, <see cref="KillFeedMode"/> in the combat rules).</summary>
     public static class KillFeed
     {
+        /// <summary>The attacker's client id when a zombie did it (ADR 006 Z9; -1 stays "unknown").</summary>
+        public const int ZombieClientId = -2;
+
+        private const ushort ZombieWireId = ushort.MaxValue - 1;
+
         /// <summary>Whether client <paramref name="recipientClientId"/> gets the line of a kill.</summary>
         public static bool Sends(KillFeedMode mode, int recipientClientId, int killerClientId, int victimClientId) =>
             mode switch
@@ -226,7 +234,9 @@ namespace Game.Net.Combat
         /// </summary>
         public static KillFeedWire ToWire(in DeathEvent death) => new KillFeedWire
         {
-            KillerClientId = (ushort)Mathf.Clamp(death.KillerClientId, 0, ushort.MaxValue),
+            KillerClientId = death.KillerClientId == ZombieClientId
+                ? ZombieWireId
+                : (ushort)Mathf.Clamp(death.KillerClientId, 0, ushort.MaxValue),
             VictimClientId = (ushort)Mathf.Clamp(death.VictimClientId, 0, ushort.MaxValue),
             WeaponIndex = (byte)(death.WeaponIndex >= 0 && death.WeaponIndex < 255 ? death.WeaponIndex : 255),
             Region = (byte)death.Region,
@@ -236,7 +246,7 @@ namespace Game.Net.Combat
         /// <summary>The client's kill feed line from the wire fields (255 = unknown weapon, -1).</summary>
         public static KillFeedLine FromWire(in KillFeedWire wire) => new KillFeedLine
         {
-            KillerClientId = wire.KillerClientId,
+            KillerClientId = wire.KillerClientId == ZombieWireId ? ZombieClientId : wire.KillerClientId,
             VictimClientId = wire.VictimClientId,
             WeaponIndex = wire.WeaponIndex == 255 ? -1 : wire.WeaponIndex,
             Region = (HitboxRegion)wire.Region,

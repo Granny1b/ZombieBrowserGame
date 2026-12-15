@@ -9,6 +9,9 @@ namespace Game.Net
         Head = 1,
         Torso = 2,
         Legs = 3,
+
+        /// <summary>Crowd bodies only (ADR 006); players have no arm hitboxes.</summary>
+        Arms = 4,
     }
 
     /// <summary>
@@ -27,6 +30,12 @@ namespace Game.Net
         /// <summary>Picks the hitbox capsules (<see cref="HitboxLayoutSettings.Capsules"/>); Prone is reserved and uses Stand's.</summary>
         public Posture Posture;
 
+        /// <summary>Which shapes: 0 = a player (the posture's capsules), else a crowd body in one stance (<see cref="HitBodies"/>).</summary>
+        public byte Body;
+
+        /// <summary>Crowd bodies: bit n = part n is gone and cannot be hit (ADR 006).</summary>
+        public ushort Missing;
+
         /// <summary>The pose the server records for a broadcast entry (the same values the client stores).</summary>
         public static HitboxPose FromSample(int entityId, in PoseSample sample) => new HitboxPose
         {
@@ -43,6 +52,9 @@ namespace Game.Net
     {
         public int EntityId;
         public HitboxRegion Region;
+
+        /// <summary>Crowd bodies: the part that was hit (<see cref="BodyCapsule.Part"/>); 0 for a player.</summary>
+        public byte Part;
         public float Distance;
 
         public bool IsHit => Region != HitboxRegion.None;
@@ -116,9 +128,114 @@ namespace Game.Net
             out HitboxRegion region, out float distance, out Vector3 point) =>
             Active.Sweep(pose.Posture, pose.Feet, origin, direction, length, radius, out region, out distance, out point);
 
+        /// <summary>
+        /// <see cref="Raycast(in HitboxPose, Vector3, Vector3, float, out HitboxRegion, out float, float)"/> for any body:
+        /// a player by its posture, a crowd member by its stance and missing parts (ADR 006 Z4).
+        /// </summary>
+        public static bool Raycast(in HitboxPose pose, Vector3 origin, Vector3 direction, float maxDistance,
+            out HitboxHit hit, float inflate = 0f)
+        {
+            if (pose.Body != HitBodies.Player)
+            {
+                hit = HitboxHit.Miss;
+                var shapes = HitBodies.Get(pose.Body);
+                return shapes != null && shapes.Raycast(pose, origin, direction, maxDistance, inflate, out hit);
+            }
+
+            var any = Raycast(pose, origin, direction, maxDistance, out var region, out var distance, inflate);
+            hit = any ? new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance } : HitboxHit.Miss;
+            return any;
+        }
+
+        /// <summary>The melee sweep for any body (see the raycast above).</summary>
+        public static bool Sweep(in HitboxPose pose, Vector3 origin, Vector3 direction, float length, float radius,
+            out HitboxHit hit, out Vector3 point)
+        {
+            if (pose.Body != HitBodies.Player)
+            {
+                hit = HitboxHit.Miss;
+                point = default;
+                var shapes = HitBodies.Get(pose.Body);
+                return shapes != null && shapes.Sweep(pose, origin, direction, length, radius, out hit, out point);
+            }
+
+            var any = Sweep(pose, origin, direction, length, radius, out var region, out var distance, out point);
+            hit = any ? new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance } : HitboxHit.Miss;
+            return any;
+        }
+
         // Statics survive play-mode restarts when domain reload is off.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => Active = HitboxLayoutSettings.Default;
+    }
+
+    /// <summary>
+    /// The capsule rules of a melee sweep (ADR 005 W7, its round 2 review): the nearest entry along the segment, or
+    /// distance 0 when it starts inside an inflated capsule that lies in front of the look; among several such capsules
+    /// the one whose axis the segment passes nearest. Feed it every capsule of one body.
+    /// </summary>
+    internal struct CapsuleSweep
+    {
+        private readonly Vector3 _origin;
+        private readonly Vector3 _direction;
+        private readonly Vector3 _end;
+        private readonly float _radius;
+        private bool _inside;
+        private float _insideGap;
+
+        /// <summary>Of the best capsule so far (the length before any).</summary>
+        public float Distance;
+
+        /// <summary>The point on the best capsule's axis that the swing reaches.</summary>
+        public Vector3 Point;
+
+        public CapsuleSweep(Vector3 origin, Vector3 direction, float length, float radius)
+        {
+            _origin = origin;
+            _direction = direction;
+            _end = origin + direction * length;
+            _radius = radius;
+            _inside = false;
+            _insideGap = float.PositiveInfinity;
+            Distance = length;
+            Point = default;
+        }
+
+        /// <summary>True when the capsule a-b becomes the best one.</summary>
+        public bool Test(Vector3 a, Vector3 b, float capsuleRadius)
+        {
+            var r = capsuleRadius + _radius;
+            var toClosest = HitMath.ClosestPointOnSegment(_origin, a, b) - _origin;
+            if (toClosest.sqrMagnitude <= r * r)
+            {
+                // The segment starts inside (a ray from inside never "enters" it): a hit only in front of the look.
+                if (Vector3.Dot(toClosest, _direction) < 0f)
+                {
+                    return false;
+                }
+
+                var gap = HitMath.SegmentDistance(_origin, _end, a, b, out var onAxis);
+                if (_inside && gap >= _insideGap)
+                {
+                    return false;
+                }
+
+                _inside = true;
+                _insideGap = gap;
+                Distance = 0f;
+                Point = onAxis;
+                return true;
+            }
+
+            if (_inside || !HitMath.RaycastCapsule(_origin, _direction, a, b, r, out var t) || t > Distance)
+            {
+                return false;
+            }
+
+            Distance = t;
+            Point = HitMath.ClosestPointOnSegment(_origin + _direction * t, a, b);
+            return true;
+        }
     }
 
     /// <summary>Ray tests against simple shapes. Rays that start inside a shape do not hit it.</summary>

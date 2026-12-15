@@ -108,12 +108,18 @@ namespace Game.Net.Server
             }
 
             var frame = _frames[_newest];
-            for (var i = 0; i < frame.Count; i++)
+
+            // Crowd members are recorded exactly once per tick by one loop (ADR 006), so they skip the search for an
+            // earlier pose of the same tick, which would cost the square of the crowd.
+            if (!CrowdIds.IsCrowd(entityId))
             {
-                if (frame.Poses[i].EntityId == entityId)
+                for (var i = 0; i < frame.Count; i++)
                 {
-                    frame.Poses[i] = pose;
-                    return;
+                    if (frame.Poses[i].EntityId == entityId)
+                    {
+                        frame.Poses[i] = pose;
+                        return;
+                    }
                 }
             }
 
@@ -214,6 +220,8 @@ namespace Game.Net.Server
                     pose.Yaw = PoseInterpolation.Yaw(pose.Yaw, next.Yaw, alpha);
                     pose.Pitch = PoseInterpolation.Pitch(pose.Pitch, next.Pitch, alpha);
                     pose.Posture = PoseInterpolation.Discrete(pose.Posture, next.Posture, alpha);
+                    pose.Body = PoseInterpolation.Discrete(pose.Body, next.Body, alpha);
+                    pose.Missing = PoseInterpolation.Discrete(pose.Missing, next.Missing, alpha);
                 }
 
                 _blend.Poses[_blend.Count++] = pose;
@@ -352,10 +360,10 @@ namespace Game.Net.Server
                     continue;
                 }
 
-                if (HitboxLayout.Raycast(pose, origin, direction, nearest, out var region, out var distance, inflate))
+                if (HitboxLayout.Raycast(pose, origin, direction, nearest, out HitboxHit candidate, inflate))
                 {
-                    nearest = distance;
-                    hit = new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance };
+                    nearest = candidate.Distance;
+                    hit = candidate;
                 }
             }
 
@@ -389,12 +397,11 @@ namespace Game.Net.Server
                     continue;
                 }
 
-                if (HitboxLayout.Sweep(pose, origin, direction, nearest, radius, out var region, out var distance,
-                        out var point) &&
-                    (!hit.IsHit || distance < nearest) && !Occluded(level, origin, point))
+                if (HitboxLayout.Sweep(pose, origin, direction, nearest, radius, out HitboxHit candidate, out var point) &&
+                    (!hit.IsHit || candidate.Distance < nearest) && !Occluded(level, origin, point))
                 {
-                    nearest = distance;
-                    hit = new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance };
+                    nearest = candidate.Distance;
+                    hit = candidate;
                 }
             }
 
