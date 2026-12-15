@@ -81,6 +81,9 @@ services:
       ASPNETCORE_ENVIRONMENT: ${API_ENVIRONMENT:-Production}
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
       Database__MigrateOnStartup: ${API_MIGRATE_ON_STARTUP:-true}
+      # Admin token for POST /api/admin/* (content publish, ADR 005 W15). Deliberately not required (":?"): with an
+      # empty, short or "change-me" value the API still starts and answers 503 on the admin endpoints.
+      Auth__ContentAdminToken: ${CONTENT_ADMIN_TOKEN:-}
       # Not used by the API yet (accounts/JWT and game-server endpoints come in Phase 5);
       # passed through now so the env contract is in place.
       Auth__JwtSecret: ${JWT_SECRET:?set JWT_SECRET in infra/.env}

@@ -64,15 +64,42 @@ namespace Game.Tests.EditMode
             stats.RecordDepth(3);
             stats.RecordSimulated(1);
             stats.RecordSimulated(3);
+            stats.RecordCatchUp(1, false);
+            stats.RecordCatchUp(0, true);
+            stats.RecordCatchUp(0, false);
             var json = new StringBuilder();
             stats.AppendJson(json);
             Assert.That(json.ToString(),
-                Is.EqualTo("{\"n\":4,\"p50\":1,\"p99\":3,\"max\":3,\"hist\":[1,2,0,1],\"dropped\":1,\"droppedTotal\":1}"));
+                Is.EqualTo("{\"n\":4,\"p50\":1,\"p99\":3,\"max\":3,\"hist\":[1,2,0,1],\"dropped\":1,\"droppedTotal\":1," +
+                           "\"caughtUp\":1,\"caughtUpTotal\":1,\"throttled\":1,\"throttledTotal\":1}"));
 
             var empty = new StringBuilder();
             new InputQueueStats().AppendJson(empty);
             Assert.That(empty.ToString(),
-                Is.EqualTo("{\"n\":0,\"p50\":0,\"p99\":0,\"max\":0,\"hist\":[0],\"dropped\":0,\"droppedTotal\":0}"));
+                Is.EqualTo("{\"n\":0,\"p50\":0,\"p99\":0,\"max\":0,\"hist\":[0],\"dropped\":0,\"droppedTotal\":0," +
+                           "\"caughtUp\":0,\"caughtUpTotal\":0,\"throttled\":0,\"throttledTotal\":0}"));
+        }
+
+        [Test]
+        public void CatchUpCounters_KeepTotals_AcrossIntervals_AndResetWithThePlayer()
+        {
+            var stats = new InputQueueStats();
+            stats.RecordCatchUp(1, false);
+            stats.RecordCatchUp(1, false);
+            stats.RecordCatchUp(0, true);
+            Assert.That(stats.CaughtUpInterval, Is.EqualTo(2));
+            Assert.That(stats.ThrottledInterval, Is.EqualTo(1));
+
+            stats.ResetInterval();
+            stats.RecordCatchUp(1, false);
+            Assert.That(stats.CaughtUpInterval, Is.EqualTo(1));
+            Assert.That(stats.ThrottledInterval, Is.EqualTo(0));
+            Assert.That(stats.CaughtUpTotal, Is.EqualTo(3));
+            Assert.That(stats.ThrottledTotal, Is.EqualTo(1));
+
+            stats.Reset();
+            Assert.That(stats.CaughtUpTotal, Is.EqualTo(0));
+            Assert.That(stats.ThrottledTotal, Is.EqualTo(0));
         }
     }
 }

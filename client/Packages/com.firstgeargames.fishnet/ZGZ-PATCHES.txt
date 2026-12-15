@@ -1,0 +1,28 @@
+FishNet 4.7.5, embedded by ZombieGrandZ (not an upstream release). Local changes, newest first.
+
+Every patched line is marked "ZGZ patch (x)" in the code, and every modified upstream file starts with a
+"Modified by ZombieGrandZ" line (Apache-2.0 section 4(b)). LICENSE.txt, NOTICE.txt and "THIRD PARTY NOTICE.md" are
+upstream's, unchanged; NOTICE.txt still ships with every build (BuildTools copies it into licenses/FishNet/).
+
+Source
+    - Upstream git commit 9de55ee581bffffa08ae91f378b9bc0b08d518d8 (code 4.7.5, Apache-2.0 relicence), the UPM git
+      dependency this project pinned before (https://github.com/FirstGearGames/FishNet.git?path=Assets/FishNet#9de55ee).
+      Copied from Unity's package cache (Library/PackageCache/com.firstgeargames.fishnet@52c3f869cc59), every file and
+      .meta as it was (GUIDs unchanged, so asmdef references and AsmdefRulesTests keep working).
+    - package.json: only the "_fingerprint" field UPM adds to cached packages was removed; the version stays 4.7.5
+      (Bayou's package.json depends on it).
+
+(a) Bounded server catch-up hook (ADR 005 W22, docs/decisions/005-weapons-and-combat.md)
+    - Runtime/Object/Prediction/IServerReplicateCatchUp.cs (new): a NetworkBehaviour may implement
+      IServerReplicateCatchUp.GetServerCatchUpReplicates(queued).
+    - Runtime/Object/NetworkBehaviour/NetworkBehaviour.Prediction.cs, Replicate_NonAuthoritative: on the server, right
+      after the tick's queued replicate ran, a behaviour implementing the interface is asked how many more queued
+      replicates to run in the same tick (clamped to the queue); each runs as its own replicate call
+      (ReplicateState.Ticked | Created), oldest first. For such a behaviour FishNet's own excess consume (only active
+      with DropExcessiveReplicates off) is skipped. Behaviours without the interface, clients and the host's own objects
+      behave exactly as upstream.
+    - Why: over WebSocket (TCP) a lost or reordered segment stalls the input stream, the inputs then arrive in a burst,
+      upstream consumes one per tick, so the queue only grows until the cap (_maximumServerReplicates, 15) drops the
+      oldest. The policy (at most 1 extra per tick while the depth is over 3, within a per-client step budget: since
+      its first input a client never runs more motor steps than server ticks + 4, and idle credit expires after a
+      2 s window) lives in the game: Game.Net.InputCatchUp, used by Game.Net.FishNet.FishNetPredictedMotor.

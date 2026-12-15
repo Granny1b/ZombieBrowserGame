@@ -501,6 +501,32 @@ namespace Game.Tests.EditMode
             Assert.That(replacedSink.Hits, Is.Empty);
         }
 
+        [Test]
+        public void TwoInputsCaughtUpInOneServerTick_AreTwoShots_EachUnderItsOwnInputTick()
+        {
+            // ADR 005 W22 catch-up: the server ran inputs 21 and 22 in server tick 22, both fired (each its own motor and
+            // weapon step, so each its own snapshot). Both requests are evaluated against the same server tick's view rule,
+            // two hits; a third request for either tick is a duplicate.
+            var service = NewService(new Vector3(0f, 0f, 20f), out var sink);
+            service.RecordShooterInput(Shooter, Armed(Rifle(), Vector3.forward, 21, 22));
+            service.RecordShooterInput(Shooter, Armed(Rifle(), Vector3.forward, 22, 22));
+            Assert.That(service.SubmitFire(Submit(21, 21, 23, 18), out var first), Is.EqualTo(FireSubmitStatus.Validated));
+            Assert.That(first.Verdict, Is.EqualTo(FireVerdict.Evaluated));
+            Assert.That(service.SubmitFire(Submit(22, 22, 23, 19), out var second), Is.EqualTo(FireSubmitStatus.Validated));
+            Assert.That(second.Verdict, Is.EqualTo(FireVerdict.Evaluated));
+            Assert.That(sink.Hits, Has.Count.EqualTo(2));
+            service.SubmitFire(Submit(22, 22, 24, 19), out var again);
+            Assert.That(again.Verdict, Is.EqualTo(FireVerdict.RejectedDuplicate));
+
+            // A request that waited for its input resolves when the caught-up input is recorded, like any other.
+            var buffered = NewService(new Vector3(0f, 0f, 20f), out var bufferedSink);
+            Assert.That(buffered.SubmitFire(Submit(21, 21, 20, 18), out _), Is.EqualTo(FireSubmitStatus.Buffered));
+            Assert.That(buffered.SubmitFire(Submit(22, 22, 20, 18), out _), Is.EqualTo(FireSubmitStatus.Buffered));
+            buffered.RecordShooterInput(Shooter, Armed(Rifle(), Vector3.forward, 21, 22));
+            buffered.RecordShooterInput(Shooter, Armed(Rifle(), Vector3.forward, 22, 22));
+            Assert.That(bufferedSink.Hits, Has.Count.EqualTo(2));
+        }
+
         private static void Fly(HitValidationService service, uint from, uint to)
         {
             for (var tick = from; tick <= to; tick++)

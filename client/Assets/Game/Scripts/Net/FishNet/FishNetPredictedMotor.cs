@@ -51,7 +51,7 @@ namespace Game.Net.FishNet
     /// <see cref="FishNetPlayerCombat.EquippedIndex"/>.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
-    public sealed class FishNetPredictedMotor : NetworkBehaviour, IPlayerMotorView
+    public sealed class FishNetPredictedMotor : NetworkBehaviour, IPlayerMotorView, IServerReplicateCatchUp
     {
         /// <summary>Replicated input. Wraps the library-free <see cref="PlayerInput"/>.</summary>
         public struct ReplicateData : IReplicateData
@@ -168,6 +168,10 @@ namespace Game.Net.FishNet
         private object _replicateQueue;
         private System.Func<object, int> _replicateQueueCount;
         private bool _replicateQueueProbed;
+
+        // Server, players with a remote owner: the bounded catch-up and its step budget (ADR 005 W22), configured from the
+        // launch options on spawn. FishNet (embedded, ZGZ patch (a)) asks it after each tick's queued input ran.
+        private readonly InputCatchUp _catchUp = new InputCatchUp(InputCatchUpSettings.Default);
 
         /// <summary>
         /// Server: reconciles built since start (one per player and tick once its owner's input started; FishNet sends
@@ -452,6 +456,9 @@ namespace Game.Net.FishNet
             _loggedCorrections = 0;
             _sentStates.Clear();
             InputQueue.Reset();
+            // ADR 005 W22: auto (the default) follows the D8 fallback (on only with hold); LaunchOptions resolves it already.
+            _catchUp.Configure((NetServices.Launch?.InputCatchUp ?? InputCatchUpSettings.Default)
+                .ForFallback(NetServices.Launch?.InputFallback ?? LaunchOptions.DefaultInputFallback));
             _replicateQueue = null;
             _replicateQueueProbed = false;
             TimeManager.OnTick += OnTick;
@@ -651,6 +658,8 @@ namespace Game.Net.FishNet
                     {
                         InputQueue.RecordDepth(_replicateQueueCount(_replicateQueue));
                     }
+
+                    _catchUp.BeginTick(); // the step budget's tick (ADR 005 W22), before this tick's input runs
                 }
 
                 Simulate(default);
@@ -1270,10 +1279,17 @@ namespace Game.Net.FishNet
                     ServerFallbackTicks++;
                 }
 
-                var mode = NetServices.Launch?.InputFallback ?? LostInputFallback.Repeat;
+                var mode = NetServices.Launch?.InputFallback ?? LaunchOptions.DefaultInputFallback;
                 if (PlayerMotorSimulation.HoldsState(mode, _missedInputTicks, _settings))
                 {
                     return; // the state stays as it was (no move, no gravity): a late input then catches up exactly
+                }
+
+                if (IsServerStarted && !IsOwner && PlayerMotorSimulation.RepeatsInput(mode, _missedInputTicks, _settings))
+                {
+                    // ADR 005 W22: this tick moves the player as if its input ran (repeat), so it is a step of the catch-up
+                    // budget and earns no idle token: the late input for it never also runs as an extra on top of it.
+                    _catchUp.CountRepeatedStep();
                 }
 
                 input = PlayerMotorSimulation.FallbackInput(_lastKnownInput, _state, mode, _missedInputTicks, _settings);
@@ -1339,6 +1355,29 @@ namespace Game.Net.FishNet
 
                 NetServices.HitValidation?.RecordShooterInput(ObjectId, snapshot);
             }
+        }
+
+        /// <summary>
+        /// Server (embedded FishNet, ZGZ patch (a)), after this tick's queued input ran: how many more of the
+        /// <paramref name="queued"/> inputs run in this tick (ADR 005 W22: at most one, while more than 3 waited, within
+        /// the step budget; <see cref="InputCatchUp"/>). FishNet runs each through <see cref="Simulate"/> as its own
+        /// replicate, so every extra input is a full motor and weapon step with its own input tick, in order: the state
+        /// after it is exactly the owner's prediction for that tick, its <see cref="ShooterSnapshot"/> is recorded under its
+        /// own input tick (with this server tick, shared by both inputs), and the D8 counters see a known input. The
+        /// hitbox history, the observers' broadcast and the soft-separation poses stay one per server tick: they record the
+        /// state after the last input that ran in the tick (<see cref="OnPostTick"/>); the state between the two inputs is
+        /// never drawn by any client, so it is never rewound to either.
+        /// </summary>
+        int IServerReplicateCatchUp.GetServerCatchUpReplicates(int queued)
+        {
+            if (!IsServerStarted || IsOwner || !Owner.IsValid || Owner.IsLocalClient)
+            {
+                return 0;
+            }
+
+            var extra = _catchUp.AfterConsume(queued, out var throttled);
+            InputQueue.RecordCatchUp(extra, throttled);
+            return extra;
         }
 
         /// <summary>
