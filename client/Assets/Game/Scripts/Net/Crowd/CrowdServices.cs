@@ -47,6 +47,9 @@ namespace Game.Net
         /// <summary>The nearest drawn crowd member along the ray, and the pose it is drawn at.</summary>
         bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit, out HitboxPose pose);
 
+        /// <summary>The owner's own shot met a drawn member at <paramref name="point"/>: visual only, at once.</summary>
+        void OwnShot(int entityId, Vector3 point, Vector3 direction);
+
         /// <summary>Bots: a point on a present part of the nearest drawn crowd member; the part changes with <paramref name="choice"/>.</summary>
         bool TryGetBotTarget(Vector3 eye, int choice, out Vector3 point);
     }

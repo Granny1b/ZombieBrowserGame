@@ -1,7 +1,7 @@
 {
     "name": "Game.Zombies.Editor",
     "rootNamespace": "Game.Zombies.Editor",
-    "references": ["Game.Core", "Game.Net", "Game.Zombies"],
+    "references": ["Game.Core", "Game.Net", "Game.Zombies", "Game.DevTools.Editor"],
     "includePlatforms": ["Editor"],
     "autoReferenced": false
 }

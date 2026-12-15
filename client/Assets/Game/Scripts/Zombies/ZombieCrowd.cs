@@ -121,6 +121,9 @@ namespace Game.Zombies
 
         /// <summary>An event of the tick the view just reached; the ghost already has the new state.</summary>
         void Happened(ZombieGhost ghost, in ZombieEvent what);
+
+        /// <summary>This client's own shot met it as drawn, before any word from the server: show a puff, nothing more.</summary>
+        void OwnShot(ZombieGhost ghost, Vector3 point, Vector3 direction);
     }
 
     /// <summary>
@@ -252,6 +255,14 @@ namespace Game.Zombies
             }
 
             return hit.IsHit;
+        }
+
+        public void OwnShot(int entityId, Vector3 point, Vector3 direction)
+        {
+            if (_byIndex.TryGetValue(CrowdIds.ToIndex(entityId), out var ghost) && ghost.Drawn)
+            {
+                Listener?.OwnShot(ghost, point, direction);
+            }
         }
 
         public bool TryGetBotTarget(Vector3 eye, int choice, out Vector3 point)

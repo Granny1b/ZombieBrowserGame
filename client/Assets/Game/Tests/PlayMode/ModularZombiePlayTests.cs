@@ -19,6 +19,7 @@ namespace Game.Tests.PlayMode
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
                 if (asset && asset.TryGetComponent(out prefab)) break;
             }
+            if (Game.Core.GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which draws no zombies.");
             if (!prefab) Assert.Ignore("Generate the local modular character library first.");
             var body = Object.Instantiate(prefab, new Vector3(3, 0, 7), Quaternion.Euler(0, 60, 0));
             var animator = body.GetComponent<Animator>();

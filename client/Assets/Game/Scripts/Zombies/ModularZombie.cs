@@ -51,6 +51,9 @@ namespace Game.Zombies
         private Quaternion pivotStart;
         public bool Alternate => alternate;
 
+        /// <summary>How long a detached limb stays, seconds (from the zombie's definition).</summary>
+        public float FragmentSeconds { get => fragmentSeconds; set => fragmentSeconds = Mathf.Max(0f, value); }
+
 #if UNITY_EDITOR
         public void Configure(Slot[] parts, SkinnedMeshRenderer whole, Mesh[] wholeMeshes, ZombieHitRegion[] queries)
         {
@@ -247,7 +250,12 @@ namespace Game.Zombies
                 GameInfo.IsDedicatedServer || (!Application.isPlaying && !animator.isInitialized)) return false;
             if (!snap && CurrentClip == clip && action == null) return true;
             int id = Animator.StringToHash("Base Layer." + clip);
-            if (!animator.HasState(0, id)) return false;
+            if (!animator.HasState(0, id))
+            {
+                // A controller without this state never gets it: remember the clip, or Update would retry every frame.
+                if (animator.isInitialized) CurrentClip = clip;
+                return false;
+            }
             if (snap) animator.Play(id, 0, normalized);
             else animator.CrossFadeInFixedTime(id, blendSeconds, 0, 0);
             CurrentClip = clip;

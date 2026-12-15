@@ -211,7 +211,8 @@ namespace Game.Net.FishNet
 
             if (!melee)
             {
-                ShowShot(eye, state.Yaw, direction, claim.IsHit ? claim.Distance : range, !claim.IsHit && range < rules.MaxRange);
+                ShowShot(eye, state.Yaw, direction, claim.IsHit ? claim.Distance : range, !claim.IsHit && range < rules.MaxRange,
+                    claim.IsHit ? claim.TargetId : -1);
             }
             var wire = FireRequestCodec.Pack(request);
             if (_sendClaims)
@@ -233,7 +234,7 @@ namespace Game.Net.FishNet
         /// where the shot ends with an impact on the level (<paramref name="levelEnd"/>), or for a projectile weapon a
         /// visual bullet along the shot (it shows its own impact). Visual only.
         /// </summary>
-        private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd)
+        private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd, int target)
         {
             var rig = _motor.Rig;
             if (rig == null)
@@ -263,6 +264,11 @@ namespace Game.Net.FishNet
                 {
                     _shotFx.Impact(end, -direction);
                 }
+            }
+
+            if (CrowdIds.IsCrowd(target))
+            {
+                CrowdServices.View?.OwnShot(target, end, direction);
             }
 
             if (_tracers != null)

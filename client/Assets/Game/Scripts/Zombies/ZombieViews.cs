@@ -14,7 +14,7 @@ namespace Game.Zombies
         void Show(ZombieGhost ghost);
 
         /// <summary>Every frame: where it stands and how it moves.</summary>
-        void Place(ZombieGhost ghost);
+        void Place(ZombieGhost ghost, float cameraDistance);
 
         void Happened(ZombieGhost ghost, in ZombieEvent what);
         void Hide();
@@ -23,21 +23,35 @@ namespace Game.Zombies
 
     /// <summary>
     /// Client only: gives every drawn zombie a body (ADR 006 Z7). The registry's prefab for the definition's asset id when
-    /// this machine has one, else the grey-box body.
+    /// this machine has one, else the grey-box body. Also turns what happens to them into blood (Z8).
     /// </summary>
     public sealed class ZombieViews : IZombieCrowdListener, IDisposable
     {
+        private const float OwnPuffSeconds = 1f;
+        private const float DribbleSeconds = 0.35f;
+        private const float DribbleDistance = 15f;
+
         private readonly ZombieCatalog _catalog;
         private readonly Transform _root;
         private readonly Dictionary<int, Stack<IZombieView>> _pool = new Dictionary<int, Stack<IZombieView>>();
         private readonly List<IZombieView> _all = new List<IZombieView>();
+        private readonly Dictionary<int, float> _ownPuffs = new Dictionary<int, float>();
+        private readonly BloodFx _blood;
+        private Camera _camera;
+        private float _nextDribble;
+        private int _dribbler;
+        private int _hits;
 
         public ZombieViews(ZombieCatalog catalog)
         {
             _catalog = catalog;
             _root = new GameObject("Zombies").transform;
-            Object.DontDestroyOnLoad(_root.gameObject);
+            if (Application.isPlaying) Object.DontDestroyOnLoad(_root.gameObject);
+            _blood = new BloodFx(_root, catalog.Assets);
+            DetachedZombiePart.Landed += OnDebrisLanded;
         }
+
+        public BloodFx Blood => _blood;
 
         /// <summary>Bodies built so far (never more than were visible at once).</summary>
         public int Built => _all.Count;
@@ -66,6 +80,7 @@ namespace Game.Zombies
 
         public void Left(ZombieGhost ghost)
         {
+            _ownPuffs.Remove(ghost.Index);
             if (ghost.View is IZombieView view)
             {
                 view.Hide();
@@ -73,23 +88,125 @@ namespace Game.Zombies
             }
         }
 
-        public void Happened(ZombieGhost ghost, in ZombieEvent what) => (ghost.View as IZombieView)?.Happened(ghost, what);
+        public void Happened(ZombieGhost ghost, in ZombieEvent what)
+        {
+            (ghost.View as IZombieView)?.Happened(ghost, what);
+            if (what.Kind == ZombieEventKind.Attack)
+            {
+                return;
+            }
+
+            var at = PartCentre(ghost, what.Part);
+            var toShooter = Quaternion.Euler(0f, ZombieKey.UnpackYaw(what.Direction), 0f) * Vector3.forward;
+            var seconds = _catalog.Get(ghost.Definition).Settings.StainMs * 0.001f;
+            switch (what.Kind)
+            {
+                case ZombieEventKind.Hit:
+                    // The shooter already saw a puff where the shot met the body.
+                    if (!what.Own || !TakeOwnPuff(ghost.Index))
+                    {
+                        _blood.Play(BloodBurst.Burst, at + toShooter * 0.1f, toShooter + Vector3.up * 0.2f, _camera);
+                    }
+
+                    if (_hits++ % 3 == 0)
+                    {
+                        _blood.Mark(BloodStain.CastOff, at, Vector3.down * 0.6f - toShooter, 3f, seconds, 0.7f);
+                    }
+
+                    break;
+                case ZombieEventKind.Sever:
+                    _blood.Play(BloodBurst.Sever, at, Vector3.up * 0.6f - toShooter, _camera);
+                    _blood.Mark(BloodStain.Starburst, at, Vector3.down, 3f, seconds);
+                    break;
+                case ZombieEventKind.Death:
+                    _blood.Mark(BloodStain.Pool, ghost.Pose.Feet + Vector3.up * 0.5f - toShooter * 0.4f, Vector3.down, 2f, seconds);
+                    break;
+            }
+        }
+
+        public void OwnShot(ZombieGhost ghost, Vector3 point, Vector3 direction)
+        {
+            _ownPuffs[ghost.Index] = Time.time;
+            _blood.Play(BloodBurst.Graze, point, -direction, _camera);
+        }
+
+        private bool TakeOwnPuff(int index) =>
+            _ownPuffs.TryGetValue(index, out var when) && Time.time - when < OwnPuffSeconds;
+
+        private static Vector3 PartCentre(ZombieGhost ghost, ZombiePart part)
+        {
+            var shapes = HitBodies.Get(ghost.Pose.Body);
+            for (var i = 0; shapes != null && i < shapes.Count; i++)
+            {
+                if (shapes[i].Part == (int)part)
+                {
+                    return ghost.Pose.Feet + Quaternion.Euler(0f, ghost.Pose.Yaw, 0f) * shapes[i].Centre;
+                }
+            }
+
+            return ghost.Pose.Feet + Vector3.up;
+        }
+
+        private void OnDebrisLanded(Vector3 at)
+        {
+            _blood.Play(BloodBurst.Splash, at, Vector3.up, _camera);
+            _blood.Mark(BloodStain.Drips, at + Vector3.up * 0.2f, Vector3.down, 1f, _catalog.Get(0).Settings.StainMs * 0.001f);
+        }
+
+        /// <summary>Wounded ones near the camera drip in turn: one at a time, however many there are.</summary>
+        private void Dribble(IReadOnlyList<ZombieGhost> ghosts)
+        {
+            if (Time.time < _nextDribble || ghosts.Count == 0)
+            {
+                return;
+            }
+
+            _nextDribble = Time.time + DribbleSeconds;
+            for (var i = 0; i < ghosts.Count; i++)
+            {
+                var ghost = ghosts[_dribbler++ % ghosts.Count];
+                if (!ghost.Drawn || ghost.Dead || ghost.Loss == LimbLoss.None ||
+                    (_camera != null && (ghost.Pose.Feet - _camera.transform.position).sqrMagnitude > DribbleDistance * DribbleDistance))
+                {
+                    continue;
+                }
+
+                for (var part = 0; part < ZombieAnatomy.Count; part++)
+                {
+                    if (ZombieAnatomy.Missing(ghost.Loss, (ZombiePart)part))
+                    {
+                        _blood.Play(BloodBurst.Dribble, PartCentre(ghost, (ZombiePart)part), Vector3.down, _camera);
+                        return;
+                    }
+                }
+            }
+        }
 
         /// <summary>Once per frame after <see cref="ZombieCrowd.Advance"/>.</summary>
         public void Update(ZombieCrowd crowd)
         {
             var ghosts = crowd.Ghosts;
+            if (_camera == null || !_camera.isActiveAndEnabled)
+            {
+                _camera = Camera.main;
+            }
+
+            var eye = _camera != null ? _camera.transform.position : Vector3.zero;
             for (var i = 0; i < ghosts.Count; i++)
             {
                 if (ghosts[i].Drawn)
                 {
-                    (ghosts[i].View as IZombieView)?.Place(ghosts[i]);
+                    (ghosts[i].View as IZombieView)?.Place(ghosts[i], Vector3.Distance(eye, ghosts[i].Pose.Feet));
                 }
             }
+
+            Dribble(ghosts);
+            _blood.Update();
         }
 
         public void Dispose()
         {
+            DetachedZombiePart.Landed -= OnDebrisLanded;
             foreach (var view in _all)
             {
                 view.Destroy();
@@ -103,7 +220,11 @@ namespace Game.Zombies
             }
         }
 
-        private IZombieView Build(int definition) => new GreyBoxZombieView(_root, _catalog.Placeholder);
+        private IZombieView Build(int definition)
+        {
+            var entry = AssetRegistry.Resolve(_catalog.Get(definition).AssetId, _catalog.Assets);
+            return ModularZombieView.TryBuild(_catalog, entry, _root) ?? (IZombieView)new GreyBoxZombieView(_root, _catalog.Placeholder);
+        }
     }
 
     /// <summary>
@@ -143,7 +264,7 @@ namespace Game.Zombies
             _diedAt = ghost.Dead ? float.NegativeInfinity : float.PositiveInfinity;
             _root.SetActive(true);
             Shape(ghost.Pose.Body, ghost.Loss);
-            Place(ghost);
+            Place(ghost, 0f);
         }
 
         public void Happened(ZombieGhost ghost, in ZombieEvent what)
@@ -152,7 +273,7 @@ namespace Game.Zombies
             else if (what.Kind == ZombieEventKind.Death) _diedAt = Time.time;
         }
 
-        public void Place(ZombieGhost ghost)
+        public void Place(ZombieGhost ghost, float cameraDistance)
         {
             if (ghost.Pose.Body != _body || ghost.Loss != _loss)
             {

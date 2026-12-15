@@ -26,6 +26,7 @@ namespace Game.Tests.Zombies
             public readonly List<string> Lines = new List<string>();
             public void Entered(ZombieGhost ghost) => Lines.Add($"enter {ghost.Index} {ghost.Loss} {ghost.Dead}");
             public void Left(ZombieGhost ghost) => Lines.Add($"left {ghost.Index}");
+            public void OwnShot(ZombieGhost ghost, Vector3 point, Vector3 direction) => Lines.Add($"puff {ghost.Index}");
             public void Happened(ZombieGhost ghost, in ZombieEvent what) => Lines.Add($"{what.Kind} {what.Part} {what.Tick}");
         }
 

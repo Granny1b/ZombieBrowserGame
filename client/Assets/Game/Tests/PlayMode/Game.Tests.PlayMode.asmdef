@@ -1,7 +1,7 @@
 {
     "name": "Game.Tests.PlayMode",
     "rootNamespace": "Game.Tests.PlayMode",
-    "references": ["UnityEngine.TestRunner", "Game.Zombies"],
+    "references": ["UnityEngine.TestRunner", "Game.Core", "Game.Net", "Game.Zombies"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll"],
     "defineConstraints": ["UNITY_INCLUDE_TESTS"],
