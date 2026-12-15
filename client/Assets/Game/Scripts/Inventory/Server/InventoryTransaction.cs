@@ -188,9 +188,10 @@ namespace Game.Inventory.Server
                     var free = backpack.FirstFree(usable);
                     if (free < 0)
                     {
-                        // Already over the limit before this operation (a designer lowered it): it may stay where it is,
-                        // or the character could do nothing at all any more.
-                        if (!shrunk && (!_slots.TryGetValue(at, out var old) || old.Id == item.Id))
+                        // Already over the limit before this operation (a designer lowered it): as long as this slot was
+                        // in use before, it is no worse, also when a swap put something else in it. Otherwise the
+                        // character could not even change weapons any more.
+                        if (!shrunk && (!_slots.TryGetValue(at, out var old) || !old.IsEmpty))
                         {
                             continue;
                         }

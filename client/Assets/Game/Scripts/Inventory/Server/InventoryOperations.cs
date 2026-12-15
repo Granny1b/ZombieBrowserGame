@@ -384,7 +384,7 @@ namespace Game.Inventory.Server
 
         // ------------------------------------------------------------------ server events
 
-        /// <summary>Puts new items in a world container, all or none (a loot spot's refill).</summary>
+        /// <summary>Puts exactly these new items in a world container, all or none. Loot rolls go through <see cref="Refill"/>.</summary>
         public InventoryResult Spawn(int container, IReadOnlyList<ItemSpec> items)
         {
             var target = FindContainer(container);
@@ -401,6 +401,41 @@ namespace Game.Inventory.Server
                     if (error != InventoryError.None)
                     {
                         return error;
+                    }
+                }
+
+                return InventoryError.None;
+            });
+        }
+
+        /// <summary>
+        /// A loot spot's refill: puts rolled loot in a world container. Equal stacks are joined first. What then finds no
+        /// slot is left out and never existed, so a rich roll fills a small crate instead of being refused.
+        /// <see cref="InventoryResult.Amount"/> tells how many units came in. Invalid items still refuse the whole refill.
+        /// </summary>
+        public InventoryResult Refill(int container, IReadOnlyList<ItemSpec> loot)
+        {
+            var target = FindContainer(container);
+            if (target == null || target.Owner.Kind != OwnerKind.World)
+            {
+                return Refuse(InventoryError.UnknownContainer);
+            }
+
+            return Run(ItemChangeReason.LootSpawn, tx =>
+            {
+                foreach (var spec in loot)
+                {
+                    if (!IsValid(spec))
+                    {
+                        return InventoryError.InvalidAmount;
+                    }
+
+                    var left = spec.Quantity - TopUp(tx, target, spec.Item, spec.Quantity);
+                    if (left > 0)
+                    {
+                        // NoSpace only means that the rest is left out.
+                        Create(tx, new ItemSpec(spec.Item, left, spec.LoadedRounds, spec.Durability),
+                            () => new SlotAddress(target.Id, tx.FreeSlot(target, target.SlotCount)));
                     }
                 }
 
@@ -642,20 +677,40 @@ namespace Game.Inventory.Server
             return InventoryError.None;
         }
 
+        private bool IsValid(in ItemSpec spec) =>
+            Catalog.IsItem(spec.Item) && spec.Quantity >= 1 && spec.LoadedRounds >= 0 &&
+            spec.LoadedRounds <= Catalog[spec.Item].MagazineSize && spec.Durability <= Catalog[spec.Item].MaxDurability;
+
+        /// <summary>New units onto stacks of their kind that have room; returns how many. Not on the ground: those lie apart.</summary>
+        private int TopUp(InventoryTransaction tx, ItemContainer container, int item, int units)
+        {
+            var maxStack = Catalog[item].MaxStack;
+            var left = units;
+            for (var slot = 0; container != Ground && slot < container.SlotCount && left > 0; slot++)
+            {
+                var there = container[slot];
+                if (!there.IsEmpty && there.Item == item && there.Quantity < maxStack)
+                {
+                    var n = Math.Min(left, maxStack - there.Quantity);
+                    tx.Create(item, n);
+                    tx.Set(new SlotAddress(container.Id, slot), there.WithQuantity(there.Quantity + n));
+                    tx.Amount += n;
+                    left -= n;
+                }
+            }
+
+            return units - left;
+        }
+
         /// <summary>New items; <paramref name="nextSlot"/> gives a free slot for each stack (slot -1 = none left).</summary>
         private InventoryError Create(InventoryTransaction tx, ItemSpec spec, Func<SlotAddress> nextSlot)
         {
-            if (!Catalog.IsItem(spec.Item) || spec.Quantity < 1)
+            if (!IsValid(spec))
             {
                 return InventoryError.InvalidAmount;
             }
 
             var settings = Catalog[spec.Item];
-            if (spec.LoadedRounds < 0 || spec.LoadedRounds > settings.MagazineSize || spec.Durability > settings.MaxDurability)
-            {
-                return InventoryError.InvalidAmount;
-            }
-
             var ammo = Catalog.DefaultAmmo(spec.Item);
             for (var left = spec.Quantity; left > 0;)
             {

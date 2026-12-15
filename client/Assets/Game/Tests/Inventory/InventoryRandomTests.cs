@@ -141,7 +141,7 @@ namespace Game.Inventory.Tests
         private InventoryResult Spawn()
         {
             var target = Below(3) == 0 ? Any(_crates) : _world.Ground;
-            return _world.Spawn(target.Id, SomeSpecs());
+            return Below(2) == 0 ? _world.Spawn(target.Id, SomeSpecs()) : _world.Refill(target.Id, SomeSpecs());
         }
 
         private InventoryResult Die(Guid actor)

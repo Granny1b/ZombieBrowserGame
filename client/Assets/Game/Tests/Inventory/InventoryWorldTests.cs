@@ -451,6 +451,32 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void Refill_JoinsStacks_PlacesWhatFits_AndLeavesTheRestOut()
+        {
+            var crate = _world.AddCrate(2);
+            AssertOk(_world.Refill(crate.Id, new[]
+            {
+                new ItemSpec(Item("ammo.556"), 50), new ItemSpec(Item("ammo.556"), 25), new ItemSpec(Item("weapon.axe")),
+                new ItemSpec(Item("ammo.556"), 70),
+            }), 120);
+            Assert.That(new[] { crate[0].Quantity, crate[1].Quantity }, Is.EqualTo(new[] { 60, 60 }));
+            Assert.That(_journal.Units[Item("ammo.556")], Is.EqualTo(120));
+            Assert.That(_journal.Units.ContainsKey(Item("weapon.axe")), Is.False, "never existed");
+            AssertOk(_world.Refill(crate.Id, new[] { new ItemSpec(Item("weapon.axe")) }), 0);
+
+            var ground = _world.Ground;
+            AssertOk(_world.Refill(ground.Id, new[] { new ItemSpec(Item("ammo.556"), 5), new ItemSpec(Item("ammo.556"), 5) }), 10);
+            Assert.That(Enumerable.Range(0, ground.SlotCount).Count(s => !ground[s].IsEmpty), Is.EqualTo(2), "two heaps on the ground");
+
+            var other = _world.AddCrate(2);
+            AssertRefused(InventoryError.InvalidAmount,
+                () => _world.Refill(other.Id, new[] { new ItemSpec(Item("weapon.axe")), new ItemSpec(Item("ammo.556"), 0) }));
+            AssertRefused(InventoryError.InvalidAmount, () => _world.Refill(other.Id, new[] { new ItemSpec(99) }));
+            AssertRefused(InventoryError.UnknownContainer,
+                () => _world.Refill(_alice.Backpack.Id, new[] { new ItemSpec(Item("weapon.axe")) }));
+        }
+
+        [Test]
         public void StarterKit_IsWornAndLoaded()
         {
             var kit = new[]
@@ -592,6 +618,30 @@ namespace Game.Inventory.Tests
             AssertOk(_world.Drop(Alice, rounds, 10), 10);
             AssertOk(_world.Drop(Alice, anvil), 1);
             Assert.That(_world.PlaceOf(bandage).Slot, Is.LessThan(_alice.UsableSlots), "moved to the slot that came free");
+        }
+
+        [Test]
+        public void OverALoweredSlotLimit_OneForOneSwapsStillWork_ButNothingIsAdded()
+        {
+            var worn = _world.Put("weapon.axe");
+            AssertOk(_world.Pickup(Alice, worn), 1);
+            var bandage = _world.Give(Alice, "med.bandage");
+            var rounds = _world.Give(Alice, "ammo.556", 30);
+            var spare = _world.Give(Alice, "weapon.axe");
+            _world.Carry = new CarrySettings(2, BaseGrams);
+            Assert.That(_world.PlaceOf(spare).Slot, Is.EqualTo(_alice.UsableSlots), "one item too many");
+
+            AssertOk(_world.Equip(Alice, spare), 1);
+            Assert.That(_world.PlaceOf(spare), Is.EqualTo(_alice.Equipment.Slot(EquipSlot.Melee)));
+            Assert.That(_world.PlaceOf(worn), Is.EqualTo(_alice.Backpack.Slot(2)));
+            AssertOk(_world.Move(Alice, worn, _world.PlaceOf(bandage)), 1);
+            Assert.That(_world.PlaceOf(bandage), Is.EqualTo(_alice.Backpack.Slot(2)));
+
+            AssertRefused(InventoryError.NoSpace, () => _world.Split(Alice, rounds, 10));
+            var more = _world.Put("ammo.9mm", 10);
+            AssertRefused(InventoryError.NoSpace, () => _world.Pickup(Alice, more));
+            AssertOk(_world.Drop(Alice, rounds), 30);
+            Assert.That(_world.PlaceOf(bandage).Slot, Is.LessThan(2), "moved to the slot that came free");
         }
     }
 }

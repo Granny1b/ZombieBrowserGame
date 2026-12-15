@@ -191,6 +191,66 @@ namespace Game.Inventory.Tests
             Assert.That(world.Ground.SlotCount, Is.GreaterThan(journal.All.Count / 2), "90 rounds became two stacks of at most 60");
         }
 
+        [TestCase(0, 1000, 0, 15)]
+        [TestCase(900, 1000, 13, 15)]
+        [TestCase(1000, 1000, 15, 15)]
+        [TestCase(0, 0, 0, 0)]
+        public void EveryFill_IsEquallyLikely_UpToAFullMagazine(int minFill, int maxFill, int min, int max)
+        {
+            const int rolls = 16000;
+            var pistol = Row("weapon.pistol", 1, 1, 1, 1);
+            pistol.MinFillPermille = minFill;
+            pistol.MaxFillPermille = maxFill;
+            var loot = new LootCatalog(Catalog, new[]
+            {
+                new LootTableSettings { Id = "loot.pistol", MinRolls = 1, MaxRolls = 1, Rows = new[] { pistol } },
+            });
+            var counts = new int[16];
+            for (var i = 0; i < rolls; i++)
+            {
+                counts[loot.Roll("loot.pistol", 1, LootSeed.Of(3, 1, i)).Single().LoadedRounds]++;
+            }
+
+            for (var rounds = 0; rounds < counts.Length; rounds++)
+            {
+                var share = rounds < min || rounds > max ? 0.0 : 1.0 / (max - min + 1);
+                AssertShare(counts[rounds], share, rolls, $"{rounds} rounds");
+            }
+        }
+
+        /// <summary>The same table against a crate that is too small for its best rolls: never refused, never wasted.</summary>
+        [Test]
+        public void ARichRoll_FillsASmallCrate_WithoutChangingTheOdds()
+        {
+            var world = World(out var journal);
+            var loot = Loot();
+            var full = 0;
+            for (var i = 0; i < 2000; i++)
+            {
+                var crate = world.AddCrate(2);
+                var rolled = loot.Roll("loot.house", 4, LootSeed.Of(5, 1, i));
+                var result = world.Refill(crate.Id, rolled);
+                Assert.That(result.Error, Is.EqualTo(InventoryError.None));
+                var units = rolled.Sum(s => s.Quantity);
+                Assert.That(result.Amount, Is.LessThanOrEqualTo(units));
+                var free = Enumerable.Range(0, 2).Any(s => crate[s].IsEmpty);
+                if (result.Amount < units)
+                {
+                    full++;
+                    Assert.That(free, Is.False, "left out although there was a free slot");
+                }
+
+                // The first roll always finds an empty crate, so nothing is rarer than its weight says.
+                if (rolled.Count > 0)
+                {
+                    Assert.That(crate[0].Item, Is.EqualTo(rolled[0].Item));
+                }
+            }
+
+            Assert.That(full, Is.GreaterThan(200), "the case this test is about");
+            AssertSound(world, journal);
+        }
+
         [Test]
         public void Roll_RefusesUnknownTablesAndTiers()
         {

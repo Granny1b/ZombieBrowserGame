@@ -181,11 +181,17 @@ namespace Game.Inventory.Server
             var settings = row.Settings;
             var item = _items[row.Item];
             var amount = random.Range(settings.MinAmount, settings.MaxAmount);
-            var fill = random.Range(settings.MinFillPermille, settings.MaxFillPermille);
-            var condition = random.Range(settings.MinConditionPermille, settings.MaxConditionPermille);
-            return new ItemSpec(row.Item, amount, item.MagazineSize * fill / 1000,
-                (int)((long)item.MaxDurability * condition / 1000));
+            var rounds = Share(item.MagazineSize, settings.MinFillPermille, settings.MaxFillPermille, ref random);
+            var durability = Share(item.MaxDurability, settings.MinConditionPermille, settings.MaxConditionPermille, ref random);
+            return new ItemSpec(row.Item, amount, rounds, durability);
         }
+
+        /// <summary>
+        /// A whole number between two shares of <paramref name="full"/>, each equally likely. Picking the permille and
+        /// rounding down instead would make a full 5-round magazine a 1 in 1000 find.
+        /// </summary>
+        private static int Share(int full, int minPermille, int maxPermille, ref LootRandom random) =>
+            random.Range((int)((long)full * minPermille / 1000), (int)((long)full * maxPermille / 1000));
 
         private static long Total(LootTableSettings table, int tier)
         {
