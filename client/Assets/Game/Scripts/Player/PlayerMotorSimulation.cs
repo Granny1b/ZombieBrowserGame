@@ -1088,6 +1088,14 @@ namespace Game.Player
         public static bool HoldsState(LostInputFallback mode, int missedTicks, in PlayerMotorSettings settings) =>
             mode == LostInputFallback.Hold && missedTicks <= settings.InputRepeatTicks;
 
+        /// <summary>
+        /// True when a tick without input repeats the player's last input (<see cref="LostInputFallback.Repeat"/>, within
+        /// <see cref="PlayerMotorSettings.InputRepeatTicks"/> missing ticks in a row): the player moves as if an input ran.
+        /// The server's input catch-up counts such a tick as a step (ADR 005 W22, <c>InputCatchUp.CountRepeatedStep</c>).
+        /// </summary>
+        public static bool RepeatsInput(LostInputFallback mode, int missedTicks, in PlayerMotorSettings settings) =>
+            mode == LostInputFallback.Repeat && missedTicks <= settings.InputRepeatTicks;
+
         private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
         /// <summary><see cref="Step(in MotorState,in PlayerInput,float,in PlayerMotorSettings,IMotorBody)"/> with default settings on flat ground.</summary>

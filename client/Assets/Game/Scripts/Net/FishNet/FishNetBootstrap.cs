@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using FishNet.Managing.Client;
+using FishNet.Managing.Predicting;
 using FishNet.Managing.Server;
 using FishNet.Transporting;
 using Game.Net.Combat;
@@ -180,6 +181,17 @@ namespace Game.Net.FishNet
                         return;
                     }
 
+                    if (_launch.Mode == LaunchMode.Bot && _launch.BotSpeedhack)
+                    {
+                        // Test of the server's input step budget (ADR 005 W22): two inputs per server tick.
+                        var time = GetComponent<global::FishNet.Managing.Timing.TimeManager>();
+                        if (time != null)
+                        {
+                            time.SetTickRate((ushort)(time.TickRate * 2));
+                            Debug.LogWarning($"[Bot] speedhack test: ticking at {time.TickRate} Hz (two inputs per server tick)");
+                        }
+                    }
+
                     _session.StartClient(endpoint);
                     break;
             }
@@ -222,6 +234,17 @@ namespace Game.Net.FishNet
                 Debug.Log($"[Combat] server: health {rules.MaxHealthCentiHp / 100f:0.##} HP, kill feed {rules.KillFeedMode}, " +
                           $"spread {rules.SpreadSeedMode}{(_launch.ZeroSpread ? " (zeroSpread)" : string.Empty)}, " +
                           $"damage service {(NetServices.Damage != null ? "on" : "MISSING")}");
+
+                // ADR 005 W22: the input catch-up runs in FishNetPredictedMotor (embedded FishNet, ZGZ patch (a)).
+                // -replicateCap is for measurements only: FishNet's server input queue cap (the scene's is 15).
+                var prediction = GetComponent<PredictionManager>();
+                if (prediction != null && _launch.ReplicateCap > 0)
+                {
+                    prediction.SetMaximumServerReplicates((byte)Mathf.Clamp(_launch.ReplicateCap, 2, 255));
+                }
+
+                Debug.Log($"[Net] server input queue: cap {(prediction != null ? prediction.GetMaximumServerReplicates() : 0)}, " +
+                          _launch.InputCatchUp.Describe());
 
                 LogDefinitions("server");
             }
