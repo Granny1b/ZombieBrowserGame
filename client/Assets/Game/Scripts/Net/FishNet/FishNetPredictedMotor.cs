@@ -108,6 +108,9 @@ namespace Game.Net.FishNet
         [Tooltip("Client-only character model by asset ID (on the graphics child). Optional: without it the placeholder stays.")]
         [SerializeField] private CharacterVisual _visual;
 
+        [Tooltip("Client-only: the weapon in the hands (ADR 005 round 4).")]
+        [SerializeField] private PlayerWeaponView _weaponView;
+
         [Tooltip("Writes the Animator parameters from this player's state every frame (on the graphics child). Optional.")]
         [SerializeField] private PlayerAnimationDriver _animation;
 
@@ -304,6 +307,9 @@ namespace Game.Net.FishNet
         /// input-locked and never aimed at or claimed hit.
         /// </summary>
         public bool IsDeadView => _combat != null && _combat.IsDead;
+
+        /// <summary>Client only: the weapon in this player's hands (null in an old prefab).</summary>
+        public PlayerWeaponView WeaponView => _weaponView;
 
         /// <summary>The player's combat component (health, death, equipped weapon).</summary>
         public FishNetPlayerCombat Combat => _combat;
@@ -724,7 +730,7 @@ namespace Game.Net.FishNet
 
                 if (_isHostView && _firedThisTick)
                 {
-                    ShowShotFx(_recordedPose.Feet, _recordedPose.Yaw, _recordedPose.Pitch, _recordedPose.Posture);
+                    QueueShotFx(_recordedPose.Feet, _recordedPose.Yaw, _recordedPose.Pitch, _recordedPose.Posture);
                 }
             }
         }
@@ -765,6 +771,8 @@ namespace Game.Net.FishNet
             UpdateRemoteShotFx();
             ShowPlaceholderPosture();
             DriveAnimation();
+            ShowWeapon();
+            DrawShotFx();
             ShowDeath();
             if (_rig != null)
             {
@@ -823,36 +831,85 @@ namespace Game.Net.FishNet
             _shotCursor.Begin(_remoteStates, FishNetRemoteView.Current.Tick);
             while (_shotCursor.Next(_remoteStates, out var fired))
             {
-                ShowShotFx(fired.Feet, fired.Yaw, fired.Pitch, fired.Posture);
+                QueueShotFx(fired.Feet, fired.Yaw, fired.Pitch, fired.Posture);
             }
         }
 
+        private struct ShownShot
+        {
+            public Vector3 Feet;
+            public float Yaw, Pitch;
+            public Posture Posture;
+        }
+
+        private ShownShot[] _shownShots;
+        private int _shownShotCount;
+
         /// <summary>
-        /// Client: another player's shot effects (placeholders; ADR 005 W11): the weapon in its hand
-        /// (<see cref="FishNetPlayerCombat.EquippedIndex"/>) decides: nothing for a melee swing (the swing is drawn from
-        /// round 4), a visual bullet for a projectile weapon, else a muzzle flash and a tracer per pellet (the authored
-        /// pattern, cosmetic: the server's spread is secret) to the first level surface within the weapon's range, with an
-        /// impact there. The look is the pose's own (the recoil kick is not on the wire). No allocation.
+        /// Client: another player fired or swung. The weapon reacts at once; the effects are drawn after it took its pose
+        /// (<see cref="DrawShotFx"/>), so they start at the muzzle that is seen.
         /// </summary>
-        private void ShowShotFx(Vector3 feet, float yaw, float pitch, Posture posture)
+        private void QueueShotFx(Vector3 feet, float yaw, float pitch, Posture posture)
         {
             if (GameInfo.IsDedicatedServer)
             {
                 return;
             }
 
-            var hasWeapon = FishNetBootstrap.TryGetWeaponSettings(_combat != null ? _combat.EquippedIndex : -1, out var weapon);
-            if (hasWeapon && weapon.IsMelee)
+            if (FishNetBootstrap.TryGetWeaponSettings(_combat != null ? _combat.EquippedIndex : -1, out var weapon) && weapon.IsMelee)
             {
+                if (_isRemoteView && _weaponView != null)
+                {
+                    _weaponView.Swing(); // a host view follows the simulated swing instead
+                }
+
                 return;
             }
 
+            _weaponView?.Shot();
+            _shownShots ??= new ShownShot[16]; // the shot cursor catches up at most 15 ticks
+            if (_shownShotCount < _shownShots.Length)
+            {
+                _shownShots[_shownShotCount++] = new ShownShot { Feet = feet, Yaw = yaw, Pitch = pitch, Posture = posture };
+            }
+        }
+
+        private void DrawShotFx()
+        {
+            for (var i = 0; i < _shownShotCount; i++)
+            {
+                var shot = _shownShots[i];
+                ShowShotFx(shot.Feet, shot.Yaw, shot.Pitch, shot.Posture);
+            }
+
+            _shownShotCount = 0;
+            if (_fire != null)
+            {
+                _fire.DrawShots();
+            }
+        }
+
+        /// <summary>
+        /// Client: another player's shot effects (placeholders; ADR 005 W11): the weapon in its hand
+        /// (<see cref="FishNetPlayerCombat.EquippedIndex"/>) decides: a visual bullet for a projectile weapon, else a muzzle flash and a tracer per pellet (the authored
+        /// pattern, cosmetic: the server's spread is secret) to the first level surface within the weapon's range, with an
+        /// impact there. The look is the pose's own (the recoil kick is not on the wire). No allocation.
+        /// </summary>
+        private void ShowShotFx(Vector3 feet, float yaw, float pitch, Posture posture)
+        {
+            var hasWeapon = FishNetBootstrap.TryGetWeaponSettings(_combat != null ? _combat.EquippedIndex : -1, out var weapon);
             var camera = CameraSettings();
             var eye = HitboxLayout.Eye(feet, posture);
             var look = AimMath.Forward(yaw, pitch);
-            var muzzle = TracerPool.MuzzlePoint(_visual != null ? _visual.Animator : null, eye, yaw, false,
-                camera.MuzzleFallbackOffset);
+            if (_weaponView == null || !_weaponView.TryGetMuzzle(out var muzzle))
+            {
+                muzzle = TracerPool.MuzzlePoint(_visual != null ? _visual.Animator : null, eye, yaw, false,
+                    camera.MuzzleFallbackOffset);
+            }
+
             var range = hasWeapon && weapon.MaxRangeCm > 0 ? weapon.MaxRangeCm / 100f : HitboxLayout.Active.Shots.MaxRange;
+            muzzle = TracerPool.ClearMuzzle(PhysicsLevelRaycaster.Instance, muzzle, eye, look,
+                PhysicsLevelRaycaster.Instance.Raycast(eye, look, range, out var ahead) ? ahead : range);
             if (_shotFx != null)
             {
                 _shotFx.Flash(muzzle, look);
@@ -987,6 +1044,71 @@ namespace Game.Net.FishNet
             }
 
             _animation.Drive(input, Time.deltaTime);
+        }
+
+        /// <summary>
+        /// Client visuals only (ADR 005 W11, W18): the weapon in the hands, every frame after the body was placed and
+        /// animated. Owner and host views: the simulated weapon state and loadout. Remote views: the equipped weapon's
+        /// SyncVar and the flags at the view time (aiming, sprinting, reloading); shots and swings come from
+        /// <see cref="QueueShotFx"/>. The look is the same one <see cref="DriveAnimation"/> bends the body by.
+        /// </summary>
+        private void ShowWeapon()
+        {
+            if (_weaponView == null || !IsClientStarted || GameInfo.IsDedicatedServer)
+            {
+                return;
+            }
+
+            var input = new WeaponViewInput();
+            if (_isRemoteView)
+            {
+                if (!_drawn || !_remoteStates.TrySample(FishNetRemoteView.Current, out PoseSample pose, out _))
+                {
+                    return;
+                }
+
+                input.WeaponIndex = _combat != null ? _combat.EquippedIndex : -1;
+                input.AimPitch = -pose.Pitch;
+                input.Posture = pose.Posture;
+                input.Anim = new WeaponAnimInput
+                {
+                    Phase = pose.Reloading ? WeaponPhase.Reloading : WeaponPhase.Ready,
+                    StageSecondsLeft = -1f,
+                    Aiming = pose.Aiming,
+                    Sprinting = pose.Sprinting,
+                    Vaulting = pose.Vaulting,
+                };
+            }
+            else
+            {
+                var weapon = _state.Weapon;
+                var slot = _loadout.Get(weapon.Slot);
+                input.WeaponIndex = _state.Armed && slot.HasWeapon ? slot.WeaponIndex : -1;
+                input.AimPitch = -(_sampler != null ? _sampler.Pitch : _state.Pitch);
+                input.Posture = _state.Posture;
+                input.Anim = new WeaponAnimInput
+                {
+                    Phase = weapon.Phase,
+                    Stage = weapon.Stage,
+                    StageSecondsLeft = weapon.PhaseTicks / (float)NetworkTimings.ServerTickRate,
+                    Aiming = _state.Aiming,
+                    Sprinting = _state.Sprinting,
+                    Vaulting = _state.VaultTicksLeft > 0,
+                    MagazineEmpty = weapon.Magazine == 0,
+                };
+            }
+
+            if (IsDeadView)
+            {
+                // The weapon step stopped with the player: the body just holds the weapon, and no longer follows the mouse.
+                input.Anim = default;
+                if (!_isRemoteView)
+                {
+                    input.AimPitch = -_state.Pitch;
+                }
+            }
+
+            _weaponView.Show(input, Time.deltaTime);
         }
 
         private void SetDrawn(bool drawn)

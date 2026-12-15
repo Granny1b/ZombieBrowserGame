@@ -171,6 +171,7 @@ namespace Game.DevTools.Editor
             AssetRegistry.ResetLocalOverrideCache();
 
             LocalHudSetup.AddTo(registry); // the owner's HUD art, when it is on this PC
+            LocalWeaponSetup.AddTo(registry); // the weapon models in the hands
 
             Debug.Log($"{Tag} {RegistryPath}: {AssetRegistry.PlayerCharacterId} -> {character.name} " +
                       $"(trimmed copy {PlayerPrefabPath}, controller {ControllerPath}, avatar {(avatar != null ? avatar.name : "none")}; " +

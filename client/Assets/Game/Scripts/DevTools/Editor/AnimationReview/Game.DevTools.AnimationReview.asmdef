@@ -1,0 +1,21 @@
+{
+    "name": "Game.DevTools.AnimationReview",
+    "rootNamespace": "Game.DevTools.AnimationReview",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Weapons"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

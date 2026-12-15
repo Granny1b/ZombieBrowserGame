@@ -1,4 +1,5 @@
 using Game.Core;
+using Game.Net;
 using UnityEngine;
 
 namespace Game.Player
@@ -56,6 +57,23 @@ namespace Game.Player
             }
 
             return eye + Quaternion.Euler(0f, yaw, 0f) * offset;
+        }
+
+        /// <summary>
+        /// Where a shot may be drawn from: <paramref name="muzzle"/>, but never behind a level surface (a long barrel reaches
+        /// through a wall the player stands at) nor past the end of the shot <paramref name="distance"/> metres from the eye
+        /// (a target closer than the barrel), so the flash, the tracer and the visual bullet always go forwards.
+        /// </summary>
+        public static Vector3 ClearMuzzle(ILevelRaycaster level, Vector3 muzzle, Vector3 eye, Vector3 direction, float distance)
+        {
+            var reach = muzzle - eye;
+            var length = reach.magnitude;
+            if (length > 1e-3f && level.Raycast(eye, reach / length, length, out var wall))
+            {
+                muzzle = eye + reach * (Mathf.Max(0f, wall - 0.05f) / length);
+            }
+
+            return Vector3.Dot(eye + direction * distance - muzzle, direction) > 0.05f ? muzzle : eye + direction * (distance * 0.5f);
         }
 
         /// <summary>Shows a line from <paramref name="from"/> to <paramref name="to"/> for <paramref name="seconds"/>.</summary>

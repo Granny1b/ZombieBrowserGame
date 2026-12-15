@@ -48,7 +48,9 @@ namespace Game.Player
         private bool _hasVaulting;
         private float _aimPitch;
         private bool _hasSpine;
-        private Transform _spine, _chest, _upperChest;
+        private Transform _spine, _chest, _upperChest, _neck, _head;
+        private float _torsoYaw;
+        private float _headTilt;
 
         /// <summary>The Animator being driven (set by <see cref="CharacterVisual"/>); null = nothing to drive.</summary>
         public Animator Animator
@@ -72,6 +74,8 @@ namespace Game.Player
                     _spine = value.GetBoneTransform(HumanBodyBones.Spine);
                     _chest = value.GetBoneTransform(HumanBodyBones.Chest);
                     _upperChest = value.GetBoneTransform(HumanBodyBones.UpperChest);
+                    _neck = value.GetBoneTransform(HumanBodyBones.Neck);
+                    _head = value.GetBoneTransform(HumanBodyBones.Head);
                     _hasSpine = _spine != null || _chest != null || _upperChest != null;
                     if (_hasSpine)
                     {
@@ -185,9 +189,21 @@ namespace Game.Player
         }
 
         /// <summary>
+        /// The weapon stance of the upper body (<see cref="PlayerWeaponView"/>, for the next frame): the chest turned
+        /// <paramref name="torsoYaw"/> degrees to the right under a head that keeps looking ahead, the head leaning
+        /// <paramref name="headTilt"/> degrees to the right.
+        /// </summary>
+        public void SetStance(float torsoYaw, float headTilt)
+        {
+            _torsoYaw = torsoYaw;
+            _headTilt = headTilt;
+        }
+
+        /// <summary>
         /// Called by <see cref="AnimatorIKRelay"/> in the IK pass of layer 0: turns Spine, Chest and UpperChest about
-        /// the character's right axis by their share of the aim pitch, on top of this frame's animated pose. A missing
-        /// UpperChest gives its share to Chest, a missing Chest to Spine.
+        /// the character's right axis by their share of the aim pitch, and about its up axis by the same share of the weapon
+        /// stance's yaw, on top of this frame's animated pose. Neck and Head turn the yaw back. A missing UpperChest gives
+        /// its share to Chest, a missing Chest to Spine.
         /// </summary>
         public void ApplyAimPitch(int layerIndex)
         {
@@ -196,29 +212,63 @@ namespace Game.Player
                 return;
             }
 
-            var s = Settings;
-            var upper = s.UpperChestPitchWeight;
-            var chest = s.ChestPitchWeight + (_upperChest == null ? upper : 0f);
-            var spine = s.SpinePitchWeight + (_chest == null ? chest : 0f);
-            var right = _animator.transform.right;
-            Turn(HumanBodyBones.Spine, _spine, spine, right);
-            Turn(HumanBodyBones.Chest, _chest, chest, right);
-            Turn(HumanBodyBones.UpperChest, _upperChest, upper, right);
-        }
-
-        private void Turn(HumanBodyBones bone, Transform t, float weight, Vector3 right)
-        {
-            if (t == null || weight == 0f || _aimPitch == 0f)
+            if (_aimPitch == 0f && _torsoYaw == 0f && _headTilt == 0f)
             {
                 return;
             }
 
-            // The world rotation about the character's right axis (positive pitch = up = negative angle about +X),
-            // expressed in the bone's parent space. Parents turned by the same axis do not change it, so each bone's
-            // share can be computed from the animated pose.
-            var parent = t.parent != null ? t.parent.rotation : Quaternion.identity;
-            var world = Quaternion.AngleAxis(-_aimPitch * weight, right);
-            _animator.SetBoneLocalRotation(bone, Quaternion.Inverse(parent) * world * parent * t.localRotation);
+            var s = Settings;
+            var upper = s.UpperChestPitchWeight;
+            var chest = s.ChestPitchWeight + (_upperChest == null ? upper : 0f);
+            var spine = s.SpinePitchWeight + (_chest == null ? chest : 0f);
+            var body = _animator.transform;
+            var turned = Quaternion.identity;
+            var pitch = 0f;
+            var yaw = 0f;
+            var total = Mathf.Max(0.01f, s.TotalPitchWeight);
+            Turn(HumanBodyBones.Spine, _spine, spine, spine / total, body, ref turned, ref pitch, ref yaw);
+            Turn(HumanBodyBones.Chest, _chest, chest, chest / total, body, ref turned, ref pitch, ref yaw);
+            Turn(HumanBodyBones.UpperChest, _upperChest, upper, upper / total, body, ref turned, ref pitch, ref yaw);
+            if (_torsoYaw == 0f && _headTilt == 0f)
+            {
+                return; // the head simply rides on the chest
+            }
+
+            Turn(HumanBodyBones.Neck, _neck, 0f, -0.5f, body, ref turned, ref pitch, ref yaw);
+            if (_head != null)
+            {
+                var world = Quaternion.AngleAxis(-_aimPitch * pitch, body.right) *
+                            Quaternion.AngleAxis(-_headTilt, body.forward);
+                SetTurn(HumanBodyBones.Head, _head, world, turned);
+            }
+        }
+
+        /// <summary>
+        /// Adds a bone's shares to the running totals and turns it by them. <paramref name="turned"/> is the world turn its
+        /// parent already has over its animated pose; afterwards it is this bone's.
+        /// </summary>
+        private void Turn(HumanBodyBones bone, Transform t, float pitchShare, float yawShare, Transform body,
+            ref Quaternion turned, ref float pitch, ref float yaw)
+        {
+            if (t == null)
+            {
+                return;
+            }
+
+            pitch += pitchShare;
+            yaw += yawShare;
+            // Positive pitch = up = a negative angle about the right axis.
+            var world = Quaternion.AngleAxis(-_aimPitch * pitch, body.right) * Quaternion.AngleAxis(_torsoYaw * yaw, body.up);
+            SetTurn(bone, t, world, turned);
+            turned = world;
+        }
+
+        /// <summary>Gives a bone the world turn <paramref name="world"/> over its animated pose, under a parent turned by <paramref name="parentTurn"/>.</summary>
+        private void SetTurn(HumanBodyBones bone, Transform t, Quaternion world, Quaternion parentTurn)
+        {
+            var parent = t.parent != null ? t.parent.rotation : Quaternion.identity; // as animated: nothing is written yet
+            _animator.SetBoneLocalRotation(bone,
+                Quaternion.Inverse(parentTurn * parent) * world * parent * t.localRotation);
         }
 
         private static bool HasParameter(Animator animator, string name)

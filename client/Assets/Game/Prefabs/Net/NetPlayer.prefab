@@ -103,6 +103,7 @@ GameObject:
   - component: {fileID: 1082775768873455866}
   - component: {fileID: 4522624257776383462}
   - component: {fileID: 2668093873440676188}
+  - component: {fileID: 601414975026794866}
   - component: {fileID: 8637044140190765015}
   m_Layer: 7
   m_Name: Graphics
@@ -187,6 +188,23 @@ MonoBehaviour:
   _flashMaterial: {fileID: 2100000, guid: 618e64df84b5a6747a18e8df9da6078a, type: 2}
   _impactMaterial: {fileID: 2100000, guid: 17d7d8728ccf16e46887deec6f60610d, type: 2}
   _projectileMaterial: {fileID: 2100000, guid: 50999a2439e020b43be966d4a7b33798, type: 2}
+--- !u!114 &601414975026794866
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6598789429392213512}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 67ec5acabe6ee2744a600f6baf2c0d83, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Player::Game.Player.PlayerWeaponView
+  _registry: {fileID: 11400000, guid: 8efa9452efe7fd848b9e1f7373a397e4, type: 2}
+  _visuals: {fileID: 11400000, guid: 67ac0bba378de7b42a44a082aec47b14, type: 2}
+  _placeholderMaterial: {fileID: 2100000, guid: d126be461c9dbfb4eb228371c7675278, type: 2}
+  _visual: {fileID: 1082775768873455866}
+  _driver: {fileID: 250129150242193164}
 --- !u!114 &8637044140190765015
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -467,6 +485,7 @@ MonoBehaviour:
   _movement: {fileID: 11400000, guid: 4b2923c87baddda4bbfe699bc77cf424, type: 2}
   _graphics: {fileID: 5091336787065317461}
   _visual: {fileID: 1082775768873455866}
+  _weaponView: {fileID: 601414975026794866}
   _animation: {fileID: 250129150242193164}
 --- !u!114 &34950479901354966
 MonoBehaviour:

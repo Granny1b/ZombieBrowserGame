@@ -4,16 +4,110 @@ using UnityEngine;
 
 namespace Game.Weapons
 {
+    /// <summary>How a weapon is held: which <see cref="WeaponVisualDefinition.HoldProfile"/> it uses.</summary>
+    public enum WeaponHold : byte
+    {
+        /// <summary>A long gun with a stock against the shoulder.</summary>
+        Rifle = 0,
+
+        Pistol = 1,
+
+        /// <summary>A long gun without a stock.</summary>
+        Stockless = 2,
+
+        /// <summary>Two hands on a shaft, swung.</summary>
+        TwoHandedMelee = 3,
+    }
+
+    /// <summary>What the hand does between two shots.</summary>
+    public enum WeaponCycle : byte
+    {
+        /// <summary>The weapon loads itself.</summary>
+        None = 0,
+
+        /// <summary>The right hand pulls the action straight back and pushes it home.</summary>
+        Bolt = 1,
+
+        /// <summary>The right hand swings the action about its own pivot, with the hand in it.</summary>
+        Lever = 2,
+    }
+
+    /// <summary>What a reload looks like.</summary>
+    public enum WeaponReloadMotion : byte
+    {
+        /// <summary>The left hand swaps the magazine child.</summary>
+        Magazine = 0,
+
+        /// <summary>The magazine child swings out to the left and is filled (a revolver's cylinder).</summary>
+        SwingOut = 1,
+
+        /// <summary>The left hand puts in rounds one by one.</summary>
+        Rounds = 2,
+    }
+
     /// <summary>
-    /// How a weapon model sits in the hands (ADR 005 W13, W18): grip, support hand, muzzle, ADS offset and FOV, and the
-    /// names of the moving children. Client-only presentation, committed and <b>not</b> hashed (a visual tweak never
-    /// changes the content hash). One entry per model asset id <b>and</b> resolved prefab, because a placeholder gun and a
-    /// local Synty mesh need different offsets: <see cref="PrefabName"/> empty = the placeholder; otherwise the name of the
-    /// local override's prefab (a name only, never a GUID or path of a paid asset). Used from round 3 (hand IK).
+    /// How weapon models sit in the hands and move (ADR 005 W13, W18): grip, support hand, muzzle, moving children, the
+    /// hold poses and the kick. Client-only presentation, committed and <b>not</b> hashed (a visual tweak never changes the
+    /// content hash). One entry per model asset id <b>and</b> resolved prefab, because a placeholder gun and a local Synty
+    /// mesh need different offsets: <see cref="Entry.PrefabName"/> empty = the placeholder; otherwise the name of the local
+    /// override's prefab (a name only, never a GUID or path of a paid asset). <c>Game.Player.PlayerWeaponView</c> reads it
+    /// every frame, so edits in play mode show at once.
+    /// <para>
+    /// Spaces: the <b>weapon's</b> space is the model's (barrel along +Z, up +Y, origin near the grip). A <b>palm</b>
+    /// rotation has forward = along the fingers and up = out of the back of the hand. A hold pose is the weapon in the
+    /// <b>hold frame</b>: origin at the right shoulder, forward along the look.
+    /// </para>
     /// </summary>
-    [CreateAssetMenu(menuName = "Game/Weapons/Weapon Visual", fileName = "visual.weapon.new")]
+    [CreateAssetMenu(menuName = "Game/Weapons/Weapon Visual", fileName = "WeaponVisuals")]
     public sealed class WeaponVisualDefinition : ScriptableObject
     {
+        /// <summary>A position and rotation of the weapon in the hold frame.</summary>
+        [Serializable]
+        public struct HoldPose
+        {
+            public Vector3 Position;
+            public Vector3 Euler;
+
+            [Tooltip("Degrees the upper body is turned to the right under the head (brings the left hand forward).")]
+            public float TorsoYaw;
+
+            public HoldPose(Vector3 position, Vector3 euler, float torsoYaw)
+            {
+                Position = position;
+                Euler = euler;
+                TorsoYaw = torsoYaw;
+            }
+        }
+
+        /// <summary>The poses of one <see cref="WeaponHold"/>.</summary>
+        [Serializable]
+        public sealed class HoldProfile
+        {
+            public WeaponHold Hold;
+            public HoldPose Ready;
+            public HoldPose Aim;
+            public HoldPose Sprint;
+
+            [Tooltip("Where the weapon comes from when it is drawn and goes to when it is put away.")]
+            public HoldPose Lowered;
+
+            public HoldPose Reload;
+
+            [Tooltip("Degrees the head leans onto the weapon while aiming.")]
+            public float AimHeadTilt;
+
+            [Tooltip("The left hand stays on the weapon while sprinting.")]
+            public bool SupportWhileSprinting = true;
+
+            [Tooltip("Where the left hand fetches ammunition, in the hold frame without the look pitch.")]
+            public Vector3 Pouch = new Vector3(-0.33f, -0.42f, 0.1f);
+
+            [Header("Swing (melee only)")]
+            public HoldPose SwingRaised;
+            public HoldPose SwingImpact;
+            public HoldPose SwingFollow;
+        }
+
         /// <summary>One model and prefab.</summary>
         [Serializable]
         public struct Entry
@@ -24,32 +118,63 @@ namespace Game.Weapons
             [Tooltip("Name of the resolved prefab; empty = the committed placeholder.")]
             public string PrefabName;
 
-            [Tooltip("Grip point in the right hand's space, metres.")]
+            public WeaponHold Hold;
+
+            [Header("Hands (weapon space, metres and palm degrees)")]
+            [Tooltip("Where the right palm touches the grip.")]
             public Vector3 GripPosition;
 
             public Vector3 GripEuler;
 
-            [Tooltip("Support-hand target in the weapon's space, metres (none for one-handed weapons).")]
+            [Tooltip("The left hand holds the weapon too.")]
             public bool HasSupportHand;
 
             public Vector3 SupportHandPosition;
             public Vector3 SupportHandEuler;
 
+            [Header("Muzzle and kick")]
             [Tooltip("Muzzle point in the weapon's space, metres (tracers and flashes start here).")]
             public Vector3 MuzzlePosition;
 
-            [Tooltip("Sight line offset while aiming, metres.")]
+            [Tooltip("Metres the weapon jumps back per shot.")]
+            public float KickBack;
+
+            [Tooltip("Degrees the muzzle jumps up per shot.")]
+            public float KickPitch;
+
+            [Header("Offsets on the hold's poses")]
+            public Vector3 HoldOffset;
+
+            [Tooltip("Added to the aim pose: puts this weapon's sight line in front of the eye, metres.")]
             public Vector3 AdsOffset;
 
-            [Tooltip("Camera field of view while aiming down sights, degrees.")]
-            public float AdsFov;
-
-            [Tooltip("Children animated procedurally (empty = none).")]
+            [Header("Moving parts (child names, empty = none)")]
+            [Tooltip("Jumps back with every shot and when the action is worked.")]
             public string SlideChild;
 
+            [Tooltip("The bolt or lever the right hand works.")]
             public string BoltChild;
+
             public string MagazineChild;
+
+            [Tooltip("Metres the slide travels back.")]
+            public float SlideTravel;
+
+            public WeaponCycle Cycle;
+
+            [Tooltip("Where the hand takes the action: a slide, a charging handle, a bolt or a lever.")]
+            public Vector3 ActionPosition;
+
+            [Tooltip("Bolt: metres back. Lever: degrees down.")]
+            public float ActionTravel;
+
+            public WeaponReloadMotion ReloadMotion;
+
+            [Tooltip("Where the left hand takes the magazine, or puts in a round.")]
+            public Vector3 MagazinePosition;
         }
+
+        public HoldProfile[] Holds = Array.Empty<HoldProfile>();
 
         public Entry[] Entries = Array.Empty<Entry>();
 
@@ -81,6 +206,20 @@ namespace Game.Weapons
             return found;
         }
 
+        /// <summary>The poses of <paramref name="hold"/>, or null.</summary>
+        public HoldProfile FindHold(WeaponHold hold)
+        {
+            foreach (var profile in Holds ?? Array.Empty<HoldProfile>())
+            {
+                if (profile != null && profile.Hold == hold)
+                {
+                    return profile;
+                }
+            }
+
+            return null;
+        }
+
         public List<string> Validate()
         {
             var problems = new List<string>();
@@ -98,9 +237,19 @@ namespace Game.Weapons
                     problems.Add($"{e.ModelId} / '{e.PrefabName}': listed twice.");
                 }
 
-                if (e.AdsFov < 0f || e.AdsFov > 120f)
+                if (FindHold(e.Hold) == null)
                 {
-                    problems.Add($"{e.ModelId}: ADS FOV {e.AdsFov} must be 0..120 degrees (0 = the camera's aim FOV).");
+                    problems.Add($"{e.ModelId} / '{e.PrefabName}': no hold profile for {e.Hold}.");
+                }
+
+                if (e.KickBack < 0f || e.KickBack > 0.3f || e.KickPitch < 0f || e.KickPitch > 45f)
+                {
+                    problems.Add($"{e.ModelId} / '{e.PrefabName}': the kick must be 0..0.3 m and 0..45 degrees.");
+                }
+
+                if (e.Cycle != WeaponCycle.None && string.IsNullOrEmpty(e.BoltChild))
+                {
+                    problems.Add($"{e.ModelId} / '{e.PrefabName}': {e.Cycle} needs a bolt child.");
                 }
 
                 if (e.PrefabName != null && (e.PrefabName.Contains("/") || e.PrefabName.Contains("\\")))

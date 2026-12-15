@@ -1,0 +1,271 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Game.Player;
+using Game.Weapons;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.LowLevel;
+using UnityEngine.PlayerLoop;
+
+namespace Game.DevTools.AnimationReview
+{
+    /// <summary>
+    /// The animation review (Documentation/Animation): plays every weapon through every animation with the game's own
+    /// components at 60 Hz, measures each frame, and writes <c>measurements.json</c> and two contact sheets per animation
+    /// (<see cref="AnimationReviewStage.Views"/>) to <c>client/AnimationReview/</c> (git-ignored: the pictures show paid
+    /// models). Menu <c>Tools &gt; Animation &gt; Review</c>, or in batch, without -quit:
+    /// <c>-executeMethod Game.DevTools.AnimationReview.AnimationReview.RunFromCommandLine [-reviewOut folder]
+    /// [-reviewWeapons ar_carbine,...] [-reviewStates idle,...] [-reviewPictures on|off]</c>.
+    /// </summary>
+    public static class AnimationReview
+    {
+        private const string Key = "Game.AnimationReview";
+        private const float Dt = 1f / 60f;
+        private const float Settle = 1.5f;
+        private const int DeepEvery = 5;
+
+        [Serializable]
+        private sealed class Options
+        {
+            public string Out = "AnimationReview/latest";
+            public string[] Weapons = Array.Empty<string>();
+            public string[] States = Array.Empty<string>();
+            public bool Pictures = true;
+            public bool Exit;
+        }
+
+        [Serializable]
+        private sealed class Report
+        {
+            public string Unity;
+            public string Character;
+            public float CharacterHeight;
+            public float SampleHz;
+            public AnimationResult[] Results;
+        }
+
+        /// <summary>The system in the player loop that runs after the Animator and every LateUpdate.</summary>
+        private struct ReviewLateUpdate
+        {
+        }
+
+        private static IEnumerator<int> _run;
+        private static int _errors;
+
+        [MenuItem("Tools/Animation/Review All Weapons")]
+        private static void ReviewAll() => Begin(new Options());
+
+        public static void RunFromCommandLine()
+        {
+            var o = new Options { Exit = true };
+            var args = Environment.GetCommandLineArgs();
+            for (var i = 0; i + 1 < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case "-reviewOut": o.Out = args[i + 1]; break;
+                    case "-reviewWeapons": o.Weapons = args[i + 1].Split(','); break;
+                    case "-reviewStates": o.States = args[i + 1].Split(','); break;
+                    case "-reviewPictures": o.Pictures = args[i + 1] != "off"; break;
+                }
+            }
+
+            Begin(o);
+        }
+
+        private static void Begin(Options o)
+        {
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                return;
+            }
+
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
+            SessionState.SetString(Key, JsonUtility.ToJson(o));
+            EditorApplication.isPlaying = true;
+        }
+
+        [InitializeOnLoadMethod]
+        private static void Hook() => EditorApplication.playModeStateChanged += Changed;
+
+        private static void Changed(PlayModeStateChange change)
+        {
+            var json = SessionState.GetString(Key, string.Empty);
+            if (change != PlayModeStateChange.EnteredPlayMode || json.Length == 0)
+            {
+                return;
+            }
+
+            SessionState.EraseString(Key);
+            var options = JsonUtility.FromJson<Options>(json);
+            Time.captureDeltaTime = Dt;
+            Application.logMessageReceived += Count;
+            _run = Run(options);
+            var loop = PlayerLoop.GetCurrentPlayerLoop();
+            for (var i = 0; i < loop.subSystemList.Length; i++)
+            {
+                if (loop.subSystemList[i].type != typeof(PreLateUpdate))
+                {
+                    continue;
+                }
+
+                loop.subSystemList[i].subSystemList = new List<PlayerLoopSystem>(loop.subSystemList[i].subSystemList)
+                {
+                    new PlayerLoopSystem { type = typeof(ReviewLateUpdate), updateDelegate = () => Step(options) },
+                }.ToArray();
+            }
+
+            PlayerLoop.SetPlayerLoop(loop);
+        }
+
+        private static void Count(string text, string stack, LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+            {
+                _errors++;
+            }
+        }
+
+        private static void Step(Options options)
+        {
+            if (_run == null)
+            {
+                return;
+            }
+
+            var code = 0;
+            try
+            {
+                if (_run.MoveNext())
+                {
+                    return;
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                code = 1;
+            }
+
+            _run = null;
+            Time.captureDeltaTime = 0f;
+            Application.logMessageReceived -= Count;
+            Debug.Log($"[Animation Review] done, exit {code}");
+            if (options.Exit)
+            {
+                EditorApplication.Exit(code);
+            }
+            else
+            {
+                EditorApplication.isPlaying = false;
+            }
+        }
+
+        /// <summary>One step per frame, in LateUpdate.</summary>
+        private static IEnumerator<int> Run(Options o)
+        {
+            var folder = Path.GetFullPath(o.Out);
+            Directory.CreateDirectory(folder);
+            var results = new List<AnimationResult>();
+            using var stage = new AnimationReviewStage();
+            var motor = PlayerMotorSettings.Default;
+            var acceleration = motor.RunSpeed / motor.AccelerationTime;
+            var height = 0f;
+            var character = string.Empty;
+            for (var w = 0; w < stage.Catalog.Weapons.Length; w++)
+            {
+                var weapon = stage.Catalog.Weapons[w];
+                var name = weapon.Id.Replace("weapon.", string.Empty);
+                if (o.Weapons.Length > 0 && Array.IndexOf(o.Weapons, name) < 0)
+                {
+                    continue;
+                }
+
+                foreach (var scenario in ReviewScenario.All(weapon))
+                {
+                    if (o.States.Length > 0 && Array.IndexOf(o.States, scenario.Name) < 0)
+                    {
+                        continue;
+                    }
+
+                    _errors = 0;
+                    stage.Spawn();
+                    var renderer = stage.Visual.Instance != null ? stage.Visual.Instance.GetComponentInChildren<SkinnedMeshRenderer>() : null;
+                    if (renderer == null)
+                    {
+                        throw new InvalidOperationException("The review needs the local character (Tools > Setup > Create Local Asset Registry).");
+                    }
+
+                    var body = new SkinnedBody(renderer, stage.Visual.Animator);
+                    height = body.Height;
+                    character = stage.Visual.Instance.name;
+                    var recording = new AnimationRecording(stage, body, weapon, scenario.Name);
+                    var columns = scenario.Keys.Length;
+                    var whole = new Texture2D(columns * AnimationReviewStage.Cell, 5 * AnimationReviewStage.Cell, TextureFormat.RGB24, false);
+                    var close = new Texture2D(whole.width, whole.height, TextureFormat.RGB24, false);
+                    var velocity = scenario.At(-Settle).Body.Velocity;
+                    var key = 0;
+                    yield return 0; // the Animator's first frame
+                    var settle = Mathf.RoundToInt(Settle / Dt);
+                    var frames = Mathf.RoundToInt(scenario.Seconds / Dt);
+                    for (var i = -settle; i < frames; i++)
+                    {
+                        var t = i * Dt;
+                        var m = scenario.At(t);
+                        velocity = Vector3.MoveTowards(velocity, m.Body.Velocity, acceleration * Dt); // as the motor speeds up
+                        m.Body.Velocity = velocity;
+                        stage.Root.position += velocity * Dt;
+                        stage.Driver.Drive(m.Body, Dt);
+                        if (m.Shot)
+                        {
+                            stage.View.Shot();
+                        }
+
+                        stage.View.Show(new WeaponViewInput
+                        {
+                            WeaponIndex = m.OtherWeapon ? (w + 1) % stage.Catalog.Weapons.Length : w, Anim = m.Weapon,
+                            AimPitch = m.Body.AimPitch, Posture = m.Body.Posture,
+                        }, Dt);
+                        stage.Frame(m, Dt);
+                        if (i >= 0)
+                        {
+                            recording.Add(m, t, Dt, i % DeepEvery == 0);
+                            if (o.Pictures && key < columns && t >= scenario.Keys[key] * scenario.Seconds - 1e-4f)
+                            {
+                                stage.Read(whole, close, key++);
+                            }
+                        }
+
+                        yield return 0;
+                    }
+
+                    var result = recording.Finish(scenario, _errors);
+                    results.Add(result);
+                    Debug.Log($"[Animation Review] {name} {scenario.Name}: {(result.Failed.Length == 0 ? "numbers pass" : string.Join("; ", result.Failed))}");
+                    if (o.Pictures)
+                    {
+                        Save(whole, $"{folder}/{name}__{scenario.Name}__body.jpg");
+                        Save(close, $"{folder}/{name}__{scenario.Name}__close.jpg");
+                    }
+
+                    UnityEngine.Object.DestroyImmediate(whole);
+                    UnityEngine.Object.DestroyImmediate(close);
+                }
+            }
+
+            File.WriteAllText(folder + "/measurements.json", JsonUtility.ToJson(new Report
+            {
+                Unity = Application.unityVersion, Character = character, CharacterHeight = height, SampleHz = 1f / Dt,
+                Results = results.ToArray(),
+            }, true));
+        }
+
+        private static void Save(Texture2D sheet, string path)
+        {
+            sheet.Apply();
+            File.WriteAllBytes(path, sheet.EncodeToJPG(88));
+        }
+    }
+}

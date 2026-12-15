@@ -84,6 +84,7 @@ namespace Game.DevTools.Editor
                     : LoadOrCreate<WeaponDefinition>(WeaponPath(id), w => FillWeapon(w, id), w => w.Id == id));
             }
 
+            WeaponVisualsGenerator.Ensure();
             var rules = LoadOrCreate<CombatRulesDefinition>(RulesPath, r => r.ResetToDefaults());
             var manifest = LoadOrCreate<ContentManifest>(ManifestPath, m => { });
             var kit = LoadOrCreate<StarterKitDefinition>(StarterKitPath, k => FillKit(k, weapons, ammo));
