@@ -1,0 +1,18 @@
+{
+    "name": "Game.Inventory.Server",
+    "rootNamespace": "Game.Inventory.Server",
+    "references": [
+        "Game.Inventory.Core"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": true
+}
