@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed. Nothing networked is built yet: the [open owner decisions](#open-owner-decisions) come first. Only the audited presentation code, its tests and the blood art are in the branch (see [Audit](#audit-of-the-existing-zombie-work-2026-12-15)). The project owner sets `Accepted` (see [README.md](README.md)). |
+| **Status** | Proposed. The four blocking [owner decisions](#owner-decisions) were made on 2026-12-15 (Z-Q1 to Z-Q4: all as recommended); the others keep their stated defaults until the owner says otherwise. Implementation in rounds, see [Results](#results). The project owner sets `Accepted` (see [README.md](README.md)). |
 | **Date** | 2026-12-15 |
 | **Deciders** | Project owner (Sam). Research and draft by Claude Code. |
 | **Roadmap item** | Phase 6, brought forward in part: a first server zombie with a small state machine, compressed relevancy-filtered zombie state, and the first `ZombieDefinition`. NavMesh AI, noise, variants, hordes and the Spawn Editor stay in Phase 6. |
@@ -43,11 +43,11 @@ What the game already has, and this design reuses:
 ### Z1. What a zombie is on the network
 
 - **A. One `NetworkObject` per zombie** with `GridCondition`, like the load dummies. Least new code: FishNet handles spawn, despawn and late join. Costs a full GameObject, observer checks and spawn message per zombie per client, and its state still needs a custom message to be cheap.
-- **B. A crowd without network objects.** The server owns a plain array of `ZombieInstance` in a `ZombieWorld`; a single adapter keeps the set of zombies each client may see and sends batched messages.
+- **B. A crowd without network objects.** The server owns a plain array of `ZombieInstance` in a `ZombieServer`; a single adapter keeps the set of zombies each client may see and sends batched messages.
 
 **Decision: B.** Interest is the same 40 m grid, calculated once per cell. Nothing needs a per-zombie RPC, owner or prediction. **Judgement:** A is faster to a first demo, but the state codec, snapshots and lag compensation are the larger part of the work and are the same in both; B avoids replacing A in Phase 6.
 
-Identity: a zombie's wire id is a 16-bit index; its entity id in the hitbox history and damage events is `65536 + index`, so it can never equal a FishNet object id. An index is reused only after the longest rewind (48 ticks), and each spawn gets a new revision (Z6).
+Identity: a zombie's wire id is a 16-bit index; its entity id in the hitbox history and damage events is `65536 + index`, so it can never equal a FishNet object id. An index is reused only after the longest rewind (48 ticks).
 
 ### Z2. `ZombieDefinition`
 
@@ -83,7 +83,7 @@ Loss only ever grows within a life. No client message can set it.
 - `HitboxPose` gets a body kind (player, zombie standing, zombie running, zombie crawling) and the loss mask. `HitboxHit` and `ShotHit` get a part index. The default values mean "player", so player code and tests keep their behaviour.
 - `HitboxLayout.Raycast/Sweep` picks the shapes by body kind: players keep their three vertical capsules; a zombie has 14 capsules turned by its yaw, behind one cheap bounding test, and skips missing parts. `HitMath.RaycastCapsule` already accepts capsules at any angle.
 - `HitboxHistory` records zombies like players. The loss mask and stance blend by the existing rule for discrete fields.
-- The result sink becomes a small router: victims with a zombie id go to a new `ZombieDamageService`, everything else to `DamageService`, unchanged.
+- The result sink becomes a small router: victims with a zombie id go to the zombie server, everything else to `DamageService`, unchanged.
 - The target filter accepts a zombie only for the view times at which it was in that client's set. No acknowledgements are needed (unlike players): membership and movement travel on the reliable, ordered channel.
 - On the client, `WeaponFireSender`'s aim and claim queries also test drawn zombies. Without that the crosshair ray would pass through a zombie and aim at the wall behind it.
 
@@ -120,25 +120,18 @@ States: idle, wander, chase the nearest visible living player, attack, dead. Sig
 
 | Message | Channel | When | Content |
 |---|---|---|---|
-| Enter | reliable | a zombie enters the client's set (spawn, or the player walks into range) | id, definition, revision, outfit (28 bits), loss mask, dead, stance, current keyframes. About 17 B |
+| Enter | reliable | a zombie enters the client's set (spawn, or the player walks into range) | id, definition, outfit (28 bits), loss mask, dead, current keyframes. 14-32 B, typically about 24 |
 | Leave | reliable | it leaves the set | id |
-| Move | reliable | every 3rd tick, one batch | only zombies whose keyframe changed: id 2 B, position 5 B, yaw 1 B, state 1 B = 9 B |
-| Event | reliable | severed part, attack start, hit burst, death | id, kind, part, direction, tick. About 6 B |
+| Move | reliable | each zombie every 3rd tick, a third of the crowd per tick | only zombies whose keyframe changed: id 2 B, state 1 B, yaw 1 B, step from the last keyframe 3 B = 7 B |
+| Event | reliable | severed part, attack start, hit burst, death | id, kind, part, direction, variant. 5 B (its tick is the message's) |
+| Confirm | reliable | to the shooter: its shot hurt a zombie | id, region, killed, damage. 5 B |
 
-- **Snapshot or event.** Enter uses `ModularZombie.Restore`: right limbs at once, no debris, no burst, no sound. An Event uses `Sever`/`Die` with effects and plays when the client's view time reaches its tick. The Move state byte and Enter revision let a client discard anything from an earlier life of the same index.
+- **Snapshot or event.** Enter uses `ModularZombie.Restore`: right limbs at once, no debris, no burst, no sound. An Event uses `Sever`/`Die` with effects and plays when the client's view time reaches its tick. The channel is ordered and a dead index is announced as a Leave before it is reused, so no revision number is needed.
 - **Absent means unchanged**, so a standing horde costs almost nothing. This needs the reliable channel. On WebSocket everything is reliable already.
 - **Rate by distance**, the same for every client: a zombie with no player within 40 m gets a keyframe every 6 ticks. The rate must be the same for everyone, because server history has one path per zombie.
-- **View clock.** Today only player messages feed `RemoteViewClock`, so a player alone on the server would have a standing clock and frozen zombies. Crowd messages must feed it too, and `NetRoundTrip.CurrentViewTime` must count a drawn zombie as something drawn. Risk: a 10 Hz feed may be uneven for a lone player. Fallback: split zombies in three groups, one batch per tick (about +3.2 kbit/s).
+- **View clock.** Today only player messages feed `RemoteViewClock`, so a player alone on the server would have a standing clock and frozen zombies. Crowd messages must feed it too, and `NetRoundTrip.CurrentViewTime` must count a drawn zombie as something drawn. A 10 Hz feed could be uneven, so a client that has zombies gets one message every tick, and the crowd is split in three groups that take turns. That also spreads the server's work evenly.
 
-**Bandwidth estimate** per client (calculated, to be measured in round 2). A message costs about 20 B of overhead, so 10 batches per second are 1.6 kbit/s; a moving zombie adds 0.72 kbit/s:
-
-| In view | Moving | Crowd traffic |
-|---|---|---|
-| 30 | 15 | about 12 kbit/s |
-| 30 | 30 | about 23 kbit/s |
-| 40 | 40 | about 30 kbit/s |
-| 60 | 60 | about 45 kbit/s |
-| *30 load dummies today* | *30* | *about 59 kbit/s* |
+**Bandwidth.** Calculated: 30 messages per second cost about 3-5 kbit/s before anything moves, and each moving zombie adds 0.56 kbit/s (7 B, 10 times per second). Measured in round 1 through the real codec, with 150 zombies chasing one player: **25.3 kbit/s** with 37 of the 40 in view moving, counting FishNet's broadcast header but not WebSocket or TCP headers. For comparison, 30 load dummies take about 59 kbit/s.
 
 This comes **on top of** about 65 kbit/s for 20 players in one place. The 64 kbit/s budget cannot hold both, so this ADR proposes a separate crowd budget of 32 kbit/s and a cap of 40 zombies per client, nearest first with hysteresis (Z-Q4).
 
@@ -165,7 +158,7 @@ The shooter sees a small puff immediately when its own aim query hits a zombie, 
 
 A zombie attack enters `DamageService` as an ordinary hit with a baked "zombie attack" weapon, so health, the damage direction indicator, death and respawn work unchanged. Its attacker has no client and no player object; the hit confirm and the respawn choice already cope with that, two other places do not:
 
-- `KillFeed.ToWire` turns a missing client into client 0, so a zombie kill would be credited to a real player. It needs a "no client" value (65535) shown as "Zombie".
+- `KillFeed.ToWire` turns a missing client into client 0, so a zombie kill would be credited to a real player. Zombies get their own id (-2, on the wire 65534), shown as "Zombie".
 - The hit confirm sent to a shooter carries a 16-bit victim id, which a zombie's entity id exceeds. Zombie hits are confirmed by the crowd adapter's own message and raise the same `ClientCombatEvents` hit marker.
 
 ### Z10. Code layout
@@ -173,7 +166,7 @@ A zombie attack enters `DamageService` as an ordinary hit with a baked "zombie a
 | Assembly | Content |
 |---|---|
 | `Game.Zombies` (exists) | `ZombieAnatomy`, `ZombieDefinition`/`ZombieSettings`, wire codec, client views, `BloodFx` |
-| `Game.Zombies.Server` (new, `UNITY_SERVER \|\| UNITY_EDITOR`) | `ZombieWorld`, motor, AI, `ZombieDamageService` |
+| `Game.Zombies.Server` (new, `UNITY_SERVER \|\| UNITY_EDITOR`) | `ZombieServer` (facade), `ZombieBrain`, `ZombieMotor`, `ZombieDamage`, `ZombieInterest` |
 | `Game.Net.FishNet.Zombies` (new) | interest sets, messages, start and stop with the session |
 
 Zombies start themselves at runtime, like the HUD does, so no scene or prefab has to be regenerated while another branch edits them. Launch options (`-zombies N`, test commands) get their own parser file. Shared files that need small additive changes: `Hitboxes.cs`, `HitboxHistory.cs`, `CombatServices.cs`, `HitValidationService.cs` (pass the part on), `WeaponFireSender.cs`, `NetRoundTrip.cs`, `FishNetSession.cs`, `NetServices.cs`, `FishNetServerStats.cs`.
@@ -208,11 +201,11 @@ Zombies start themselves at runtime, like the HUD does, so no scene or prefab ha
 
 Facts behind the client numbers: the clean prefabs have 4.7k-6.1k triangles, the weathered ones 7.9k-9.8k. An intact single-outfit zombie draws as one skinned mesh; a mixed or cut one as up to 14. There are no LOD meshes. If the frame budget fails, the order is: fewer animated zombies, merging the remaining parts after a cut, then LOD meshes.
 
-## Open owner decisions
+## Owner decisions
 
-**Blocking** (the answer changes what gets built):
+**Blocking. Decided by the owner on 2026-12-15: all four as recommended.**
 
-| # | Question | Recommended |
+| # | Question | Decision |
 |---|---|---|
 | **Z-Q1** | Do zombies hurt players in this step, or only take damage? | **They hurt players**, with one simple attack. Without it limb loss has no purpose: taking the arms or legs off should make a zombie less dangerous. |
 | **Z-Q2** | How tough are limbs and zombies? | **The starting values above**: a destroyed head always kills, limbs come off in 1-4 rifle hits, legs off means crawling and not dying. |
@@ -240,12 +233,31 @@ Facts behind the client numbers: the clean prefabs have 4.7k-6.1k triangles, the
 
 Rounds, each ending with green tests and a local commit:
 
-1. **Server core, no network.** Definition and inspector, `ZombieWorld`, motor, AI, limb damage, hit shapes and history. EditMode tests: every limb reachable and skipped once missing; all 8,192 loss masks give a legal speed and stance; damage rules 1-7 in Z3; a shot at a moving and crawling zombie rewound to the drawn pose; the router never sends a zombie to the player service; player hit tests unchanged.
+1. **Server core, no network.** Definition and inspector, `ZombieServer`, motor, AI, limb damage, hit shapes and history. EditMode tests: every limb reachable and skipped once missing; all 8,192 loss masks give a legal speed and stance; damage rules 1-7 in Z3; a shot at a moving and crawling zombie rewound to the drawn pose; the router never sends a zombie to the player service; player hit tests unchanged.
 2. **Network and placeholder.** Codec round trips including corrupt data; enter, leave and late join; events applied at their tick; no shot at a zombie outside the client's set; launch options; grey-box zombies. Then Linux server build and local WSL run with bots that shoot limbs off, with traffic and tick cost measured.
 3. **Real look.** `ModularZombie` on the crowd, pooled blood and debris, distance rules. PlayMode tests for pooling and caps; WebGL build with size and frame time before and after.
 4. **Owner playtest**, tuning, review fixes.
 
 Pass: the gates hold, every budget is met or its miss is reported here with a number, and the owner is content with how limb shots feel. The owner's playtest notes go here.
+
+## Results
+
+### Round 1: server core (2026-12-15)
+
+Built: definition, inspector and generator; the server crowd (motor, AI, limb damage, attacks, who sees what); the message codec; the client's crowd model; and the small additions to the shared hit code. Nothing of it is connected to the network library yet.
+
+Details decided while building:
+
+- The hit capsules were measured from the animations (average joint places per stance), not guessed.
+- A head hit does not also take its share from the body; a destroyed head kills anyway.
+- Limb damage uses the weapon's torso multiplier. The weapon's leg multiplier is meant for players and would make zombie legs tougher than intended.
+- A zombie without hands bites for less (6 instead of 15 damage).
+- Attack events carry a variant number, so every player sees the same attack animation.
+- `Game.Zombies.Server` references `Game.Net.Server`; both exist only in server builds and the editor.
+
+Measured in the editor (Mono, this PC), 150 zombies chasing: one server step including one client's message takes 0.29 ms (p99 0.39 ms); one rewind and ray over all of them 23 us (p99 36 us); no allocation per tick.
+
+Tests (with the local prefabs present): EditMode 591 passed, 2 skipped; PlayMode 1 passed, 1 skipped; no failures. The skips need the sound bank (Z-Q9). New assembly `Game.Tests.Zombies`. The central test compares, for 12 zombies over 30 seconds of walking, running, crawling and losing limbs, the pose the client draws with the pose the server rewinds to: bit for bit equal.
 
 ## Audit of the existing zombie work (2026-12-15)
 
