@@ -232,6 +232,76 @@ namespace Game.UI
         }
     }
 
+    /// <summary>
+    /// The injury flash of the Field Kit HUD: a short red edge when the server reports damage, stronger for a bigger share
+    /// of the player's health, held briefly and then fading. A weaker hit never dims a stronger flash that still shows.
+    /// Pure; it says nothing about the health left (no effect stays on).
+    /// </summary>
+    public struct InjuryFlash
+    {
+        public const float Seconds = 0.9f;
+        public const float FadeSeconds = 0.75f;
+
+        /// <summary>The flash of the smallest hit; a hit of <see cref="FullShare"/> of the health or more flashes at 1.</summary>
+        public const float MinStrength = 0.4f;
+
+        public const float FullShare = 0.4f;
+
+        public float Strength;
+        public float StartedAt;
+
+        public void Trigger(int amountCentiHp, int maxCentiHp, float now)
+        {
+            if (amountCentiHp <= 0)
+            {
+                return;
+            }
+
+            var share = maxCentiHp > 0 ? Mathf.Clamp01(amountCentiHp / (float)maxCentiHp / FullShare) : 1f;
+            Strength = Mathf.Max(Alpha(now), Mathf.Lerp(MinStrength, 1f, share));
+            StartedAt = now;
+        }
+
+        public float Alpha(float now) =>
+            Strength <= 0f ? 0f : Strength * HudMath.FadeOut(now - StartedAt, Seconds, FadeSeconds);
+    }
+
+    /// <summary>
+    /// The compass of the Field Kit HUD: a label every 15 degrees and four ticks per label, scrolled by the camera's yaw.
+    /// Heading 0 is +Z ("N"), 90 is +X ("E"). Pure; the labels are constant strings.
+    /// </summary>
+    public static class CompassMath
+    {
+        public const int TicksPerMark = 4;
+        public const float DegreesPerMark = 15f;
+        public const float DegreesPerTick = DegreesPerMark / TicksPerMark;
+        public const int Marks = 24;
+
+        /// <summary>Ticks on each side of the needle: the art shows 16, the rest scroll in from behind the mask.</summary>
+        public const int TicksPerSide = 20;
+
+        private static readonly string[] Labels =
+        {
+            "N", "15", "30", "NE", "60", "75", "E", "105", "120", "SE", "150", "165",
+            "S", "195", "210", "SW", "240", "255", "W", "285", "300", "NW", "330", "345",
+        };
+
+        /// <summary>The label nearest to <paramref name="yawDegrees"/> (0-23) and how far past it the heading is, degrees in [-7.5, 7.5].</summary>
+        public static void Split(float yawDegrees, out int mark, out float offset)
+        {
+            var yaw = Mathf.Repeat(yawDegrees, 360f);
+            var nearest = Mathf.FloorToInt(yaw / DegreesPerMark + 0.5f);
+            offset = yaw - nearest * DegreesPerMark;
+            mark = Wrap(nearest);
+        }
+
+        public static int Wrap(int mark) => (mark % Marks + Marks) % Marks;
+
+        public static string Label(int mark) => Labels[Wrap(mark)];
+
+        public static bool IsCardinal(int mark) => Wrap(mark) % 6 == 0;
+    }
+
     /// <summary>How the class reticle is drawn (ADR 005 round 2 step 6), in canvas units of a 1080-high canvas.</summary>
     public struct ReticleShape
     {
@@ -372,6 +442,13 @@ namespace Game.UI
             return fade <= 0f ? 1f : Mathf.Clamp01((lifetime - age) / fade);
         }
 
+        /// <summary>The canvas width the Field Kit art is laid out for (the canvas is always 1080 units high).</summary>
+        public const float FieldKitWidth = 1920f;
+
+        /// <summary>The Field Kit's scale on a canvas <paramref name="canvasWidth"/> wide: 1, or less when it is narrower than the art.</summary>
+        public static float FieldKitScale(float canvasWidth) =>
+            canvasWidth > 0f ? Mathf.Min(1f, canvasWidth / FieldKitWidth) : 1f;
+
         /// <summary>Health bar fill, 0..1 (unknown health or max = empty).</summary>
         public static float HealthFraction(int healthCentiHp, int maxCentiHp) =>
             healthCentiHp <= 0 || maxCentiHp <= 0 ? 0f : Mathf.Clamp01(healthCentiHp / (float)maxCentiHp);
@@ -474,6 +551,17 @@ namespace Game.UI
                 _ => "AUTO",
             };
 
+        /// <summary>A weapon slot's content when no icon is mapped for it.</summary>
+        public static string ClassLabel(WeaponClass weaponClass) => weaponClass switch
+        {
+            WeaponClass.AssaultRifle => "RIFLE",
+            WeaponClass.Pistol => "PISTOL",
+            WeaponClass.Shotgun => "SHOTGUN",
+            WeaponClass.Sniper => "SNIPER",
+            WeaponClass.Melee => "MELEE",
+            _ => "GUN",
+        };
+
         /// <summary>What the weapon is busy with (empty when ready or swinging).</summary>
         public static string PhaseLabel(WeaponPhase phase) => phase switch
         {
@@ -490,6 +578,14 @@ namespace Game.UI
     /// </summary>
     public static class HudSkinIds
     {
+        /// <summary>
+        /// The whole Field Kit HUD (<see cref="FieldKitView"/>): when it is mapped and usable it replaces the plain health
+        /// bar and weapon panel (and their skins <see cref="Health"/> and <see cref="Ammo"/>) and adds stamina, the weapon
+        /// slots, the compass and the injury flash. Weapon icons come from the weapons' own icon ids
+        /// (<c>icon.weapon.*</c>: a UI prefab whose Image holds the sprite).
+        /// </summary>
+        public const string FieldKit = "ui.hud.field_kit";
+
         public const string Health = "ui.hud.health";
         public const string Ammo = "ui.hud.ammo";
         public const string HitMarker = "ui.hud.hitmarker";
@@ -497,6 +593,6 @@ namespace Game.UI
         public const string KillFeedLine = "ui.hud.killfeed_line";
         public const string DeathScreen = "ui.hud.death_screen";
 
-        public static readonly string[] All = { Health, Ammo, HitMarker, DamageIndicator, KillFeedLine, DeathScreen };
+        public static readonly string[] All = { FieldKit, Health, Ammo, HitMarker, DamageIndicator, KillFeedLine, DeathScreen };
     }
 }

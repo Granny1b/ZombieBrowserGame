@@ -7,6 +7,8 @@
         "Game.DevTools",
         "Game.Net",
         "Game.Player",
+        "Game.UI",
+        "UnityEngine.UI",
         "Game.Weapons",
         "Game.Net.FishNet.Editor"
     ],

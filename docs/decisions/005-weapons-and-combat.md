@@ -526,6 +526,10 @@ Implemented on `feat/weapons-combat` (not committed at the time of writing): pla
 - **Tests.** `HudTests` (20): the kill feed ring (newest five, expiry oldest first, wrap, clear), the damage direction's screen angle (across 0/360, behind, a turned camera) and that position and UGUI rotation agree, the indicator pool (merge, reuse of the oldest, expiry), fades, the hit marker variants and no-downgrade rule, the reticle gap (half the FOV reaches the screen edge, tan ratio, wider when zoomed, clamps), the gap widening with bloom and shrinking when aiming or crouched on the test rifle, the shape per class, ring dots on the gap, health fraction and display, and the texts (kill feed, mode, phase, death line).
 - **Not done / open.** No live run: the canvas, the reticle's look at each FOV, the leave guard in a real browser tab, and the HUD cost in the W24 frame-time scenes still need a playtest (the HUD is one canvas whose reticle children move only when the gap changes). The kill feed sits in the top right under the F3 net block when F3 is on (Development builds only). No HUD audio (round 4 sounds by id).
 
+### Results: Field Kit HUD art (2026-12-15)
+
+The owner's HUD art is bound by asset ID at run time (`FieldKitView`), on the same single canvas (W24), with no raycaster. It shows only data the client already has: predicted weapon state, loadout and stamina, `ClientCombatEvents` health and damage, and the camera yaw. The texts keep the cached strings, so a shot allocates nothing (test). The dedicated server gets none of it (`Local/Resources` is moved aside; the build report check passed). Clean clones keep the plain HUD. Review fixes: weapon names are drawn at the art's size (the name box was lower than one line), a kit whose fonts are missing is refused, and the setup tool says when an earlier copy stays in use. EditMode 643/643 on top of `main`, with the art present.
+
 ### Results: round 2, review fixes (2026-12-15)
 
 Fixes for the confirmed findings of the round 2 review, on `feat/weapons-combat` (not committed at the time of writing). EditMode 543/543 (12 new tests, 2 extended, since the HUD results). Not run live.

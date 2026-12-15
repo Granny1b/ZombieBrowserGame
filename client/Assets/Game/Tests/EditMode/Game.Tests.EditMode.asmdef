@@ -11,6 +11,7 @@
         "Game.DevTools.Editor",
         "Game.Weapons",
         "Game.UI",
+        "UnityEngine.UI",
         "Game.Contracts"
     ],
     "includePlatforms": [
