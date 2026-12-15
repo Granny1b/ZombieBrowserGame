@@ -212,9 +212,9 @@ Design: [ADR 003](decisions/003-third-person-character.md) (input/state, posture
 Left for Phase 2: the owner playtest (feel, blocked marker, crouch animation and pitch), the D8 default (owner), the queue-depth ticket, the bandwidth lever, and prone (S14, ticket).
 - [x] Over-the-shoulder camera, shoulder swap, aim zoom, collision handling (ADR 003 D3; feel in the owner playtest)
 - [x] Movement: walk / run / sprint / crouch / prone (optional), stamina, jump/vault (simple). Prone is optional and not done: ticketed as S14 (ADR 003 D4)
-- [ ] Placeholder Humanoid + Animator Controller (locomotion blend tree, aim offsets, upper-body layer). Implemented, left open until the owner playtest (no measurement covers animation). The humanoid is the local Synty character mapped by asset ID (D1); clean clones show the capsule. Aim offsets are the procedural spine pitch (D6) on layer 0's IK pass, not a separate upper-body layer
+- [x] Placeholder Humanoid + Animator Controller (locomotion blend tree, aim offsets, upper-body layer). Owner playtest 2026-12-15: feels good. The humanoid is the local Synty character mapped by asset ID (D1); clean clones show the capsule. Aim offsets are the procedural spine pitch (D6) on layer 0's IK pass, not a separate upper-body layer
 - [x] Camera vs. muzzle aim resolution (raycast from camera, fire from muzzle, handle corner peeking). The shot goes from the eye; the muzzle is visual only (D5). S13 at 20 players: 99.9-100% of client hits confirmed
-- **Milestone:** a character feels good to move and aim in multiplayer. Not met yet: owner playtest pending (feel is the owner's call).
+- **Milestone:** a character feels good to move and aim in multiplayer. **Met 2026-12-15** (owner playtest in the browser against the VM: "it feels good"). Noted in the same playtest: the frame rate in the browser is low; WebGL performance is tracked in Phase 8 and investigated separately.
 
 ### Phase 3 — Weapons & combat (+ Weapon Creator)
 - [ ] `WeaponDefinition` data: class, fire modes (semi / auto / burst), RPM, damage, falloff curve, headshot multiplier, magazine, reload times, spread (hip/ADS/moving), recoil pattern, bullet velocity/drop (for snipers), noise radius, attachment slots
