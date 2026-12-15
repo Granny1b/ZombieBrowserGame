@@ -237,7 +237,7 @@ Ammo ids: `ammo.9mm`, `ammo.45acp`, `ammo.556`, `ammo.762`, `ammo.12g`. Damage s
 
 No owned Synty pack has audio. **Default: CC0 sounds committed** (gunshot, dry fire, reload, impact, hit marker; licences checked per file; the owner approves each source before anything is downloaded) behind sound ids (`sfx.weapon.ar_carbine.fire`) in `AssetRegistry`, with local overrides like the models. The owner may instead choose a paid pack (local only, silent fallback for clones and CI) or placeholders until Phase 8.
 
-### W22. FishNet server input queue. Implemented 2026-12-15 (embedded FishNet 4.7.5 with ZGZ patch (a), bounded catch-up and a step budget; review fixes the same day: the budget's credit expires after a 2 s window, repeated fallback ticks count as steps, and the catch-up defaults to `auto` = on only with the `hold` fallback; see [Results: W22 input queue catch-up](#results-w22-input-queue-catch-up-2026-12-15))
+### W22. FishNet server input queue. Implemented 2026-12-15 (embedded FishNet 4.7.5 with ZGZ patch (a), bounded catch-up and a step budget; review fixes the same day: the budget's credit expires after a 2 s window, repeated fallback ticks count as steps, and the catch-up defaults to `auto` = on only with the `hold` fallback, the default since W27, above a depth of 6; see [Results: W22 input queue catch-up](#results-w22-input-queue-catch-up-2026-12-15))
 
 S13 saw 12-15 queued inputs at 120 ms. Under auto fire this risks late evaluation (up to about 500 ms), rewind ages past the 14-tick window, and lost inputs (now recovered by counters, W3, but still ammo/timer corrections). **Hypothesis, not a fact:** over TCP a loss releases inputs in bursts, the server drains one per tick, so depth ratchets up until the cap drops the oldest.
 
@@ -259,9 +259,9 @@ Bindings: R reload, B fire mode, 1-4 slots, mouse wheel cycles slots; mouse butt
 
 The weapon core adds +0.72 kbit/s per client always, +1.2 kbit/s while firing (wire budget in [The model](#the-model)): about 66.0 kbit/s idle and about 67.2-67.7 kbit/s with events, against 64. **Default: accept for Phase 3 and measure in rounds 2 and 5.** The ADR 003 lever (owner reconcile at 15 Hz while input is unchanged and the weapon timer block is absent) would bring idle to about 61.7 kbit/s; it is an optional round 2 step if the owner approves. Fights stay about 67-68 kbit/s, because the look changes every tick.
 
-### W27. D8 fallback default (still pending from ADR 003)
+### W27. D8 fallback default. Decided 2026-12-15 (owner): `hold`, with the W22 catch-up at depth 6
 
-Weapons no longer force it: the weapon step is frozen on fallback ticks under every mode (W3). `hold` remains the candidate from the S13 runs; the owner decides after the longer rerun, as before. Since W22 the input catch-up follows this choice (`-inputCatchUp auto`: on only with `hold`; see [Results: W22](#results-w22-input-queue-catch-up-2026-12-15)), so making `hold` the default also turns the catch-up on. The [VM rerun](#results-w22-vm-rerun-2026-12-15) recommends `hold` with a catch-up depth of 6 instead of 3.
+**Decision (owner, 2026-12-15, after the [VM rerun](#results-w22-vm-rerun-2026-12-15)): `hold` is the code default (`LaunchOptions.DefaultInputFallback`), and the catch-up, which follows it (`-inputCatchUp auto`), starts above a depth of 6 instead of 3.** `-inputFallback repeat` restores the old behaviour, catch-up off included. Weapons did not force the choice: the weapon step is frozen on fallback ticks under every mode (W3).
 
 ### W28. Which machine does the backend work
 
@@ -634,7 +634,7 @@ Commit `4a20b61`, server release `20261215-160238`, matching WebGL build. 8 comp
 - **A catch-up depth of 3 is too shallow.** It drains the buffer that hides jitter: about 20x more fallback ticks and 6-7x more owner corrections (visible rubber-banding), in both runs. Depth 6 keeps corrections at today's level and still stops the ratchet (5 dropped inputs under loss instead of about 290).
 - **Gate status.** Overflow passes everywhere. Confirmation (at least 99% with jitter) passes with `hold`. **Too-old (below 0.5%) fails with jitter (0.69-1.87%) and with loss (6.5-10.9%) under every setting**: it counts from the fire request's arrival, which the stalled TCP stream delays, so no queue setting can change it. Open: a wider rewind window for stalled streams, or a relaxed gate for WebSocket clients.
 - **Limits.** Single runs except where two are shown, 240-380 client hits each, so differences of 1-3 points between single runs (the loss rows above all) are noise.
-- **Recommendation (Judgement), for the owner (W27):** `hold` as the D8 default with a catch-up depth of 6. It replaces the depth 3 recommended from the local runs above, which did not weigh the corrections.
+- **Recommendation (Judgement), accepted by the owner the same day (W27):** `hold` as the D8 default with a catch-up depth of 6. It replaces the depth 3 recommended from the local runs above, which did not weigh the corrections.
 
 ## Sources (accessed 2026-12-15)
 

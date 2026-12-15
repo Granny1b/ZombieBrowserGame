@@ -40,7 +40,7 @@ namespace Game.Net
     public enum LostInputFallback : byte
     {
         /// <summary>
-        /// Repeat the player's last known input without its edge button (Jump) and the Trigger (ADR 005 W3). The default (D8). Ends exactly on
+        /// Repeat the player's last known input without its edge button (Jump) and the Trigger (ADR 005 W3). The default until ADR 005 W27. Ends exactly on
         /// the owner's prediction when the input is lost, but one step ahead of it when the input is only late (FishNet
         /// still simulates the late input on a later tick).
         /// </summary>
@@ -51,7 +51,7 @@ namespace Game.Net
 
         /// <summary>
         /// Skip the step: the state stays exactly as it was (no move, no gravity). A late input then catches up exactly;
-        /// a lost one costs the player that tick. For the D8 A/B measurement.
+        /// a lost one costs the player that tick. The default since ADR 005 W27 (measured on the VM).
         /// </summary>
         Hold = 2,
     }

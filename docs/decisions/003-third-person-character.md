@@ -123,7 +123,9 @@ Implemented in round 3 (step S7): `MotorState.HorizontalVelocity` (world x/z, m/
 - **Keep "stand still, keep yaw",** but carry the level-triggered fields (desired posture, pitch, aim, walk) from the last known input.
 - **Repeat the last known input without its edge buttons** (Jump, Fire).
 
-**Decision: repeat the last known input without edge buttons, after measuring it.** With posture, aim and stamina in the state, a default input would stand a crouched player up, drop the aim speed and regenerate stamina on the server for that tick, and the owner would get a correction. Repeating `Move` probably also removes some of the 0.15-0.23 m single-tick corrections ADR 001 saw at 120 ms (M5), which is unproven. Measure the `[Bot] correction` lines at 120 ms delay with the old and the new fallback before relying on it.
+**Superseded 2026-12-15: the default is now `hold` (skip the step), the owner's decision W27 in [ADR 005](005-weapons-and-combat.md), after the VM rerun there. `repeat` stays available as `-inputFallback repeat`.**
+
+**Original decision: repeat the last known input without edge buttons, after measuring it.** With posture, aim and stamina in the state, a default input would stand a crouched player up, drop the aim speed and regenerate stamina on the server for that tick, and the owner would get a correction. Repeating `Move` probably also removes some of the 0.15-0.23 m single-tick corrections ADR 001 saw at 120 ms (M5), which is unproven. Measure the `[Bot] correction` lines at 120 ms delay with the old and the new fallback before relying on it.
 
 Implemented in round 3 (step S4): the server keeps each player's newest received input and, for a tick whose input is missing, simulates `PlayerMotorSimulation.FallbackInput`: the last known input without Jump and Fire. `-inputFallback stand` (default `repeat`, shown in the server's launch log line) restores the Phase 1 fallback (stand still, keep facing; now also keeping pitch and posture) for the A/B measurement (result below).
 
@@ -298,7 +300,7 @@ Round 3 (step S5): the broadcast carries the airborne flag, so the height-curve 
 | D5 origin | eye, rebuilt on server | shoulder/muzzle | G1 and R2: server-known origin, no shoulder bit, corner peeking resolves |
 | D6 aim pose | procedural | Animation Rigging | R5 and D1 (no rifle clips needed, works after retarget) |
 | D7 accel | reconciled velocity | instant | R1 at no G2 cost |
-| D8 fallback | repeat last input | stand still | fewer corrections with posture/aim/stamina (not shown: the VM A/B in S13 cannot tell the modes apart under loss, and one of two jitter runs points to `hold`; owner decision pending, see D8) |
+| D8 fallback | repeat last input | stand still | fewer corrections with posture/aim/stamina (not shown: the VM A/B in S13 cannot tell the modes apart under loss, and one of two jitter runs points to `hold`; superseded by `hold` on 2026-12-15, ADR 005 W27) |
 | Wire | +2 B per player | velocity and animator parameters | R3: derive what can be derived |
 
 ## Consequences

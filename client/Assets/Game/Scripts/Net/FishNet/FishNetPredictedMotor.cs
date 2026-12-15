@@ -458,7 +458,7 @@ namespace Game.Net.FishNet
             InputQueue.Reset();
             // ADR 005 W22: auto (the default) follows the D8 fallback (on only with hold); LaunchOptions resolves it already.
             _catchUp.Configure((NetServices.Launch?.InputCatchUp ?? InputCatchUpSettings.Default)
-                .ForFallback(NetServices.Launch?.InputFallback ?? LostInputFallback.Repeat));
+                .ForFallback(NetServices.Launch?.InputFallback ?? LaunchOptions.DefaultInputFallback));
             _replicateQueue = null;
             _replicateQueueProbed = false;
             TimeManager.OnTick += OnTick;
@@ -1279,7 +1279,7 @@ namespace Game.Net.FishNet
                     ServerFallbackTicks++;
                 }
 
-                var mode = NetServices.Launch?.InputFallback ?? LostInputFallback.Repeat;
+                var mode = NetServices.Launch?.InputFallback ?? LaunchOptions.DefaultInputFallback;
                 if (PlayerMotorSimulation.HoldsState(mode, _missedInputTicks, _settings))
                 {
                     return; // the state stays as it was (no move, no gravity): a late input then catches up exactly
