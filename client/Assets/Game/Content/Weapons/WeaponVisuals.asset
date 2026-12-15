@@ -31,13 +31,13 @@ MonoBehaviour:
       Euler: {x: 60, y: -20, z: 0}
       TorsoYaw: 5
     Reload:
-      Position: {x: 0.02, y: 0.05, z: 0.32}
-      Euler: {x: -28, y: -6, z: -22}
-      TorsoYaw: 24
+      Position: {x: 0.04, y: -0.03, z: 0.39}
+      Euler: {x: -20, y: -10, z: -20}
+      TorsoYaw: 22
     AimHeadTilt: 15
-    CrouchTorsoPitch: 20
+    CrouchTorsoPitch: 28
     SupportWhileSprinting: 1
-    Pouch: {x: -0.33, y: -0.42, z: 0.1}
+    Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -68,13 +68,13 @@ MonoBehaviour:
       Euler: {x: 75, y: 0, z: 0}
       TorsoYaw: 0
     Reload:
-      Position: {x: 0.04, y: 0.08, z: 0.34}
-      Euler: {x: -26, y: -10, z: -14}
+      Position: {x: 0.04, y: -0.02, z: 0.38}
+      Euler: {x: -24, y: -12, z: -14}
       TorsoYaw: 6
     AimHeadTilt: 3
-    CrouchTorsoPitch: 20
+    CrouchTorsoPitch: 28
     SupportWhileSprinting: 0
-    Pouch: {x: -0.33, y: -0.42, z: 0.1}
+    Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -105,13 +105,13 @@ MonoBehaviour:
       Euler: {x: 60, y: -20, z: 0}
       TorsoYaw: 5
     Reload:
-      Position: {x: 0.02, y: 0.02, z: 0.32}
-      Euler: {x: -24, y: -6, z: 25}
+      Position: {x: 0.04, y: -0.06, z: 0.35}
+      Euler: {x: -18, y: -8, z: 25}
       TorsoYaw: 22
     AimHeadTilt: 8
-    CrouchTorsoPitch: 20
+    CrouchTorsoPitch: 28
     SupportWhileSprinting: 1
-    Pouch: {x: -0.33, y: -0.42, z: 0.1}
+    Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -146,9 +146,9 @@ MonoBehaviour:
       Euler: {x: -58, y: -25, z: 0}
       TorsoYaw: 15
     AimHeadTilt: 0
-    CrouchTorsoPitch: 20
+    CrouchTorsoPitch: 28
     SupportWhileSprinting: 1
-    Pouch: {x: -0.33, y: -0.42, z: 0.1}
+    Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
       Position: {x: 0.073, y: 0.172, z: 0.273}
       Euler: {x: -117, y: 5, z: -4}
@@ -165,23 +165,23 @@ MonoBehaviour:
   - ModelId: weapon.ar_carbine
     PrefabName: SM_Wep_AssaultRifle_03
     Hold: 0
-    GripPosition: {x: 0.025, y: -0.0381, z: -0.0267}
-    GripEuler: {x: 11, y: 0, z: -110}
+    GripPosition: {x: 0.0251, y: -0.0225, z: -0.0334}
+    GripEuler: {x: -6, y: 5, z: -109}
     GripShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 9, y: 46, z: 1}
-      Fingers: {x: 49, y: 18, z: 31}
+      Index: {x: 0, y: 40, z: 0}
+      Fingers: {x: 0, y: 60, z: 2}
     HasSupportHand: 1
-    SupportHandPosition: {x: -0.0051, y: 0.0782, z: 0.3128}
-    SupportHandEuler: {x: 9, y: 39, z: 161}
+    SupportHandPosition: {x: 0.0071, y: 0.0641, z: 0.3231}
+    SupportHandEuler: {x: 7, y: 27, z: 154}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 0, z: 2}
-      Fingers: {x: 0, y: 71, z: 2}
+      Index: {x: 0, y: 0, z: 5}
+      Fingers: {x: 32, y: 59, z: 2}
     MuzzlePosition: {x: 0, y: 0.1, z: 0.715}
-    KickBack: 0.028
+    KickBack: 0.02
     KickPitch: 1.2
-    HoldOffset: {x: 0, y: 0, z: 0}
+    HoldOffset: {x: 0, y: 0, z: 0.016}
     AdsOffset: {x: 0, y: 0, z: 0}
     SlideChild: SM_Wep_AssaultRifle_03_Slide_01
     BoltChild: 
@@ -191,25 +191,27 @@ MonoBehaviour:
     ActionPosition: {x: 0, y: 0.14, z: 0}
     ActionTravel: 0
     ReloadMotion: 0
-    MagazinePosition: {x: 0, y: -0.1, z: 0.16}
+    MagazinePosition: {x: 0, y: -0.13, z: 0.16}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: -24, y: 83, z: 21}
   - ModelId: weapon.ar_battle
     PrefabName: SM_Wep_AssaultRifle_01
     Hold: 0
-    GripPosition: {x: 0.022, y: -0.0346, z: -0.026}
-    GripEuler: {x: -1, y: 0, z: -113}
+    GripPosition: {x: 0.0204, y: -0.0282, z: -0.0187}
+    GripEuler: {x: -2, y: 7, z: -115}
     GripShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 36, z: 1}
-      Fingers: {x: 36, y: 35, z: 2}
+      Index: {x: 0, y: 50, z: 0}
+      Fingers: {x: 46, y: 29, z: 3}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0074, y: 0.0199, z: 0.3834}
-    SupportHandEuler: {x: -1, y: 43, z: 155}
+    SupportHandPosition: {x: -0.0045, y: 0.0243, z: 0.3674}
+    SupportHandEuler: {x: 3, y: 34, z: 155}
     SupportShape:
-      Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 0, z: 65}
-      Fingers: {x: 56, y: 46, z: 3}
+      Thumb: {x: 0, y: 8, z: 60}
+      Index: {x: 0, y: 0, z: 0}
+      Fingers: {x: 26, y: 48, z: 0}
     MuzzlePosition: {x: 0, y: 0.088, z: 0.725}
-    KickBack: 0.036
+    KickBack: 0.025
     KickPitch: 1.8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
@@ -222,22 +224,24 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 0
     MagazinePosition: {x: 0, y: -0.11, z: 0.2}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.pistol_light
     PrefabName: SM_Wep_Pistol_01
     Hold: 1
-    GripPosition: {x: 0.0181, y: -0.0392, z: -0.0155}
-    GripEuler: {x: 1, y: -3, z: -103}
+    GripPosition: {x: 0.0236, y: -0.0385, z: -0.0293}
+    GripEuler: {x: -1, y: 3, z: -110}
     GripShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 12, z: 1}
-      Fingers: {x: 18, y: 64, z: 0}
+      Index: {x: 0, y: 42, z: 8}
+      Fingers: {x: 17, y: 23, z: 20}
     HasSupportHand: 1
-    SupportHandPosition: {x: -0.0218, y: -0.0517, z: -0.0047}
-    SupportHandEuler: {x: -2, y: 13, z: 109}
+    SupportHandPosition: {x: -0.0194, y: -0.0408, z: 0.0123}
+    SupportHandEuler: {x: 0, y: 9, z: 112}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 4, y: 1, z: 1}
-      Fingers: {x: 43, y: 31, z: 3}
+      Index: {x: 0, y: 20, z: 0}
+      Fingers: {x: 68, y: 14, z: 3}
     MuzzlePosition: {x: 0, y: 0.061, z: 0.215}
     KickBack: 0.02
     KickPitch: 6
@@ -252,22 +256,24 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 0
     MagazinePosition: {x: 0, y: -0.18, z: -0.035}
+    MagazineHandEuler: {x: -28, y: 38, z: 93}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.pistol_heavy
     PrefabName: SM_Wep_Revolver_01
     Hold: 1
-    GripPosition: {x: 0.0183, y: -0.0325, z: -0.0271}
-    GripEuler: {x: 4, y: -6, z: -102}
+    GripPosition: {x: 0.0116, y: -0.0364, z: -0.0307}
+    GripEuler: {x: -12, y: -6, z: -95}
     GripShape:
-      Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 12, z: 1}
-      Fingers: {x: 5, y: 67, z: 1}
-    HasSupportHand: 1
-    SupportHandPosition: {x: -0.031, y: -0.0393, z: -0.0066}
-    SupportHandEuler: {x: 1, y: 19, z: 108}
-    SupportShape:
-      Thumb: {x: 0, y: 0, z: 60}
+      Thumb: {x: 20, y: 3, z: 60}
       Index: {x: 0, y: 0, z: 0}
-      Fingers: {x: 51, y: 7, z: 8}
+      Fingers: {x: 2, y: 18, z: 0}
+    HasSupportHand: 1
+    SupportHandPosition: {x: -0.0265, y: -0.0433, z: 0.0014}
+    SupportHandEuler: {x: 1, y: 16, z: 118}
+    SupportShape:
+      Thumb: {x: 0, y: 9, z: 60}
+      Index: {x: 0, y: 16, z: 2}
+      Fingers: {x: 59, y: 13, z: 0}
     MuzzlePosition: {x: 0, y: 0.075, z: 0.325}
     KickBack: 0.03
     KickPitch: 13
@@ -282,24 +288,26 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 1
     MagazinePosition: {x: -0.03, y: 0.054, z: 0.09}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.shotgun_pump
     PrefabName: SM_Wep_Shotgun_01
     Hold: 2
-    GripPosition: {x: 0.0133, y: -0.0181, z: -0.0485}
-    GripEuler: {x: 7, y: -1, z: -101}
+    GripPosition: {x: 0.0187, y: -0.0262, z: -0.0199}
+    GripEuler: {x: -4, y: 0, z: -97}
     GripShape:
-      Thumb: {x: 20, y: 9, z: 60}
-      Index: {x: 0, y: 0, z: 2}
-      Fingers: {x: 19, y: 0, z: 0}
+      Thumb: {x: 0, y: 14, z: 60}
+      Index: {x: 0, y: 1, z: 0}
+      Fingers: {x: 0, y: 29, z: 0}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0023, y: -0.0009, z: 0.3579}
-    SupportHandEuler: {x: 0, y: 36, z: 151}
+    SupportHandPosition: {x: 0.0095, y: -0.002, z: 0.3432}
+    SupportHandEuler: {x: 3, y: 31, z: 155}
     SupportShape:
-      Thumb: {x: 0, y: 4, z: 60}
-      Index: {x: 0, y: 0, z: 65}
-      Fingers: {x: 50, y: 37, z: 0}
+      Thumb: {x: 0, y: 0, z: 60}
+      Index: {x: 0, y: 10, z: 50}
+      Fingers: {x: 18, y: 82, z: 2}
     MuzzlePosition: {x: 0, y: 0.058, z: 0.53}
-    KickBack: 0.07
+    KickBack: 0.05
     KickPitch: 8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
@@ -312,26 +320,28 @@ MonoBehaviour:
     ActionTravel: -48
     ReloadMotion: 2
     MagazinePosition: {x: 0, y: 0, z: 0.17}
+    MagazineHandEuler: {x: -16, y: 37, z: 97}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.sniper_bolt
     PrefabName: SM_Wep_HuntingRifle_01
     Hold: 0
-    GripPosition: {x: 0.0158, y: -0.0139, z: -0.0437}
-    GripEuler: {x: 7, y: -2, z: -99}
+    GripPosition: {x: 0.0246, y: -0.0247, z: -0.0427}
+    GripEuler: {x: 2, y: -3, z: -94}
     GripShape:
-      Thumb: {x: 20, y: 15, z: 60}
-      Index: {x: 0, y: 0, z: 0}
-      Fingers: {x: 0, y: 12, z: 9}
+      Thumb: {x: 0, y: 22, z: 60}
+      Index: {x: 0, y: 3, z: 0}
+      Fingers: {x: 16, y: 0, z: 1}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0019, y: -0.0185, z: 0.347}
-    SupportHandEuler: {x: -5, y: 46, z: 153}
+    SupportHandPosition: {x: -0.002, y: -0.0178, z: 0.2672}
+    SupportHandEuler: {x: 3, y: 40, z: 159}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 0, z: 0}
-      Fingers: {x: 32, y: 67, z: 1}
+      Index: {x: 0, y: 0, z: 19}
+      Fingers: {x: 33, y: 61, z: 1}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.965}
-    KickBack: 0.075
-    KickPitch: 5
-    HoldOffset: {x: 0, y: 0.04, z: 0}
+    KickBack: 0.03
+    KickPitch: 6
+    HoldOffset: {x: 0.01, y: 0.02, z: 0.085}
     AdsOffset: {x: 0, y: 0, z: 0}
     SlideChild: 
     BoltChild: SM_Wep_HuntingRifle_01_Bolt_01
@@ -342,22 +352,24 @@ MonoBehaviour:
     ActionTravel: 0.09
     ReloadMotion: 2
     MagazinePosition: {x: -0.02, y: 0.07, z: 0.16}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.melee_fireaxe
     PrefabName: SM_Wep_FireAxe_01
     Hold: 3
-    GripPosition: {x: 0.0271, y: 0.0161, z: 0.0676}
-    GripEuler: {x: 55, y: -33, z: -133}
+    GripPosition: {x: 0.0273, y: 0.0058, z: 0.0687}
+    GripEuler: {x: 50, y: -28, z: -136}
     GripShape:
-      Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 8, y: 6, z: 27}
-      Fingers: {x: 18, y: 11, z: 65}
+      Thumb: {x: 0, y: 6, z: 60}
+      Index: {x: 0, y: 33, z: 1}
+      Fingers: {x: 28, y: 7, z: 65}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0125, y: -0.0262, z: -0.2723}
-    SupportHandEuler: {x: 5, y: 97, z: -167}
+    SupportHandPosition: {x: 0.0021, y: -0.0268, z: -0.2748}
+    SupportHandEuler: {x: 7, y: 103, z: -165}
     SupportShape:
-      Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 42, y: 65, z: 0}
-      Fingers: {x: 62, y: 16, z: 43}
+      Thumb: {x: 0, y: 10, z: 60}
+      Index: {x: 62, y: 35, z: 0}
+      Fingers: {x: 36, y: 37, z: 65}
     MuzzlePosition: {x: 0, y: 0, z: 0}
     KickBack: 0
     KickPitch: 0
@@ -372,22 +384,24 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 0
     MagazinePosition: {x: 0, y: 0, z: 0}
+    MagazineHandEuler: {x: 0, y: 0, z: 0}
+    ActionHandEuler: {x: 0, y: 0, z: 0}
   - ModelId: weapon.pistol_light
     PrefabName: 
     Hold: 1
-    GripPosition: {x: 0.0252, y: -0.0492, z: -0.0198}
-    GripEuler: {x: 1, y: 0, z: -110}
+    GripPosition: {x: 0.0031, y: -0.0356, z: -0.0228}
+    GripEuler: {x: -15, y: 5, z: -95}
     GripShape:
-      Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 19, y: 42, z: 62}
-      Fingers: {x: 37, y: 42, z: 55}
+      Thumb: {x: 40, y: 0, z: 60}
+      Index: {x: 0, y: 0, z: 0}
+      Fingers: {x: 9, y: 100, z: 13}
     HasSupportHand: 1
-    SupportHandPosition: {x: -0.0318, y: -0.0367, z: 0.0061}
-    SupportHandEuler: {x: -1, y: 14, z: 111}
+    SupportHandPosition: {x: -0.0179, y: -0.0398, z: 0.0005}
+    SupportHandEuler: {x: -5, y: 14, z: 117}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 2, y: 11, z: 2}
-      Fingers: {x: 69, y: 7, z: 43}
+      Index: {x: 0, y: 8, z: 1}
+      Fingers: {x: 63, y: 50, z: 0}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.18}
     KickBack: 0.02
     KickPitch: 6
@@ -402,22 +416,24 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 0
     MagazinePosition: {x: 0, y: -0.1, z: -0.01}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.pistol_heavy
     PrefabName: 
     Hold: 1
-    GripPosition: {x: 0.0252, y: -0.0492, z: -0.0198}
-    GripEuler: {x: 1, y: 0, z: -110}
+    GripPosition: {x: 0.0078, y: -0.0376, z: -0.0388}
+    GripEuler: {x: -13, y: 0, z: -99}
     GripShape:
-      Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 19, y: 42, z: 62}
-      Fingers: {x: 37, y: 42, z: 55}
+      Thumb: {x: 60, y: 1, z: 60}
+      Index: {x: 0, y: 0, z: 0}
+      Fingers: {x: 8, y: 62, z: 64}
     HasSupportHand: 1
-    SupportHandPosition: {x: -0.0318, y: -0.0367, z: 0.0061}
-    SupportHandEuler: {x: -1, y: 14, z: 111}
+    SupportHandPosition: {x: -0.0179, y: -0.0398, z: 0.0005}
+    SupportHandEuler: {x: -5, y: 14, z: 117}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 2, y: 11, z: 2}
-      Fingers: {x: 69, y: 7, z: 43}
+      Index: {x: 0, y: 8, z: 1}
+      Fingers: {x: 63, y: 50, z: 0}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.18}
     KickBack: 0.03
     KickPitch: 13
@@ -432,24 +448,26 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 0
     MagazinePosition: {x: 0, y: -0.1, z: -0.01}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.shotgun_pump
     PrefabName: 
     Hold: 2
-    GripPosition: {x: 0.0324, y: -0.0428, z: -0.0223}
-    GripEuler: {x: 3, y: -2, z: -110}
+    GripPosition: {x: 0.0219, y: -0.0393, z: -0.0349}
+    GripEuler: {x: -2, y: 0, z: -115}
     GripShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 61, z: 4}
-      Fingers: {x: 47, y: 30, z: 37}
+      Index: {x: 0, y: 31, z: 3}
+      Fingers: {x: 1, y: 85, z: 1}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0126, y: 0.0338, z: 0.359}
-    SupportHandEuler: {x: 0, y: 29, z: 159}
+    SupportHandPosition: {x: 0.0064, y: 0.0416, z: 0.3577}
+    SupportHandEuler: {x: 8, y: 27, z: 152}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
       Index: {x: 0, y: 0, z: 0}
-      Fingers: {x: 18, y: 83, z: 2}
+      Fingers: {x: 16, y: 83, z: 0}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.07
+    KickBack: 0.05
     KickPitch: 8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
@@ -462,24 +480,26 @@ MonoBehaviour:
     ActionTravel: 0.08
     ReloadMotion: 2
     MagazinePosition: {x: 0, y: -0.1, z: 0.16}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.ar_carbine
     PrefabName: 
     Hold: 0
-    GripPosition: {x: 0.0311, y: -0.0338, z: -0.0156}
-    GripEuler: {x: -3, y: -3, z: -111}
+    GripPosition: {x: 0.0214, y: -0.0353, z: -0.0204}
+    GripEuler: {x: -4, y: 4, z: -114}
     GripShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 31, z: 0}
-      Fingers: {x: 52, y: 36, z: 0}
+      Index: {x: 0, y: 34, z: 1}
+      Fingers: {x: 41, y: 53, z: 0}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0126, y: 0.0338, z: 0.359}
-    SupportHandEuler: {x: 0, y: 29, z: 159}
+    SupportHandPosition: {x: 0.0032, y: 0.0471, z: 0.3612}
+    SupportHandEuler: {x: 8, y: 34, z: 159}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 0, z: 0}
-      Fingers: {x: 18, y: 83, z: 2}
+      Index: {x: 0, y: 0, z: 3}
+      Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.028
+    KickBack: 0.02
     KickPitch: 1.2
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
@@ -492,24 +512,26 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 0
     MagazinePosition: {x: 0, y: -0.1, z: 0.16}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.ar_battle
     PrefabName: 
     Hold: 0
-    GripPosition: {x: 0.0311, y: -0.0338, z: -0.0156}
-    GripEuler: {x: -3, y: -3, z: -111}
+    GripPosition: {x: 0.0214, y: -0.0353, z: -0.0204}
+    GripEuler: {x: -4, y: 4, z: -114}
     GripShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 31, z: 0}
-      Fingers: {x: 52, y: 36, z: 0}
+      Index: {x: 0, y: 34, z: 1}
+      Fingers: {x: 41, y: 53, z: 0}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0126, y: 0.0338, z: 0.359}
-    SupportHandEuler: {x: 0, y: 29, z: 159}
+    SupportHandPosition: {x: 0.0032, y: 0.0471, z: 0.3612}
+    SupportHandEuler: {x: 8, y: 34, z: 159}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 0, z: 0}
-      Fingers: {x: 18, y: 83, z: 2}
+      Index: {x: 0, y: 0, z: 3}
+      Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.036
+    KickBack: 0.025
     KickPitch: 1.8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
@@ -522,25 +544,27 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 0
     MagazinePosition: {x: 0, y: -0.1, z: 0.16}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.sniper_bolt
     PrefabName: 
     Hold: 0
-    GripPosition: {x: 0.0311, y: -0.0338, z: -0.0156}
-    GripEuler: {x: -3, y: -3, z: -111}
+    GripPosition: {x: 0.0214, y: -0.0353, z: -0.0204}
+    GripEuler: {x: -4, y: 4, z: -114}
     GripShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 31, z: 0}
-      Fingers: {x: 52, y: 36, z: 0}
+      Index: {x: 0, y: 34, z: 1}
+      Fingers: {x: 41, y: 53, z: 0}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0126, y: 0.0338, z: 0.359}
-    SupportHandEuler: {x: 0, y: 29, z: 159}
+    SupportHandPosition: {x: 0.0032, y: 0.0471, z: 0.3612}
+    SupportHandEuler: {x: 8, y: 34, z: 159}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 0, z: 0}
-      Fingers: {x: 18, y: 83, z: 2}
+      Index: {x: 0, y: 0, z: 3}
+      Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.075
-    KickPitch: 5
+    KickBack: 0.03
+    KickPitch: 6
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SlideChild: 
@@ -552,22 +576,24 @@ MonoBehaviour:
     ActionTravel: 0.08
     ReloadMotion: 2
     MagazinePosition: {x: 0, y: -0.1, z: 0.16}
+    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.melee_fireaxe
     PrefabName: 
     Hold: 3
-    GripPosition: {x: 0.0125, y: 0.0114, z: 0.0607}
-    GripEuler: {x: 54, y: -30, z: -125}
+    GripPosition: {x: 0.0105, y: 0.013, z: 0.0657}
+    GripEuler: {x: 56, y: -29, z: -125}
     GripShape:
       Thumb: {x: 20, y: 0, z: 60}
-      Index: {x: 0, y: 7, z: 6}
-      Fingers: {x: 0, y: 94, z: 1}
+      Index: {x: 0, y: 10, z: 10}
+      Fingers: {x: 0, y: 93, z: 4}
     HasSupportHand: 1
-    SupportHandPosition: {x: 0.0059, y: -0.0271, z: -0.2678}
-    SupportHandEuler: {x: 6, y: 92, z: -167}
+    SupportHandPosition: {x: 0.005, y: -0.0252, z: -0.2708}
+    SupportHandEuler: {x: 11, y: 95, z: -164}
     SupportShape:
       Thumb: {x: 0, y: 0, z: 60}
-      Index: {x: 0, y: 100, z: 29}
-      Fingers: {x: 65, y: 20, z: 55}
+      Index: {x: 41, y: 65, z: 1}
+      Fingers: {x: 56, y: 46, z: 28}
     MuzzlePosition: {x: 0, y: 0, z: 0}
     KickBack: 0
     KickPitch: 0
@@ -582,3 +608,5 @@ MonoBehaviour:
     ActionTravel: 0
     ReloadMotion: 0
     MagazinePosition: {x: 0, y: 0, z: 0}
+    MagazineHandEuler: {x: 0, y: 0, z: 0}
+    ActionHandEuler: {x: 0, y: 0, z: 0}

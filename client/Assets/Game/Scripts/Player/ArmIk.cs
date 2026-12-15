@@ -176,9 +176,8 @@ namespace Game.Player
             var lowerFrom = _lower.rotation;
             var handFrom = _hand.rotation;
             var shoulder = _upper.position;
+            Plan(shoulder, contact, palmRotation, pole, out var elbow, out wrist);
             var reach = (wrist - shoulder).normalized;
-            pole = Swivel(shoulder, wrist, reach, pole, palmRotation);
-            Elbow(shoulder, wrist, pole, _upperLength, _lowerLength, out var elbow, out wrist);
 
             var upper = (elbow - shoulder).normalized;
             var lower = (wrist - elbow).normalized;
@@ -200,6 +199,17 @@ namespace Game.Player
             _hand.rotation = Quaternion.Slerp(handFrom, hand, weight);
         }
 
+        /// <summary>Where elbow and wrist go for a palm, from a shoulder at <paramref name="shoulder"/>. Moves nothing.</summary>
+        public void Plan(Vector3 shoulder, Vector3 contact, Quaternion palmRotation, Vector3 pole, out Vector3 elbow, out Vector3 wrist)
+        {
+            wrist = contact - palmRotation * PalmOffset;
+            pole = Swivel(shoulder, wrist, (wrist - shoulder).normalized, pole, palmRotation);
+            Elbow(shoulder, wrist, pole, _upperLength, _lowerLength, out elbow, out wrist);
+        }
+
+        /// <summary>Metres a recoiling weapon pushes this shoulder back, set before <see cref="Solve"/>.</summary>
+        public float Pushed { get; set; }
+
         /// <summary>The shoulder goes with the arm: up with a raised hand, forward with a stretched one.</summary>
         private void Girdle(Vector3 wrist, float weight)
         {
@@ -212,6 +222,7 @@ namespace Game.Player
             var height = Vector3.Dot(to, _clavicle.parent.rotation * _torsoUp);
             var raise = Raise * Mathf.SmoothStep(0f, 1f, (height + 0.2f) / 0.35f);
             var forward = Protract * Mathf.SmoothStep(0f, 1f, (to.magnitude / (_upperLength + _lowerLength) - 0.72f) / 0.28f);
+            forward -= Mathf.Asin(Mathf.Clamp(Pushed / 0.12f, 0f, 0.5f)) * Mathf.Rad2Deg;
             var turned = Quaternion.AngleAxis(raise * _side, _torsoForward) * Quaternion.AngleAxis(-forward * _side, _torsoUp) * _clavicleRest;
             _clavicle.localRotation = Quaternion.Slerp(_clavicle.localRotation, turned, weight);
         }
@@ -248,7 +259,7 @@ namespace Game.Player
                 var aside = (toThumb + SideRest) / SideEase;
                 var hinge = Vector3.Cross(direction, reach);
                 var roll = Vector3.SignedAngle(Vector3.Cross(hinge, lower), Vector3.ProjectOnPlane(thumb, lower), lower) / RollEase;
-                var weight = Mathf.Exp(-2f * (flex * flex + aside * aside + roll * roll + angle * angle / (PoleEase * PoleEase)) + 2f);
+                var weight = Mathf.Exp(-3.5f * (flex * flex + aside * aside + roll * roll + angle * angle / (PoleEase * PoleEase)) + 3f);
                 total += weight;
                 sum += weight * angle;
             }

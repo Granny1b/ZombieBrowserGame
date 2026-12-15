@@ -116,6 +116,15 @@ namespace Game.Player
         /// <summary>0 = the hold frame sits on the right shoulder, 1 = on the chest (carried: the shoulders swing, the weapon less).</summary>
         public float Carry;
 
+        /// <summary>0 = carried at the shoulder, 1 = aimed: the weapon keeps its place under the eye, whatever the body does.</summary>
+        public float Aimed;
+
+        /// <summary>How much of the clip's own chest turning is held back (0..1).</summary>
+        public float Steady;
+
+        /// <summary>Metres the recoil pushes the shoulder back now.</summary>
+        public float Push;
+
         /// <summary>Degrees the head leans onto the weapon.</summary>
         public float HeadTilt;
 
@@ -157,7 +166,7 @@ namespace Game.Player
     public sealed class WeaponPoseModel
     {
         /// <summary>Seconds the blends take to come most of the way; they start and end softly.</summary>
-        private const float AimTime = 0.085f, SprintTime = 0.11f, CrouchTime = 0.12f, ArmTime = 0.1f;
+        private const float AimTime = 0.085f, SprintTime = 0.11f, CrouchTime = 0.12f, ArmTime = 0.15f;
 
         /// <summary>Seconds after a shot in which a sprint pose does not come back.</summary>
         private const float FireHoldSeconds = 0.35f;
@@ -233,6 +242,7 @@ namespace Game.Player
         private float _aim;
         private float _sprint;
         private float _crouch;
+        private float _thrust;
         private float _aimSpeed, _sprintSpeed, _crouchSpeed, _leftArmSpeed;
         private float _leftArm = 1f;
         private float _sinceShot = 100f;
@@ -331,6 +341,7 @@ namespace Game.Player
             _kickSlow += 1f;
             _kick = Mathf.Min(_kick, 1.6f); // automatic fire shakes, it does not climb away
             _kickSlow = Mathf.Min(_kickSlow, 1.6f);
+            _thrust = Mathf.Max(_thrust, _sprint);
             _sprint = 0f;
             if (_ownPhase == WeaponPhase.Reloading || _ownPhase == WeaponPhase.Switching)
             {
@@ -379,10 +390,22 @@ namespace Game.Player
             var pose = new WeaponPose { Left = HandPath.At(HandAnchor.Hold), Right = HandPath.At(HandAnchor.Hold) };
             var leftArm = _entry.HasSupportHand && !input.Vaulting && (_hold.SupportWhileSprinting || !sprinting) ? 1f : 0f;
             var hold = Mix(Mix(_hold.Ready, _hold.Aim, _aim), _hold.Sprint, _sprint);
-            hold.Position += _entry.HoldOffset * (1f - _sprint) + _entry.AdsOffset * (_aim * (1f - _sprint));
+            hold.Position += Vector3.Lerp(_entry.HoldOffset, Quaternion.Euler(_hold.Sprint.Euler) * _entry.HoldOffset, _sprint) + _entry.AdsOffset * (_aim * (1f - _sprint));
             pose.PitchWeight = 1f - 0.75f * _sprint;
             pose.Carry = _sprint;
             pose.TorsoPitch = _hold.CrouchTorsoPitch * _crouch;
+
+            // Bent down: the stock a little further out of the shoulder; aimed, the left shoulder comes round with the arm.
+            var standing = 1f - _sprint;
+            hold.Position += Vector3.forward * (_crouch * standing * Mathf.Lerp(0.02f, -0.015f, _aim));
+            hold.TorsoYaw += 5f * _crouch * standing * _aim * (_entry.Hold == WeaponHold.Pistol ? 0f : 1f);
+
+            // Out of a sprint by a shot the weapon is level at once, the chest a moment later: it goes out in front first.
+            _thrust *= Mathf.Exp(-16f * dt);
+            hold.Position += Vector3.forward * (0.045f * _thrust);
+            pose.Aimed = _aim * (1f - _sprint);
+            pose.Steady = Mathf.Lerp(0.5f, 0.85f, _aim) * (1f - _sprint);
+            hold.Position += Vector3.forward * (0.28f * _sprint * (1f - _sprint)); // round the chest, not through it
             pose.HeadTilt = _hold.AimHeadTilt * _aim * (1f - _sprint);
 
             var t = _duration > 0f ? Mathf.Clamp01(_time / _duration) : 1f;
@@ -395,8 +418,9 @@ namespace Game.Player
                 case WeaponPhase.Switching:
                     var up = _stage == WeaponState.StageHolster ? 1f - Ease(t) : Ease(t);
                     hold = Mix(_hold.Lowered, hold, up);
+                    hold.Position += Vector3.forward * (0.28f * up * (1f - up));
                     pose.PitchWeight *= up;
-                    leftArm = up > 0.55f ? leftArm : 0f;
+                    leftArm = _stage != WeaponState.StageHolster && up > 0.5f ? leftArm : 0f; // the right hand puts it away alone
                     break;
                 case WeaponPhase.Swing:
                     Swing(t, ref hold);
@@ -608,7 +632,7 @@ namespace Game.Player
             else
             {
                 pose.MagazineInHand = t > grabbed && t < seated;
-                pose.MagazineHidden = t > keys[3].T && t < keys[4].T;
+                pose.MagazineHidden = t > Mathf.Lerp(keys[2].T, keys[3].T, 0.6f) && t < Mathf.Lerp(keys[4].T, keys[5].T, 0.4f);
                 hold.Position += Vector3.up * (0.02f * Bump(t, seated + 0.02f, 0.05f)); // the slap that seats it
             }
 
@@ -701,7 +725,9 @@ namespace Game.Player
             var rotation = Quaternion.Euler(hold.Euler);
             hold.Position += rotation * new Vector3(0f, _entry.KickPitch * 0.0012f, -_entry.KickBack) * kick;
             hold.Euler.x -= _entry.KickPitch * kick;
-            pose.TorsoPitch += _entry.KickBack * 60f * kick; // the shoulder takes it
+            pose.Push = _entry.KickBack * Mathf.Max(0f, kick);
+            pose.TorsoPitch += _entry.KickBack * 70f * kick; // the shoulder takes it, and the back after it
+            hold.TorsoYaw += _entry.KickBack * 70f * kick;
 
             // Alive: a slow sway from the hip, less while aiming.
             var sway = Mathf.Lerp(1f, 0.3f, _aim) * (1f - _sprint);

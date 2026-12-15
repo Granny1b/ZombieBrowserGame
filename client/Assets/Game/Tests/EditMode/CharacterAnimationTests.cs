@@ -204,7 +204,7 @@ namespace Game.Tests.EditMode
         public void ParameterNames_AreTheStableSet()
         {
             Assert.That(CharacterAnimatorParameters.All, Is.EquivalentTo(new[]
-                { "MoveX", "MoveZ", "Speed", "Grounded", "Jump", "Land", "Posture", "AimPitch", "Aiming", "Vaulting" }));
+                { "MoveX", "MoveZ", "Speed", "Grounded", "Jump", "Land", "Posture", "CrouchBlend", "AimPitch", "Aiming", "Vaulting" }));
         }
 
         [Test]
@@ -222,25 +222,21 @@ namespace Game.Tests.EditMode
 
                 var machine = controller.layers[0].stateMachine;
                 var states = machine.states.Select(s => s.state.name).ToArray();
-                Assert.That(states, Is.EquivalentTo(new[] { "Locomotion", "Crouch", "Jump", "Fall", "Land", "Vault" }));
+                Assert.That(states, Is.EquivalentTo(new[] { "Locomotion", "Jump", "Fall", "Land", "Vault" }));
                 Assert.That(machine.defaultState.name, Is.EqualTo("Locomotion"));
-                var tree = (BlendTree)machine.defaultState.motion;
+                var postures = (BlendTree)machine.defaultState.motion;
+                Assert.That(postures.blendType, Is.EqualTo(BlendTreeType.Simple1D), "standing and crouched, blended by the driver");
+                Assert.That(postures.blendParameter, Is.EqualTo("CrouchBlend"));
+                Assert.That(postures.children.Select(c => c.threshold), Is.EqualTo(new[] { 0f, 1f }));
+                var tree = (BlendTree)postures.children[0].motion;
                 Assert.That(tree.blendType, Is.EqualTo(BlendTreeType.FreeformDirectional2D));
                 Assert.That(tree.blendParameter, Is.EqualTo("MoveX"));
                 Assert.That(tree.blendParameterY, Is.EqualTo("MoveZ"));
 
-                // Step S8: Crouch is entered and left on Posture; D6: the IK pass is on for the spine pitch.
-                var crouch = machine.states.Single(s => s.state.name == "Crouch").state;
-                var crouchTree = (BlendTree)crouch.motion;
-                Assert.That(crouchTree.blendType, Is.EqualTo(BlendTreeType.FreeformDirectional2D));
+                // Step S8: the crouched tree; D6: the IK pass is on for the spine pitch.
+                Assert.That(((BlendTree)postures.children[1].motion).blendType, Is.EqualTo(BlendTreeType.FreeformDirectional2D));
                 var locomotion = machine.defaultState;
-                var enter = locomotion.transitions.Single(t => t.destinationState == crouch);
-                Assert.That(enter.conditions.Single().parameter, Is.EqualTo("Posture"));
-                Assert.That(enter.conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.Equals));
-                Assert.That(enter.conditions.Single().threshold, Is.EqualTo(1f));
-                var leave = crouch.transitions.Single(t => t.destinationState == locomotion);
-                Assert.That(leave.conditions.Single().mode, Is.EqualTo(AnimatorConditionMode.NotEqual));
-                Assert.That(crouch.transitions.Any(t => t.destinationState.name == "Fall"), Is.True, "walking off a ledge crouched");
+                Assert.That(locomotion.transitions.Any(t => t.destinationState.name == "Fall"), Is.True, "walking off a ledge");
                 Assert.That(controller.layers[0].iKPass, Is.True);
 
                 // Step S12: Vault from any state while Vaulting is set (never restarting itself), back to Locomotion after.

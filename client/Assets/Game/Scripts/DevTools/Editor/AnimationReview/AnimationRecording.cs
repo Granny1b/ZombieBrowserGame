@@ -227,35 +227,7 @@ namespace Game.DevTools.AnimationReview
             var shoulder = arm.Shoulder.position;
             var elbow = _bones[left ? LeftElbow : RightElbow].position;
             var wrist = _bones[left ? LeftWrist : RightWrist].position;
-            var upper = (elbow - shoulder).normalized;
-            var fore = (wrist - elbow).normalized;
-            var palm = arm.PalmRotation;
-            var inPalm = Quaternion.Inverse(palm) * fore;
-            var flexion = Mathf.Atan2(inPalm.y, inPalm.z) * Mathf.Rad2Deg; // towards the palm
-            var radial = Mathf.Atan2(left ? -inPalm.x : inPalm.x, inPalm.z) * Mathf.Rad2Deg; // towards the thumb
-            var bend = 180f - Vector3.Angle(upper, fore);
-            var over = Mathf.Max(flexion - AnimationLimits.WristFlexion, -flexion - AnimationLimits.WristExtension);
-            var name = $"wrist {(flexion > 0f ? "flexion" : "extension")} {Mathf.Abs(flexion):0}";
-            void Worse(float by, string what)
-            {
-                if (by > over)
-                {
-                    over = by;
-                    name = what;
-                }
-            }
-
-            Worse(Mathf.Max(radial - AnimationLimits.WristRadial, -radial - AnimationLimits.WristUlnar),
-                $"wrist {(radial > 0f ? "radial" : "ulnar")} {Mathf.Abs(radial):0}");
-            Worse(Mathf.Max(AnimationLimits.ElbowMin - bend, bend - AnimationLimits.ElbowMax), $"elbow {bend:0}");
-            if (bend < 165f)
-            {
-                var thumb = Vector3.ProjectOnPlane(palm * (left ? Vector3.right : Vector3.left), fore);
-                var middle = Vector3.ProjectOnPlane(-upper, fore); // the thumb points here half way between palm up and palm down
-                var roll = Vector3.SignedAngle(middle, thumb, fore) * (left ? 1f : -1f);
-                Worse(Mathf.Abs(roll) - AnimationLimits.ForearmRoll, $"forearm {(roll > 0f ? "supination" : "pronation")} {Mathf.Abs(roll):0}");
-            }
-
+            var over = JointRanges.Over(left, shoulder, elbow, wrist, arm.PalmRotation, out var name);
             _joints++;
             if (over <= 0f)
             {

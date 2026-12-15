@@ -103,7 +103,7 @@ namespace Game.Weapons
             public bool SupportWhileSprinting = true;
 
             [Tooltip("Where the left hand fetches ammunition, in the hold frame without the look pitch.")]
-            public Vector3 Pouch = new Vector3(-0.33f, -0.42f, 0.1f);
+            public Vector3 Pouch = new Vector3(-0.36f, -0.45f, 0.14f);
 
             [Header("Swing (melee only)")]
             public HoldPose SwingRaised;
@@ -181,6 +181,12 @@ namespace Game.Weapons
 
             [Tooltip("Where the left hand takes the magazine, or puts in a round.")]
             public Vector3 MagazinePosition;
+
+            [Tooltip("The left palm's rotation on the magazine (or the loading port), weapon space.")]
+            public Vector3 MagazineHandEuler;
+
+            [Tooltip("The left palm's rotation on the slide or charging handle, weapon space.")]
+            public Vector3 ActionHandEuler;
         }
 
         public HoldProfile[] Holds = Array.Empty<HoldProfile>();

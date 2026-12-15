@@ -66,10 +66,10 @@ namespace Game.DevTools.Editor
                     Aim = P(V(0f, 0.034f, 0.45f), V(0f, 0f, 0f), 33f),
                     Sprint = P(V(-0.07f, -0.23f, 0.30f), V(-29f, -49f, -3f), 10f),
                     Lowered = P(V(-0.02f, -0.45f, 0.18f), V(60f, -20f, 0f), 5f),
-                    Reload = P(V(0.02f, 0.05f, 0.32f), V(-28f, -6f, -22f), 24f),
+                    Reload = P(V(0.04f, -0.03f, 0.39f), V(-20f, -10f, -20f), 22f),
                     AimHeadTilt = 15f,
                     SupportWhileSprinting = true,
-                    CrouchTorsoPitch = 20f,
+                    CrouchTorsoPitch = 28f,
                 },
                 new HoldProfile
                 {
@@ -78,10 +78,10 @@ namespace Game.DevTools.Editor
                     Aim = P(V(-0.06f, 0.086f, 0.56f), V(0f, 0f, 0f), 5f),
                     Sprint = P(V(0.02f, -0.34f, 0.2f), V(25f, -12f, 0f), 0f),
                     Lowered = P(V(0.06f, -0.48f, 0.02f), V(75f, 0f, 0f), 0f),
-                    Reload = P(V(0.04f, 0.08f, 0.34f), V(-26f, -10f, -14f), 6f),
+                    Reload = P(V(0.04f, -0.02f, 0.38f), V(-24f, -12f, -14f), 6f),
                     AimHeadTilt = 3f,
                     SupportWhileSprinting = false,
-                    CrouchTorsoPitch = 20f,
+                    CrouchTorsoPitch = 28f,
                 },
                 new HoldProfile
                 {
@@ -90,10 +90,10 @@ namespace Game.DevTools.Editor
                     Aim = P(V(-0.01f, 0.047f, 0.46f), V(0f, 0f, 0f), 33f),
                     Sprint = P(V(-0.07f, -0.23f, 0.30f), V(-29f, -49f, -3f), 10f),
                     Lowered = P(V(-0.02f, -0.45f, 0.18f), V(60f, -20f, 0f), 5f),
-                    Reload = P(V(0.02f, 0.02f, 0.32f), V(-24f, -6f, 25f), 22f),
+                    Reload = P(V(0.04f, -0.06f, 0.35f), V(-18f, -8f, 25f), 22f),
                     AimHeadTilt = 8f,
                     SupportWhileSprinting = true,
-                    CrouchTorsoPitch = 20f,
+                    CrouchTorsoPitch = 28f,
                 },
                 new HoldProfile
                 {
@@ -107,7 +107,7 @@ namespace Game.DevTools.Editor
                     SwingRaised = P(V(0.073f, 0.172f, 0.273f), V(-117f, 5f, -4f), 33f),
                     SwingImpact = P(V(-0.05f, -0.055f, 0.50f), V(-38f, -8f, -7f), 3f),
                     SwingFollow = P(V(-0.212f, -0.36f, 0.368f), V(5f, -35f, -17f), -22f),
-                    CrouchTorsoPitch = 20f,
+                    CrouchTorsoPitch = 28f,
                 },
             };
 
@@ -120,19 +120,22 @@ namespace Game.DevTools.Editor
             {
                 ModelId = id, PrefabName = prefab, Hold = hold, MuzzlePosition = muzzle, KickBack = kickBack, KickPitch = kickPitch,
                 GripPosition = V(0.02f, -0.035f, -0.03f), GripEuler = grip, HasSupportHand = true, SupportHandEuler = under,
+                MagazineHandEuler = V(-35f, 35f, 100f), ActionHandEuler = V(0f, 80f, 20f),
             };
 
             // ---------------------------------------------------------------- the owner's models (names only)
-            var e = Gun("weapon.ar_carbine", "SM_Wep_AssaultRifle_03", WeaponHold.Rifle, V(0f, 0.1f, 0.715f), 0.028f, 1.2f);
+            var e = Gun("weapon.ar_carbine", "SM_Wep_AssaultRifle_03", WeaponHold.Rifle, V(0f, 0.1f, 0.715f), 0.02f, 1.2f);
             e.SupportHandPosition = V(0f, 0.07f, 0.33f);
+            e.HoldOffset = V(0f, 0f, 0.016f);
             e.SlideChild = "SM_Wep_AssaultRifle_03_Slide_01";
             e.SlideTravel = 0.05f;
             e.ActionPosition = V(0f, 0.14f, 0.0f);
+            e.ActionHandEuler = V(-24f, 83f, 21f);
             e.MagazineChild = "SM_Wep_AssaultRifle_03_Magazine_01";
-            e.MagazinePosition = V(0f, -0.1f, 0.16f);
+            e.MagazinePosition = V(0f, -0.13f, 0.16f);
             entries.Add(e);
 
-            e = Gun("weapon.ar_battle", "SM_Wep_AssaultRifle_01", WeaponHold.Rifle, V(0f, 0.088f, 0.725f), 0.036f, 1.8f);
+            e = Gun("weapon.ar_battle", "SM_Wep_AssaultRifle_01", WeaponHold.Rifle, V(0f, 0.088f, 0.725f), 0.025f, 1.8f);
             e.SupportHandPosition = V(0f, 0.02f, 0.37f);
             e.SlideChild = "SM_Wep_AssaultRifle_01_Slide_01";
             e.SlideTravel = 0.07f;
@@ -149,6 +152,7 @@ namespace Game.DevTools.Editor
             e.ActionPosition = V(0f, 0.09f, -0.01f);
             e.MagazineChild = "SM_Wep_Pistol_01_Magazine_01";
             e.MagazinePosition = V(0f, -0.18f, -0.035f);
+            e.MagazineHandEuler = V(-28f, 38f, 93f);
             entries.Add(e);
 
             e = Gun("weapon.pistol_heavy", "SM_Wep_Revolver_01", WeaponHold.Pistol, V(0f, 0.075f, 0.325f), 0.03f, 13f);
@@ -160,7 +164,7 @@ namespace Game.DevTools.Editor
             e.ActionPosition = V(-0.03f, 0.054f, 0.09f);
             entries.Add(e);
 
-            e = Gun("weapon.shotgun_pump", "SM_Wep_Shotgun_01", WeaponHold.Stockless, V(0f, 0.058f, 0.53f), 0.07f, 8f);
+            e = Gun("weapon.shotgun_pump", "SM_Wep_Shotgun_01", WeaponHold.Stockless, V(0f, 0.058f, 0.53f), 0.05f, 8f);
             e.GripPosition = V(0.02f, -0.02f, -0.03f);
             e.GripEuler = V(6f, -9f, -97f);
             e.SupportHandPosition = V(0f, 0.0f, 0.34f);
@@ -170,13 +174,14 @@ namespace Game.DevTools.Editor
             e.ActionTravel = -48f;
             e.ReloadMotion = WeaponReloadMotion.Rounds;
             e.MagazinePosition = V(0f, 0f, 0.17f);
+            e.MagazineHandEuler = V(-16f, 37f, 97f);
             entries.Add(e);
 
-            e = Gun("weapon.sniper_bolt", "SM_Wep_HuntingRifle_01", WeaponHold.Rifle, V(0f, 0.045f, 0.965f), 0.075f, 5f);
+            e = Gun("weapon.sniper_bolt", "SM_Wep_HuntingRifle_01", WeaponHold.Rifle, V(0f, 0.045f, 0.965f), 0.03f, 6f);
             e.GripPosition = V(0.022f, -0.02f, -0.035f);
             e.GripEuler = V(6f, -9f, -97f);
-            e.SupportHandPosition = V(0f, -0.01f, 0.34f);
-            e.HoldOffset = V(0f, 0.04f, 0f);
+            e.SupportHandPosition = V(0f, -0.01f, 0.27f);
+            e.HoldOffset = V(0.01f, 0.02f, 0.085f);
             e.Cycle = WeaponCycle.Bolt;
             e.BoltChild = "SM_Wep_HuntingRifle_01_Bolt_01";
             e.ActionPosition = V(0.05f, 0.03f, 0.05f);

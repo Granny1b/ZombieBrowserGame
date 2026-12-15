@@ -39,6 +39,7 @@ namespace Game.DevTools.AnimationReview
             public HandShape Shape;
             public float Cost;
             public string Report;
+            public float Strain;
         }
 
         [MenuItem("Tools/Animation/Fit Hands")]
@@ -109,8 +110,10 @@ namespace Game.DevTools.AnimationReview
 
                 weapon.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                 var key = $"{entry.ModelId}|{entry.PrefabName}";
-                var r = Search(right, weapon, entry.GripPosition, entry.GripEuler, false);
-                var l = entry.HasSupportHand ? Search(left, weapon, entry.SupportHandPosition, entry.SupportHandEuler, entry.Hold == WeaponHold.Pistol) : default;
+                right.Use(visuals.FindHold(entry.Hold), entry);
+                var r = Search(right, weapon, entry.GripPosition, entry.GripEuler);
+                left.Use(visuals.FindHold(entry.Hold), entry);
+                var l = entry.HasSupportHand ? Search(left, weapon, entry.SupportHandPosition, entry.SupportHandEuler) : default;
                 lines[key] = $"            [\"{key}\"] = ({Code(r)},\n                {Code(l)}),";
                 Debug.Log($"[Hand Fit] {key} right: {r.Report}\n[Hand Fit] {key} left: {l.Report}");
                 Object.DestroyImmediate(weapon);
@@ -121,7 +124,7 @@ namespace Game.DevTools.AnimationReview
             AssetDatabase.ImportAsset(Output);
         }
 
-        private static Fit Search(HandSkin hand, GameObject weapon, Vector3 position, Vector3 euler, bool overOtherHand)
+        private static Fit Search(HandSkin hand, GameObject weapon, Vector3 position, Vector3 euler)
         {
             var field = new DistanceField(weapon, position, 0.15f, 0.003f);
             var start = Quaternion.Euler(euler);
@@ -152,7 +155,7 @@ namespace Game.DevTools.AnimationReview
         private static Fit Grasp(HandSkin hand, DistanceField field, Vector3 position, Quaternion rotation, Vector3 wanted, Quaternion wantedRotation,
             bool careful = false)
         {
-            hand.Place(position, rotation);
+            var shortOf = hand.Place(position, rotation) * 1000f;
             var shape = new HandShape(Vector3.zero, Vector3.zero, Vector3.zero);
             for (var group = 1; group <= 2; group++)
             {
@@ -231,12 +234,15 @@ namespace Game.DevTools.AnimationReview
             cost -= 30f * field.Near(hand.Points(3, 0), 0.008f) + 30f * field.Near(hand.Points(2, 0), 0.008f);
             var moved = (position - wanted).magnitude * 1000f;
             var turned = Quaternion.Angle(rotation, wantedRotation);
-            cost += moved * moved * 0.01f + turned * turned * 0.03f;
+            cost += moved * moved * 0.01f + turned * turned * 0.012f;
+            var strain = hand.Strain(position, rotation);
+            cost += shortOf * 5f;
+            cost += Mathf.Max(0f, strain + 12f) * 0.6f;
             return new Fit
             {
-                Position = position, Euler = rotation.eulerAngles, Shape = shape, Cost = cost,
+                Position = position, Euler = rotation.eulerAngles, Shape = shape, Cost = cost, Strain = strain,
                 Report = $"palm {palm:0.0} thumb {thumbGap:0.0} index {index:0.0} fingers {fingers:0.0} mm; moved {moved:0} mm, turned {turned:0} deg; " +
-                         $"near palm {field.Near(hand.Points(3, 0), 0.008f):0.00} fingers {field.Near(hand.Points(2, 0), 0.008f):0.00}; cost {cost:0.0}",
+                         $"near palm {field.Near(hand.Points(3, 0), 0.008f):0.00} fingers {field.Near(hand.Points(2, 0), 0.008f):0.00}; strain {strain:0}; cost {cost:0.0}",
             };
         }
 
@@ -342,10 +348,19 @@ namespace Game.DevTools.AnimationReview
             private readonly List<int>[] _triangles = new List<int>[12]; // [group * 3 + joint]: this joint and those after it; 9 = palm
             private readonly List<Vector3> _out = new List<Vector3>();
             private bool _dirty = true;
+            private readonly bool _left;
+            private readonly Transform _body, _rightShoulder;
+            private readonly Vector3 _otherShoulder; // the left one, from the right
+            private WeaponVisualDefinition.HoldProfile _hold;
+            private WeaponVisualDefinition.Entry _entry;
 
             public HandSkin(Animator animator, SkinnedMeshRenderer renderer, bool left)
             {
                 _arm = new ArmIk(animator, left);
+                _left = left;
+                _body = animator.transform.root;
+                _rightShoulder = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                _otherShoulder = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm).position - animator.GetBoneTransform(HumanBodyBones.RightUpperArm).position;
                 _hand = animator.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
                 _bones = renderer.bones;
                 _weights = renderer.sharedMesh.boneWeights;
@@ -410,6 +425,33 @@ namespace Game.DevTools.AnimationReview
                 }
             }
 
+            public void Use(WeaponVisualDefinition.HoldProfile hold, in WeaponVisualDefinition.Entry entry)
+            {
+                _hold = hold;
+                _entry = entry;
+                var turn = Quaternion.Inverse(Quaternion.Euler(hold.Ready.Euler));
+                _body.rotation = turn * Quaternion.Euler(0f, hold.Ready.TorsoYaw, 0f);
+                _body.position += turn * -(hold.Ready.Position + entry.HoldOffset) - _rightShoulder.position;
+            }
+
+            /// <summary>The worst arm joint over ready and aim, degrees over its limit, with the shoulders where the stance puts them.</summary>
+            public float Strain(Vector3 palm, Quaternion rotation)
+            {
+                var worst = -90f;
+                for (var i = 0; i < 2; i++)
+                {
+                    var pose = i == 0 ? _hold.Ready : _hold.Aim;
+                    var at = pose.Position + _entry.HoldOffset + (i == 0 ? Vector3.zero : _entry.AdsOffset);
+                    var turn = Quaternion.Euler(pose.Euler);
+                    var shoulder = (_left ? Quaternion.Euler(0f, pose.TorsoYaw, 0f) * _otherShoulder : Vector3.zero) + Vector3.up * (i == 0 ? 0.01f : 0.035f);
+                    _arm.Plan(shoulder, at + turn * palm, turn * rotation, _left ? new Vector3(-0.7f, -1f, -0.1f) : new Vector3(1f, -1f, -0.1f),
+                        out var elbow, out var wrist);
+                    worst = Mathf.Max(worst, JointRanges.Over(_left, shoulder, elbow, wrist, turn * rotation, out _));
+                }
+
+                return worst;
+            }
+
             private void Remember(int vertex, Vector3 world)
             {
                 _vertices.Add(vertex);
@@ -420,11 +462,15 @@ namespace Game.DevTools.AnimationReview
                 _rest[vertex * 4 + 3] = _bones[w.boneIndex3].InverseTransformPoint(world);
             }
 
-            public void Place(Vector3 palm, Quaternion rotation)
+            /// <summary>
+            /// Puts the palm on the weapon at the origin with the whole arm, the body standing as it does when the weapon is
+            /// ready: the skin round the wrist then bends as in the game. Returns how far the arm stays short of it.
+            /// </summary>
+            public float Place(Vector3 palm, Quaternion rotation)
             {
-                _hand.rotation = rotation * Quaternion.Inverse(_arm.PalmRotation) * _hand.rotation;
-                _hand.position += palm - _arm.PalmPosition;
+                _arm.Solve(palm, rotation, _body.rotation * (_left ? new Vector3(-0.7f, -1f, -0.1f) : new Vector3(1f, -1f, -0.1f)), 1f);
                 _dirty = true;
+                return Vector3.Distance(_arm.PalmPosition, palm);
             }
 
             public void Shape(in HandShape shape)

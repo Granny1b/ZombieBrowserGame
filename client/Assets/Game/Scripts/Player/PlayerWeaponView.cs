@@ -58,7 +58,7 @@ namespace Game.Player
             public WeaponAnimTimings Timings;
             public Transform Slide, Bolt, Magazine;
             public Vector3 SlideRest, BoltRest, MagazineRest;
-            public Quaternion BoltRotation;
+            public Quaternion BoltRotation, MagazineRotation;
         }
 
         private readonly WeaponPoseModel _model = new WeaponPoseModel();
@@ -70,12 +70,15 @@ namespace Game.Player
         private Animator _animator;
         private Renderer _body; // the weapon is drawn exactly when the body is
         private ArmIk _left, _right;
+        private Transform _head;
+        private Vector3 _headToShoulder; // rest pose, body space
         private Vector3 _leftLocal; // the left palm in the hold frame, last frame and when the phase changed
         private Quaternion _leftLocalRotation = Quaternion.identity;
         private Vector3 _leftFrom;
         private Quaternion _leftFromRotation = Quaternion.identity;
         private HandShape _leftShape = HandShape.Relaxed;
         private HandShape _leftShapeFrom = HandShape.Relaxed;
+        private Vector3 _leftPole = Vector3.down, _leftPoleFrom = Vector3.down;
         private float _lastSettled = 1f;
         private float _lastYaw, _lastPitch;
         private bool _looked;
@@ -134,7 +137,7 @@ namespace Game.Player
 
             if (_current == null)
             {
-                _driver?.SetStance(0f, 0f, 0f);
+                _driver?.SetStance(0f, 0f, 0f, 0f);
                 return;
             }
 
@@ -146,7 +149,7 @@ namespace Game.Player
             anim.Crouching = input.Posture == Posture.Crouch;
             Motion(ref anim, input.AimPitch, dt);
             var pose = _model.Update(anim, dt);
-            _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch);
+            _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch, pose.Steady);
             Hide(_body != null && (!_body.enabled || _body.forceRenderingOff));
 
             // The hold frame: at the right shoulder, along the look.
@@ -161,6 +164,12 @@ namespace Game.Player
             }
 
             var look = body * Quaternion.Euler(-input.AimPitch * pose.PitchWeight, 0f, 0f);
+            if (_head != null && pose.Aimed > 0f)
+            {
+                var turned = Quaternion.Euler(0f, _current.Hold.Aim.TorsoYaw, 0f) * _headToShoulder;
+                origin = Vector3.Lerp(origin, _head.position + look * turned, pose.Aimed);
+            }
+
             var weapon = _current.Transform;
             weapon.SetPositionAndRotation(origin + look * pose.Position, look * pose.Rotation);
             Move(_current, pose);
@@ -213,6 +222,7 @@ namespace Game.Player
             }
 
             var weapon = _current.Transform;
+            _right.Pushed = pose.Push;
             _right.Solve(weapon.TransformPoint(position), weapon.rotation * rotation, look * new Vector3(1f, -1f, -0.1f), 1f);
             _right.Shape(shape, 1f);
         }
@@ -221,12 +231,20 @@ namespace Game.Player
         {
             LeftPalm(pose.Left.From, pose, origin, body, out var position, out var rotation);
             var shape = LeftShape(pose.Left.From);
+            var pole = LeftPole(pose.Left.From);
             if (pose.Left.To != pose.Left.From)
             {
                 LeftPalm(pose.Left.To, pose, origin, body, out var toPosition, out var toRotation);
                 position = Vector3.Lerp(position, toPosition, pose.Left.Blend);
                 rotation = Quaternion.Slerp(rotation, toRotation, pose.Left.Blend);
                 shape = HandShape.Lerp(shape, LeftShape(pose.Left.To), pose.Left.Blend);
+                pole = Vector3.Lerp(pole, LeftPole(pose.Left.To), pose.Left.Blend);
+                if (pose.MagazineInHand)
+                {
+                    // Straight out of the magazine well and straight in again, not across the other hand.
+                    var b = pose.Left.Blend;
+                    position -= _current.Transform.up * (0.28f * b * (1f - b));
+                }
             }
 
             // Eased over a phase change, in the body's space.
@@ -238,6 +256,7 @@ namespace Game.Player
                 _leftFrom = _leftLocal;
                 _leftFromRotation = _leftLocalRotation;
                 _leftShapeFrom = _leftShape;
+                _leftPoleFrom = _leftPole;
             }
 
             _lastSettled = pose.Settled;
@@ -246,25 +265,33 @@ namespace Game.Player
                 local = Vector3.Lerp(_leftFrom, local, pose.Settled);
                 localRotation = Quaternion.Slerp(_leftFromRotation, localRotation, pose.Settled);
                 shape = HandShape.Lerp(_leftShapeFrom, shape, pose.Settled);
+                pole = Vector3.Lerp(_leftPoleFrom, pole, pose.Settled);
             }
 
             _leftLocal = local;
             _leftLocalRotation = localRotation;
             _leftShape = shape;
+            _leftPole = pole;
             position = origin + body * local;
             rotation = body * localRotation;
 
             if (_current.Magazine != null && pose.MagazineInHand)
             {
-                // The magazine goes where the hand goes.
+                // The magazine goes where the hand goes, and turns with it.
                 var weapon = _current.Transform;
-                var grabbed = weapon.TransformPoint(_current.Entry.MagazinePosition);
-                _current.Magazine.position = weapon.TransformPoint(_current.MagazineRest) + (position - grabbed);
+                var turn = rotation * Quaternion.Inverse(weapon.rotation * Quaternion.Euler(_current.Entry.MagazineHandEuler));
+                var rest = weapon.rotation * _current.MagazineRotation;
+                var arm = weapon.TransformVector(_current.MagazineRest - _current.Entry.MagazinePosition);
+                _current.Magazine.SetPositionAndRotation(position + turn * arm, turn * rest);
             }
 
-            _left.Solve(position, rotation, body * new Vector3(-0.7f, -1f, -0.1f), pose.LeftArm);
+            _left.Solve(position, rotation, body * pole, pose.LeftArm);
             _left.Shape(shape, pose.LeftArm);
         }
+
+        /// <summary>Where the left elbow goes: down and out, and back while the hand is at the pouch.</summary>
+        private static Vector3 LeftPole(HandAnchor anchor) => anchor == HandAnchor.Pouch ? new Vector3(-1f, -0.1f, -0.9f)
+            : anchor == HandAnchor.Hold ? new Vector3(-0.7f, -1f, -0.1f) : new Vector3(-1f, -0.8f, -0.35f);
 
         private HandShape LeftShape(HandAnchor anchor) => anchor == HandAnchor.Hold ? _current.Entry.SupportShape
             : anchor == HandAnchor.Pouch ? HandShape.Relaxed : HandShape.Pinch;
@@ -279,15 +306,15 @@ namespace Game.Player
                 case HandAnchor.Magazine:
                     position = weapon.TransformPoint(e.MagazinePosition +
                                                      (e.ReloadMotion == WeaponReloadMotion.SwingOut ? Vector3.left * (0.05f * pose.MagazineOut) : Vector3.zero));
-                    rotation = weapon.rotation * Quaternion.Euler(-35f, 35f, 100f);
+                    rotation = weapon.rotation * Quaternion.Euler(e.MagazineHandEuler);
                     return;
                 case HandAnchor.Pouch:
                     position = origin + body * _current.Hold.Pouch;
-                    rotation = body * Quaternion.Euler(60f, 30f, 60f);
+                    rotation = body * Quaternion.Euler(54f, 8f, 87f);
                     return;
                 case HandAnchor.Action:
                     position = weapon.TransformPoint(e.ActionPosition + Vector3.back * (e.SlideTravel * pose.Slide));
-                    rotation = weapon.rotation * Quaternion.Euler(0f, 80f, 20f); // over the top of the slide
+                    rotation = weapon.rotation * Quaternion.Euler(e.ActionHandEuler); // over the top of the slide
                     return;
                 default:
                     position = weapon.TransformPoint(e.SupportHandPosition);
@@ -336,6 +363,7 @@ namespace Game.Player
 
             if (m.Magazine != null)
             {
+                m.Magazine.localRotation = m.MagazineRotation;
                 m.Magazine.localPosition = m.MagazineRest +
                                            (e.ReloadMotion == WeaponReloadMotion.SwingOut ? new Vector3(-0.05f, -0.012f, 0f) * pose.MagazineOut : Vector3.zero);
                 var show = !pose.MagazineHidden;
@@ -420,6 +448,7 @@ namespace Game.Player
             model.Bolt = Part(model, model.Entry.BoltChild, out model.BoltRest);
             model.BoltRotation = model.Bolt != null ? model.Bolt.localRotation : Quaternion.identity;
             model.Magazine = Part(model, model.Entry.MagazineChild, out model.MagazineRest);
+            model.MagazineRotation = model.Magazine != null ? model.Magazine.localRotation : Quaternion.identity;
             return model;
         }
 
@@ -491,6 +520,8 @@ namespace Game.Player
                 {
                     _left = left;
                     _right = right;
+                    _head = _animator.GetBoneTransform(HumanBodyBones.Head);
+                    _headToShoulder = _head != null ? _animator.transform.InverseTransformVector(right.Shoulder.position - _head.position) : Vector3.zero;
                 }
             }
         }

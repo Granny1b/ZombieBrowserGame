@@ -33,9 +33,13 @@ namespace Game.Player
         private static readonly int JumpId = Animator.StringToHash(CharacterAnimatorParameters.Jump);
         private static readonly int LandId = Animator.StringToHash(CharacterAnimatorParameters.Land);
         private static readonly int PostureId = Animator.StringToHash(CharacterAnimatorParameters.Posture);
+        private static readonly int CrouchBlendId = Animator.StringToHash(CharacterAnimatorParameters.CrouchBlend);
         private static readonly int AimPitchId = Animator.StringToHash(CharacterAnimatorParameters.AimPitch);
         private static readonly int AimingId = Animator.StringToHash(CharacterAnimatorParameters.Aiming);
         private static readonly int VaultingId = Animator.StringToHash(CharacterAnimatorParameters.Vaulting);
+
+        /// <summary>How long going down or up takes, roughly half of it.</summary>
+        private const float CrouchSeconds = 0.15f;
 
         private readonly GroundedEdgeDetector _grounded = new GroundedEdgeDetector();
         private Animator _animator;
@@ -43,6 +47,8 @@ namespace Game.Player
         private Vector2 _moveVelocity;
         private bool _started;
         private bool _hasPosture;
+        private bool _hasCrouchBlend;
+        private float _crouch, _crouchSpeed;
         private bool _hasAimPitch;
         private bool _hasAiming;
         private bool _hasVaulting;
@@ -53,6 +59,8 @@ namespace Game.Player
         private Transform _spine, _chest, _upperChest, _neck, _head;
         private float _torsoYaw;
         private float _torsoPitch;
+        private float _steady;
+        private Quaternion _chestRest = Quaternion.identity; // the chest in the body's space, rest pose
         private float _headTilt;
 
         /// <summary>The Animator being driven (set by <see cref="CharacterVisual"/>); null = nothing to drive.</summary>
@@ -66,6 +74,7 @@ namespace Game.Player
 
                 // The reserved parameters may be missing from an older controller; setting a missing one logs every frame.
                 _hasPosture = HasParameter(value, CharacterAnimatorParameters.Posture);
+                _hasCrouchBlend = HasParameter(value, CharacterAnimatorParameters.CrouchBlend);
                 _hasAimPitch = HasParameter(value, CharacterAnimatorParameters.AimPitch);
                 _hasAiming = HasParameter(value, CharacterAnimatorParameters.Aiming);
                 _hasVaulting = HasParameter(value, CharacterAnimatorParameters.Vaulting);
@@ -82,6 +91,8 @@ namespace Game.Player
                     _upperChest = value.GetBoneTransform(HumanBodyBones.UpperChest);
                     _neck = value.GetBoneTransform(HumanBodyBones.Neck);
                     _head = value.GetBoneTransform(HumanBodyBones.Head);
+                    var top = _upperChest != null ? _upperChest : _chest != null ? _chest : _spine;
+                    _chestRest = top != null ? Quaternion.Inverse(value.transform.rotation) * top.rotation : Quaternion.identity;
                     _hasSpine = _spine != null || _chest != null || _upperChest != null;
                     if (_hasSpine)
                     {
@@ -186,6 +197,13 @@ namespace Game.Player
                 _animator.SetInteger(PostureId, (int)input.Posture);
             }
 
+            if (_hasCrouchBlend)
+            {
+                _crouch = Mathf.SmoothDamp(_crouch, input.Posture == Game.Net.Posture.Crouch ? 1f : 0f, ref _crouchSpeed, CrouchSeconds,
+                    float.PositiveInfinity, Mathf.Max(dt, 1e-5f));
+                _animator.SetFloat(CrouchBlendId, _crouch);
+            }
+
             _aimPitch = float.IsNaN(input.AimPitch) ? 0f : input.AimPitch;
             if (_hasAimPitch)
             {
@@ -207,9 +225,11 @@ namespace Game.Player
         /// The weapon stance of the upper body (<see cref="PlayerWeaponView"/>, for the next frame): the chest turned
         /// <paramref name="torsoYaw"/> degrees to the right under a head that keeps looking ahead, the head leaning
         /// <paramref name="headTilt"/> degrees to the right, the back straightened by <paramref name="torsoPitch"/> degrees.
+        /// <paramref name="steady"/> = how much of the clip's own turning of the chest is held back (0..1).
         /// </summary>
-        public void SetStance(float torsoYaw, float headTilt, float torsoPitch)
+        public void SetStance(float torsoYaw, float headTilt, float torsoPitch, float steady)
         {
+            _steady = steady;
             _torsoYaw = torsoYaw;
             _torsoPitch = torsoPitch;
             _headTilt = headTilt;
@@ -228,11 +248,27 @@ namespace Game.Player
                 return;
             }
 
-            if (_aimPitch == 0f && _torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f)
+            if (_aimPitch == 0f && _torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f && _steady == 0f)
             {
                 return;
             }
 
+            var stance = _torsoYaw;
+            _torsoYaw -= _steady * ClipYaw();
+            Pose();
+            _torsoYaw = stance;
+        }
+
+        /// <summary>How far the clip turns the chest to the right of the body, degrees.</summary>
+        private float ClipYaw()
+        {
+            var top = _upperChest != null ? _upperChest : _chest != null ? _chest : _spine;
+            var forward = Quaternion.Inverse(_animator.transform.rotation) * top.rotation * Quaternion.Inverse(_chestRest) * Vector3.forward;
+            return Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+        }
+
+        private void Pose()
+        {
             var s = Settings;
             var upper = s.UpperChestPitchWeight;
             var chest = s.ChestPitchWeight + (_upperChest == null ? upper : 0f);
@@ -250,7 +286,14 @@ namespace Game.Player
                 return; // the head simply rides on the chest
             }
 
-            Turn(HumanBodyBones.Neck, _neck, 0f, -0.5f, body, ref turned, ref pitch, ref yaw);
+            // The neck turns the yaw half way back and goes all the way up with a straightened back.
+            if (_neck != null)
+            {
+                var neck = Quaternion.AngleAxis(-_aimPitch * pitch - _torsoPitch, body.right) * Quaternion.AngleAxis(_torsoYaw * 0.5f, body.up);
+                SetTurn(HumanBodyBones.Neck, _neck, neck, turned);
+                turned = neck;
+            }
+
             if (_head != null)
             {
                 var world = Quaternion.AngleAxis(-_aimPitch * pitch, body.right) *
