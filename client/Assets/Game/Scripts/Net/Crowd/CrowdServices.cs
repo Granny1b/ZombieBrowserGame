@@ -31,6 +31,9 @@ namespace Game.Net
         /// <summary>Whether <paramref name="clientId"/> was sent this crowd member for <paramref name="view"/> (and it lived).</summary>
         bool CanHit(int clientId, int entityId, ViewTime view);
 
+        /// <summary>Whether it is dead at a tick that view blends (a kept request must fly through it).</summary>
+        bool IsDeadAt(int entityId, ViewTime view);
+
         /// <summary>A JSON object for the server stats line.</summary>
         void AppendJson(System.Text.StringBuilder json);
     }

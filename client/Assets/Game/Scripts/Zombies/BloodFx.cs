@@ -153,8 +153,13 @@ namespace Game.Zombies
         /// A stain on the first level surface from <paramref name="from"/> along <paramref name="direction"/>. Nothing when
         /// the surface ends inside the stain (a ledge, a corner), because a flat stain would hang in the air.
         /// </summary>
-        public bool Mark(BloodStain kind, Vector3 from, Vector3 direction, float reach, float seconds, float scale = 1f)
+        public bool Mark(BloodStain kind, Vector3 from, Vector3 direction, float reach, float seconds, float scale = 1f, Camera camera = null)
         {
+            if (camera != null && (camera.transform.position - from).sqrMagnitude > MaxDistance * MaxDistance)
+            {
+                return false; // a far fight must not use up the stains around the player
+            }
+
             if (!Physics.Raycast(from, direction, out var hit, reach, GameLayers.LevelMask, QueryTriggerInteraction.Ignore) ||
                 !TryGetArt(kind, out var art))
             {
@@ -215,8 +220,15 @@ namespace Game.Zombies
 
         public void Clear()
         {
-            foreach (var burst in _bursts) burst.Root.SetActive(false);
-            foreach (var stain in _stains) stain?.Root.SetActive(false);
+            foreach (var burst in _bursts)
+            {
+                if (burst.Root != null) burst.Root.SetActive(false);
+            }
+
+            foreach (var stain in _stains)
+            {
+                if (stain != null && stain.Root != null) stain.Root.SetActive(false);
+            }
         }
 
         private float Random01()

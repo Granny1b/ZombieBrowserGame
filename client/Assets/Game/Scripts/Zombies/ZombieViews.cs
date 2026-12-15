@@ -37,13 +37,16 @@ namespace Game.Zombies
         private readonly List<IZombieView> _all = new List<IZombieView>();
         private readonly Dictionary<int, float> _ownPuffs = new Dictionary<int, float>();
         private readonly BloodFx _blood;
+        private readonly bool _forceGreyBox;
         private Camera _camera;
         private float _nextDribble;
         private int _dribbler;
         private int _hits;
 
-        public ZombieViews(ZombieCatalog catalog)
+        /// <param name="forceGreyBox">Tests: the same bodies on every machine.</param>
+        public ZombieViews(ZombieCatalog catalog, bool forceGreyBox = false)
         {
+            _forceGreyBox = forceGreyBox;
             _catalog = catalog;
             _root = new GameObject("Zombies").transform;
             if (Application.isPlaying) Object.DontDestroyOnLoad(_root.gameObject);
@@ -110,16 +113,16 @@ namespace Game.Zombies
 
                     if (_hits++ % 3 == 0)
                     {
-                        _blood.Mark(BloodStain.CastOff, at, Vector3.down * 0.6f - toShooter, 3f, seconds, 0.7f);
+                        _blood.Mark(BloodStain.CastOff, at, Vector3.down * 0.6f - toShooter, 3f, seconds, 0.7f, _camera);
                     }
 
                     break;
                 case ZombieEventKind.Sever:
                     _blood.Play(BloodBurst.Sever, at, Vector3.up * 0.6f - toShooter, _camera);
-                    _blood.Mark(BloodStain.Starburst, at, Vector3.down, 3f, seconds);
+                    _blood.Mark(BloodStain.Starburst, at, Vector3.down, 3f, seconds, 1f, _camera);
                     break;
                 case ZombieEventKind.Death:
-                    _blood.Mark(BloodStain.Pool, ghost.Pose.Feet + Vector3.up * 0.5f - toShooter * 0.4f, Vector3.down, 2f, seconds);
+                    _blood.Mark(BloodStain.Pool, ghost.Pose.Feet + Vector3.up * 0.5f - toShooter * 0.4f, Vector3.down, 2f, seconds, 1f, _camera);
                     break;
             }
         }
@@ -150,7 +153,7 @@ namespace Game.Zombies
         private void OnDebrisLanded(Vector3 at)
         {
             _blood.Play(BloodBurst.Splash, at, Vector3.up, _camera);
-            _blood.Mark(BloodStain.Drips, at + Vector3.up * 0.2f, Vector3.down, 1f, _catalog.Get(0).Settings.StainMs * 0.001f);
+            _blood.Mark(BloodStain.Drips, at + Vector3.up * 0.2f, Vector3.down, 1f, _catalog.Get(0).Settings.StainMs * 0.001f, 1f, _camera);
         }
 
         /// <summary>Wounded ones near the camera drip in turn: one at a time, however many there are.</summary>
@@ -204,6 +207,13 @@ namespace Game.Zombies
             _blood.Update();
         }
 
+        /// <summary>A new connection starts on clean ground.</summary>
+        public void Clear()
+        {
+            _blood.Clear();
+            DetachedZombiePart.DestroyAll();
+        }
+
         public void Dispose()
         {
             DetachedZombiePart.Landed -= OnDebrisLanded;
@@ -216,12 +226,24 @@ namespace Game.Zombies
             _pool.Clear();
             if (_root != null)
             {
-                Object.Destroy(_root.gameObject);
+                Remove(_root.gameObject);
             }
+        }
+
+        /// <summary>Destroy, or its edit-mode form in tests.</summary>
+        internal static void Remove(GameObject gone)
+        {
+            if (Application.isPlaying) Object.Destroy(gone);
+            else Object.DestroyImmediate(gone);
         }
 
         private IZombieView Build(int definition)
         {
+            if (_forceGreyBox)
+            {
+                return new GreyBoxZombieView(_root, _catalog.Placeholder);
+            }
+
             var entry = AssetRegistry.Resolve(_catalog.Get(definition).AssetId, _catalog.Assets);
             return ModularZombieView.TryBuild(_catalog, entry, _root) ?? (IZombieView)new GreyBoxZombieView(_root, _catalog.Placeholder);
         }
@@ -284,15 +306,23 @@ namespace Game.Zombies
             var lean = Mathf.Clamp01((Time.time - _attackAt) / AttackSeconds);
             var pitch = ZombieAnatomy.Crawling(ghost.Loss) ? 0f : -88f * fallen + 25f * Mathf.Sin(lean * Mathf.PI) * (1f - fallen);
             _root.transform.SetPositionAndRotation(ghost.Pose.Feet + Vector3.up * (0.15f * fallen), Quaternion.Euler(pitch, ghost.Pose.Yaw, 0f));
+            // A crawler already lies down: dead, it sinks flat.
+            _root.transform.localScale = new Vector3(1f, ZombieAnatomy.Crawling(ghost.Loss) ? 1f - 0.6f * fallen : 1f, 1f);
         }
 
-        public void Hide() => _root.SetActive(false);
+        public void Hide()
+        {
+            if (_root != null)
+            {
+                _root.SetActive(false);
+            }
+        }
 
         public void Destroy()
         {
             if (_root != null)
             {
-                Object.Destroy(_root);
+                ZombieViews.Remove(_root);
             }
         }
 

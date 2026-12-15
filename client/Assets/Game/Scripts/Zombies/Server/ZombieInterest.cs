@@ -23,6 +23,12 @@ namespace Game.Zombies.Server
         /// <summary>One that is already in the set counts as this much nearer, so the edge of the cap does not flicker.</summary>
         private const float MemberDistanceScale = 0.8f;
 
+        /// <summary>A corpse counts as this much farther: in a crowd the living come first.</summary>
+        private const float CorpseDistanceScale = 3f;
+
+        /// <summary>How far past a cell line a client, or a zombie in its set, must be before it counts, metres.</summary>
+        private const float MemberCellMargin = 4f;
+
         private sealed class Client
         {
             public uint[] Entered;
@@ -30,6 +36,8 @@ namespace Game.Zombies.Server
             public bool[] Member;
             public readonly List<int> Members = new List<int>(MaxPerClient);
             public bool Started;
+            public int CellX;
+            public int CellZ;
         }
 
         private readonly Dictionary<int, Client> _clients = new Dictionary<int, Client>();
@@ -72,6 +80,12 @@ namespace Game.Zombies.Server
                 {
                     Leave(client, i, tick, m);
                 }
+            }
+
+            if (!client.Started)
+            {
+                client.CellX = Cell(position.x);
+                client.CellZ = Cell(position.z);
             }
 
             if (!client.Started || (tick + (uint)clientId) % UpdateTicks == 0u)
@@ -147,8 +161,9 @@ namespace Game.Zombies.Server
         private void UpdateSet(Client client, Vector3 position, uint tick, ZombieInstance[] zombies, int used, ZombieMessage m)
         {
             var count = 0;
-            var cellX = Cell(position.x);
-            var cellZ = Cell(position.z);
+            // Walking along a cell line must not make 40 m of zombies come and go.
+            var cellX = client.CellX = KeepCell(position.x, client.CellX);
+            var cellZ = client.CellZ = KeepCell(position.z, client.CellZ);
             for (var i = 0; i < used; i++)
             {
                 _keep[i] = false;
@@ -158,13 +173,14 @@ namespace Game.Zombies.Server
                 }
 
                 var at = zombies[i].To.Position;
-                if (Math.Abs(Cell(at.x) - cellX) > 1 || Math.Abs(Cell(at.z) - cellZ) > 1)
+                var margin = client.Member[i] ? MemberCellMargin : 0f;
+                if (OutsideCells(at.x, cellX, margin) || OutsideCells(at.z, cellZ, margin))
                 {
                     continue;
                 }
 
-                var distance = (at - position).sqrMagnitude;
-                _distances[count] = client.Member[i] ? distance * MemberDistanceScale * MemberDistanceScale : distance;
+                var scale = (client.Member[i] ? MemberDistanceScale : 1f) * (zombies[i].State == ZombieState.Dead ? CorpseDistanceScale : 1f);
+                _distances[count] = (at - position).sqrMagnitude * scale * scale;
                 _order[count++] = i;
             }
 
@@ -207,6 +223,15 @@ namespace Game.Zombies.Server
             client.Left[index] = tick;
             m.Leaves.Add(index);
         }
+
+        private static int KeepCell(float metres, int cell) =>
+            metres < cell * NetInterest.CrowdGridCellSize - MemberCellMargin || metres >= (cell + 1) * NetInterest.CrowdGridCellSize + MemberCellMargin
+                ? Cell(metres)
+                : cell;
+
+        /// <summary>Outside the 3 cells around <paramref name="cell"/>, by more than the margin.</summary>
+        private static bool OutsideCells(float metres, int cell, float margin) =>
+            metres < (cell - 1) * NetInterest.CrowdGridCellSize - margin || metres >= (cell + 2) * NetInterest.CrowdGridCellSize + margin;
 
         private static int Cell(float metres) => Mathf.FloorToInt(metres / NetInterest.CrowdGridCellSize);
     }

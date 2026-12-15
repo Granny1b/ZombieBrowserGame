@@ -13,14 +13,24 @@ namespace Game.Zombies
         public const float ShadowDistance = 20f;
         private const float ShadowHysteresis = 2f;
 
+        /// <summary>Beyond this distance a body gets a new pose only <see cref="FarPosesPerSecond"/> times a second.</summary>
+        public const float FullMotionDistance = 25f;
+        private const float FarPosesPerSecond = 10f;
+
         private readonly ZombieCatalog _catalog;
         private readonly GameObject _root;
         private readonly ModularZombie _body;
         private readonly Renderer[] _renderers;
         private readonly ShadowCastingMode[] _shadows;
+        private readonly SkinnedMeshRenderer[] _skins;
+        private readonly Animator _animator;
         private readonly Vector3 _offset;
         private readonly Quaternion _turn;
         private bool _castsShadows = true;
+        private float _cameraDistance;
+        private bool _far;
+        private float _nextPose;
+        private int _corpseFrames;
 
         private ModularZombieView(ZombieCatalog catalog, GameObject root, ModularZombie body, AssetRegistry.Entry entry)
         {
@@ -36,7 +46,9 @@ namespace Game.Zombies
             }
 
             // The prefabs animate off-screen too; a crowd cannot afford that.
-            root.GetComponent<Animator>().cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            _animator = root.GetComponent<Animator>();
+            _animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            _skins = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             _renderers = root.GetComponentsInChildren<Renderer>(true);
             _shadows = new ShadowCastingMode[_renderers.Length];
             for (var i = 0; i < _renderers.Length; i++)
@@ -66,7 +78,13 @@ namespace Game.Zombies
 
         public void Show(ZombieGhost ghost)
         {
+            _cameraDistance = 0f;
             _root.SetActive(true);
+            _animator.enabled = true;
+            _corpseFrames = 0;
+            _nextPose = 0f;
+            SetFar(false);
+            _body.SetFrozen(false);
             _body.FragmentSeconds = _catalog.Get(ghost.Definition).Settings.DebrisMs * 0.001f;
             Move(ghost);
             _body.Restore(ghost.Outfit, ghost.Loss, ghost.Dead, (ghost.Flags & ZombieKeyFlags.Moving) != 0,
@@ -76,6 +94,7 @@ namespace Game.Zombies
         public void Place(ZombieGhost ghost, float cameraDistance)
         {
             Move(ghost);
+            _cameraDistance = cameraDistance;
             _body.SetMotion((ghost.Flags & ZombieKeyFlags.Moving) != 0, (ghost.Flags & ZombieKeyFlags.Running) != 0);
             var shadows = cameraDistance < (_castsShadows ? ShadowDistance + ShadowHysteresis : ShadowDistance);
             if (shadows != _castsShadows)
@@ -85,6 +104,56 @@ namespace Game.Zombies
                 {
                     _renderers[i].shadowCastingMode = shadows ? _shadows[i] : ShadowCastingMode.Off;
                 }
+
+                if (_body.Frozen)
+                {
+                    _body.Rebake(); // the copies take over the shadow setting
+                }
+            }
+
+            if (_body.Settled)
+            {
+                KeepCorpse();
+                return;
+            }
+
+            SetFar(cameraDistance > (_far ? FullMotionDistance : FullMotionDistance + ShadowHysteresis));
+            _body.SetFrozen(_far);
+            if (_far && Time.time >= _nextPose)
+            {
+                // Spread over the frames: they come into view at different times and keep their own beat.
+                _nextPose = Mathf.Max(_nextPose + 1f / FarPosesPerSecond, Time.time + 0.5f / FarPosesPerSecond);
+                _body.Rebake();
+            }
+        }
+
+        /// <summary>A corpse that lies still becomes plain meshes, once, and its Animator stops.</summary>
+        private void KeepCorpse()
+        {
+            if (_corpseFrames > 2)
+            {
+                return;
+            }
+
+            _body.SetFrozen(true); // also makes the Animator write the final pose when the body is off screen
+            if (++_corpseFrames > 2)
+            {
+                _body.Rebake();
+                _animator.enabled = false;
+            }
+        }
+
+        private void SetFar(bool far)
+        {
+            if (far == _far && _skins[0].quality != SkinQuality.Auto)
+            {
+                return;
+            }
+
+            _far = far;
+            foreach (var skin in _skins)
+            {
+                skin.quality = far ? SkinQuality.Bone1 : SkinQuality.Bone2;
             }
         }
 
@@ -93,10 +162,10 @@ namespace Game.Zombies
             switch (what.Kind)
             {
                 case ZombieEventKind.Attack:
-                    _body.TryAttackVariant((what.Data & 128) != 0, (uint)(what.Data & 127));
+                    _body.ConfirmedAttack((what.Data & 128) != 0, (uint)(what.Data & 127));
                     break;
                 case ZombieEventKind.Sever:
-                    _body.Sever(what.Part);
+                    _body.Sever(what.Part, debris: _cameraDistance < BloodFx.MaxDistance);
                     break;
                 case ZombieEventKind.Death:
                     _body.Die();
@@ -104,13 +173,19 @@ namespace Game.Zombies
             }
         }
 
-        public void Hide() => _root.SetActive(false);
+        public void Hide()
+        {
+            if (_root != null)
+            {
+                _root.SetActive(false);
+            }
+        }
 
         public void Destroy()
         {
             if (_root != null)
             {
-                Object.Destroy(_root);
+                ZombieViews.Remove(_root);
             }
         }
 

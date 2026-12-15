@@ -233,8 +233,9 @@ namespace Game.Net.Server
         /// its death tick or later: it records no pose from that tick on, and a blend with only the "from" side recorded
         /// would keep that pose. The same rule as the adapter's live filter; applied by the pooled arrival filters.
         /// </summary>
-        internal bool DeadAtView(int entityId, ViewTime view) =>
-            _shooters.TryGetValue(entityId, out var player) && player.Dead &&
+        internal bool DeadAtView(int entityId, ViewTime view) => CrowdIds.IsCrowd(entityId)
+            ? CrowdServices.Server != null && CrowdServices.Server.IsDeadAt(entityId, view)
+            : _shooters.TryGetValue(entityId, out var player) && player.Dead &&
             view.Tick + (view.Alpha > 0f ? 1u : 0u) >= player.DeathServerTick;
 
         private void Release(in FireSubmission submission)

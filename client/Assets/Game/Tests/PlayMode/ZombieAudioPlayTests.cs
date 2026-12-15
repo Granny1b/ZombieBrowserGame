@@ -21,6 +21,7 @@ namespace Game.Tests.PlayMode
                 if (asset && asset.GetComponent<ModularZombie>()) { prefab = asset; break; }
             }
 
+            if (Game.Core.GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which plays no sound.");
             if (!prefab) Assert.Ignore("Local modular prefab library missing.");
             if (!prefab.TryGetComponent<ZombieAudio>(out var prefabAudio) || !prefabAudio.bank)
                 Assert.Ignore("The infected sound bank is not in this checkout.");

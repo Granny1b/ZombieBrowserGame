@@ -34,6 +34,16 @@ namespace Game.Zombies
             Landed = null;
         }
 
+        public static void DestroyAll()
+        {
+            for (var i = Alive.Count - 1; i >= 0; i--)
+            {
+                if (Alive[i] != null) Destroy(Alive[i].gameObject);
+            }
+
+            Alive.Clear();
+        }
+
         /// <param name="floor">Where it lands when there is no level under it.</param>
         public void Begin(Mesh mesh, float floor, Vector3 velocity, Vector3 spin, float seconds)
         {

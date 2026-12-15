@@ -151,9 +151,13 @@ namespace Game.Zombies.Server
                 what.Kind = ZombieEventKind.Death;
                 events.Add(what);
             }
-            else if (!crawled && ZombieAnatomy.Crawling(zombie.Loss))
+            else if (severed)
             {
-                zombie.Attacking = false;
+                zombie.Attacking = false; // losing a limb breaks off the attack, as the animation shows
+            }
+
+            if (!killed && !crawled && ZombieAnatomy.Crawling(zombie.Loss))
+            {
                 zombie.BusyUntil = tick + (uint)CombatUnits.MsToTicks(settings.DropToCrawlMs);
             }
 

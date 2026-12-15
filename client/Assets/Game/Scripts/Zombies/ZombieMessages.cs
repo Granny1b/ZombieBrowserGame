@@ -150,6 +150,9 @@ namespace Game.Zombies
 
         /// <summary>Whether the client could have drawn this zombie, alive, at that view time.</summary>
         bool CanHit(int clientId, int entityId, ViewTime view);
+
+        /// <summary>Whether it is dead at a tick that view blends, whoever asks.</summary>
+        bool IsDeadAt(int entityId, ViewTime view);
     }
 
     public static class ZombieServerFactory

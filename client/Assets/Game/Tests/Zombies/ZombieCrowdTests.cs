@@ -225,6 +225,44 @@ namespace Game.Tests.Zombies
         }
 
         [Test]
+        public void WalkingAlongACellLine_DoesNotMakeZombiesComeAndGo()
+        {
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            _world.Spawn(new Vector3(60f, 0f, 1f)); // only in reach from the cell of x >= 0
+            _world.ClientAt = new Vector3(1f, 0f, 1f);
+            _world.Step(6);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(1));
+            for (var i = 0; i < 20; i++)
+            {
+                _world.ClientAt = new Vector3(i % 2 == 0 ? 1.5f : -1.5f, 0f, 1f);
+                _world.Step(3);
+            }
+
+            Assert.That(_world.Server.Stats.Enters, Is.EqualTo(1));
+            _world.ClientAt = new Vector3(-5f, 0f, 1f);
+            _world.Step(6);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void InACrowd_TheLivingComeBeforeTheCorpses_AndTheDeadLetAKeptShotThrough()
+        {
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            for (var i = 0; i < 60; i++) _world.Spawn(new Vector3(0f, 0f, 10f + i * 0.3f));
+            _world.Step(30);
+            for (var i = 0; i < 20; i++) _world.Hit(i, ZombiePart.Head, 500, input: (uint)i + 1u);
+            _world.Step(1);
+            var died = _world.Tick;
+            Assert.That(_world.Server.IsDeadAt(CrowdIds.ToEntity(0), new ViewTime(died - 1, 0f)), Is.False);
+            Assert.That(_world.Server.IsDeadAt(CrowdIds.ToEntity(0), new ViewTime(died - 1, 0.5f)), Is.True);
+            Assert.That(_world.Server.IsDeadAt(CrowdIds.ToEntity(59), new ViewTime(died, 0f)), Is.False);
+            _world.Step(30);
+            var living = 0;
+            foreach (var ghost in _world.Crowd.Ghosts) living += _world.Zombie(ghost.Index).State == ZombieState.Dead ? 0 : 1;
+            Assert.That(living, Is.EqualTo(36), "20 without the rule; the four corpses at the player's feet may stay");
+        }
+
+        [Test]
         public void TheCap_KeepsTheNearest_AndDoesNotFlicker()
         {
             for (var i = 0; i < 60; i++) _world.Spawn(new Vector3(0f, 0f, 1f + i * 0.6f));
@@ -343,6 +381,22 @@ namespace Game.Tests.Zombies
 
             Assert.That(_world.Server.Stats.AttacksStarted, Is.GreaterThan(landed + 2));
             Assert.That(_world.PlayerHits.Hits.Count, Is.EqualTo(landed));
+        }
+
+        [TestCase(ZombiePart.HandR, 15)]
+        [TestCase(ZombiePart.UpperArmL, 40)]
+        public void CuttingAnArmInTheWindup_BreaksOffThatAttack(ZombiePart part, int hp)
+        {
+            var index = _world.Spawn(new Vector3(0f, 0f, 1f), 180f);
+            Player(Vector3.zero);
+            var z = _world.Zombie(index);
+            for (var t = 0; t < 60 && !z.Attacking; t++) _world.Step();
+            Assert.That(z.Attacking, Is.True);
+            _world.Hit(index, part, hp);
+            _world.Step(25);
+            Assert.That(_world.PlayerHits.Hits, Is.Empty);
+            _world.Step(60);
+            Assert.That(_world.PlayerHits.Hits, Is.Not.Empty, "the next attack comes");
         }
 
         [Test]

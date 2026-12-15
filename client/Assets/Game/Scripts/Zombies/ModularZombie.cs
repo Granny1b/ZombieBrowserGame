@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Game.Core;
 
@@ -39,7 +40,9 @@ namespace Game.Zombies
         internal event Action<string, float> MotionStarted;
         private Animator animator;
         private RuntimeAnimatorController cachedController;
-        private AnimationClip[] clips;
+        private Dictionary<string, float> clips;
+        private static readonly Dictionary<RuntimeAnimatorController, Dictionary<string, float>> ClipSeconds =
+            new Dictionary<RuntimeAnimatorController, Dictionary<string, float>>();
         private string action;
         private bool moving, running, dead;
         private bool sequenced;
@@ -49,6 +52,11 @@ namespace Game.Zombies
         private bool alternate;
         private float pivotDegrees, pivotDuration;
         private Quaternion pivotStart;
+        private bool frozen;
+        private float settledAt;
+        private readonly bool[] shown = new bool[ZombieAnatomy.Count + 1]; // the parts, then the whole body
+        private readonly MeshRenderer[] copies = new MeshRenderer[ZombieAnatomy.Count + 1];
+        private readonly Mesh[] baked = new Mesh[ZombieAnatomy.Count + 1];
         public bool Alternate => alternate;
 
         /// <summary>How long a detached limb stays, seconds (from the zombie's definition).</summary>
@@ -107,19 +115,80 @@ namespace Game.Zombies
             ZombieStyle torso = ZombieAnatomy.Style(Appearance, ZombiePart.Torso);
             bool whole = missing == 0 && Appearance == ZombieAnatomy.Preset(torso);
             combined.sharedMesh = presets[(int)torso];
-            combined.enabled = whole && !GameInfo.IsDedicatedServer;
+            shown[slots.Length] = whole && !GameInfo.IsDedicatedServer;
+            combined.enabled = shown[slots.Length] && !frozen;
             for (int i = 0; i < slots.Length; ++i)
             {
                 ZombiePart part = (ZombiePart)i;
                 var slot = slots[i];
                 var style = ZombieAnatomy.Style(Appearance, part);
                 slot.skin.sharedMesh = slot.variants[(int)style];
-                slot.skin.enabled = !whole && !GameInfo.IsDedicatedServer && !ZombieAnatomy.Missing(missing, part);
+                shown[i] = !whole && !GameInfo.IsDedicatedServer && !ZombieAnatomy.Missing(missing, part);
+                slot.skin.enabled = shown[i] && !frozen;
             }
+            if (frozen) Rebake();
             if (regions == null) return;
             foreach (var region in regions)
                 if (region && region.volume)
                     region.volume.enabled = enableQueryTriggers && !IsDead && !ZombieAnatomy.Missing(missing, region.part);
+        }
+
+        /// <summary>
+        /// Draws the body as plain meshes of its current pose instead of skinning it every frame, which WebGL does on the
+        /// CPU (half the frame time of a crowd, ADR 006). The pose then only changes with <see cref="Rebake"/>.
+        /// </summary>
+        public void SetFrozen(bool on)
+        {
+            if (frozen == on) return;
+            frozen = on;
+            // With its skins off the Animator thinks nobody sees it.
+            if (animator) animator.cullingMode = on ? AnimatorCullingMode.AlwaysAnimate : AnimatorCullingMode.CullUpdateTransforms;
+            Refresh();
+            if (on) return;
+            foreach (var copy in copies)
+                if (copy) copy.enabled = false;
+        }
+
+        public bool Frozen => frozen;
+
+        /// <summary>Call after the Animator ran (LateUpdate).</summary>
+        public void Rebake()
+        {
+            for (int i = 0; i < shown.Length; ++i)
+            {
+                var copy = copies[i];
+                if (!shown[i])
+                {
+                    if (copy) copy.enabled = false;
+                    continue;
+                }
+                var skin = i < slots.Length ? slots[i].skin : combined;
+                if (!copy)
+                {
+                    var holder = new GameObject("Baked pose", typeof(MeshFilter), typeof(MeshRenderer)) { layer = gameObject.layer };
+                    holder.transform.SetParent(skin.transform, false);
+                    var scale = skin.transform.lossyScale; // a bake leaves the scale out
+                    holder.transform.localScale = new Vector3(1f / scale.x, 1f / scale.y, 1f / scale.z);
+                    copy = copies[i] = holder.GetComponent<MeshRenderer>();
+                    copy.sharedMaterials = skin.sharedMaterials;
+                    baked[i] = new Mesh { name = "Baked pose" };
+                    baked[i].MarkDynamic();
+                    holder.GetComponent<MeshFilter>().sharedMesh = baked[i];
+                }
+                skin.BakeMesh(baked[i], false);
+                baked[i].RecalculateBounds(); // a bake keeps the bounds of the standing body: a corpse would be culled wrongly
+                copy.shadowCastingMode = skin.shadowCastingMode;
+                copy.enabled = true;
+            }
+        }
+
+        /// <summary>The death take has played out; nothing about it changes any more.</summary>
+        public bool Settled => IsDead && Time.time >= settledAt;
+
+        private void OnDestroy()
+        {
+            foreach (var mesh in baked)
+                if (mesh) Destroy(mesh);
         }
 
         public void SetQueries(bool enabled)
@@ -207,6 +276,13 @@ namespace Game.Zombies
             return Once(ZombiePerformance.Attack(missing, preferLeft, ordinal), elapsedSeconds);
         }
 
+        /// <summary>
+        /// The server started an attack. It always shows, also over the end of the last one: some takes are longer than the
+        /// cooldown, and the windup is the player's only warning.
+        /// </summary>
+        public bool ConfirmedAttack(bool preferLeft, uint ordinal) =>
+            !IsDead && Once(ZombiePerformance.Attack(missing, preferLeft, ordinal), 0f);
+
         public bool TryCombo(ZombieCombo combo, float elapsedSeconds = 0)
         {
             if (IsDead || IsBusy) return false;
@@ -268,6 +344,10 @@ namespace Game.Zombies
             pivotDegrees = 0;
             action = ZombieAnatomy.Death(missing) + (alternate ? "_B" : "");
             Play(action, settled, settled ? 1f : 0f);
+            float seconds = 0f;
+            if (!settled && animator && animator.runtimeAnimatorController)
+                SecondsOf(animator.runtimeAnimatorController).TryGetValue(action, out seconds);
+            settledAt = Time.time + seconds + .2f;
         }
 
         private void Resume(bool snap)
@@ -285,20 +365,28 @@ namespace Game.Zombies
             if (cachedController != animator.runtimeAnimatorController)
             {
                 cachedController = animator.runtimeAnimatorController;
-                clips = cachedController.animationClips;
+                clips = SecondsOf(cachedController);
             }
-            foreach (var take in clips)
-            {
-                if (take.name != clip) continue;
-                if (elapsed >= take.length) return false;
-                action = clip;
-                pivotDegrees = 0;
-                if (!Play(clip, elapsed > 0f, elapsed / take.length)) { action = null; return false; }
-                until = Time.time + take.length - elapsed;
-                return true;
-            }
-            return false;
+            if (clip == null || !clips.TryGetValue(clip, out float length) || elapsed >= length) return false;
+            action = clip;
+            pivotDegrees = 0;
+            if (!Play(clip, elapsed > 0f, elapsed / length)) { action = null; return false; }
+            until = Time.time + length - elapsed;
+            return true;
         }
+
+        // Reading the clips and their names allocates, so each controller is read once for all zombies.
+        private static Dictionary<string, float> SecondsOf(RuntimeAnimatorController controller)
+        {
+            if (ClipSeconds.TryGetValue(controller, out var seconds)) return seconds;
+            seconds = new Dictionary<string, float>(StringComparer.Ordinal);
+            foreach (var take in controller.animationClips)
+                if (take && !seconds.ContainsKey(take.name)) seconds.Add(take.name, take.length);
+            return ClipSeconds[controller] = seconds;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => ClipSeconds.Clear();
 
         private void Detach(LimbLoss removed)
         {

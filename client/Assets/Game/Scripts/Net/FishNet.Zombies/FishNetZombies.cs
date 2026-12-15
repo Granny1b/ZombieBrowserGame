@@ -181,6 +181,9 @@ namespace Game.Net.FishNet.Zombies
             CrowdServices.Server = this;
             _lastPositions.Clear();
             _prey.Clear();
+            _nextSpawn = 0u; // a new server counts its ticks from 0 again
+            _tickMsSum = _tickMsMax = 0d;
+            _tickSamples = 0;
             var spawned = 0;
             for (var i = 0; i < _options.Count; i++)
             {
@@ -319,6 +322,8 @@ namespace Game.Net.FishNet.Zombies
         bool ICrowdServer.CanHit(int clientId, int entityId, ViewTime view) =>
             _server != null && _server.CanHit(clientId, entityId, view);
 
+        bool ICrowdServer.IsDeadAt(int entityId, ViewTime view) => _server != null && _server.IsDeadAt(entityId, view);
+
         void ICrowdServer.AppendJson(StringBuilder json)
         {
             var s = _server.Stats;
@@ -344,6 +349,7 @@ namespace Game.Net.FishNet.Zombies
             }
 
             _crowd.Clear(); // a new connection starts a new crowd
+            _views?.Clear();
         }
 
         private void OnMessage(ZombieBroadcast broadcast, Channel channel)

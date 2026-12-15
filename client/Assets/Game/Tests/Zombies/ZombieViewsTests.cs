@@ -1,0 +1,99 @@
+using Game.Net;
+using Game.Zombies;
+using NUnit.Framework;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Game.Tests.Zombies
+{
+    /// <summary>The bodies and blood behind a client's crowd, with whatever look this machine has.</summary>
+    public sealed class ZombieViewsTests
+    {
+        private ZombieTestWorld _world;
+        private ZombieViews _views;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _world = new ZombieTestWorld();
+            _views = new ZombieViews(ZombieCatalog.Active, forceGreyBox: true);
+            _world.Crowd.Listener = _views;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _world.Crowd.Clear();
+            _views.Dispose();
+            _world.Dispose();
+        }
+
+        private void Frame()
+        {
+            _world.Step();
+            _world.Crowd.Advance(new ViewTime(_world.Tick - 1, 0f));
+            _views.Update(_world.Crowd);
+        }
+
+        [Test]
+        public void TheShootersOwnPuff_ReplacesTheServersBurst_ButNotSomebodyElses()
+        {
+            var index = _world.Spawn(new Vector3(0f, 0f, 5f));
+            Frame();
+            Frame();
+            _world.Crowd.OwnShot(CrowdIds.ToEntity(index), new Vector3(0f, 1f, 4.8f), Vector3.forward);
+            Assert.That(_views.Blood.LiveBursts, Is.EqualTo(1), "at once");
+            _world.Hit(index, ZombiePart.Torso, 5);
+            Frame();
+            Frame();
+            Assert.That(_views.Blood.LiveBursts, Is.EqualTo(1), "not a second time when the server agrees");
+            _world.Hit(index, ZombiePart.Torso, 5, client: 2);
+            Frame();
+            Frame();
+            Assert.That(_views.Blood.LiveBursts, Is.EqualTo(2), "another player's hit");
+            _world.Hit(index, ZombiePart.HandL, 15);
+            Frame();
+            Frame();
+            Assert.That(_views.Blood.LiveBursts, Is.GreaterThanOrEqualTo(3), "a cut always shows");
+        }
+
+        [Test]
+        public void AHitWithoutAPuff_ShowsTheServersBurst()
+        {
+            var index = _world.Spawn(new Vector3(0f, 0f, 5f));
+            Frame();
+            Frame();
+            _world.Hit(index, ZombiePart.Torso, 5); // an axe or a flying bullet
+            Frame();
+            Frame();
+            Assert.That(_views.Blood.LiveBursts, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void BodiesAreReused_AndANewConnectionStartsClean()
+        {
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            for (var i = 0; i < 5; i++) _world.Spawn(new Vector3(i, 0f, 5f));
+            Frame();
+            Frame();
+            Assert.That(_views.Built, Is.EqualTo(5));
+            for (var round = 0; round < 3; round++)
+            {
+                _world.ClientAt = new Vector3(500f, 0f, 0f);
+                for (var i = 0; i < 6; i++) Frame();
+                Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(0));
+                _world.ClientAt = Vector3.zero;
+                for (var i = 0; i < 6; i++) Frame();
+                Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(5));
+            }
+
+            Assert.That(_views.Built, Is.EqualTo(5));
+            _world.Hit(0, ZombiePart.Torso, 5);
+            Frame();
+            Frame();
+            Assert.That(_views.Blood.LiveBursts, Is.GreaterThan(0));
+            _views.Clear();
+            Assert.That(_views.Blood.LiveBursts + _views.Blood.LiveStains, Is.EqualTo(0));
+        }
+    }
+}

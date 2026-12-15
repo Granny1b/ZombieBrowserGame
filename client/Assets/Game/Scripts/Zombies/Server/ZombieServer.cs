@@ -186,14 +186,15 @@ namespace Game.Zombies.Server
         public bool CanHit(int clientId, int entityId, ViewTime view)
         {
             var index = CrowdIds.ToIndex(entityId);
-            if ((uint)index >= (uint)_zombies.Length || !_interest.Had(clientId, index, view))
-            {
-                return false;
-            }
+            return (uint)index < (uint)_zombies.Length && _interest.Had(clientId, index, view) && !IsDeadAt(entityId, view);
+        }
 
-            // The dead are drawn falling from their death tick on, and cannot be hit there.
-            var z = _zombies[index];
-            return z.State != ZombieState.Dead || view.Tick + (view.Alpha > 0f ? 1u : 0u) < z.DeathTick;
+        /// <summary>The dead are drawn falling from their death tick on, and cannot be hit there.</summary>
+        public bool IsDeadAt(int entityId, ViewTime view)
+        {
+            var index = CrowdIds.ToIndex(entityId);
+            return (uint)index < (uint)_zombies.Length && _zombies[index].State == ZombieState.Dead &&
+                   view.Tick + (view.Alpha > 0f ? 1u : 0u) >= _zombies[index].DeathTick;
         }
     }
 }
