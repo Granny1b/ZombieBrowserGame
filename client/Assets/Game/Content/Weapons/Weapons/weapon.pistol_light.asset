@@ -1,0 +1,85 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05b73c8b6671b8b4ea62e6a207c0c025, type: 3}
+  m_Name: weapon.pistol_light
+  m_EditorClassIdentifier: Game.Weapons::Game.Weapons.WeaponDefinition
+  Id: weapon.pistol_light
+  DisplayName: Light pistol
+  Class: 0
+  Slot: 2
+  FireModes: 1
+  DefaultFireMode: 0
+  Rpm: 400
+  BurstCount: 3
+  BurstRpm: 900
+  BurstCooldownMs: 250
+  DamageCentiHp: 2500
+  PelletCount: 1
+  HeadMultiplierPermille: 2000
+  TorsoOverridePermille: 0
+  LegsOverridePermille: 0
+  Falloff:
+  - DistanceCm: 1500
+    MultiplierPermille: 1000
+  - DistanceCm: 5000
+    MultiplierPermille: 600
+  ArmorPenetrationPermille: 100
+  MaxRangeCm: 10000
+  EffectiveRangeCm: 3000
+  AllowOneShotHeadshot: 0
+  AmmoId: ammo.9mm
+  CompatibleAmmoIds: []
+  MagazineSize: 15
+  ReloadTacticalMs: 1500
+  ReloadEmptyMs: 2000
+  PerShellReload: 0
+  ReloadStartMs: 0
+  ReloadPerRoundMs: 0
+  ReloadEndMs: 0
+  EquipMs: 400
+  HolsterMs: 300
+  SpreadHipMillideg: 2500
+  SpreadAdsMillideg: 600
+  SpreadMovingMillidegPerMps: 333
+  CrouchSpreadPermille: 800
+  BloomPerShotMillideg: 100
+  BloomMaxMillideg: 800
+  PelletPattern: []
+  PelletJitterPermille: 0
+  RecoilPattern:
+  - PitchMillideg: 800
+    YawMillideg: 200
+  - PitchMillideg: 800
+    YawMillideg: -200
+  RecoilLoopStart: 0
+  RecoveryPerSecond: 12
+  AdsRecoilPermille: 700
+  Projectile: 0
+  MuzzleVelocityCmPerS: 0
+  GravityPermille: 1000
+  ZeroDistanceCm: 0
+  MaxFlightMs: 1000
+  WindupMs: 0
+  ActiveMs: 0
+  RecoveryMs: 0
+  ReachCm: 0
+  SweepRadiusCm: 0
+  NoiseRadiusCm: 6000
+  AttachmentSlots: 0
+  ModelId: weapon.pistol_light
+  IconId: icon.weapon.pistol_light
+  FireSoundId: sfx.weapon.pistol_light.fire
+  DryFireSoundId: sfx.weapon.pistol_light.dryfire
+  ReloadSoundId: sfx.weapon.pistol_light.reload
+  MuzzleFlashFxId: fx.muzzle.pistol_light
+  TracerFxId: fx.tracer.default
+  ImpactFxId: fx.impact.default

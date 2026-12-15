@@ -169,7 +169,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: eb6046bae6e6d6849b3c6a1d562f759f, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Game.Player::Game.Player.ShotTracer
+  m_EditorClassIdentifier: Game.Player::Game.Player.TracerPool
   _material: {fileID: 2100000, guid: 50999a2439e020b43be966d4a7b33798, type: 2}
 --- !u!114 &8637044140190765015
 MonoBehaviour:
@@ -308,7 +308,9 @@ GameObject:
   - component: {fileID: 6332966415673908701}
   - component: {fileID: 5210891421097920925}
   - component: {fileID: 8057206672394582348}
-  - component: {fileID: 7149037897833254769}
+  - component: {fileID: 34950479901354966}
+  - component: {fileID: 7376545264167266878}
+  - component: {fileID: 3278777670466646486}
   m_Layer: 7
   m_Name: NetPlayer
   m_TagString: Untagged
@@ -449,7 +451,7 @@ MonoBehaviour:
   _graphics: {fileID: 5091336787065317461}
   _visual: {fileID: 1082775768873455866}
   _animation: {fileID: 250129150242193164}
---- !u!114 &7149037897833254769
+--- !u!114 &34950479901354966
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -458,10 +460,36 @@ MonoBehaviour:
   m_GameObject: {fileID: 8820990693191579304}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: dcc11e934a7bc7d4c9822bc022f72388, type: 3}
+  m_Script: {fileID: 11500000, guid: 5a9a2cc3ee865c9449d41d6751a438c6, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Game.Net.FishNet::Game.Net.FishNet.FishNetDebugFire
+  m_EditorClassIdentifier: Game.Net.FishNet::Game.Net.FishNet.NetRoundTrip
   _componentIndexCache: 255
   _addedNetworkObject: {fileID: 972477356597004465}
   _networkObjectCache: {fileID: 0}
-  _botSpreadDegrees: 0.5
+--- !u!114 &7376545264167266878
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8820990693191579304}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 44d0720a4fb2242498dfd4e1b94b3307, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Net.FishNet::Game.Net.FishNet.BotAim
+--- !u!114 &3278777670466646486
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8820990693191579304}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23c431b52f178bb4eafc3583efd789a6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Net.FishNet::Game.Net.FishNet.WeaponFireSender
+  _componentIndexCache: 255
+  _addedNetworkObject: {fileID: 972477356597004465}
+  _networkObjectCache: {fileID: 0}

@@ -81,7 +81,7 @@ namespace Game.Net
             NearMissMargin = 0.1f,
             InputWindowTicks = 10,
             BufferTimeoutTicks = 20,
-            MaxPendingShots = 8,
+            MaxPendingShots = 24, // ADR 005 round 1: one shot per tick (the 1800 RPM cap) behind a 15-input server queue, plus jitter
         };
 
         /// <summary>

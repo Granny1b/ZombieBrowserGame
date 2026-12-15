@@ -1,4 +1,5 @@
 using Game.Net;
+using Game.Net.Combat;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using PlayerInput = Game.Net.PlayerInput; // not UnityEngine.InputSystem.PlayerInput
@@ -44,11 +45,18 @@ namespace Game.Player
 
     /// <summary>
     /// Keyboard and mouse input of the local player (Input System only). WASD moves, Shift sprints (held), Space jumps,
-    /// the mouse turns while the cursor is locked, left mouse fires, right mouse aims (held), Left Alt toggles walking,
-    /// C or Left Ctrl toggles crouching. Click into the game to lock the cursor, Escape to free it (for the connect
-    /// panel). Mouse look is read every frame; Jump and Fire pressed between two ticks are kept until the next tick reads
-    /// them, so short presses are never lost. Toggles are sent as absolute states (<see cref="PlayerButtons.Walk"/>
-    /// held, <see cref="PlayerInput.RequestedPosture"/>), never as edges, so a lost input cannot flip them.
+    /// the mouse turns while the cursor is locked, left mouse is the trigger, right mouse aims (held), Left Alt toggles
+    /// walking, C toggles crouching (also Left Ctrl outside WebGL: in a browser Ctrl+W, Ctrl+T and Ctrl+digit close or
+    /// switch the tab, ADR 005 W25). Weapons (ADR 005 W3, W25): R reloads, B cycles the fire modes the weapon supports,
+    /// 1-4 pick the primary, secondary, sidearm and melee slot, the mouse wheel cycles the slots that hold a weapon;
+    /// mouse buttons 4/5 are never bound (browser back/forward). Click into the game to lock the cursor, Escape to free it
+    /// (for the connect panel). Mouse look is read every frame; a Jump pressed between two ticks is kept until the next
+    /// tick reads it, and the trigger is latched (held at the tick or pressed at any time since the last one), so short
+    /// presses are never lost. Trigger and reload presses are rolling 2-bit counters incremented in Update on every
+    /// press (at most 3 ahead of what the predicted weapon state consumed, so they never wrap), and slot and fire mode
+    /// are absolute values: a lost or repeated input can neither lose nor double a press. Toggles are sent as absolute
+    /// states (<see cref="PlayerButtons.Walk"/> held, <see cref="PlayerInput.RequestedPosture"/>), never as edges, so a
+    /// lost input cannot flip them.
     /// Everything that is input goes into <see cref="PlayerInput"/> (pitch, aim, walk, posture), and the camera rig reads
     /// the same values (<see cref="AimHeld"/>, <see cref="Pitch"/>). Camera-only: Q toggles <see cref="ShoulderLeft"/>
     /// (never sent, ADR 003 D5). Mouse sensitivity comes from the camera rig and the pitch limits from the movement
@@ -60,7 +68,19 @@ namespace Game.Player
         private PitchLimits _pitchLimits = PlayerMotorSettings.Default.StandPitch;
 
         private bool _jumpLatched;
-        private bool _fireLatched;
+        private bool _triggerLatched;
+
+        // Weapons (ADR 005 W3): absolute slot and fire mode, rolling press counters, and what the prediction consumed.
+        private IPlayerMotorView _weapons;
+        private byte _slot;
+        private FireMode _mode;
+        private byte _triggerSeq;
+        private byte _reloadSeq;
+        private byte _seenTriggerSeq;
+        private byte _seenReloadSeq;
+
+        /// <summary>Crouch on C only in a browser (ADR 005 W25); C or Left Ctrl elsewhere.</summary>
+        private static readonly bool CtrlCrouches = Application.platform != RuntimePlatform.WebGLPlayer;
 
         /// <summary>Facing used for movement and the follow camera, degrees.</summary>
         public float Yaw { get; private set; }
@@ -92,6 +112,43 @@ namespace Game.Player
 
         public void SetYaw(float yaw) => Yaw = yaw;
 
+        /// <summary>The slot the input asks for (1-4, the wheel), the fire mode (B) and the press counters.</summary>
+        public WeaponInput Weapon => new WeaponInput
+        {
+            Trigger = TriggerHeld || _triggerLatched,
+            RequestedSlot = _slot,
+            RequestedFireMode = _mode,
+            TriggerSeq = _triggerSeq,
+            ReloadSeq = _reloadSeq,
+        };
+
+        /// <summary>Left mouse held while the mouse is captured.</summary>
+        public bool TriggerHeld { get; private set; }
+
+        /// <summary>
+        /// The owner's motor (its predicted weapon state and loadout): the sampler starts at the spawned slot and fire mode
+        /// and press counters, so the first input changes nothing, and asks it which slots and modes exist.
+        /// </summary>
+        public void SetWeapons(IPlayerMotorView view)
+        {
+            _weapons = view;
+            var weapon = view != null ? view.State.Weapon : default;
+            _slot = weapon.Slot;
+            _mode = weapon.Mode;
+            _triggerSeq = _seenTriggerSeq = weapon.SeenTriggerSeq;
+            _reloadSeq = _seenReloadSeq = weapon.SeenReloadSeq;
+        }
+
+        /// <summary>The newest predicted weapon state: the presses it consumed bound how many more may be queued.</summary>
+        public void FollowSimulatedWeapon(in WeaponState weapon)
+        {
+            _seenTriggerSeq = weapon.SeenTriggerSeq;
+            _seenReloadSeq = weapon.SeenReloadSeq;
+        }
+
+        /// <summary>One more press on a 2-bit counter, unless 3 are already waiting (a 4th would wrap to none).</summary>
+        public static byte Press(byte seq, byte seen) => WeaponInput.Pending(seen, seq) < 3 ? WeaponInput.NextSeq(seq) : seq;
+
         /// <summary>
         /// Mouse look tuning, set by the camera rig every frame: degrees per pixel (already scaled for the zoom) and the
         /// pitch limits of the player's posture (from the movement definition; the server clamps to the same values).
@@ -117,10 +174,12 @@ namespace Game.Player
             if (mouse == null)
             {
                 AimHeld = false;
+                TriggerHeld = false;
                 return;
             }
 
             AimHeld = LookActive && mouse.rightButton.isPressed;
+            TriggerHeld = LookActive && mouse.leftButton.isPressed;
             if (!LookActive)
             {
                 // The first click only captures the mouse (browsers require a click for pointer lock).
@@ -152,14 +211,55 @@ namespace Game.Player
                 WalkToggled = !WalkToggled;
             }
 
-            if (keyboard != null && (keyboard.cKey.wasPressedThisFrame || keyboard.leftCtrlKey.wasPressedThisFrame))
+            if (keyboard != null && (keyboard.cKey.wasPressedThisFrame || CtrlCrouches && keyboard.leftCtrlKey.wasPressedThisFrame))
             {
                 _posture.Toggle();
             }
 
             if (mouse.leftButton.wasPressedThisFrame)
             {
-                _fireLatched = true;
+                _triggerLatched = true;
+                _triggerSeq = Press(_triggerSeq, _seenTriggerSeq);
+            }
+
+            UpdateWeaponKeys(keyboard, mouse);
+        }
+
+        private void UpdateWeaponKeys(Keyboard keyboard, Mouse mouse)
+        {
+            var loadout = _weapons != null ? _weapons.Loadout : default;
+            if (keyboard != null)
+            {
+                if (keyboard.rKey.wasPressedThisFrame)
+                {
+                    _reloadSeq = Press(_reloadSeq, _seenReloadSeq);
+                }
+
+                if (keyboard.bKey.wasPressedThisFrame && loadout.Has(_slot))
+                {
+                    var settings = loadout.Get(_slot).Settings;
+                    var current = settings.Supports(_mode) ? _mode : _weapons.State.Weapon.Mode;
+                    _mode = settings.NextFireMode(current);
+                }
+
+                SelectSlot(keyboard.digit1Key.wasPressedThisFrame, 0, loadout);
+                SelectSlot(keyboard.digit2Key.wasPressedThisFrame, 1, loadout);
+                SelectSlot(keyboard.digit3Key.wasPressedThisFrame, 2, loadout);
+                SelectSlot(keyboard.digit4Key.wasPressedThisFrame, 3, loadout);
+            }
+
+            var wheel = mouse.scroll.ReadValue().y;
+            if (wheel != 0f && loadout.Armed)
+            {
+                _slot = (byte)loadout.CycleSlot(_slot, wheel < 0f ? 1 : -1); // wheel down: next slot
+            }
+        }
+
+        private void SelectSlot(bool pressed, int slot, in WeaponLoadout loadout)
+        {
+            if (pressed && loadout.Has(slot))
+            {
+                _slot = (byte)slot;
             }
         }
 
@@ -193,13 +293,14 @@ namespace Game.Player
                 buttons |= PlayerButtons.Jump;
             }
 
-            if (_fireLatched)
+            var weapon = Weapon;
+            if (weapon.Trigger)
             {
-                buttons |= PlayerButtons.Fire;
+                buttons |= PlayerButtons.Trigger;
             }
 
             _jumpLatched = false;
-            _fireLatched = false;
+            _triggerLatched = false;
             return new PlayerInput
             {
                 Move = move,
@@ -207,12 +308,14 @@ namespace Game.Player
                 Pitch = Pitch,
                 Buttons = buttons,
                 RequestedPosture = RequestedPosture,
+                Weapon = weapon.Pack(),
             };
         }
 
         private void OnDisable()
         {
             AimHeld = false;
+            TriggerHeld = false;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
         }

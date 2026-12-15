@@ -27,12 +27,20 @@ namespace Game.Net.FishNet
     /// builds do not have that counter and Unity's Mono does not implement <c>GC.GetAllocatedBytesForCurrentThread</c>,
     /// so there it is estimated from Mono heap growth sampled every frame (<c>"heapGrowth"</c>, a lower bound);
     /// <c>memMB</c>: Mono heap used/reserved and Unity's total allocated/reserved memory.</item>
-    /// <item><c>fire</c>: debug-fire validation totals since start (see <c>HitValidationService</c>).</item>
+    /// <item><c>fire</c>: shot validation totals since start (see <c>HitValidationService</c>): <c>claimed</c> shots carried
+    /// the client's debug claim, and only those count in <c>clientHits</c>/<c>confirmed</c>/<c>clientOnly</c>/<c>serverOnly</c>/
+    /// <c>mismatched</c>; <c>verdicts</c> counts every shot by <see cref="FireVerdict"/> (ADR 005 round 1).</item>
+    /// <item><c>perClient[].inputQueue</c>: that client's player's input-queue depth over the interval (histogram from
+    /// depth 0, p50/p99/max) and the input ticks never simulated, in the interval and since its spawn
+    /// (<see cref="InputQueueStats"/>, ADR 005 round 1).</item>
     /// <item><c>inputFallbackTicks</c>: player ticks the server simulated without the client's input since start
     /// (<see cref="FishNetPredictedMotor.ServerFallbackTicks"/>, ADR 003 D8).</item>
     /// <item><c>reconcile</c>: owner reconciles the server built since start (<c>built</c>), their mean and largest
     /// payload in bytes (<c>meanB</c>, <c>maxB</c>: <see cref="MotorStateCodec"/>, 33 on the ground, 37 in the air, 66-70
-    /// vaulting; FishNet's RPC header comes on top) and how many carried the vault block (ADR 003 step S13).</item>
+    /// vaulting, armed +3 or +8; FishNet's RPC header comes on top), how many carried the vault block (ADR 003 step S13)
+    /// and the weapon timer block (ADR 005 round 1).</item>
+    /// <item><c>weapons</c>: shots the server's own weapon steps produced and WeaponInventory messages sent since start
+    /// (ADR 005 round 1; no per-shot log lines).</item>
     /// </list>
     /// </summary>
     [DisallowMultipleComponent]
@@ -221,6 +229,10 @@ namespace Game.Net.FishNet
 
             Debug.Log(BuildLine(Time.realtimeSinceStartup - _intervalStart));
             StartInterval();
+            foreach (var motor in FishNetPredictedMotor.Spawned)
+            {
+                motor.InputQueue.ResetInterval();
+            }
         }
 
         private string BuildLine(float seconds)
@@ -280,6 +292,12 @@ namespace Game.Net.FishNet
 
                 _observed.TryGetValue(client.ClientId, out var sees);
                 j.Append(",\"sees\":").Append(sees);
+                var motor = player != null ? player.GetComponent<FishNetPredictedMotor>() : null;
+                if (motor != null)
+                {
+                    motor.InputQueue.AppendJson(j.Append(",\"inputQueue\":"));
+                }
+
                 if (_multipass != null && _multipass.PerClientTotals.TryGetValue(client.ClientId, out var totals))
                 {
                     _lastPerClient.TryGetValue(client.ClientId, out var previous);
@@ -302,7 +320,10 @@ namespace Game.Net.FishNet
             j.Append(",\"reconcile\":{\"built\":").Append(reconciles)
                 .Append(",\"meanB\":").Append(F(reconciles > 0 ? (float)((double)FishNetPredictedMotor.ServerReconcileBytes / reconciles) : 0f, "0.00"))
                 .Append(",\"maxB\":").Append(FishNetPredictedMotor.ServerReconcileMaxBytes)
-                .Append(",\"vaultBlocks\":").Append(FishNetPredictedMotor.ServerReconcileVaultBlocks).Append('}');
+                .Append(",\"vaultBlocks\":").Append(FishNetPredictedMotor.ServerReconcileVaultBlocks)
+                .Append(",\"weaponTimerBlocks\":").Append(FishNetPredictedMotor.ServerReconcileWeaponTimerBlocks).Append('}')
+                .Append(",\"weapons\":{\"shots\":").Append(FishNetPredictedMotor.ServerShotsProduced)
+                .Append(",\"inventoryMsgs\":").Append(FishNetPredictedMotor.ServerInventoryMessages).Append('}');
 
             var hitValidation = NetServices.HitValidation;
             if (hitValidation != null)
@@ -310,6 +331,7 @@ namespace Game.Net.FishNet
                 var fire = hitValidation.Stats;
                 j.Append(",\"fire\":{\"shots\":").Append(fire.Shots)
                     .Append(",\"rejected\":").Append(fire.Rejected)
+                    .Append(",\"claimed\":").Append(fire.Claimed)
                     .Append(",\"clientHits\":").Append(fire.ClientHits)
                     .Append(",\"serverHits\":").Append(fire.ServerHits)
                     .Append(",\"confirmed\":").Append(fire.Confirmed)
@@ -324,7 +346,16 @@ namespace Game.Net.FishNet
                     .Append(",\"buffered\":").Append(fire.Buffered)
                     .Append(",\"bufferedTicksMax\":").Append(fire.BufferedTicksMax)
                     .Append(",\"rewindUsMean\":").Append(F((float)fire.RewindMicrosecondsMean, "0.0"))
-                    .Append(",\"rewindUsMax\":").Append(F((float)fire.RewindMicrosecondsMax, "0.0")).Append('}');
+                    .Append(",\"rewindUsMax\":").Append(F((float)fire.RewindMicrosecondsMax, "0.0"))
+                    .Append(",\"verdicts\":{");
+                for (var v = 0; v < FireVerdictCounts.VerdictCount; v++)
+                {
+                    var verdict = (FireVerdict)v;
+                    j.Append(v > 0 ? "," : string.Empty).Append('"').Append(FireVerdictCounts.Key(verdict)).Append("\":")
+                        .Append(fire.Verdicts.Get(verdict));
+                }
+
+                j.Append("}}");
             }
 
             return j.Append('}').ToString();

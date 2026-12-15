@@ -5,7 +5,7 @@ namespace Game.Net.FishNet
     /// <summary>
     /// Client: the one <see cref="RemoteViewClock"/> that every remote (non-owned) player is drawn with. The
     /// <see cref="FishNetPredictedMotor"/> of each remote player feeds it the tick of every server state it receives and
-    /// places itself at <see cref="Current"/> each frame; <see cref="FishNetDebugFire"/> reports <see cref="Current"/>
+    /// places itself at <see cref="Current"/> each frame; <see cref="NetRoundTrip"/> reports <see cref="Current"/>
     /// with a shot, so the server rewinds to exactly what was drawn.
     /// </summary>
     public static class FishNetRemoteView

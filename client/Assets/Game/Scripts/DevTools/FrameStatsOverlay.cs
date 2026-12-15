@@ -18,7 +18,9 @@ namespace Game.DevTools
     /// (transport payload). On a server or host it adds the server's totals.
     /// Below it, while the local player exists, a temporary stamina bar (ADR 003 step S7, until the real HUD): the
     /// predicted stamina with the sprint restart threshold marked, the regen delay, horizontal speed and the state's
-    /// sprint and aim flags. It reads the motor through <see cref="IPlayerMotorView"/>, so it stays netcode-free.
+    /// sprint and aim flags, and a weapon line (ADR 005 round 1, until the round 2 HUD): active slot and weapon class,
+    /// fire mode, phase, magazine/capacity, reserve, and the owner's weapon prediction corrections per field. It reads
+    /// the motor through <see cref="IPlayerMotorView"/>, so it stays netcode-free.
     /// </summary>
     public sealed class FrameStatsOverlay : MonoBehaviour
     {
@@ -26,7 +28,7 @@ namespace Game.DevTools
         private const float NetRefreshSeconds = 0.25f;
         private const float NetWidth = 420f;
         private const float NetHeight = 116f;
-        private const float StaminaHeight = 46f;
+        private const float StaminaHeight = 86f;
 
         private readonly StringBuilder _net = new StringBuilder(512);
         private string _netText;
@@ -141,6 +143,28 @@ namespace Game.DevTools
             }
         }
 
+        /// <summary>The weapon line: slot, class, mode, phase, magazine, reserve; then the prediction corrections.</summary>
+        private static string WeaponText(in MotorState state, in Game.Net.Combat.WeaponLoadout loadout)
+        {
+            var c = CultureInfo.InvariantCulture;
+            var weapon = NetServices.Stats?.Prediction?.Weapon;
+            var corrections = weapon != null
+                ? string.Format(c, "\nweapon pred: {0}/{1} reconciles off ({2}); inventory {3}/{4}", weapon.Mismatched,
+                    weapon.Compared, weapon.Describe(), weapon.InventoryCorrections, weapon.InventoryMessages)
+                : string.Empty;
+            if (!state.Armed)
+            {
+                return "unarmed" + corrections;
+            }
+
+            var w = state.Weapon;
+            var slot = loadout.Get(w.Slot);
+            var settings = slot.Settings;
+            return string.Format(c, "{0} {1}  {2}  {3}  {4}/{5}  res {6}{7}", (Game.Net.Combat.WeaponSlot)w.Slot,
+                settings.Class, settings.IsMelee ? "melee" : w.Mode.ToString(), w.Phase, w.Magazine, settings.MagazineSize,
+                slot.Reserve, corrections);
+        }
+
         /// <summary>Temporary stamina bar of the local (predicted) player: client-only debug UI.</summary>
         private void DrawStamina(Rect area)
         {
@@ -170,6 +194,7 @@ namespace Game.DevTools
 
             GUI.Box(area, GUIContent.none);
             GUI.Label(new Rect(area.x + 6f, area.y + 2f, area.width - 12f, 22f), text, _style);
+            GUI.Label(new Rect(area.x + 6f, area.y + 42f, area.width - 12f, 44f), WeaponText(state, _motor.Loadout), _style);
             var bar = new Rect(area.x + 6f, area.y + 26f, area.width - 12f, 12f);
             var previous = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.6f);

@@ -323,7 +323,7 @@ namespace Game.Tests.EditMode
                 Move = new Vector2(1f, -1f),
                 Yaw = 90f,
                 Pitch = 30f,
-                Buttons = PlayerButtons.Jump | PlayerButtons.Sprint | PlayerButtons.Aim | PlayerButtons.Walk | PlayerButtons.Fire,
+                Buttons = PlayerButtons.Jump | PlayerButtons.Sprint | PlayerButtons.Aim | PlayerButtons.Walk | PlayerButtons.Trigger,
                 RequestedPosture = Posture.Crouch,
             };
             for (var k = 1; k < Duration; k++)

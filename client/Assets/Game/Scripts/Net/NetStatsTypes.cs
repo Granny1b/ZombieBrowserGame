@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Net.Combat;
 
 namespace Game.Net
 {
@@ -101,6 +102,9 @@ namespace Game.Net
         public int Reconciles { get; private set; }
         public int Corrections { get; private set; }
 
+        /// <summary>The owner's predicted weapon state against each reconcile, field by field (ADR 005 round 1).</summary>
+        public WeaponPredictionStats Weapon { get; } = new WeaponPredictionStats();
+
         /// <summary>Error of the latest reconcile.</summary>
         public float Last { get; private set; }
 
@@ -133,6 +137,128 @@ namespace Game.Net
             Corrections = 0;
             Last = 0f;
             Max = 0f;
+            Weapon.Reset();
+        }
+    }
+
+    /// <summary>
+    /// ADR 005 round 1, the per-field weapon correction counter: for every reconcile of a tick the owner predicted, which
+    /// fields of its predicted <see cref="WeaponState"/> differ from the server's (the gate of the spray test is zero
+    /// for all of them), plus the inventory corrections (a server WeaponInventory value the owner had predicted
+    /// differently). Owner only.
+    /// </summary>
+    public sealed class WeaponPredictionStats
+    {
+        /// <summary>Field names, in the order of <see cref="FieldCount"/> (JSON-safe).</summary>
+        public static readonly string[] FieldNames =
+        {
+            "armed", "slot", "mode", "phase", "magazine", "seenTrigger", "seenReload", "phaseTicks", "credit", "spray",
+            "recoverySub", "stage",
+        };
+
+        public const int FieldCount = 12;
+
+        private readonly int[] _fields = new int[FieldCount];
+
+        /// <summary>Reconciles compared (the owner had a prediction of that tick).</summary>
+        public int Compared { get; private set; }
+
+        /// <summary>Reconciles in which at least one weapon field differed.</summary>
+        public int Mismatched { get; private set; }
+
+        /// <summary>WeaponInventory messages received, and how many corrected a predicted value.</summary>
+        public int InventoryMessages { get; private set; }
+
+        public int InventoryCorrections { get; private set; }
+
+        /// <summary>Mismatches of field <paramref name="index"/> (<see cref="FieldNames"/>).</summary>
+        public int Field(int index) => index >= 0 && index < FieldCount ? _fields[index] : 0;
+
+        /// <summary>The total over all fields.</summary>
+        public int FieldMismatches
+        {
+            get
+            {
+                var total = 0;
+                foreach (var count in _fields)
+                {
+                    total += count;
+                }
+
+                return total;
+            }
+        }
+
+        public void Compare(bool predictedArmed, in WeaponState predicted, bool reconciledArmed, in WeaponState reconciled)
+        {
+            Compared++;
+            var before = FieldMismatches;
+            Count(0, predictedArmed != reconciledArmed);
+            if (predictedArmed && reconciledArmed)
+            {
+                Count(1, predicted.Slot != reconciled.Slot);
+                Count(2, predicted.Mode != reconciled.Mode);
+                Count(3, predicted.Phase != reconciled.Phase);
+                Count(4, predicted.Magazine != reconciled.Magazine);
+                Count(5, predicted.SeenTriggerSeq != reconciled.SeenTriggerSeq);
+                Count(6, predicted.SeenReloadSeq != reconciled.SeenReloadSeq);
+                Count(7, predicted.PhaseTicks != reconciled.PhaseTicks);
+                Count(8, predicted.Credit != reconciled.Credit);
+                Count(9, predicted.SprayIndex != reconciled.SprayIndex);
+                Count(10, predicted.RecoverySub != reconciled.RecoverySub);
+                Count(11, predicted.Stage != reconciled.Stage);
+            }
+
+            if (FieldMismatches != before)
+            {
+                Mismatched++;
+            }
+        }
+
+        public void ReportInventory(bool corrected)
+        {
+            InventoryMessages++;
+            if (corrected)
+            {
+                InventoryCorrections++;
+            }
+        }
+
+        /// <summary>"0" when every field matched, else "name n, name n, ..." (for logs and the F3 overlay).</summary>
+        public string Describe()
+        {
+            if (FieldMismatches == 0)
+            {
+                return "0";
+            }
+
+            var text = new System.Text.StringBuilder();
+            for (var i = 0; i < FieldCount; i++)
+            {
+                if (_fields[i] > 0)
+                {
+                    text.Append(text.Length > 0 ? ", " : string.Empty).Append(FieldNames[i]).Append(' ').Append(_fields[i]);
+                }
+            }
+
+            return text.ToString();
+        }
+
+        public void Reset()
+        {
+            Array.Clear(_fields, 0, _fields.Length);
+            Compared = 0;
+            Mismatched = 0;
+            InventoryMessages = 0;
+            InventoryCorrections = 0;
+        }
+
+        private void Count(int index, bool differs)
+        {
+            if (differs)
+            {
+                _fields[index]++;
+            }
         }
     }
 

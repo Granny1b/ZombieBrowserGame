@@ -111,6 +111,40 @@ namespace Game.Tests.EditMode
             Assert.That(bad.Warnings, Has.Count.EqualTo(1));
         }
 
+        [Test]
+        public void FireLog_DefaultsToOff_AndParsesRejectedAllAndASampleInterval()
+        {
+            var defaults = Parse("x -server", dedicated: true);
+            Assert.That(defaults.FireLog.Mode, Is.EqualTo(FireLogMode.Off));
+            Assert.That(defaults.Describe(), Does.Contain("fireLog=off"));
+            Assert.That(Parse("x -server -fireLog rejected").FireLog.Mode, Is.EqualTo(FireLogMode.Rejected));
+            Assert.That(Parse("x -server -fireLog ALL").FireLog.Mode, Is.EqualTo(FireLogMode.All));
+            var sampled = Parse("x -server -fireLog 20");
+            Assert.That(sampled.FireLog.Mode, Is.EqualTo(FireLogMode.Sampled));
+            Assert.That(sampled.FireLog.SampleEvery, Is.EqualTo(20));
+            Assert.That(sampled.Describe(), Does.Contain("fireLog=20"));
+            var bad = Parse("x -server -fireLog 0");
+            Assert.That(bad.FireLog.Mode, Is.EqualTo(FireLogMode.Off));
+            Assert.That(bad.Warnings, Has.Count.EqualTo(1));
+
+            var policy = sampled.FireLog;
+            Assert.That(policy.ShouldLog(false, 0), Is.True);
+            Assert.That(policy.ShouldLog(false, 7), Is.False);
+            Assert.That(policy.ShouldLog(true, 7), Is.True, "every rejection");
+            Assert.That(FireLogPolicy.Off.ShouldLog(true, 0), Is.False);
+        }
+
+        [Test]
+        public void FireClaims_DefaultByBuildAndMode_AndTheFlagOverrides()
+        {
+            Assert.That(Parse("x -connect ws://a:1").SendsFireClaims(isDebugBuild: false), Is.False, "release client");
+            Assert.That(Parse("x -connect ws://a:1").SendsFireClaims(isDebugBuild: true), Is.True, "editor, development build");
+            Assert.That(Parse("x -bot").SendsFireClaims(isDebugBuild: false), Is.True, "bots measure client vs server");
+            Assert.That(Parse("x -bot -fireClaim off").SendsFireClaims(isDebugBuild: true), Is.False);
+            Assert.That(Parse("x -connect ws://a:1 -fireClaim on").SendsFireClaims(isDebugBuild: false), Is.True);
+            Assert.That(Parse("x -fireClaim maybe").Warnings, Has.Count.EqualTo(1));
+        }
+
         [TestCase("https://203-0-113-10.sslip.io/", "wss://203-0-113-10.sslip.io:443/play/1")]
         [TestCase("https://example.test:8443/index.html?x=1", "wss://example.test:8443/play/1")]
         [TestCase("http://localhost:8000/", "ws://localhost:8000/play/1")]

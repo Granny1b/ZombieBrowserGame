@@ -33,6 +33,19 @@ namespace Game.Net
 
         public static uint Add(uint hash, bool value) => Add(hash, value ? 1u : 0u);
 
+        /// <summary>Adds the length and every UTF-16 code unit (null hashes like the empty string).</summary>
+        public static uint Add(uint hash, string value)
+        {
+            value ??= string.Empty;
+            hash = Add(hash, value.Length);
+            foreach (var c in value)
+            {
+                hash = Add(hash, (uint)c);
+            }
+
+            return hash;
+        }
+
         public static string Format(uint hash) => hash.ToString("x8");
     }
 }

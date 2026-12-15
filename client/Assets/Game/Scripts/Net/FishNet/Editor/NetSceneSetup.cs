@@ -20,6 +20,7 @@ using FishNet.Transporting.Tugboat;
 using Game.Core;
 using Game.Net;
 using Game.Player;
+using Game.Weapons;
 using UnityEditor;
 using UnityEngine;
 using BayouTransport = FishNet.Transporting.Bayou.Bayou;
@@ -68,6 +69,11 @@ namespace Game.Net.FishNet.Editor
         public const string HitboxDefinitionPath = CharacterContentFolder + "/PlayerHitboxes.asset";
         public const string AnimationDefinitionPath = CharacterContentFolder + "/PlayerAnimation.asset";
 
+        /// <summary>The weapon content (ADR 005), created by <c>StarterWeaponsGenerator</c> (Game.DevTools.Editor).</summary>
+        public const string WeaponContentFolder = "Assets/Game/Content/Weapons";
+
+        public const string WeaponCatalogPath = WeaponContentFolder + "/WeaponCatalog.asset";
+
         /// <summary>The committed asset registry (IDs to placeholders; see <see cref="AssetRegistry"/>).</summary>
         public const string AssetRegistryPath = "Assets/Game/Content/AssetRegistry.asset";
 
@@ -85,7 +91,14 @@ namespace Game.Net.FishNet.Editor
             var registry = LoadOrCreateAssetRegistry();
             var prefabs = GeneratePrefabs(playerMaterial, dummyMaterial, tracerMaterial, movement, animation, registry,
                 out var player, out var dummy);
-            return CreateNetworkManager(prefabs, player, dummy, spawnPoints, movement, hitboxes);
+            // Not created here: the grey-box generator runs the starter-weapons generator first. Missing = "weapons none".
+            var weapons = AssetDatabase.LoadAssetAtPath<WeaponCatalog>(WeaponCatalogPath);
+            if (weapons == null)
+            {
+                Debug.LogWarning($"[Net Setup] no weapon catalog at {WeaponCatalogPath}; the bootstrap logs 'weapons none'");
+            }
+
+            return CreateNetworkManager(prefabs, player, dummy, spawnPoints, movement, hitboxes, weapons);
         }
 
         /// <summary>The definition at <paramref name="path"/>; created with the code defaults when missing.</summary>
@@ -231,8 +244,9 @@ namespace Game.Net.FishNet.Editor
                     placeholder.GetArrayElementAtIndex(1).objectReferenceValue = visor;
                 });
 
-                // Client-only debug tracer of the local player's shots (visual only; shots start at the eye, step S10).
-                var tracer = graphics.gameObject.AddComponent<ShotTracer>();
+                // Client-only tracers of the local player's shots (visual only; shots start at the eye, step S10; a pool
+                // since ADR 005 round 1, so automatic fire keeps every line).
+                var tracer = graphics.gameObject.AddComponent<TracerPool>();
                 Set(tracer, so => so.FindProperty("_material").objectReferenceValue = tracerMaterial);
 
                 // Only the owner uses it: other clients place the root at the interpolated server state every frame
@@ -254,7 +268,11 @@ namespace Game.Net.FishNet.Editor
                     so.FindProperty("_visual").objectReferenceValue = visual;
                     so.FindProperty("_animation").objectReferenceValue = driver;
                 });
-                root.AddComponent<FishNetDebugFire>(); // debug hitscan for the lag-compensation test (M6)
+                // Debug hitscan (ADR 001 M6, ADR 003 D5), split in ADR 005 round 1: the server-measured round trip and
+                // view time, the bots' aim, and the fire request sender.
+                root.AddComponent<NetRoundTrip>();
+                root.AddComponent<BotAim>();
+                root.AddComponent<WeaponFireSender>();
 
                 // Players do not collide with each other (ADR 004: Player x Player is off in the layer matrix).
                 SetLayerRecursively(root, GameLayers.Player);
@@ -337,7 +355,8 @@ namespace Game.Net.FishNet.Editor
 
         /// <summary>Adds the configured NetworkManager object to the open scene.</summary>
         private static GameObject CreateNetworkManager(PrefabObjects prefabs, NetworkObject player, NetworkObject dummy,
-            Transform[] spawnPoints, CharacterMovementDefinition movement, HitboxLayoutDefinition hitboxes)
+            Transform[] spawnPoints, CharacterMovementDefinition movement, HitboxLayoutDefinition hitboxes,
+            WeaponCatalog weapons)
         {
             var go = new GameObject("NetworkManager");
 
@@ -415,6 +434,7 @@ namespace Game.Net.FishNet.Editor
             {
                 so.FindProperty("_movement").objectReferenceValue = movement;
                 so.FindProperty("_hitboxes").objectReferenceValue = hitboxes;
+                so.FindProperty("_weapons").objectReferenceValue = weapons;
             });
             var spawner = go.AddComponent<FishNetPlayerSpawner>();
             Set(spawner, so =>

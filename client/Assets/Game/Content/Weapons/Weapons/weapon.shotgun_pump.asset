@@ -1,0 +1,103 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05b73c8b6671b8b4ea62e6a207c0c025, type: 3}
+  m_Name: weapon.shotgun_pump
+  m_EditorClassIdentifier: Game.Weapons::Game.Weapons.WeaponDefinition
+  Id: weapon.shotgun_pump
+  DisplayName: Pump shotgun
+  Class: 1
+  Slot: 0
+  FireModes: 1
+  DefaultFireMode: 0
+  Rpm: 70
+  BurstCount: 3
+  BurstRpm: 900
+  BurstCooldownMs: 250
+  DamageCentiHp: 1200
+  PelletCount: 9
+  HeadMultiplierPermille: 1250
+  TorsoOverridePermille: 0
+  LegsOverridePermille: 0
+  Falloff:
+  - DistanceCm: 800
+    MultiplierPermille: 1000
+  - DistanceCm: 3500
+    MultiplierPermille: 200
+  ArmorPenetrationPermille: 50
+  MaxRangeCm: 6000
+  EffectiveRangeCm: 1500
+  AllowOneShotHeadshot: 0
+  AmmoId: ammo.12g
+  CompatibleAmmoIds: []
+  MagazineSize: 6
+  ReloadTacticalMs: 0
+  ReloadEmptyMs: 0
+  PerShellReload: 1
+  ReloadStartMs: 400
+  ReloadPerRoundMs: 550
+  ReloadEndMs: 500
+  EquipMs: 700
+  HolsterMs: 500
+  SpreadHipMillideg: 5000
+  SpreadAdsMillideg: 3500
+  SpreadMovingMillidegPerMps: 444
+  CrouchSpreadPermille: 800
+  BloomPerShotMillideg: 0
+  BloomMaxMillideg: 0
+  PelletPattern:
+  - XPermille: 0
+    YPermille: 0
+  - XPermille: 700
+    YPermille: 0
+  - XPermille: 495
+    YPermille: 495
+  - XPermille: 0
+    YPermille: 700
+  - XPermille: -495
+    YPermille: 495
+  - XPermille: -700
+    YPermille: 0
+  - XPermille: -495
+    YPermille: -495
+  - XPermille: 0
+    YPermille: -700
+  - XPermille: 495
+    YPermille: -495
+  PelletJitterPermille: 250
+  RecoilPattern:
+  - PitchMillideg: 3500
+    YawMillideg: 800
+  - PitchMillideg: 3500
+    YawMillideg: -800
+  RecoilLoopStart: 0
+  RecoveryPerSecond: 4
+  AdsRecoilPermille: 700
+  Projectile: 0
+  MuzzleVelocityCmPerS: 0
+  GravityPermille: 1000
+  ZeroDistanceCm: 0
+  MaxFlightMs: 1000
+  WindupMs: 0
+  ActiveMs: 0
+  RecoveryMs: 0
+  ReachCm: 0
+  SweepRadiusCm: 0
+  NoiseRadiusCm: 9000
+  AttachmentSlots: 0
+  ModelId: weapon.shotgun_pump
+  IconId: icon.weapon.shotgun_pump
+  FireSoundId: sfx.weapon.shotgun_pump.fire
+  DryFireSoundId: sfx.weapon.shotgun_pump.dryfire
+  ReloadSoundId: sfx.weapon.shotgun_pump.reload
+  MuzzleFlashFxId: fx.muzzle.shotgun_pump
+  TracerFxId: fx.tracer.default
+  ImpactFxId: fx.impact.default

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Game.Net;
+using Game.Net.Combat;
 using Game.Player;
 using NUnit.Framework;
 using UnityEngine;
@@ -9,8 +10,9 @@ namespace Game.Tests.EditMode
     /// <summary>
     /// The owner's reconcile layout (<see cref="MotorStateCodec"/>, ADR 003 step S13): lossless round trip of every field
     /// (raw float bits, with and without the vault block, NaN, infinities, -0), the sizes (33/37/62/66 B vs 69 B
-    /// auto-serialized), truncation at every length, the reserved bit and the invalid patterns, which never read past the
-    /// data. The FishNet serializer only adapts its writer and reader to this codec (checked by the FishNet tests).
+    /// auto-serialized; armed +3 B, +8 B with the weapon timers, ADR 005 round 1: 36 B idle and 41 B firing on the
+    /// ground), truncation at every length, the invalid patterns (posture 3, weapon spare bits, fire mode 3), which never
+    /// read past the data. The FishNet serializer only adapts its writer and reader to this codec (checked by the FishNet tests).
     /// </summary>
     public sealed class MotorStateCodecTests
     {
@@ -76,7 +78,8 @@ namespace Game.Tests.EditMode
             $"pos {B(s.Position)} yaw {B(s.Yaw)} vv {B(s.VerticalVelocity)} grounded {s.Grounded} " +
             $"hv {B(s.HorizontalVelocity.x)},{B(s.HorizontalVelocity.y)} pitch {B(s.Pitch)} posture {(int)s.Posture} " +
             $"pt {s.PostureTicks} aim {s.Aiming} sprint {s.Sprinting} stamina {s.Stamina} regen {s.RegenDelayTicks} " +
-            $"vault {s.VaultTicksLeft} {B(s.VaultStart)} {B(s.VaultEnd)} {B(s.VaultArcHeight)} {B(s.VaultRise)}";
+            $"vault {s.VaultTicksLeft} {B(s.VaultStart)} {B(s.VaultEnd)} {B(s.VaultArcHeight)} {B(s.VaultRise)} " +
+            $"armed {s.Armed} {(s.Armed ? s.Weapon.ToString() : "-")}";
 
         private static string B(float f) => MotorStateCodec.Bits(f).ToString("X8");
         private static string B(Vector3 v) => $"{B(v.x)},{B(v.y)},{B(v.z)}";
@@ -175,6 +178,8 @@ namespace Game.Tests.EditMode
                 VaultEnd = new Vector3(float.PositiveInfinity, 0f, -0f),
                 VaultArcHeight = MotorStateCodec.FromBits(0x7FC0BEEFu),
                 VaultRise = -0f,
+                Armed = true,
+                Weapon = Firing(),
             };
             var back = RoundTrip(odd);
             AssertBitwise(back, odd, "non-finite");
@@ -192,7 +197,7 @@ namespace Game.Tests.EditMode
         public void Sizes_33OnTheGround_37InTheAir_66To70Vaulting_Versus69AutoSerialized()
         {
             Assert.That(MotorStateCodec.MinBytes, Is.EqualTo(33));
-            Assert.That(MotorStateCodec.MaxBytes, Is.EqualTo(70));
+            Assert.That(MotorStateCodec.MaxBytes, Is.EqualTo(78), "armed, firing, in the air during a vault");
             Assert.That(MotorStateCodec.VaultBlockBytes, Is.EqualTo(33));
 
             var grounded = PlayerMotorSimulation.Spawn(new Vector3(1f, 0f, 1f), 45f, Settings);
@@ -213,6 +218,122 @@ namespace Game.Tests.EditMode
             Assert.That(Encode(vaulting).Length, Is.EqualTo(70).And.EqualTo(MotorStateCodec.Size(vaulting)));
 
             Assert.That(MotorStateCodec.AutoSerializedBytes - Encode(walking).Length, Is.EqualTo(36), "saved per reconcile on the ground");
+
+            // ADR 005 round 1 (the R1 gate): 36 B idle on the ground, at most 41 B firing on the ground.
+            var armed = Armed(grounded, Idle());
+            Assert.That(Encode(armed).Length, Is.EqualTo(36).And.EqualTo(MotorStateCodec.Size(armed)), "armed idle");
+            var firing = Armed(walking, Firing());
+            Assert.That(Encode(firing).Length, Is.EqualTo(41).And.EqualTo(MotorStateCodec.Size(firing)), "armed firing");
+            Assert.That(Encode(Armed(jumping, Idle())).Length, Is.EqualTo(40), "armed idle in the air");
+            Assert.That(Encode(Armed(jumping, Firing())).Length, Is.EqualTo(45), "armed firing in the air");
+            Assert.That(Encode(Armed(Vaulting(), Idle())).Length, Is.EqualTo(69), "armed vaulting");
+            Assert.That(Encode(Armed(Vaulting(), Firing())).Length, Is.EqualTo(74), "armed vaulting, timers running");
+        }
+
+        private static WeaponState Idle() => new WeaponState
+        {
+            Slot = 0, Mode = FireMode.Auto, Magazine = 30, SeenTriggerSeq = 1, SeenReloadSeq = 2,
+            Credit = WeaponState.RestCredit,
+        };
+
+        private static WeaponState Firing() => new WeaponState
+        {
+            Slot = 1, Mode = FireMode.Auto, Magazine = 19, SeenTriggerSeq = 3, Credit = 1234, SprayIndex = 11,
+            RecoverySub = 29, Stage = 0,
+        };
+
+        private static MotorState Armed(MotorState state, in WeaponState weapon)
+        {
+            state.Armed = true;
+            state.Weapon = weapon;
+            return state;
+        }
+
+        [Test]
+        public void WeaponBlock_RoundTripsEveryField_AndOmitsTheTimersOnlyAtRest()
+        {
+            var phases = new[] { WeaponPhase.Ready, WeaponPhase.Reloading, WeaponPhase.Switching, WeaponPhase.Swing };
+            var modes = new[] { FireMode.Semi, FireMode.Burst, FireMode.Auto };
+            foreach (var phase in phases)
+            foreach (var mode in modes)
+            for (var slot = 0; slot < 4; slot++)
+            {
+                var weapon = new WeaponState
+                {
+                    Slot = (byte)slot, Mode = mode, Phase = phase, Magazine = (byte)(slot * 77), SeenTriggerSeq = (byte)slot,
+                    SeenReloadSeq = (byte)(3 - slot), PhaseTicks = (byte)(slot * 60), Credit = (ushort)(slot * 20000),
+                    SprayIndex = (byte)(255 - slot), RecoverySub = (byte)(slot * 20), Stage = (byte)(3 - slot),
+                };
+                var state = Armed(Running(), weapon);
+                AssertBitwise(RoundTrip(state), state, $"{phase} {mode} slot {slot}");
+                var atRest = Armed(Running(), new WeaponState
+                {
+                    Slot = (byte)slot, Mode = mode, Phase = phase, Magazine = 255, SeenTriggerSeq = 3, SeenReloadSeq = 3,
+                    Credit = WeaponState.RestCredit,
+                });
+                Assert.That(Encode(atRest).Length, Is.EqualTo(Encode(Running()).Length + MotorStateCodec.WeaponCoreBytes));
+                AssertBitwise(RoundTrip(atRest), atRest, "at rest: the reader restores the rest values");
+            }
+
+            // Any single timer field off its rest value sends the timer block (credit 0 is not rest: 1800 is).
+            var core = Encode(Running()).Length + MotorStateCodec.WeaponCoreBytes;
+            foreach (var tweak in new System.Func<WeaponState, WeaponState>[]
+                     {
+                         w => { w.Credit = 0; return w; }, w => { w.Credit = 1801; return w; },
+                         w => { w.PhaseTicks = 1; return w; }, w => { w.SprayIndex = 1; return w; },
+                         w => { w.RecoverySub = 1; return w; }, w => { w.Stage = 1; return w; },
+                     })
+            {
+                var state = Armed(Running(), tweak(Idle()));
+                Assert.That(Encode(state).Length, Is.EqualTo(core + MotorStateCodec.WeaponTimerBytes), state.Weapon.ToString());
+                AssertBitwise(RoundTrip(state), state, state.Weapon.ToString());
+            }
+
+            // Layout: after the vault block (none here), B0 = slot | mode << 2 | phase << 4 | timers << 6.
+            var bytes = Encode(Armed(Running(), Firing()));
+            var at = Encode(Running()).Length;
+            Assert.That(bytes[0] & 0x80, Is.EqualTo(0x80), "flag bit 7 = weapon block");
+            Assert.That(bytes[at], Is.EqualTo(1 | 2 << 2 | 0 << 4 | 1 << 6));
+            Assert.That(bytes[at + 1], Is.EqualTo(19), "magazine");
+            Assert.That(bytes[at + 2], Is.EqualTo(3), "seen counters");
+            Assert.That(bytes[at + 3], Is.EqualTo(0), "phase ticks");
+            Assert.That(bytes[at + 4] | bytes[at + 5] << 8, Is.EqualTo(1234), "credit, little-endian");
+            Assert.That(bytes[at + 6], Is.EqualTo(11), "spray index");
+            Assert.That(bytes[at + 7], Is.EqualTo(29), "recovery sub-counter | stage << 6");
+        }
+
+        [Test]
+        public void WeaponBlock_SpareBitsAndMode3_AreRejected_AndConsumeTheImpliedSize()
+        {
+            foreach (var weapon in new[] { Idle(), Firing() })
+            {
+                var good = Encode(Armed(Running(), weapon));
+                var at = Encode(Running()).Length;
+                foreach (var (index, value, what) in new[]
+                         {
+                             (at, (byte)(good[at] | 0x80), "B0 spare bit"),
+                             (at, (byte)(good[at] | 3 << 2), "fire mode 3"),
+                             (at + 2, (byte)(good[at + 2] | 0x10), "B2 spare bit"),
+                             (at + 2, (byte)(good[at + 2] | 0x80), "B2 top spare bit"),
+                         })
+                {
+                    var bad = (byte[])good.Clone();
+                    bad[index] = value;
+                    var followed = new byte[bad.Length + 6];
+                    bad.CopyTo(followed, 0);
+                    Assert.That(Decode(followed, followed.Length, out var state, out var read), Is.False, what);
+                    Assert.That(read, Is.EqualTo(good.Length), $"{what}: consumed to the implied size, nothing after it");
+                    AssertBitwise(state, default, "a failed read gives the default state");
+                }
+
+                // A posture-3 flag byte on an armed reconcile still consumes the weapon block (and its timers).
+                var posture3 = (byte[])good.Clone();
+                posture3[0] |= 0x30;
+                var tail = new byte[posture3.Length + 4];
+                posture3.CopyTo(tail, 0);
+                Assert.That(Decode(tail, tail.Length, out _, out var readPosture), Is.False);
+                Assert.That(readPosture, Is.EqualTo(good.Length));
+            }
         }
 
         [Test]
@@ -255,7 +376,11 @@ namespace Game.Tests.EditMode
         {
             var vaulting = Vaulting();
             vaulting.VerticalVelocity = -2f;
-            foreach (var state in new[] { Running(), Vaulting(), vaulting, default })
+            foreach (var state in new[]
+                     {
+                         Running(), Vaulting(), vaulting, default, Armed(Running(), Idle()), Armed(Running(), Firing()),
+                         Armed(vaulting, Firing()),
+                     })
             {
                 var bytes = Encode(state);
                 for (var length = 0; length < bytes.Length; length++)
@@ -275,7 +400,7 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void ReservedBit_AndInvalidPatterns_AreRejected()
+        public void EveryFlagPattern_ButPosture3_IsValid()
         {
             var bytes = Encode(Running());
             var valid = 0;
@@ -287,10 +412,12 @@ namespace Game.Tests.EditMode
                 var padded = new byte[MotorStateCodec.MaxBytes + 8];
                 for (var i = 0; i < padded.Length; i++) padded[i] = 1;
                 copy.CopyTo(padded, 0);
-                var reserved = (flags & 0x80) != 0;
+                // Bit 7 (reserved until ADR 005 round 1) is the weapon block: the 1s read as slot 1, Semi, Ready, no
+                // timers, magazine 1, seen trigger 1: valid.
+                var weapon = (flags & 0x80) != 0;
                 var posture3 = ((flags >> 4) & 3) == 3;
                 var ok = Decode(padded, padded.Length, out var state, out var read);
-                if (reserved || posture3)
+                if (posture3)
                 {
                     // Rejected, but read to the end of the size the flag byte implies: FishNet does not skip to the end of
                     // a reconcile it handed to the reader (review round 4), so the rest must not look like more messages.
@@ -302,7 +429,9 @@ namespace Game.Tests.EditMode
 
                 Assert.That(ok, Is.True, $"flags 0x{flags:X2}");
                 Assert.That(read, Is.EqualTo(MotorStateCodec.MinBytes + ((flags & 0x40) == 0 ? 4 : 0) +
-                                             ((flags & 8) != 0 ? MotorStateCodec.VaultBlockBytes : 0)), $"flags 0x{flags:X2}: size");
+                                             ((flags & 8) != 0 ? MotorStateCodec.VaultBlockBytes : 0) +
+                                             (weapon ? MotorStateCodec.WeaponCoreBytes : 0)), $"flags 0x{flags:X2}: size");
+                Assert.That(state.Armed, Is.EqualTo(weapon));
                 Assert.That(state.VaultTicksLeft, Is.EqualTo((flags & 8) != 0 ? 1 : 0));
                 valid++;
                 Assert.That(state.Grounded, Is.EqualTo((flags & 1) != 0));
@@ -315,9 +444,9 @@ namespace Game.Tests.EditMode
                 }
             }
 
-            Assert.That(valid, Is.EqualTo(96), "every pattern but the reserved bit and posture 3");
+            Assert.That(valid, Is.EqualTo(192), "every pattern but posture 3");
 
-            // The writer never sets the reserved bit, nor a vault block with 0 ticks.
+            // The writer never sets the weapon bit for an unarmed state, nor a vault block with 0 ticks.
             var vault = Encode(Vaulting());
             Assert.That(vault[0] & 0x80, Is.Zero);
             vault[MotorStateCodec.MinBytes] = 0; // VaultTicksLeft (vertical velocity omitted)

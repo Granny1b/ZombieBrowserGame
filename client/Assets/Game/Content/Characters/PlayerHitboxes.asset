@@ -47,4 +47,4 @@ MonoBehaviour:
     NearMissMargin: 0.1
     InputWindowTicks: 10
     BufferTimeoutTicks: 20
-    MaxPendingShots: 8
+    MaxPendingShots: 24

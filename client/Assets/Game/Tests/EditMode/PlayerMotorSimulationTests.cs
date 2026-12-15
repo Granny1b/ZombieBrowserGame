@@ -98,7 +98,7 @@ namespace Game.Tests.EditMode
                     Buttons = (random.Next(0, obstacleAhead ? 2 : 30) == 0 ? PlayerButtons.Jump : PlayerButtons.None) |
                               (random.Next(0, 3) == 0 ? PlayerButtons.Sprint : PlayerButtons.None) |
                               (random.Next(0, 50) == 0 ? PlayerButtons.Aim : PlayerButtons.None) |
-                              (random.Next(0, 20) == 0 ? PlayerButtons.Fire : PlayerButtons.None),
+                              (random.Next(0, 20) == 0 ? PlayerButtons.Trigger : PlayerButtons.None),
                     RequestedPosture = Posture.Stand,
                 } : new PlayerInput
                 {
@@ -276,6 +276,8 @@ namespace Game.Tests.EditMode
             Assert.That(actual.VaultEnd, Is.EqualTo(expected.VaultEnd).Using(BitwiseVector3.Comparer), at);
             Assert.That(actual.VaultArcHeight, Is.EqualTo(expected.VaultArcHeight), at);
             Assert.That(actual.VaultRise, Is.EqualTo(expected.VaultRise), at);
+            Assert.That(actual.Armed, Is.EqualTo(expected.Armed), at);
+            Assert.That(actual.Weapon, Is.EqualTo(expected.Weapon), $"{at}: weapon"); // every field (WeaponState.Equals)
         }
 
         [Test]
@@ -892,8 +894,13 @@ namespace Game.Tests.EditMode
             };
             var state = new MotorState { Yaw = 10f };
             var safe = PlayerMotorSimulation.Sanitize(input, state, Settings);
-            Assert.That(safe.Buttons, Is.EqualTo(PlayerMotorSimulation.KnownButtons));
-            Assert.That(PlayerMotorSimulation.KnownButtons, Is.EqualTo((PlayerButtons)31), "Jump, Sprint, Fire, Walk, Aim");
+            // ADR 005: Sprint counts as released while Trigger is held.
+            Assert.That(safe.Buttons, Is.EqualTo(PlayerMotorSimulation.KnownButtons & ~PlayerButtons.Sprint));
+            Assert.That(PlayerMotorSimulation.KnownButtons, Is.EqualTo((PlayerButtons)31), "Jump, Sprint, Trigger, Walk, Aim");
+            var noTrigger = input;
+            noTrigger.Buttons = (PlayerButtons)0xFFFF & ~PlayerButtons.Trigger;
+            Assert.That(PlayerMotorSimulation.Sanitize(noTrigger, state, Settings).Buttons,
+                Is.EqualTo(PlayerMotorSimulation.KnownButtons & ~PlayerButtons.Trigger));
             Assert.That(safe.Yaw, Is.EqualTo(45f));
             Assert.That(safe.Move, Is.EqualTo(input.Move));
             Assert.That(safe.Pitch, Is.EqualTo(12.5f));
@@ -976,7 +983,8 @@ namespace Game.Tests.EditMode
             var last = new PlayerInput
             {
                 Move = new Vector2(0.3f, 1f), Yaw = 123f, Pitch = 17f, RequestedPosture = Posture.Crouch,
-                Buttons = PlayerButtons.Jump | PlayerButtons.Fire | PlayerButtons.Sprint | PlayerButtons.Walk | PlayerButtons.Aim,
+                Buttons = PlayerButtons.Jump | PlayerButtons.Sprint | PlayerButtons.Walk | PlayerButtons.Aim,
+                Weapon = 0xA7,
             };
             var state = new MotorState { Yaw = 5f, Pitch = -3f };
             for (var missed = 1; missed <= Settings.InputRepeatTicks; missed++)
@@ -987,9 +995,17 @@ namespace Game.Tests.EditMode
                 Assert.That(repeated.Pitch, Is.EqualTo(17f));
                 Assert.That(repeated.RequestedPosture, Is.EqualTo(Posture.Crouch));
                 Assert.That(repeated.Buttons, Is.EqualTo(PlayerButtons.Sprint | PlayerButtons.Walk | PlayerButtons.Aim));
+                Assert.That(repeated.Weapon, Is.EqualTo(last.Weapon), "the weapon byte is repeated (counters unchanged)");
+
+                // ADR 005 W3: a held trigger is never repeated, and the Sprint it had released stays released.
+                var firing = last;
+                firing.Buttons |= PlayerButtons.Trigger;
+                var repeatedFiring = PlayerMotorSimulation.FallbackInput(firing, state, LostInputFallback.Repeat, missed, Settings);
+                Assert.That(repeatedFiring.Buttons, Is.EqualTo(PlayerButtons.Walk | PlayerButtons.Aim));
+                Assert.That(repeatedFiring.WeaponInput.Trigger, Is.False);
             }
 
-            Assert.That(PlayerMotorSimulation.EdgeButtons, Is.EqualTo(PlayerButtons.Jump | PlayerButtons.Fire));
+            Assert.That(PlayerMotorSimulation.EdgeButtons, Is.EqualTo(PlayerButtons.Jump));
             Assert.That(PlayerMotorSimulation.HoldsState(LostInputFallback.Repeat, 1, Settings), Is.False);
         }
 
@@ -1302,7 +1318,7 @@ namespace Game.Tests.EditMode
             for (var i = 0; i < 30; i++) // one second, all within the first strafe leg
             {
                 var input = bot.Sample(state.Position, Dt);
-                Assert.That(input.Has(PlayerButtons.Fire), Is.False);
+                Assert.That(input.Has(PlayerButtons.Trigger), Is.False);
                 Assert.That(input.Has(PlayerButtons.Aim), Is.False);
                 Assert.That(input.Has(PlayerButtons.Sprint), Is.False, "sprint is forward only");
                 Assert.That(input.RequestedPosture, Is.EqualTo(Posture.Stand));
@@ -1345,19 +1361,27 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void BotInput_Walker_FiresEveryFewSeconds()
+        public void BotInput_Walker_PullsTheTriggerEveryFewSeconds_NeverWhileSprinting()
         {
             var bot = new BotInputSource(11, strafe: false, initialYaw: 0f);
-            var shots = 0;
+            int spells = 0, triggerTicks = 0;
+            var held = false;
             for (var i = 0; i < 30 * 60; i++) // one minute
             {
-                if (bot.Sample(Vector3.zero, Dt).Has(PlayerButtons.Fire))
+                var input = bot.Sample(Vector3.zero, Dt);
+                var trigger = input.Has(PlayerButtons.Trigger);
+                Assert.That(trigger && input.Has(PlayerButtons.Sprint), Is.False, $"tick {i}: trigger with sprint");
+                if (trigger && !held)
                 {
-                    shots++;
+                    spells++;
                 }
+
+                triggerTicks += trigger ? 1 : 0;
+                held = trigger;
             }
 
-            Assert.That(shots, Is.InRange(15, 40)); // one shot every 1.5 to 4 s
+            Assert.That(spells, Is.InRange(10, 40)); // a spell every 1.5 to 4 s (sprint legs cut some)
+            Assert.That(triggerTicks, Is.InRange(spells * 1, spells * BotInputSource.MaxTriggerTicks));
         }
 
         /// <summary>Exact float comparison (NUnit's default Vector3 equality is approximate in Unity).</summary>

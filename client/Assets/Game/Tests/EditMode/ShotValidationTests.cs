@@ -142,13 +142,17 @@ namespace Game.Tests.EditMode
             return service;
         }
 
-        private static FireRequest Shot(Vector3 direction, uint inputTick = 1, Vector3? origin = null) => new FireRequest
+        private static FireRequest Shot(Vector3 direction, uint inputTick = 1) => new FireRequest
         {
-            Origin = origin ?? StandEye, Direction = direction, InputTick = inputTick, Tick = 19, Alpha = 0f,
+            Direction = direction, InputTick = inputTick, Tick = 19, Alpha = 0f,
         };
 
         private static FireResult Validate(HitValidationService service, in ShooterSnapshot shooter, in FireRequest request) =>
-            service.ValidateFire(Shooter, 1, shooter, new NetTick(20), RoundTrip, request, FireClaim.Miss);
+            Validate(service, shooter, request, FireClaim.Miss);
+
+        private static FireResult Validate(HitValidationService service, in ShooterSnapshot shooter, in FireRequest request,
+            in FireClaim claim) =>
+            service.ValidateFire(Shooter, 1, shooter, new NetTick(20), RoundTrip, request, claim);
 
         private static Vector3 Yawed(float degrees) => Quaternion.Euler(0f, degrees, 0f) * Vector3.forward;
 
@@ -347,18 +351,19 @@ namespace Game.Tests.EditMode
             var level = Vector3.forward; // pitch 0: the shot stays at the eye's height
 
             // Crouched: the eye is 1.1 m up, so a level shot hits the torso (0.9-1.52 m) of the standing target, even
-            // though the client claims to shoot from a standing eye (1.6 m, the head's height).
+            // though the client's debug claim says it shot from a standing eye (1.6 m, the head's height).
             var crouched = new ShooterSnapshot
             {
                 InputTick = 1, ServerTick = 20, Feet = Vector3.zero, Posture = Posture.Crouch, Yaw = 0f, Pitch = 0f, Fire = true,
             };
-            var result = Validate(service, crouched, Shot(level, origin: StandEye));
+            var result = Validate(service, crouched, Shot(level), new FireClaim { TargetId = -1, ClientOrigin = StandEye });
             Assert.That(result.Origin, Is.EqualTo(new Vector3(0f, 1.1f, 0f)));
             Assert.That(result.Hit.Region, Is.EqualTo(HitboxRegion.Torso));
 
             var standing = crouched;
             standing.Posture = Posture.Stand;
-            result = Validate(service, standing, Shot(level, origin: new Vector3(0f, 1.1f, 0f)));
+            result = Validate(service, standing, Shot(level),
+                new FireClaim { TargetId = -1, ClientOrigin = new Vector3(0f, 1.1f, 0f) });
             Assert.That(result.Origin, Is.EqualTo(StandEye));
             Assert.That(result.Hit.Region, Is.EqualTo(HitboxRegion.Head));
         }
@@ -489,7 +494,9 @@ namespace Game.Tests.EditMode
             Assert.That(service.Stats.TimedOut, Is.EqualTo(rules.MaxPendingShots));
 
             // A despawned shooter's waiting shots are dropped too.
-            Assert.That(service.SubmitFire(Submit(50, 60, 21), out _), Is.EqualTo(FireSubmitStatus.Buffered));
+            // (After every earlier shot's input tick, so it is not a duplicate whatever MaxPendingShots is.)
+            var later = (uint)(40 + rules.MaxPendingShots);
+            Assert.That(service.SubmitFire(Submit(later, later + 10, 21), out _), Is.EqualTo(FireSubmitStatus.Buffered));
             service.ForgetShooter(Shooter);
             Assert.That(service.PendingCount(Shooter), Is.EqualTo(0));
             Assert.That(service.Stats.TimedOut, Is.EqualTo(rules.MaxPendingShots + 1));

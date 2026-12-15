@@ -48,6 +48,9 @@ namespace Game.Net
     /// -connect ws://host:7770/play/1      (client)
     /// -bot -connect ws://gameserver-1:7770 [-strafe]
     /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default repeat)
+    /// -fireLog off|rejected|all|N         (server: per-shot [Fire] lines; N = every rejection plus 1 in N shots; default off)
+    /// -fireClaim on|off                   (client/bot: send the debug FireClaim with each shot; default on in the editor,
+    ///                                      development builds and bots, off in release clients)
     /// env: GAMESERVER_PORT, GAMESERVER_UDP_PORT, GAMESERVER_ID, GAMESERVER_DUMMIES, GAMESERVER_STATS_INTERVAL, GAMESERVER_CONNECT
     /// </code>
     /// The mode is explicit: <c>-bot</c> wins, then <c>-server</c>, then <c>-connect</c>; without any of them the
@@ -71,6 +74,21 @@ namespace Game.Net
         /// switchable so the correction counts can be compared under jitter (late inputs) and loss.
         /// </summary>
         public LostInputFallback InputFallback = LostInputFallback.Repeat;
+
+        /// <summary>Server: which shots get a <c>[Fire]</c> log line (<c>-fireLog</c>; default off, ADR 005 round 1).</summary>
+        public FireLogPolicy FireLog = FireLogPolicy.Off;
+
+        /// <summary>
+        /// Client/bot: <c>-fireClaim on|off</c>, or null when not given (then <see cref="SendsFireClaims"/> decides by build
+        /// type and mode).
+        /// </summary>
+        public bool? FireClaims;
+
+        /// <summary>
+        /// Whether this client sends the debug <see cref="FireClaim"/> (what it believes it hit, and its origin) with each
+        /// shot: <see cref="FireClaims"/> when given, else on for bots and debug builds (editor, development builds).
+        /// </summary>
+        public bool SendsFireClaims(bool isDebugBuild) => FireClaims ?? (Mode == LaunchMode.Bot || isDebugBuild);
 
         /// <summary>Problems found while parsing (bad numbers); the defaults were kept.</summary>
         public readonly List<string> Warnings = new List<string>();
@@ -119,6 +137,32 @@ namespace Game.Net
                 }
             }
 
+            var fireLog = Value(args, "-fireLog");
+            if (fireLog != null)
+            {
+                if (!TryParseFireLog(fireLog, out options.FireLog))
+                {
+                    options.Warnings.Add($"-fireLog: '{fireLog}' is not off, rejected, all or a whole number >= 1, using off");
+                }
+            }
+
+            var fireClaim = Value(args, "-fireClaim");
+            if (fireClaim != null)
+            {
+                if (string.Equals(fireClaim, "on", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.FireClaims = true;
+                }
+                else if (string.Equals(fireClaim, "off", StringComparison.OrdinalIgnoreCase))
+                {
+                    options.FireClaims = false;
+                }
+                else
+                {
+                    options.Warnings.Add($"-fireClaim: '{fireClaim}' is not on or off, using the build default");
+                }
+            }
+
             if (bot)
             {
                 options.Mode = LaunchMode.Bot;
@@ -147,7 +191,7 @@ namespace Game.Net
                 case LaunchMode.Server:
                     return $"server id={Server.ServerId} port={Server.Port} udpPort={Server.UdpPort} " +
                            $"dummies={Server.Dummies} statsInterval={Server.StatsIntervalSeconds.ToString(CultureInfo.InvariantCulture)}s " +
-                           $"inputFallback={FallbackName(InputFallback)}";
+                           $"inputFallback={FallbackName(InputFallback)} fireLog={FireLog}";
                 case LaunchMode.Bot:
                     return $"bot connect={ConnectUrl}{(Strafe ? " strafe" : string.Empty)}";
                 case LaunchMode.Client:
@@ -155,6 +199,36 @@ namespace Game.Net
                 default:
                     return "interactive";
             }
+        }
+
+        /// <summary>Parses a <c>-fireLog</c> value: off, rejected, all, or N (every rejection plus one shot in N).</summary>
+        public static bool TryParseFireLog(string value, out FireLogPolicy policy)
+        {
+            policy = FireLogPolicy.Off;
+            if (string.Equals(value, "off", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.Equals(value, "rejected", StringComparison.OrdinalIgnoreCase))
+            {
+                policy.Mode = FireLogMode.Rejected;
+                return true;
+            }
+
+            if (string.Equals(value, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                policy = FireLogPolicy.All;
+                return true;
+            }
+
+            if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var every) && every >= 1)
+            {
+                policy = every == 1 ? FireLogPolicy.All : new FireLogPolicy { Mode = FireLogMode.Sampled, SampleEvery = every };
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>The <c>-inputFallback</c> value of <paramref name="mode"/>.</summary>

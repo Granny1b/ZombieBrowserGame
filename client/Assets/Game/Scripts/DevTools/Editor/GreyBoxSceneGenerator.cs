@@ -100,6 +100,7 @@ namespace Game.DevTools.Editor
             BuildCamera(cameraDefinition);
             BuildLevel(groundMaterial, blockMaterial);
             var spawnPoints = BuildSpawnPoints();
+            StarterWeaponsGenerator.Ensure(); // the weapon catalog the bootstrap references (existing assets kept)
             NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, tracerMaterial, spawnPoints);
 
             if (!EditorSceneManager.SaveScene(scene, ScenePath))

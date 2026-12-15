@@ -5,11 +5,16 @@ using UnityEngine;
 namespace Game.Net
 {
     /// <summary>
-    /// What the shooting client believes it hit (debug fire, ADR 001 M6). Sent next to the <see cref="FireRequest"/>
-    /// only so the server can log client view vs server result. Never used to decide anything (rule 1).
+    /// What the shooting client believes it hit (debug fire, ADR 001 M6), and where it started the shot. Sent next to the
+    /// <see cref="FireRequest"/> only when the debug claim flag is on (<see cref="LaunchOptions.FireClaims"/>; editor,
+    /// development builds and bots by default), so the server can log and count client view vs server result. Never used
+    /// to decide anything (rule 1).
     /// </summary>
     public struct FireClaim
     {
+        /// <summary>Where the client started the shot (its predicted eye). Logged only; the server uses its own state.</summary>
+        public Vector3 ClientOrigin;
+
         /// <summary>Network object id of the player the client saw hit, or -1.</summary>
         public int TargetId;
 
@@ -112,8 +117,28 @@ namespace Game.Net
 
         public float Pitch;
 
-        /// <summary>Fire was pressed in that input.</summary>
+        /// <summary>
+        /// The server's own weapon step produced a shot on that input (ADR 005 W2): the only way a request for this input
+        /// tick can be evaluated. Rate of fire, ammo, reload, switch, fire mode and vault ticks are enforced by that step.
+        /// </summary>
         public bool Fire;
+
+        /// <summary>The kind of the produced shot (<see cref="Fire"/>).</summary>
+        public Combat.ShotKind Kind;
+
+        /// <summary>Pellets of the produced shot (1 = a bullet).</summary>
+        public byte Pellets;
+
+        /// <summary>The spray index the shot was fired at (its recoil offset and bloom).</summary>
+        public byte SprayIndex;
+
+        /// <summary>
+        /// The enforced recoil offset of the shot, millidegrees (<c>RecoilModel.Offset</c>; pitch positive up). Recorded
+        /// since round 1; the direction check uses it from round 2 (ADR 005 W5).
+        /// </summary>
+        public int RecoilPitchMillideg;
+
+        public int RecoilYawMillideg;
 
         /// <summary>Where the shot starts: feet + the posture's eye height.</summary>
         public Vector3 Eye => HitboxLayout.Eye(Feet, Posture);
@@ -141,7 +166,12 @@ namespace Game.Net
         public double RoundTripTicks;
 
         public FireRequest Request;
+
+        /// <summary>The client's debug claim (<see cref="HasClaim"/>); default otherwise.</summary>
         public FireClaim Claim;
+
+        /// <summary>The client sent a debug claim: only then is the shot counted in the client-vs-server totals.</summary>
+        public bool HasClaim;
 
         /// <summary>
         /// Players the shooter could see at the view time; null = everyone. A request that has to wait for its input
@@ -215,12 +245,151 @@ namespace Game.Net
         public bool OutsideTolerance;
     }
 
+    /// <summary>One counter per <see cref="FireVerdict"/> (the <c>verdicts</c> object of the server stats line).</summary>
+    public struct FireVerdictCounts
+    {
+        public int Evaluated;
+        public int TooOld;
+        public int Origin;
+        public int NoHistory;
+        public int Invalid;
+        public int Future;
+        public int Direction;
+        public int InputFuture;
+        public int InputOld;
+        public int NotFired;
+        public int InputMissing;
+        public int Duplicate;
+        public int Overflow;
+        public int TimedOut;
+
+        /// <summary>Verdicts 0..<see cref="FireVerdict.TimedOut"/>.</summary>
+        public const int VerdictCount = (int)FireVerdict.TimedOut + 1;
+
+        public void Add(FireVerdict verdict)
+        {
+            switch (verdict)
+            {
+                case FireVerdict.Evaluated: Evaluated++; break;
+                case FireVerdict.RejectedTooOld: TooOld++; break;
+                case FireVerdict.RejectedOrigin: Origin++; break;
+                case FireVerdict.NoHistory: NoHistory++; break;
+                case FireVerdict.RejectedInvalid: Invalid++; break;
+                case FireVerdict.RejectedFuture: Future++; break;
+                case FireVerdict.RejectedDirection: Direction++; break;
+                case FireVerdict.RejectedInputFuture: InputFuture++; break;
+                case FireVerdict.RejectedInputOld: InputOld++; break;
+                case FireVerdict.RejectedNotFired: NotFired++; break;
+                case FireVerdict.RejectedInputMissing: InputMissing++; break;
+                case FireVerdict.RejectedDuplicate: Duplicate++; break;
+                case FireVerdict.RejectedOverflow: Overflow++; break;
+                case FireVerdict.TimedOut: TimedOut++; break;
+            }
+        }
+
+        public int Get(FireVerdict verdict) => verdict switch
+        {
+            FireVerdict.Evaluated => Evaluated,
+            FireVerdict.RejectedTooOld => TooOld,
+            FireVerdict.RejectedOrigin => Origin,
+            FireVerdict.NoHistory => NoHistory,
+            FireVerdict.RejectedInvalid => Invalid,
+            FireVerdict.RejectedFuture => Future,
+            FireVerdict.RejectedDirection => Direction,
+            FireVerdict.RejectedInputFuture => InputFuture,
+            FireVerdict.RejectedInputOld => InputOld,
+            FireVerdict.RejectedNotFired => NotFired,
+            FireVerdict.RejectedInputMissing => InputMissing,
+            FireVerdict.RejectedDuplicate => Duplicate,
+            FireVerdict.RejectedOverflow => Overflow,
+            FireVerdict.TimedOut => TimedOut,
+            _ => 0,
+        };
+
+        /// <summary>The JSON key of <paramref name="verdict"/> in the stats line (camelCase, stable).</summary>
+        public static string Key(FireVerdict verdict) => verdict switch
+        {
+            FireVerdict.Evaluated => "evaluated",
+            FireVerdict.RejectedTooOld => "tooOld",
+            FireVerdict.RejectedOrigin => "origin",
+            FireVerdict.NoHistory => "noHistory",
+            FireVerdict.RejectedInvalid => "invalid",
+            FireVerdict.RejectedFuture => "future",
+            FireVerdict.RejectedDirection => "direction",
+            FireVerdict.RejectedInputFuture => "inputFuture",
+            FireVerdict.RejectedInputOld => "inputOld",
+            FireVerdict.RejectedNotFired => "notFired",
+            FireVerdict.RejectedInputMissing => "inputMissing",
+            FireVerdict.RejectedDuplicate => "duplicate",
+            FireVerdict.RejectedOverflow => "overflow",
+            FireVerdict.TimedOut => "timedOut",
+            _ => "unknown",
+        };
+    }
+
+    /// <summary>Which shots the server logs one <c>[Fire]</c> line for (<c>-fireLog</c>, <see cref="LaunchOptions.FireLog"/>).</summary>
+    public enum FireLogMode : byte
+    {
+        /// <summary>Default: no per-shot lines (the totals are in the server-stats line).</summary>
+        Off = 0,
+
+        /// <summary>Only shots that were not evaluated (any rejection or timeout).</summary>
+        Rejected = 1,
+
+        /// <summary>Every rejection plus one evaluated shot in <see cref="FireLogPolicy.SampleEvery"/>.</summary>
+        Sampled = 2,
+
+        /// <summary>Every shot (the Phase 2 behaviour; M6-style measurements).</summary>
+        All = 3,
+    }
+
+    /// <summary>The server's per-shot log policy.</summary>
+    public struct FireLogPolicy
+    {
+        public FireLogMode Mode;
+
+        /// <summary><see cref="FireLogMode.Sampled"/>: log every this many evaluated shots (at least 1).</summary>
+        public int SampleEvery;
+
+        public static FireLogPolicy Off => default;
+        public static FireLogPolicy All => new FireLogPolicy { Mode = FireLogMode.All };
+
+        /// <summary>Whether shot number <paramref name="shotIndex"/> (0-based, counted over all shots) gets a line.</summary>
+        public bool ShouldLog(bool rejected, long shotIndex) => Mode switch
+        {
+            FireLogMode.All => true,
+            FireLogMode.Rejected => rejected,
+            FireLogMode.Sampled => rejected || shotIndex % Math.Max(1, SampleEvery) == 0,
+            _ => false,
+        };
+
+        /// <summary>The <c>-fireLog</c> value: off, rejected, all, or the sample interval.</summary>
+        public override string ToString() => Mode switch
+        {
+            FireLogMode.All => "all",
+            FireLogMode.Rejected => "rejected",
+            FireLogMode.Sampled => Math.Max(1, SampleEvery).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _ => "off",
+        };
+    }
+
     /// <summary>Running totals of validated shots (for the server stats line and the M6 numbers).</summary>
     public struct FireStats
     {
         public int Shots;
         public int Rejected;
+
+        /// <summary>Every shot by verdict (the per-verdict counters of the stats line).</summary>
+        public FireVerdictCounts Verdicts;
+
+        /// <summary>
+        /// Evaluated shots that carried a debug claim: the client-vs-server counters below (<see cref="ClientHits"/> ..
+        /// <see cref="Mismatched"/>) count only these.
+        /// </summary>
+        public int Claimed;
+
         public int ClientHits;
+        /// <summary>Evaluated shots the server saw hit a player (with or without a claim).</summary>
         public int ServerHits;
 
         /// <summary>Client and server hit the same player.</summary>
@@ -406,6 +575,9 @@ namespace Game.Net
         void ForgetShooter(int shooterId);
 
         FireStats Stats { get; }
+
+        /// <summary>Which shots get a <c>[Fire]</c> log line (default <see cref="FireLogPolicy.Off"/>; <c>-fireLog</c>).</summary>
+        FireLogPolicy LogPolicy { get; set; }
 
         /// <summary>
         /// Forgets the recorded poses and the shot totals. Called when the server starts or stops, because the tick

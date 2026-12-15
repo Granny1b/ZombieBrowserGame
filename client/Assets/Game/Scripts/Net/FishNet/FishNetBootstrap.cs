@@ -3,6 +3,7 @@ using System.Globalization;
 using FishNet.Managing.Server;
 using Game.Core;
 using Game.Player;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Net.FishNet
@@ -20,7 +21,8 @@ namespace Game.Net.FishNet
     /// A local stop (Disconnect button, shutdown) and host mode never reconnect.
     /// It also installs the shared character definitions: the hitbox layout becomes <see cref="HitboxLayout.Active"/>
     /// (client claims and the server's hit validation), and the character settings hash is logged when the server
-    /// starts and when the client connects (<see cref="CharacterSettingsHash"/>), so mismatched builds are visible.
+    /// starts and when the client connects (<see cref="CharacterSettingsHash"/>), so mismatched builds are visible. The
+    /// same line carries the weapon content hash and the starter kit hash (<see cref="WeaponCatalog.Describe"/>, ADR 005 W14).
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetBootstrap : MonoBehaviour
@@ -31,7 +33,19 @@ namespace Game.Net.FishNet
         [Tooltip("Player hitboxes and eye heights; installed as HitboxLayout.Active at start-up.")]
         [SerializeField] private HitboxLayoutDefinition _hitboxes;
 
+        [Tooltip("The weapon catalog (weapons, ammo, combat rules); its content hash joins the [Defs] line.")]
+        [SerializeField] private WeaponCatalog _weapons;
+
         private readonly ReconnectBackoff _reconnect = new ReconnectBackoff();
+
+        /// <summary>
+        /// The weapon catalog of the running bootstrap (set in Awake, before any player spawns): server and owners build
+        /// the starter loadout from it (<see cref="StarterKitDefinition.TryBuild"/>). Null without one (players are unarmed).
+        /// </summary>
+        public static WeaponCatalog ActiveWeapons { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => ActiveWeapons = null;
 
         private FishNetSession _session;
         private LaunchOptions _launch;
@@ -41,6 +55,7 @@ namespace Game.Net.FishNet
         {
             _session = GetComponent<FishNetSession>();
             HitboxLayout.SetActive(_hitboxes != null ? _hitboxes.Bake() : null);
+            ActiveWeapons = _weapons;
             if (_movement == null || _hitboxes == null)
             {
                 Debug.LogWarning("[Defs] the bootstrap is missing a character definition; code defaults are used " +
@@ -129,6 +144,12 @@ namespace Game.Net.FishNet
         {
             if (state == NetConnectionState.Started)
             {
+                var validation = NetServices.HitValidation;
+                if (validation != null)
+                {
+                    validation.LogPolicy = _launch.FireLog; // -fireLog; off by default (ADR 005 round 1)
+                }
+
                 LogDefinitions("server");
             }
         }
@@ -168,7 +189,7 @@ namespace Game.Net.FishNet
 
         /// <summary>One <c>[Defs]</c> line: compare the server's with each client's to spot mismatched builds.</summary>
         public void LogDefinitions(string side) =>
-            Debug.Log($"[Defs] {side}: {CharacterSettingsHash.Describe(_movement, _hitboxes)}");
+            Debug.Log($"[Defs] {side}: {CharacterSettingsHash.Describe(_movement, _hitboxes)}; {WeaponCatalog.Describe(_weapons)}");
 
         private bool ShouldReconnect()
         {
@@ -218,18 +239,24 @@ namespace Game.Net.FishNet
                 : "none";
             var prediction = _session.Prediction;
             var traffic = _session.ClientTraffic;
-            var fire = player != null ? player.GetComponent<FishNetDebugFire>() : null;
+            var fire = player != null ? player.GetComponent<WeaponFireSender>() : null;
+            var botAim = player != null ? player.GetComponent<BotAim>() : null;
             var motor = player != null ? player.GetComponent<FishNetPredictedMotor>() : null;
             var view = FishNetRemoteView.Clock;
             Debug.Log(string.Format(c,
                 "[Bot] {0} tick {1} rtt {2} ms player {3} | reconciles {4}, corrections {5} (last {6:0.000} m, mean {7:0.000} m, max {8:0.000} m) " +
-                "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}, skipped {16}) | vaults {17} | view {14:0.00} ticks behind newest (resyncs {15})",
+                "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}, skipped {16}) | vaults {17} | view {14:0.00} ticks behind newest (resyncs {15}) " +
+                "| weapon pred {18}/{19} reconciles off ({20}), inventory corrections {21}/{22}, reloads {23}, switches {24}, trigger drops {25}",
                 _session.ClientState, _session.Tick, _session.RoundTripMs, position,
                 prediction.Reconciles, prediction.Corrections, prediction.Last, prediction.MeanCorrection, prediction.Max,
                 traffic.BytesInPerSecond / 1024f, traffic.PacketsInPerSecond, traffic.BytesOutPerSecond / 1024f,
                 fire != null ? fire.ShotsFired : 0, fire != null ? fire.ClaimedHits : 0,
                 view.IsRunning ? view.NewestTick - view.Current.Value : 0d, view.Resyncs,
-                fire != null ? fire.BotShotsSkipped : 0, motor != null ? motor.OwnerVaults : 0));
+                botAim != null ? botAim.ShotsSkipped : 0, motor != null ? motor.OwnerVaults : 0,
+                prediction.Weapon.Mismatched, prediction.Weapon.Compared, prediction.Weapon.Describe(),
+                prediction.Weapon.InventoryCorrections, prediction.Weapon.InventoryMessages,
+                botAim != null ? botAim.Reloads : 0, botAim != null ? botAim.Switches : 0,
+                botAim != null ? botAim.TriggerDrops : 0));
         }
     }
 }

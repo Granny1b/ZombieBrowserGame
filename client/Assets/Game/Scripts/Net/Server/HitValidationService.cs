@@ -141,8 +141,18 @@ namespace Game.Net.Server
 
         public FireStats Stats => _stats;
 
-        /// <summary>Logs one line per shot (on by default; tests turn it off).</summary>
-        public bool LogShots { get; set; } = true;
+        /// <summary>
+        /// Which shots get a <c>[Fire]</c> line. Off by default (round 1 of Phase 3: at 60 bots the per-shot lines were
+        /// most of the server log); the bootstrap sets it from <c>-fireLog</c>.
+        /// </summary>
+        public FireLogPolicy LogPolicy { get; set; } = FireLogPolicy.Off;
+
+        /// <summary>Shorthand for tests and tools: true = every shot, false = none.</summary>
+        public bool LogShots
+        {
+            get => LogPolicy.Mode != FireLogMode.Off;
+            set => LogPolicy = value ? FireLogPolicy.All : FireLogPolicy.Off;
+        }
 
         internal HitboxHistory History => _history;
 
@@ -393,12 +403,7 @@ namespace Game.Net.Server
                 AllowedDegrees = float.NaN,
             };
 
-            Count(result, submission.Claim);
-            if (LogShots)
-            {
-                Log(submission.ShooterId, submission.ShooterClientId, request, submission.Claim, result);
-            }
-
+            CountAndLog(submission, result);
             return result;
         }
 
@@ -407,12 +412,7 @@ namespace Game.Net.Server
             var result = Evaluate(submission.ShooterId, shooter, new NetTick(submission.ArrivalTick),
                 submission.RoundTripTicks, submission.Request, submission.Claim, submission.Targets);
             result.BufferedTicks = bufferedTicks;
-            Count(result, submission.Claim);
-            if (LogShots)
-            {
-                Log(submission.ShooterId, submission.ShooterClientId, submission.Request, submission.Claim, result);
-            }
-
+            CountAndLog(submission, result);
             return result;
         }
 
@@ -433,6 +433,7 @@ namespace Game.Net.Server
                 RoundTripTicks = shooterRoundTripTicks,
                 Request = request,
                 Claim = claim,
+                HasClaim = true,
                 Targets = targets,
             };
             return Validate(submission, shooter, 0);
@@ -537,9 +538,20 @@ namespace Game.Net.Server
             return result;
         }
 
-        private void Count(in FireResult result, in FireClaim claim)
+        private void CountAndLog(in FireSubmission submission, in FireResult result)
+        {
+            var index = _stats.Shots;
+            Count(result, submission.Claim, submission.HasClaim);
+            if (LogPolicy.ShouldLog(result.Verdict != FireVerdict.Evaluated, index))
+            {
+                Log(submission, result);
+            }
+        }
+
+        private void Count(in FireResult result, in FireClaim claim, bool hasClaim)
         {
             _stats.Shots++;
+            _stats.Verdicts.Add(result.Verdict);
             if (result.BufferedTicks > 0)
             {
                 _stats.Buffered++;
@@ -583,15 +595,21 @@ namespace Game.Net.Server
             _stats.RewindMicrosecondsTotal += result.RewindMicroseconds;
             _stats.RewindMicrosecondsMax = Math.Max(_stats.RewindMicrosecondsMax, result.RewindMicroseconds);
             var server = result.Hit.IsHit;
+            if (server)
+            {
+                _stats.ServerHits++;
+            }
+
+            if (!hasClaim)
+            {
+                return; // no debug claim: nothing to compare
+            }
+
+            _stats.Claimed++;
             var client = claim.IsHit;
             if (client)
             {
                 _stats.ClientHits++;
-            }
-
-            if (server)
-            {
-                _stats.ServerHits++;
             }
 
             if (client && server)
@@ -615,9 +633,13 @@ namespace Game.Net.Server
             }
         }
 
-        private void Log(int shooterId, int shooterClientId, in FireRequest request, in FireClaim claim,
-            in FireResult result)
+        private void Log(in FireSubmission submission, in FireResult result)
         {
+            var shooterId = submission.ShooterId;
+            var shooterClientId = submission.ShooterClientId;
+            var request = submission.Request;
+            var claim = submission.Claim;
+            var hasClaim = submission.HasClaim;
             var c = CultureInfo.InvariantCulture;
             _line.Clear();
             _line.Append("[Fire] shooter obj ").Append(shooterId).Append(" (client ").Append(shooterClientId)
@@ -635,9 +657,9 @@ namespace Game.Net.Server
                     .Append(result.LevelDistance.ToString("0.00", c)).Append(" m");
             }
 
-            if (result.HasOrigin && IsFinite(request.Origin))
+            if (hasClaim && result.HasOrigin && IsFinite(claim.ClientOrigin))
             {
-                _line.Append(", client origin off ").Append(Vector3.Distance(request.Origin, result.Origin).ToString("0.000", c))
+                _line.Append(", client origin off ").Append(Vector3.Distance(claim.ClientOrigin, result.Origin).ToString("0.000", c))
                     .Append(" m");
             }
 
@@ -649,12 +671,14 @@ namespace Game.Net.Server
             }
 
             _line.Append(", rewound to ").Append(result.Rewound.ToString())
-                .Append(" | client: ").Append(Describe(claim.IsHit, claim.TargetId, claim.Region, claim.Distance))
+                .Append(" | client: ").Append(hasClaim ? Describe(claim.IsHit, claim.TargetId, claim.Region, claim.Distance) : "no claim")
                 .Append(" | server: ").Append(Describe(result.Hit.IsHit, result.Hit.EntityId, result.Hit.Region, result.Hit.Distance))
-                .Append(" | ").Append(result.Blocked ? "WORLD_BLOCKED" : Verdict(claim, result.Hit));
+                .Append(" | ").Append(result.Blocked ? "WORLD_BLOCKED"
+                    : hasClaim ? Verdict(claim, result.Hit)
+                    : result.Hit.IsHit ? "SERVER HIT" : "server miss");
 
             // How far the client's view of the target was from the rewound pose: the view-time alignment error.
-            if (claim.IsHit && _hasClaimedPose)
+            if (hasClaim && claim.IsHit && _hasClaimedPose)
             {
                 _line.Append(" | target offset ").Append(Vector3.Distance(claim.TargetPose.Feet, _claimedPose.Feet).ToString("0.000", c)).Append(" m");
                 if (_claimedPose.Posture != Posture.Stand || claim.TargetPose.Posture != _claimedPose.Posture)

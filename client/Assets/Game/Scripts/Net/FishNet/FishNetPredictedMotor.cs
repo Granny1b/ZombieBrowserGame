@@ -1,9 +1,11 @@
 using System.Collections.Generic;
 using FishNet.Component.Transforming.Beta;
+using FishNet.Connection;
 using FishNet.Object;
 using FishNet.Object.Prediction;
 using FishNet.Transporting;
 using Game.Core;
+using Game.Net.Combat;
 using Game.Player;
 using UnityEngine;
 
@@ -20,7 +22,15 @@ namespace Game.Net.FishNet
     /// players it observes), and the client draws it interpolated at <see cref="FishNetRemoteView"/>'s view time, a
     /// fixed delay behind the newest received tick, never extrapolated, and hidden until the view reaches its first
     /// state. A shot reports that view time, and the server rewinds to the same interpolation.
-    /// Also: the owner's Fire button triggers <see cref="FishNetDebugFire"/>; the server records each player's pose
+    /// Weapons (ADR 005 W1-W3): <see cref="MotorState.Weapon"/> is stepped after the motor in the same replicate, on the
+    /// owner (prediction and replays) and on the server, from the input's held Trigger and weapon byte and the player's
+    /// <see cref="WeaponLoadout"/> (the starter kit of <see cref="FishNetBootstrap.ActiveWeapons"/>; holstered magazines
+    /// and reserve are server-owned: the owner keeps the server's <c>WeaponInventoryTargetRpc</c> messages and its own
+    /// prediction per tick in an <see cref="OwnerLoadoutHistory"/>, which every reconcile and replay applies). The weapon step never runs on a fallback tick. The server records a shot exactly
+    /// when its own step produced one (<see cref="ShooterSnapshot.Fire"/>, W2), so it enforces rate of fire, ammo, reload,
+    /// switch and fire mode by construction. The owner sends the shot (<see cref="WeaponFireSender"/>) and would play FX
+    /// only on the first prediction of a tick (Ticked, not Replayed), never in a replay.
+    /// Also: the server records each player's pose
     /// per tick for lag compensation (<see cref="NetServices.HitValidation"/>); the owning client measures how far
     /// each reconcile moved it (<see cref="INetStats.Prediction"/>).
     /// Players do not collide with each other (Player x Player is off in the layer matrix); the server pushes
@@ -53,7 +63,8 @@ namespace Game.Net.FishNet
         /// <summary>
         /// Authoritative state for a tick. Wraps the library-free <see cref="MotorState"/>. On the wire it is
         /// <see cref="MotorStateCodec"/> (custom serializer <see cref="FishNetReconcileSerializers"/>, lossless: 33 B on
-        /// the ground, 37 in the air, 66-70 during a vault, instead of 69 B auto-serialized before the vault rise).
+        /// the ground, 37 in the air, 66-70 during a vault, instead of 69 B auto-serialized before the vault rise; armed
+        /// +3 B, +8 B while the weapon's timers run: 36 / 41 B on the ground).
         /// </summary>
         public struct ReconcileData : IReconcileData
         {
@@ -117,6 +128,16 @@ namespace Game.Net.FishNet
         public static long ServerFallbackTicks { get; private set; }
 
         /// <summary>
+        /// Server, players with a remote owner: the depth of this player's input queue each tick and the input ticks
+        /// never simulated (ADR 005 round 1; per client in the server stats as <c>inputQueue</c>).
+        /// </summary>
+        public InputQueueStats InputQueue { get; } = new InputQueueStats();
+
+        private object _replicateQueue;
+        private System.Func<object, int> _replicateQueueCount;
+        private bool _replicateQueueProbed;
+
+        /// <summary>
         /// Server: reconciles built since start (one per player and tick once its owner's input started; FishNet sends
         /// them to the owner while it has input resends left), their payload bytes (<see cref="MotorStateCodec.Size"/>,
         /// which <see cref="FishNetReconcileSerializers.Verify"/> checks FishNet writes), the largest, and how many carried
@@ -138,7 +159,7 @@ namespace Game.Net.FishNet
 
         private static bool _serializerChecked;
         private bool _subscribed;
-        private FishNetDebugFire _fire;
+        private WeaponFireSender _fire;
 
         /// <summary>Owner: vaults its prediction started (step S12; in the bots' <c>[Bot]</c> line).</summary>
         public int OwnerVaults { get; private set; }
@@ -156,6 +177,27 @@ namespace Game.Net.FishNet
 
         private readonly uint[] _predictedTicks = new uint[PredictedStateCapacity];
         private readonly MotorState[] _predictedStates = new MotorState[PredictedStateCapacity];
+
+        // Owner (not a host): its server-owned weapon values (holstered magazines, reserves; ADR 005 W1: not part of the
+        // reconcile): its own prediction per tick and the server's WeaponInventory messages, which every restore and
+        // replay applies (review det-2; tested without FishNet in OwnerLoadoutHistoryTests).
+        private readonly OwnerLoadoutHistory _ammoHistory = new OwnerLoadoutHistory();
+
+        // Server and owner: the player's weapons (server-owned; the owner's are last-known values).
+        private WeaponLoadout _loadout;
+
+        // Owner: what the weapon step of the tick just simulated from OnTick did (first prediction only, never a replay).
+        private WeaponStepResult _ownerStep;
+        private bool _ownerStepTicked;
+
+        /// <summary>Server: WeaponInventory messages sent to owners since start (ADR 005 W1; server stats).</summary>
+        public static long ServerInventoryMessages { get; private set; }
+
+        /// <summary>Server: reconciles that carried the weapon timer block (ADR 005 wire budget; server stats).</summary>
+        public static long ServerReconcileWeaponTimerBlocks { get; private set; }
+
+        /// <summary>Server: shots its own weapon steps produced (all players, since start; ADR 005 W2).</summary>
+        public static long ServerShotsProduced { get; private set; }
         private int _loggedCorrections;
 
         // Remote view (a client that neither owns this player nor runs the server).
@@ -272,12 +314,21 @@ namespace Game.Net.FishNet
             ServerReconcileBytes = 0;
             ServerReconcileMaxBytes = 0;
             ServerReconcileVaultBlocks = 0;
+            ServerReconcileWeaponTimerBlocks = 0;
+            ServerInventoryMessages = 0;
+            ServerShotsProduced = 0;
             CorruptReconciles = 0;
             _serializerChecked = false;
         }
 
         /// <summary>The motor settings this player simulates with (baked from its movement definition).</summary>
         public PlayerMotorSettings Settings => _settings;
+
+        /// <summary>The player's weapons (server: authoritative; owner: last-known holstered magazines and reserve).</summary>
+        public WeaponLoadout Loadout => _loadout;
+
+        /// <summary>Owner: the weapon step of the newest tick simulated from <c>OnTick</c> (first prediction, never a replay).</summary>
+        public WeaponStepResult LastOwnerWeaponStep => _ownerStep;
 
         /// <summary>Owner with a camera: the local camera rig (aim display, tracer settings); else null.</summary>
         public ThirdPersonCameraRig Rig => _rig;
@@ -307,7 +358,7 @@ namespace Game.Net.FishNet
 
             CharacterMovementDefinition.Apply(_movement, controller, Posture.Stand);
             _body = new CharacterControllerBody(controller);
-            _fire = GetComponent<FishNetDebugFire>();
+            _fire = GetComponent<WeaponFireSender>();
 
             // The model (client only) must exist before the renderers are collected for the remote-view hiding.
             if (_visual != null)
@@ -321,14 +372,33 @@ namespace Game.Net.FishNet
         public override void OnStartNetwork()
         {
             CheckReconcileSerializer();
-            // Server and owner start from the same state (full stamina, at rest).
+            // Server and owner start from the same state (full stamina, at rest) and the same starter kit (ADR 005 W10).
             _state = PlayerMotorSimulation.Spawn(transform.position, transform.eulerAngles.y, _settings);
+            var catalog = FishNetBootstrap.ActiveWeapons;
+            if (catalog != null && catalog.StarterKit != null &&
+                catalog.StarterKit.TryBuild(catalog, out var loadout, out var weapon))
+            {
+                _loadout = loadout;
+                _state.Armed = true;
+                _state.Weapon = weapon;
+            }
+            else
+            {
+                _loadout = default;
+            }
+
+            _ammoHistory.Reset(_loadout);
+            _ownerStep = default;
+            _ownerStepTicked = false;
             _lastKnownInput = new PlayerInput { Yaw = _state.Yaw };
             _missedInputTicks = 0;
             _ownerInputStarted = false;
             _hasRecordedPose = false;
             _loggedCorrections = 0;
             _sentStates.Clear();
+            InputQueue.Reset();
+            _replicateQueue = null;
+            _replicateQueueProbed = false;
             TimeManager.OnTick += OnTick;
             TimeManager.OnPostTick += OnPostTick;
             _subscribed = true;
@@ -417,6 +487,7 @@ namespace Game.Net.FishNet
 
             var sampler = gameObject.AddComponent<PlayerInputSampler>();
             sampler.SetYaw(transform.eulerAngles.y);
+            sampler.SetWeapons(this); // starts at the spawned slot and fire mode, so the first input changes nothing
             _input = sampler;
             _sampler = sampler;
             if (!GameInfo.IsDedicatedServer)
@@ -461,37 +532,55 @@ namespace Game.Net.FishNet
         {
             if (!IsOwner || _input == null)
             {
+                if (IsServerStarted && !IsOwner && Owner.IsValid && !Owner.IsLocalClient)
+                {
+                    if (!_replicateQueueProbed)
+                    {
+                        _replicateQueueProbed = true;
+                        _replicateQueue = ReplicateQueueProbe.FindQueue(this, nameof(Simulate), out _replicateQueueCount);
+                    }
+
+                    // Server: the client's inputs waiting before this tick consumes one (FishNet caps the queue at 15).
+                    if (_replicateQueue != null)
+                    {
+                        InputQueue.RecordDepth(_replicateQueueCount(_replicateQueue));
+                    }
+                }
+
                 Simulate(default);
                 return;
             }
 
             var input = _input.Sample(_state.Position, (float)TimeManager.TickDelta);
-            var fire = input.Has(PlayerButtons.Fire) && _fire != null;
-            if (fire)
+            if (_fire != null)
             {
-                input = _fire.PrepareShot(input); // bots turn their look to the target (or drop the press)
+                input = _fire.PrepareInput(input); // bots: weapon byte, reloads, look turned to the target (or trigger dropped)
             }
 
             var before = _state;
+            _ownerStepTicked = false;
             Simulate(new ReplicateData(input));
             if (before.VaultTicksLeft == 0 && _state.VaultTicksLeft > 0)
             {
                 OwnerVaults++;
             }
 
-            // After the step: the shot starts at the eye of the state after this input, as the server rebuilds it from
-            // its own state after the same input tick. FishNet gave this replicate the local tick (ADR 003, D5). A
-            // request to the server; never part of prediction replays. No shot in a vault tick (step S12): the server
-            // records such an input as not fired.
-            if (fire && input.Has(PlayerButtons.Fire) && !PlayerMotorSimulation.IsVaultTick(before, _state))
+            // After the step, from this tick's first prediction only (never a replay; ADR 005 W12): the shot starts at the
+            // eye of the state after this input, as the server rebuilds it from its own state after the same input tick.
+            // FishNet gave this replicate the local tick (ADR 003, D5). Sent only when the owner's own weapon step
+            // produced a shot; the server's step must produce the same one (else RejectedNotFired). A swing sends nothing
+            // in round 1 (melee validation is round 2).
+            if (_ownerStepTicked && _ownerStep.Fired && _fire != null)
             {
-                _fire.Fire(TimeManager.LocalTick);
+                _fire.Fire(TimeManager.LocalTick, ShotKindOf(_state.Weapon.Slot));
             }
 
-            // The crouch toggle follows a stand-up the simulation did for a Jump or Sprint (never a refused one).
+            // The crouch toggle follows a stand-up the simulation did for a Jump or Sprint (never a refused one); the
+            // weapon presses the prediction consumed bound how many the sampler may queue (2-bit counters).
             if (_sampler != null)
             {
                 _sampler.FollowSimulatedPosture(_state.Posture);
+                _sampler.FollowSimulatedWeapon(_state.Weapon);
             }
         }
 
@@ -563,7 +652,7 @@ namespace Game.Net.FishNet
             if (_isHostView)
             {
                 // Host: the graphics sit on the root at the newest server state, and that state is what a shot is
-                // claimed against and rewound to (FishNetDebugFire reports the tick simulated before this render).
+                // claimed against and rewound to (NetRoundTrip reports the tick simulated before this render).
                 if (!_smootherStopped)
                 {
                     StopSpectatorSmoothing();
@@ -795,6 +884,29 @@ namespace Game.Net.FishNet
             return nearest;
         }
 
+        private ShotKind ShotKindOf(int slot) => _loadout.Get(slot).Settings.ShotKind;
+
+        /// <summary>
+        /// Server -> owner, reliable (ADR 005 W1, "Other messages"): after the server's step of the owner's input
+        /// <paramref name="inputTick"/> changed a server-owned value: the reserve of <paramref name="slot"/>'s ammo
+        /// (a reload loaded rounds) and, with <paramref name="holstered"/>, the magazine the slot was holstered with.
+        /// The owner keeps it (absolute, keyed by the input tick; <see cref="OwnerLoadoutHistory"/>): every later reconcile
+        /// restores the server's values of its tick and every replay over <paramref name="inputTick"/> ends on them,
+        /// whatever the arrival order. It counts an inventory correction when its prediction of that tick differed.
+        /// </summary>
+        [TargetRpc]
+        private void WeaponInventoryTargetRpc(NetworkConnection target, uint inputTick, byte slot, byte magazine,
+            ushort reserve, bool holstered)
+        {
+            if (IsServerStarted)
+            {
+                return; // a host's own player shares the server's loadout
+            }
+
+            var corrected = _ammoHistory.OnInventory(inputTick, slot, magazine, reserve, holstered);
+            _predictionStats?.Weapon.ReportInventory(corrected);
+        }
+
         /// <summary>
         /// Server, for a player owned by a remote client, until its first input arrived: the player stands exactly
         /// at its spawn state (no gravity step) and no reconcile is sent. Without this the server simulated a few
@@ -822,6 +934,11 @@ namespace Game.Net.FishNet
                 if (_state.VaultTicksLeft > 0)
                 {
                     ServerReconcileVaultBlocks++;
+                }
+
+                if (_state.Armed && !_state.Weapon.TimersAtRest)
+                {
+                    ServerReconcileWeaponTimerBlocks++;
                 }
             }
 
@@ -863,6 +980,11 @@ namespace Game.Net.FishNet
                 var slot = (int)(data.GetTick() % PredictedStateCapacity);
                 _predictedTicks[slot] = data.GetTick();
                 _predictedStates[slot] = _state;
+                if (!IsServerStarted)
+                {
+                    // The server's values for this tick when its message arrived (a replay over it), then recorded.
+                    _ammoHistory.AfterStep(data.GetTick(), ref _loadout);
+                }
             }
         }
 
@@ -914,18 +1036,43 @@ namespace Game.Net.FishNet
 
             // Only the server pushes (ADR 004 step 1); the owner predicts without it and is corrected by the reconcile.
             // A vaulting player is not pushed (the vault teleports along its arc, no Move), but still pushes others.
+            // The weapon step follows the motor (ADR 005 W1), frozen on a fallback tick (W3: !known).
             var push = IsServerStarted ? ServerSeparationPush() : Vector3.zero;
             var before = _state;
-            _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body, push);
+            _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body, push,
+                _loadout, known, out var weapon);
             transform.rotation = Quaternion.Euler(0f, _state.Yaw, 0f);
+            _loadout.Apply(weapon, before.Weapon);
+            if (IsOwner && state.ContainsTicked() && !state.ContainsReplayed())
+            {
+                _ownerStep = weapon; // first prediction of this tick: FX and the fire request (OnTick)
+                _ownerStepTicked = true;
+            }
+
+            if (IsServerStarted && !IsOwner && Owner.IsValid && (weapon.RoundsLoaded > 0 || weapon.Holstered))
+            {
+                // Server-owned values changed: tell the owner (reliable), keyed by the input tick that changed them.
+                var changed = weapon.Holstered ? weapon.HolsteredSlot : before.Weapon.Slot;
+                var entry = _loadout.Get(changed);
+                ServerInventoryMessages++;
+                WeaponInventoryTargetRpc(Owner, data.GetTick(), changed, entry.Magazine,
+                    (ushort)Mathf.Clamp(entry.Reserve, 0, ushort.MaxValue), weapon.Holstered);
+            }
+
+            if (known && IsServerStarted && !IsOwner)
+            {
+                InputQueue.RecordSimulated(data.GetTick()); // a gap = inputs the queue dropped (ADR 005 round 1)
+            }
 
             if (known && IsServerStarted)
             {
-                // ADR 003, D5: a shot names the input tick of its Fire press; it starts at the eye of this state and must
-                // point roughly where this input looked (the state's yaw/pitch are the sanitized input's). Only inputs
-                // that came from the client: a fallback tick (D8) never fires. data.GetTick() is the owner's tick of
-                // this input (FishNet numbers a client's replicates by its local tick; a host's own by the local tick).
-                NetServices.HitValidation?.RecordShooterInput(ObjectId, new ShooterSnapshot
+                // ADR 003, D5: a shot names the input tick whose weapon step fired; it starts at the eye of this state and
+                // must point roughly where this input looked (the state's yaw/pitch are the sanitized input's). Only
+                // inputs that came from the client: a fallback tick (D8) never runs the weapon step. ADR 005 W2: Fire is
+                // the server's own step producing a shot (a vault tick, an empty magazine, a reload, a switch, a pending
+                // rate or an unsupported mode never do). data.GetTick() is the owner's tick of this input (FishNet
+                // numbers a client's replicates by its local tick; a host's own by the local tick).
+                var snapshot = new ShooterSnapshot
                 {
                     InputTick = data.GetTick(),
                     ServerTick = TimeManager.Tick,
@@ -933,9 +1080,20 @@ namespace Game.Net.FishNet
                     Posture = _state.Posture,
                     Yaw = _state.Yaw,
                     Pitch = _state.Pitch,
-                    // A vault tick never fires (step S12; the owner drops the press too): the facing is locked to the vault.
-                    Fire = input.Has(PlayerButtons.Fire) && !PlayerMotorSimulation.IsVaultTick(before, _state),
-                });
+                    Fire = weapon.Fired,
+                };
+                if (weapon.Fired)
+                {
+                    ServerShotsProduced++;
+                    var settings = _loadout.Get(_state.Weapon.Slot).Settings;
+                    snapshot.Kind = settings.ShotKind;
+                    snapshot.Pellets = (byte)Mathf.Clamp(settings.PelletCount, 1, byte.MaxValue);
+                    snapshot.SprayIndex = weapon.ShotSprayIndex;
+                    RecoilModel.Offset(settings, weapon.ShotSprayIndex, _state.Aiming, out snapshot.RecoilPitchMillideg,
+                        out snapshot.RecoilYawMillideg);
+                }
+
+                NetServices.HitValidation?.RecordShooterInput(ObjectId, snapshot);
             }
         }
 
@@ -1005,6 +1163,23 @@ namespace Game.Net.FishNet
                 }
 
                 reconciled = _predictedStates[slot];
+            }
+            else if (_predictionStats != null && data.GetTick() != 0u)
+            {
+                // ADR 005 round 1: compare the owner's predicted weapon state of this tick with the server's, field by field.
+                var kept = (int)(data.GetTick() % PredictedStateCapacity);
+                if (_predictedTicks[kept] == data.GetTick())
+                {
+                    var predicted = _predictedStates[kept];
+                    _predictionStats.Weapon.Compare(predicted.Armed, predicted.Weapon, reconciled.Armed, reconciled.Weapon);
+                }
+            }
+
+            // The replays that follow start from the server's holstered magazines and reserves after this tick (the spawn
+            // loadout plus every WeaponInventory message up to it; review det-2), not from the owner's own prediction.
+            if (!IsServerStarted)
+            {
+                _ammoHistory.Restore(data.GetTick(), ref _loadout);
             }
 
             _state = reconciled;
