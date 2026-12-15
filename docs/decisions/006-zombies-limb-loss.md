@@ -140,7 +140,7 @@ This comes **on top of** about 65 kbit/s for 20 players in one place. The 64 kbi
 - `ZombieView` per drawn zombie, pooled, resolved by asset ID `zombie.infected`. The local override maps it to a licensed prefab on this PC; the committed fallback is a grey-box body of 14 capsules generated from the hit layout. It hides missing parts and lies down when crawling, so a clean clone shows exactly what can be hit.
 - A dedicated server creates no views.
 - `ModularZombie` needs these changes before a crowd can use it: pooled debris with a cap instead of baking new meshes per cut without limit; debris that lands on the level, not on a flat plane at root height; lifetimes from the definition; no per-frame retry when an Animator state is missing; Animator culling on (the prefabs are saved as `AlwaysAnimate`).
-- By distance: full animation and shadows near; no shadows beyond about 20 m; animation at a reduced rate beyond about 25 m.
+- By distance: full animation and shadows near; no shadows beyond about 20 m; animation at a reduced rate beyond about 25 m, and for all but the 10 nearest (round 3).
 
 ### Z8. Blood
 
@@ -152,7 +152,7 @@ This comes **on top of** about 65 kbit/s for 20 players in one place. The 64 kbi
 | Stains on the level | 64 alive | oldest reused; fade after the definition's lifetime; placed by one level ray, skipped at edges |
 | Debris parts | 12 alive | oldest reused |
 
-The shooter sees a small puff immediately when its own aim query hits a zombie, and the matching server burst is then skipped. A limb only ever comes off on the server's word. Stains use flat alpha-tested quads rather than URP decal projectors, with GPU instancing turned on.
+The shooter sees a small puff immediately when its own aim query hits a zombie, and the matching server burst is then skipped. A limb only ever comes off on the server's word. Stains use flat alpha-tested quads rather than URP decal projectors.
 
 ### Z9. Damage to players, kill feed
 
@@ -259,6 +259,74 @@ Measured in the editor (Mono, this PC), 150 zombies chasing: one server step inc
 
 Tests (with the local prefabs present): EditMode 591 passed, 2 skipped; PlayMode 1 passed, 1 skipped; no failures. The skips need the sound bank (Z-Q9). New assembly `Game.Tests.Zombies`. The central test compares, for 12 zombies over 30 seconds of walking, running, crawling and losing limbs, the pose the client draws with the pose the server rewinds to: bit for bit equal.
 
+### Round 2: network, grey-box zombies, local bot runs (2026-12-15)
+
+Built: the FishNet adapter, the launch options `-zombies N`, `-zombieArea M` and `-zombieRespawn S`, the editor menu Tools > Zombies, grey-box bodies, the crowd in aim, claims, bots, kill feed and server stats.
+
+Setup: release Linux server build in WSL 2 on this PC, 8 headless bots of the same build with mixed weapons, 100 s per run (70 s for the baseline), no load dummies. 120 ms is a fixed delay of 60 ms each way, without jitter or loss. Medians of the 5 s intervals with all bots connected.
+
+| | No zombies | 150 zombies, 0 ms | 150 zombies, 120 ms | Budget |
+|---|---|---|---|---|
+| Server tick p50 / p99 | 0.97 / 1.25 ms | 1.46 / 1.89 ms | 1.46 / 1.95 ms | p99 +1.5 ms: **+0.64 / +0.70** |
+| Traffic to each client, mean | 28.9 kbit/s | 52.5 kbit/s | 53.2 kbit/s | +32 kbit/s: **+23.6 / +24.3** |
+| One rewind, mean | 11 us | 57 us | 57 us | p99 150 us (only mean and maximum are logged) |
+| Limbs cut off / zombies killed | | 162 / 75 | 171 / 73 | |
+| Zombie attacks started / landed | | 321 / 104 | 465 / 115 | |
+
+**Hit agreement**, in two more runs with the random bullet spread off (`-zeroSpread`; with it on, a client cannot know where a bullet goes): the server confirmed **579 of 579** client hits at 0 ms and **539 of 540** at 120 ms. It never found another target than the client had claimed. Players and zombies are counted together. The counter compares the target, not the limb; that the limbs agree rests on the pose test from round 1.
+
+No errors or unreadable messages, apart from one closed-socket message while a server was shutting down.
+
+### Round 3: real look, blood, debris (2026-12-15)
+
+Built: `ModularZombieView` (the local prefab on the crowd), `BloodFx`, the menu Tools > Setup > Map Local Zombie Look, and the `ModularZombie` changes from Z7.
+
+Different from the plan:
+
+- Debris is capped at 12 but not pooled: each piece is a newly baked mesh, freed when it goes. Cuts are rare enough.
+- Stains do not use GPU instancing. Their material works with URP's SRP batcher, which takes precedence over it.
+- Slowing the animation down was needed, and more of it than planned; see the frame times below.
+- Losing any limb breaks off the attack that was winding up.
+
+**Download size** (Brotli): 15.5 MB with grey-box zombies, 25.7 MB with the licensed zombie: **+10.2 MB**. The committed blood textures are in both builds. They can add at most 3.7 MB, all asset data of the grey-box build together, so the total stays under the budget of 15 MB.
+
+**Frame time.** Release WebGL build in headless Chrome, 1920 x 1080, no frame limit, desktop PC with an RTX 3090, 60 s per run, server in WSL. Milliseconds per frame:
+
+| Scene | Median | 95% | 99% |
+|---|---|---|---|
+| No zombies | 0.8 | 1.4 | 1.8 |
+| 40 idle zombies 30 m away, first version | 9.1 | 11.0 | 11.4 |
+| The same, final | 1.1 | 1.6 | 2.1 |
+| 150 zombies on the server (40 sent), many attacking the player, first version | 19.1 | 34.3 | 35.3 |
+| The same, final (two runs) | 3.9 / 4.2 | 5.4 / 5.4 | 6.5 / 6.2 |
+
+The final version adds **3.1 to 3.4 ms at the median and 4.0 ms at the 95th percentile**; the budget is 4 ms. At the 99th percentile it adds 4.4 to 4.7 ms. Limits of this measurement: the number of cut zombies in view was not counted (the budget says 10 of 30), and the PC is fast. The cost is processor time, so a slower laptop pays more; nobody has measured one.
+
+The first version was far over budget because WebGL skins every body on the processor, about 0.2 ms per body and frame. What changed:
+
+- Only the 10 living zombies nearest to the camera animate at the full frame rate (`ZombieViews.FullMotionCount`). Others within 25 m get 15 poses a second, farther ones 10. Between poses they are drawn as plain baked meshes; their position still moves every frame.
+- A corpse is baked once when it lies still, and its Animator stops.
+- Baked bodies out of view get no new poses.
+
+**Seen in the browser** (screenshots of the final build): zombies walk, attack and kill the player; the death screen and the kill feed name the zombie; the browser client's own shots cut off limbs, with closed stumps, the limb on the ground and blood stains. The only console errors are three URP shaders that WebGL does not support; the grey-box build logs a shader error as well.
+
+**Server again, final code**, same setup as round 2: tick p99 1.85 ms at 0 ms and 1.79 ms at 120 ms (+0.60 / +0.54), 55.0 and 53.2 kbit/s per client. With the random spread off, the server confirmed **636 of 636** client hits at 0 ms and **725 of 726** at 120 ms, and never another target. The server build is 85.6 MB and contains no paid assets.
+
+**Review.** Two independent read-only reviews, one of the client and one of the server, before the frame time work; that work was tested but not reviewed separately. They found no exploit and no crash. Fixed: long attack animations swallowed the next attack; zombies did not respawn after a host restart; a zombie already dead at the shooter's view time absorbed a waiting shot; corpses took places in the 40-zombie cap; zombies came and went along a grid line; blood and debris stayed after a reconnect.
+
+Known limits, not fixed:
+
+- On the desktop transport (UDP), a lost crowd message lets the shared view clock run past the crowd for a moment: zombies stand still and hits can miss. The browser transport does not lose messages. Possible fix: hold the view at the newest crowd tick.
+- A zombie that leaves a player's set vanishes about 3 ticks (0.1 s) early, at 40 m or more.
+- The server remembers only a zombie's latest stay in a player's set, so a shot at one that left and came back within the view delay can be refused.
+- After an unreadable crowd message the client does not recover until it reconnects. This takes mismatched builds.
+
+Tests: EditMode 608 passed, 2 skipped; PlayMode 4 passed, 1 skipped; no failures. The skips need the sound bank. With the paid assets and the local registry moved away, like a clean clone: EditMode 607 passed, 3 skipped; PlayMode 1 passed, 4 skipped; no failures. The PlayMode tests of the licensed body also skip while the active build target is the dedicated server.
+
+### Round 4: owner playtest
+
+Not done yet. The owner's notes go here.
+
 ## Audit of the existing zombie work (2026-12-15)
 
 The source was uncommitted in the main checkout.
@@ -296,9 +364,19 @@ The remaining skips need the sound bank (Z-Q9), so the two sound bank tests and 
 
 **`client/CLAUDE.md`**, in "Assets by ID", extend the list of IDs: "`zombie.infected` (a prefab with `ModularZombie`, local override only; the committed fallback is the grey-box capsule zombie)".
 
-**`client/CLAUDE.md`**, new section "Zombies (ADR 006)", for the part that exists now; extend it per round:
+**`client/CLAUDE.md`**, new section "Zombies (ADR 006)", after "Weapons":
 
 > `Game.Zombies`: `ZombieAnatomy` (pure: parts, `LimbLoss` mask, what a loss removes, crawl and travel rules; the numeric values are wire and prefab data, append only), `ModularZombie` (presentation only: `Restore` for spawn, late join and pooling, without effects; `Sever`/`Die`/`TryAttack` for live, server-confirmed events), `ZombieAudio`/`ZombieSoundBank`, `ZombiePerformance`. `ZombieHitRegion` is a client-only query helper and never decides a hit. Blood art: `Assets/Game/Art/Infected/Blood` (original, committed). Zombie prefabs, meshes and animations derive from paid packs and exist only in `Assets/ThirdParty/GrandZ/` on the owner's PC. Tests that need them skip on a clean clone.
+>
+> **Server** (`Game.Zombies.Server`, only in server builds and the editor, created by type name through `ZombieServerFactory`): `ZombieServer` owns the crowd: movement and AI (`ZombieBrain`), limb damage (`ZombieDamage`), who is sent what (`ZombieInterest`). Not NetworkObjects. Entity ids start at 65536 (`CrowdIds`), so they never meet a player's. Each tick the session runs hit validation, the crowd, the player damage flush, then the player states. Zombies are recorded in the same `HitboxHistory` as players with capsules per stance (`HitBodies`), minus the missing parts. A zombie attack goes through the normal `DamageService`; its killer id is -2 (`KillFeed.ZombieClientId`).
+>
+> **Network** (`Game.Net.FishNet.Zombies`): `FishNetZombies` installs itself next to `FishNetSession` at start, so no scene or prefab mentions it. One reliable `ZombieBroadcast` per tick per client that has zombies, with our own codec (`ZombieCodec`): enter, leave, move (7 B), event, confirm. "Not mentioned" means "unchanged". `ZombieCrowd` is the client's copy and draws at the same view time as remote players; its poses must stay bit-identical to the server's rewind (`ZombieCrowdTests`).
+>
+> **Look**: `ZombieViews` gives each drawn zombie a pooled body: the registry prefab of the definition's asset id when it has a `ModularZombie`, else one box per hit capsule. `Tools > Setup > Map Local Zombie Look` maps `zombie.infected` in the local override (batch: `ZombieLocalLook.CreateFromCommandLine`). `BloodFx` draws from `fx.blood.*` and `decal.blood.*` in the committed registry: at most 16 bursts and 64 stains; at most 12 pieces of debris. WebGL skins on the CPU, so only the `ZombieViews.FullMotionCount` (10) nearest living zombies are skinned every frame; the rest and settled corpses are baked meshes (`ModularZombie.SetFrozen`/`Rebake`). The shooter sees a small puff at once; a limb only comes off on the server's word.
+>
+> **Data**: `Content/Zombies/zombie.infected.asset` (shared: compare the `[Zombies] ... definitions <hash>` lines of server and client) and `ZombieCatalog` in `Content/Zombies/Resources`. Created when missing by `Tools > Setup > Create Zombie Content` (batch: `ZombieContentGenerator.CreateFromCommandLine`).
+>
+> **Try it**: server options `-zombies N` (env `GAMESERVER_ZOMBIES`), `-zombieArea M` (default 40), `-zombieRespawn S` (default 2, 0 = never); in the editor Tools > Zombies, then Host. Server stats line: `zombies` (`alive`, `severed`, `deaths`, `attacksLanded`, `tickMsMean`, ...). Bots shoot the nearest zombie and change the part they aim at every 2 s. Run the PlayMode tests with `-buildTarget Win64 -standaloneBuildSubtarget Player`: after a server build the editor counts as a dedicated server, which draws no zombies.
 
 **`docs/roadmap.md`**, Phase 6: add "(first server zombie, limb loss and crowd replication: ADR 006, brought forward)" to the state-machine and compressed-state items. Tick them only when Phase 6's own scope is met.
 
