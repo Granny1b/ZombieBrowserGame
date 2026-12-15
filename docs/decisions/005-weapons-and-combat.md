@@ -567,7 +567,7 @@ On `feat/weapons-combat` (not committed at the time of writing). Everything here
 
 ### Results: W22 input queue catch-up (2026-12-15)
 
-Committed as `4a20b61`; the VM rerun is in the [next section](#results-w22-vm-rerun-2026-12-15). The VM runs of round 2 (owner's session, per-bot `tc netem`, 8 bots, 150 dummies) failed the W22 gate: **A** 0 ms: too-old 0%, 99.69% of zero-spread hits confirmed, queue p99 3; **B** 120 ms +- 20 ms: too-old 0.41%, **97.03% confirmed**, queue p99 median 7, 201 fallback ticks; **C** B plus 2% loss (normal spread, so its 25.5% confirmed is not a gate number): **too-old 7.68%**, queue p99 16 (the cap) all run, 357 dropped inputs, 556 fallback ticks. This section is what was built after that and what it does locally.
+Committed as `9e1186b`; the VM rerun is in the [next section](#results-w22-vm-rerun-2026-12-15). The VM runs of round 2 (owner's session, per-bot `tc netem`, 8 bots, 150 dummies) failed the W22 gate: **A** 0 ms: too-old 0%, 99.69% of zero-spread hits confirmed, queue p99 3; **B** 120 ms +- 20 ms: too-old 0.41%, **97.03% confirmed**, queue p99 median 7, 201 fallback ticks; **C** B plus 2% loss (normal spread, so its 25.5% confirmed is not a gate number): **too-old 7.68%**, queue p99 16 (the cap) all run, 357 dropped inputs, 556 fallback ticks. This section is what was built after that and what it does locally.
 
 **Mechanism, from FishNet 4.7.5's code (fact).** `NetworkBehaviour.Replicate_NonAuthoritative` runs one queued input per server tick. Its own catch-up (one extra per tick above `StateInterpolation`) runs only with `DropExcessiveReplicates` off, which W22 rejects. `Replicate_EnqueueReceivedReplicate` drops the oldest input when the queue holds more than `_maximumServerReplicates` (15) before an enqueue, so the depth reaches 16. Over TCP every stall (a jitter clump, a retransmit) delivers the inputs behind it at once; the queue grows by the stall's length and never shrinks, so the depth is the running maximum of the stalls (the ratchet), up to the cap, where every further stall drops inputs. The server-side start delay (`_replicateCurrentStartTick`) is never armed (its unset value is 0), so `StateInterpolation` does nothing on the server with dropping on.
 
@@ -611,7 +611,7 @@ Committed as `4a20b61`; the VM rerun is in the [next section](#results-w22-vm-re
 
 ### Results: W22 VM rerun (2026-12-15)
 
-Commit `4a20b61`, server release `20261215-160238`, matching WebGL build. 8 compose bots (1 strafing), 150 dummies, 120 s per run (about 105 s measured), `-zeroSpread` in every run, `tc netem` on the bots container's egress ("jitter" = `delay 120ms 20ms distribution normal`; netem reorders packets here, so TCP also stalls without loss). "Today" = `repeat`, catch-up off (the code defaults). "Corrections" = share of reconciles that moved the owner, from the last `[Bot]` line of each bot.
+Commit `9e1186b`, server release `20261215-160238`, matching WebGL build. 8 compose bots (1 strafing), 150 dummies, 120 s per run (about 105 s measured), `-zeroSpread` in every run, `tc netem` on the bots container's egress ("jitter" = `delay 120ms 20ms distribution normal`; netem reorders packets here, so TCP also stalls without loss). "Today" = `repeat`, catch-up off (the code defaults). "Corrections" = share of reconciles that moved the owner, from the last `[Bot]` line of each bot.
 
 | Network | Setting | Too old | Confirmed | Queue p99 (median) / max | Dropped | Fallback ticks | Corrections | Weapon pred. off |
 |---|---|---|---|---|---|---|---|---|
@@ -636,7 +636,7 @@ Commit `4a20b61`, server release `20261215-160238`, matching WebGL build. 8 comp
 - **Limits.** Single runs except where two are shown, 240-380 client hits each, so differences of 1-3 points between single runs (the loss rows above all) are noise.
 - **Recommendation (Judgement), accepted by the owner the same day (W27):** `hold` as the D8 default with a catch-up depth of 6. It replaces the depth 3 recommended from the local runs above, which did not weigh the corrections.
 
-**Check on the new defaults (same day).** Commit `a3a1fce`, server release `20261215-163655` (launch line `inputFallback=hold ... inputCatchUp=6(auto)`), same method, only `-zeroSpread` given:
+**Check on the new defaults (same day).** Commit `77563f9`, server release `20261215-163655` (launch line `inputFallback=hold ... inputCatchUp=6(auto)`), same method, only `-zeroSpread` given:
 
 | Network | Too old | Confirmed | Queue p99 (median) / max | Dropped | Fallback ticks | Corrections | Weapon pred. off |
 |---|---|---|---|---|---|---|---|
