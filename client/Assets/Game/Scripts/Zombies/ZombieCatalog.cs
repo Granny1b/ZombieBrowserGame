@@ -20,10 +20,14 @@ namespace Game.Zombies
         [Tooltip("The committed asset registry (blood effects, placeholders).")]
         [SerializeField] private AssetRegistry _assets;
 
+        [Tooltip("The grey-box body's material, used when the registry has no prefab for a zombie.")]
+        [SerializeField] private Material _placeholder;
+
         private static ZombieCatalog _active;
 
         public ZombieDefinition[] Definitions => _definitions;
         public AssetRegistry Assets => _assets;
+        public Material Placeholder => _placeholder;
 
         public static ZombieCatalog Active => _active != null ? _active : _active = Resources.Load<ZombieCatalog>(ResourcePath);
 
@@ -64,10 +68,11 @@ namespace Game.Zombies
         }
 
 #if UNITY_EDITOR
-        public void Configure(ZombieDefinition[] definitions, AssetRegistry assets)
+        public void Configure(ZombieDefinition[] definitions, AssetRegistry assets, Material placeholder)
         {
             _definitions = definitions;
             _assets = assets;
+            _placeholder = placeholder;
         }
 #endif
 

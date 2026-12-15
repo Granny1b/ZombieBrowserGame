@@ -15,6 +15,7 @@ namespace Game.Zombies.Editor
         public const string Folder = "Assets/Game/Content/Zombies";
         public const string DefinitionPath = Folder + "/zombie.infected.asset";
         public const string CatalogPath = Folder + "/Resources/" + ZombieCatalog.ResourcePath + ".asset";
+        private const string PlaceholderPath = "Assets/Game/Placeholders/Materials/GreyBox_Dummy.mat";
         private const string RegistryPath = "Assets/Game/Content/AssetRegistry.asset";
 
         [MenuItem("Tools/Setup/Create Zombie Content", priority = 4)]
@@ -27,7 +28,13 @@ namespace Game.Zombies.Editor
             if (catalog == null)
             {
                 catalog = Load<ZombieCatalog>(CatalogPath);
-                catalog.Configure(new[] { definition }, AssetDatabase.LoadAssetAtPath<AssetRegistry>(RegistryPath));
+                catalog.Configure(new[] { definition }, null, null);
+            }
+
+            if (catalog.Assets == null || catalog.Placeholder == null)
+            {
+                catalog.Configure(catalog.Definitions, AssetDatabase.LoadAssetAtPath<AssetRegistry>(RegistryPath),
+                    AssetDatabase.LoadAssetAtPath<Material>(PlaceholderPath));
                 EditorUtility.SetDirty(catalog);
             }
 

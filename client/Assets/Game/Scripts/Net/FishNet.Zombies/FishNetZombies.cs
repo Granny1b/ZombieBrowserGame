@@ -1,0 +1,399 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using FishNet.Connection;
+using FishNet.Managing.Client;
+using FishNet.Managing.Server;
+using FishNet.Managing.Timing;
+using FishNet.Transporting;
+using Game.Core;
+using Game.Net.Combat;
+using Game.Zombies;
+using UnityEngine;
+using UnityEngine.Scripting;
+using Debug = UnityEngine.Debug;
+
+// Nothing references this assembly: it installs itself, so the linker has to be told to keep it.
+[assembly: AlwaysLinkAssembly]
+
+namespace Game.Net.FishNet.Zombies
+{
+    /// <summary>
+    /// The only place where zombies meet FishNet (ADR 006 Z6, Z10). Adds itself to the NetworkManager at start, so no scene
+    /// or prefab mentions it. Server: runs <see cref="IZombieServer"/> once per tick (called by the session between the
+    /// hit validation and the damage flush), keeps the test crowd of <see cref="ZombieLaunchOptions"/> alive and sends every
+    /// client its own message. Client: feeds the messages to a <see cref="ZombieCrowd"/> at the view time all remote things
+    /// share. A server without zombies changes nothing.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class FishNetZombies : MonoBehaviour, ICrowdServer
+    {
+        private const string LogTag = "[Zombies]";
+        private const float MinPlayerDistance = 12f;
+
+        private readonly ZombieCrowd _crowd = new ZombieCrowd();
+        private readonly ZombieMessage _message = new ZombieMessage();
+        private readonly List<ZombiePrey> _prey = new List<ZombiePrey>(32);
+        private readonly Dictionary<int, Vector3> _lastPositions = new Dictionary<int, Vector3>();
+
+        private ClientManager _client;
+        private ServerManager _serverManager;
+        private TimeManager _time;
+        private IZombieServer _server;
+        private ZombieLaunchOptions _options;
+        private ZombieCatalog _catalog;
+        private ZombieViews _views;
+        private bool _clientRegistered;
+        private bool _warnedCorrupt;
+        private uint _nextSpawn;
+        private uint _seed = 1u;
+        private double _tickMsSum;
+        private double _tickMsMax;
+        private int _tickSamples;
+
+        /// <summary>Tests and tools: the client's crowd of this process.</summary>
+        public ZombieCrowd Crowd => _crowd;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Install()
+        {
+            var session = FindFirstObjectByType<FishNetSession>();
+            if (session != null && session.GetComponent<FishNetZombies>() == null)
+            {
+                session.gameObject.AddComponent<FishNetZombies>();
+            }
+        }
+
+        private void Awake()
+        {
+            _client = GetComponent<ClientManager>();
+            _serverManager = GetComponent<ServerManager>();
+            _time = GetComponent<TimeManager>();
+            _catalog = ZombieCatalog.Active;
+            if (_catalog == null || _client == null || _serverManager == null || _time == null)
+            {
+                Debug.LogError($"{LogTag} no zombie catalog or NetworkManager; zombies are off (Tools > Setup > Create Zombie Content).");
+                enabled = false;
+                return;
+            }
+
+            _catalog.RegisterHitShapes();
+            var warnings = new List<string>();
+            _options = ZombieLaunchOptions.Parse(Environment.GetCommandLineArgs(), Environment.GetEnvironmentVariable, warnings);
+#if UNITY_EDITOR
+            if (_options.Count == 0)
+            {
+                _options.Count = UnityEditor.EditorPrefs.GetInt(EditorCountKey, 0); // Tools > Zombies
+            }
+#endif
+            foreach (var warning in warnings)
+            {
+                Debug.LogWarning($"{LogTag} {warning}");
+            }
+        }
+
+        /// <summary>Editor only: how many zombies a server hosted in the editor spawns (menu Tools > Zombies).</summary>
+        public const string EditorCountKey = "ZombieGrandZ.EditorZombies";
+
+        private void OnEnable()
+        {
+            if (_catalog == null)
+            {
+                return;
+            }
+
+            _client.OnClientConnectionState += OnClientState;
+            _serverManager.OnServerConnectionState += OnServerState;
+            _serverManager.OnRemoteConnectionState += OnRemoteState;
+        }
+
+        private void Start()
+        {
+            _client.RegisterBroadcast<ZombieBroadcast>(OnMessage); // in Start: the ClientManager needs its NetworkManager
+            _clientRegistered = true;
+            if (!GameInfo.IsDedicatedServer && !Application.isBatchMode)
+            {
+                _views = new ZombieViews(_catalog);
+                _crowd.Listener = _views;
+            }
+
+            CrowdServices.View = _crowd;
+        }
+
+        private void OnDisable()
+        {
+            if (_catalog == null)
+            {
+                return;
+            }
+
+            _client.OnClientConnectionState -= OnClientState;
+            _serverManager.OnServerConnectionState -= OnServerState;
+            _serverManager.OnRemoteConnectionState -= OnRemoteState;
+            StopServer();
+        }
+
+        private void OnDestroy()
+        {
+            if (_clientRegistered && _client != null)
+            {
+                _client.UnregisterBroadcast<ZombieBroadcast>(OnMessage);
+            }
+
+            _crowd.Clear();
+            _views?.Dispose();
+            if (ReferenceEquals(CrowdServices.View, _crowd))
+            {
+                CrowdServices.View = null;
+            }
+        }
+
+        // ------------------------------------------------------------------ server
+
+        private void OnServerState(ServerConnectionStateArgs args)
+        {
+            if (!_serverManager.IsAnyServerStarted())
+            {
+                StopServer();
+            }
+            else if (_server == null && args.ConnectionState == LocalConnectionState.Started && _options.Count > 0)
+            {
+                StartServer();
+            }
+        }
+
+        private void StartServer()
+        {
+            var validation = NetServices.HitValidation;
+            _server = validation != null ? ZombieServerFactory.Create() : null;
+            if (_server == null)
+            {
+                Debug.LogError($"{LogTag} this build has no zombie server; -zombies is ignored.");
+                return;
+            }
+
+            _seed = (uint)Environment.TickCount | 1u;
+            // Corpses keep their place for a while, so there is room for twice the crowd.
+            _server.Begin(_catalog.Definitions, _options.Count * 2 + 32, _seed);
+            validation.ResultSink = new ShotResultRouter(NetServices.Damage, _server);
+            CrowdServices.Server = this;
+            _lastPositions.Clear();
+            _prey.Clear();
+            var spawned = 0;
+            for (var i = 0; i < _options.Count; i++)
+            {
+                if (SpawnOne(_time.Tick)) spawned++;
+            }
+
+            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies within {_options.AreaM:0.#} m, respawn {_options.RespawnS:0.#} s, " +
+                      $"definitions {StableHash.Format(_catalog.ComputeHash())}");
+        }
+
+        private void StopServer()
+        {
+            if (_server == null)
+            {
+                return;
+            }
+
+            var validation = NetServices.HitValidation;
+            if (validation != null)
+            {
+                validation.ResultSink = NetServices.Damage;
+            }
+
+            if (ReferenceEquals(CrowdServices.Server, this))
+            {
+                CrowdServices.Server = null;
+            }
+
+            _server = null;
+            _crowd.Clear(); // a host's
+        }
+
+        private void OnRemoteState(NetworkConnection connection, RemoteConnectionStateArgs args)
+        {
+            if (args.ConnectionState == RemoteConnectionState.Stopped)
+            {
+                _lastPositions.Remove(connection.ClientId);
+                _server?.ForgetClient(connection.ClientId);
+            }
+        }
+
+        private float Random01()
+        {
+            _seed ^= _seed << 13;
+            _seed ^= _seed >> 17;
+            _seed ^= _seed << 5;
+            return (_seed >> 8) / 16777216f;
+        }
+
+        private bool SpawnOne(uint tick)
+        {
+            for (var attempt = 0; attempt < 12; attempt++)
+            {
+                var at = new Vector3((Random01() * 2f - 1f) * _options.AreaM, 0f, (Random01() * 2f - 1f) * _options.AreaM);
+                // Open ground only: nothing solid where the body will stand.
+                if (Physics.CheckCapsule(at + Vector3.up * 0.6f, at + Vector3.up * 1.6f, 0.5f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
+                {
+                    continue;
+                }
+
+                var close = false;
+                foreach (var player in _prey)
+                {
+                    close |= (player.Feet - at).sqrMagnitude < MinPlayerDistance * MinPlayerDistance;
+                }
+
+                if (!close && _server.TrySpawn((int)(Random01() * _catalog.Definitions.Length), at, Random01() * 360f, tick, out _))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        void ICrowdServer.Tick(uint tick)
+        {
+            var start = Stopwatch.GetTimestamp();
+            _prey.Clear();
+            var players = FishNetPredictedMotor.Spawned;
+            for (var i = 0; i < players.Count; i++)
+            {
+                var player = players[i];
+                if (!player.IsSpawned)
+                {
+                    continue;
+                }
+
+                var state = player.State;
+                if (player.Owner.IsValid)
+                {
+                    _lastPositions[player.Owner.ClientId] = state.Position; // also while dead, and kept until the respawn
+                }
+
+                if (player.Combat == null || !player.Combat.ServerDead)
+                {
+                    _prey.Add(new ZombiePrey { EntityId = player.ObjectId, Feet = state.Position, Crouched = state.Posture == Posture.Crouch });
+                }
+            }
+
+            if (_options.RespawnS > 0f && tick >= _nextSpawn)
+            {
+                _nextSpawn = tick + (uint)Mathf.Max(1, Mathf.RoundToInt(_options.RespawnS * NetworkTimings.ServerTickRate));
+                if (_server.Stats.Alive < _options.Count)
+                {
+                    SpawnOne(tick);
+                }
+            }
+
+            _server.Step(tick, _prey, NetServices.HitValidation, NetServices.Damage);
+            foreach (var connection in _serverManager.Clients.Values)
+            {
+                if (!connection.IsActive || !connection.IsAuthenticated ||
+                    !_lastPositions.TryGetValue(connection.ClientId, out var position) ||
+                    !_server.Compose(connection.ClientId, position, tick, _message))
+                {
+                    continue;
+                }
+
+                if (connection.IsLocalClient)
+                {
+                    Receive(_message); // a host draws the tick it just simulated, like its remote players
+                }
+                else
+                {
+                    _serverManager.Broadcast(connection, new ZombieBroadcast { Message = _message }, requireAuthenticated: true, Channel.Reliable);
+                }
+            }
+
+            var ms = (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency;
+            _tickMsSum += ms;
+            _tickMsMax = Math.Max(_tickMsMax, ms);
+            _tickSamples++;
+        }
+
+        bool ICrowdServer.CanHit(int clientId, int entityId, ViewTime view) =>
+            _server != null && _server.CanHit(clientId, entityId, view);
+
+        void ICrowdServer.AppendJson(StringBuilder json)
+        {
+            var s = _server.Stats;
+            string F(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
+            json.Append("{\"alive\":").Append(s.Alive).Append(",\"corpses\":").Append(s.Corpses).Append(",\"spawned\":").Append(s.Spawned)
+                .Append(",\"deaths\":").Append(s.Deaths).Append(",\"hits\":").Append(s.Hits).Append(",\"severed\":").Append(s.Severed)
+                .Append(",\"hitsOnGone\":").Append(s.HitsOnGone).Append(",\"hp\":").Append(s.DamageCentiHp / 100)
+                .Append(",\"attacks\":").Append(s.AttacksStarted).Append(",\"attacksLanded\":").Append(s.AttacksLanded)
+                .Append(",\"enters\":").Append(s.Enters).Append(",\"moves\":").Append(s.Moves).Append(",\"events\":").Append(s.Events)
+                .Append(",\"tickMsMean\":").Append(F(_tickSamples > 0 ? _tickMsSum / _tickSamples : 0d))
+                .Append(",\"tickMsMax\":").Append(F(_tickMsMax)).Append('}');
+            _tickMsSum = _tickMsMax = 0d;
+            _tickSamples = 0;
+        }
+
+        // ------------------------------------------------------------------ client
+
+        private void OnClientState(ClientConnectionStateArgs args)
+        {
+            if (args.ConnectionState == LocalConnectionState.Started)
+            {
+                Debug.Log($"{LogTag} client: definitions {StableHash.Format(_catalog.ComputeHash())}");
+            }
+
+            _crowd.Clear(); // a new connection starts a new crowd
+        }
+
+        private void OnMessage(ZombieBroadcast broadcast, Channel channel)
+        {
+            if (broadcast.Message == null)
+            {
+                if (!_warnedCorrupt)
+                {
+                    _warnedCorrupt = true;
+                    Debug.LogError($"{LogTag} a crowd message could not be read; are server and client the same version?");
+                }
+
+                return;
+            }
+
+            // Zombies alone must keep the shared view clock running: a lone player gets no player states.
+            FishNetRemoteView.OnStateReceived(broadcast.Message.Tick);
+            Receive(broadcast.Message);
+        }
+
+        private void Receive(ZombieMessage message)
+        {
+            _crowd.Apply(message);
+            foreach (var confirm in message.Confirms)
+            {
+                ClientCombatEvents.RaiseHitConfirmed(new HitConfirmInfo
+                {
+                    TargetId = CrowdIds.ToEntity(confirm.Index), Region = confirm.Region, DamageCentiHp = confirm.DamageCentiHp,
+                    Killed = confirm.Killed,
+                });
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (_crowd.Ghosts.Count == 0)
+            {
+                _crowd.Advance(default); // nothing drawn any more
+            }
+            else if (_server != null)
+            {
+                // Host: the newest tick that was simulated, the same one NetRoundTrip reports with a shot.
+                _crowd.Advance(new ViewTime(_time.Tick > 0u ? _time.Tick - 1u : 0u, 0f));
+            }
+            else
+            {
+                _crowd.Advance(FishNetRemoteView.Advance());
+            }
+
+            _views?.Update(_crowd);
+        }
+    }
+}

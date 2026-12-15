@@ -1,0 +1,239 @@
+using System;
+using System.Collections.Generic;
+using Game.Core;
+using Game.Net;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Game.Zombies
+{
+    /// <summary>What draws one zombie. Pooled; purely visual.</summary>
+    public interface IZombieView
+    {
+        /// <summary>It appears as it is now: the right limbs, no effects.</summary>
+        void Show(ZombieGhost ghost);
+
+        /// <summary>Every frame: where it stands and how it moves.</summary>
+        void Place(ZombieGhost ghost);
+
+        void Happened(ZombieGhost ghost, in ZombieEvent what);
+        void Hide();
+        void Destroy();
+    }
+
+    /// <summary>
+    /// Client only: gives every drawn zombie a body (ADR 006 Z7). The registry's prefab for the definition's asset id when
+    /// this machine has one, else the grey-box body.
+    /// </summary>
+    public sealed class ZombieViews : IZombieCrowdListener, IDisposable
+    {
+        private readonly ZombieCatalog _catalog;
+        private readonly Transform _root;
+        private readonly Dictionary<int, Stack<IZombieView>> _pool = new Dictionary<int, Stack<IZombieView>>();
+        private readonly List<IZombieView> _all = new List<IZombieView>();
+
+        public ZombieViews(ZombieCatalog catalog)
+        {
+            _catalog = catalog;
+            _root = new GameObject("Zombies").transform;
+            Object.DontDestroyOnLoad(_root.gameObject);
+        }
+
+        /// <summary>Bodies built so far (never more than were visible at once).</summary>
+        public int Built => _all.Count;
+
+        public void Entered(ZombieGhost ghost)
+        {
+            if (!_pool.TryGetValue(ghost.Definition, out var free))
+            {
+                _pool[ghost.Definition] = free = new Stack<IZombieView>();
+            }
+
+            IZombieView view;
+            if (free.Count > 0)
+            {
+                view = free.Pop();
+            }
+            else
+            {
+                view = Build(ghost.Definition);
+                _all.Add(view);
+            }
+
+            ghost.View = view;
+            view.Show(ghost);
+        }
+
+        public void Left(ZombieGhost ghost)
+        {
+            if (ghost.View is IZombieView view)
+            {
+                view.Hide();
+                _pool[ghost.Definition].Push(view);
+            }
+        }
+
+        public void Happened(ZombieGhost ghost, in ZombieEvent what) => (ghost.View as IZombieView)?.Happened(ghost, what);
+
+        /// <summary>Once per frame after <see cref="ZombieCrowd.Advance"/>.</summary>
+        public void Update(ZombieCrowd crowd)
+        {
+            var ghosts = crowd.Ghosts;
+            for (var i = 0; i < ghosts.Count; i++)
+            {
+                if (ghosts[i].Drawn)
+                {
+                    (ghosts[i].View as IZombieView)?.Place(ghosts[i]);
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var view in _all)
+            {
+                view.Destroy();
+            }
+
+            _all.Clear();
+            _pool.Clear();
+            if (_root != null)
+            {
+                Object.Destroy(_root.gameObject);
+            }
+        }
+
+        private IZombieView Build(int definition) => new GreyBoxZombieView(_root, _catalog.Placeholder);
+    }
+
+    /// <summary>
+    /// The body of a clean clone: one box per hit capsule, so it shows exactly what can be hit. Missing parts are gone, a
+    /// crawler lies down, an attack leans forward and the dead fall over.
+    /// </summary>
+    public sealed class GreyBoxZombieView : IZombieView
+    {
+        private const float AttackSeconds = 0.7f;
+        private const float FallSeconds = 0.45f;
+        private static Mesh _box;
+
+        private readonly GameObject _root;
+        private readonly Transform[] _parts = new Transform[ZombieAnatomy.Count];
+        private byte _body;
+        private LimbLoss _loss;
+        private float _attackAt;
+        private float _diedAt;
+
+        public GreyBoxZombieView(Transform parent, Material material)
+        {
+            _root = new GameObject("Zombie (grey box)") { layer = GameLayers.Zombie };
+            _root.transform.SetParent(parent, false);
+            for (var i = 0; i < _parts.Length; i++)
+            {
+                var part = new GameObject(((ZombiePart)i).ToString(), typeof(MeshFilter), typeof(MeshRenderer)) { layer = GameLayers.Zombie };
+                part.GetComponent<MeshFilter>().sharedMesh = Box();
+                part.GetComponent<MeshRenderer>().sharedMaterial = material;
+                _parts[i] = part.transform;
+                _parts[i].SetParent(_root.transform, false);
+            }
+        }
+
+        public void Show(ZombieGhost ghost)
+        {
+            _attackAt = float.NegativeInfinity;
+            _diedAt = ghost.Dead ? float.NegativeInfinity : float.PositiveInfinity;
+            _root.SetActive(true);
+            Shape(ghost.Pose.Body, ghost.Loss);
+            Place(ghost);
+        }
+
+        public void Happened(ZombieGhost ghost, in ZombieEvent what)
+        {
+            if (what.Kind == ZombieEventKind.Attack) _attackAt = Time.time;
+            else if (what.Kind == ZombieEventKind.Death) _diedAt = Time.time;
+        }
+
+        public void Place(ZombieGhost ghost)
+        {
+            if (ghost.Pose.Body != _body || ghost.Loss != _loss)
+            {
+                Shape(ghost.Pose.Body, ghost.Loss);
+            }
+
+            var fallen = Mathf.Clamp01((Time.time - _diedAt) / FallSeconds);
+            var lean = Mathf.Clamp01((Time.time - _attackAt) / AttackSeconds);
+            var pitch = ZombieAnatomy.Crawling(ghost.Loss) ? 0f : -88f * fallen + 25f * Mathf.Sin(lean * Mathf.PI) * (1f - fallen);
+            _root.transform.SetPositionAndRotation(ghost.Pose.Feet + Vector3.up * (0.15f * fallen), Quaternion.Euler(pitch, ghost.Pose.Yaw, 0f));
+        }
+
+        public void Hide() => _root.SetActive(false);
+
+        public void Destroy()
+        {
+            if (_root != null)
+            {
+                Object.Destroy(_root);
+            }
+        }
+
+        private void Shape(byte body, LimbLoss loss)
+        {
+            _body = body;
+            _loss = loss;
+            var shapes = HitBodies.Get(body);
+            for (var i = 0; i < _parts.Length; i++)
+            {
+                _parts[i].gameObject.SetActive(false);
+            }
+
+            for (var i = 0; shapes != null && i < shapes.Count; i++)
+            {
+                var capsule = shapes[i];
+                if (HitBodyShapes.IsMissing((ushort)loss, capsule.Part))
+                {
+                    continue;
+                }
+
+                var part = _parts[capsule.Part];
+                var axis = capsule.B - capsule.A;
+                var width = capsule.Radius * 1.8f;
+                part.localPosition = capsule.Centre;
+                part.localRotation = axis.sqrMagnitude > 1e-6f ? Quaternion.FromToRotation(Vector3.up, axis) : Quaternion.identity;
+                part.localScale = new Vector3(width, axis.magnitude + width, width);
+                part.gameObject.SetActive(true);
+            }
+        }
+
+        /// <summary>A unit cube with flat normals, built in code (no primitive, so no collider module is needed).</summary>
+        private static Mesh Box()
+        {
+            if (_box != null)
+            {
+                return _box;
+            }
+
+            var vertices = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var triangles = new List<int>();
+            foreach (var normal in new[] { Vector3.up, Vector3.down, Vector3.left, Vector3.right, Vector3.forward, Vector3.back })
+            {
+                var side = Mathf.Abs(normal.y) > 0.5f ? Vector3.right : Vector3.up;
+                var other = Vector3.Cross(normal, side);
+                var first = vertices.Count;
+                foreach (var (u, v) in new[] { (-1f, -1f), (1f, -1f), (1f, 1f), (-1f, 1f) })
+                {
+                    vertices.Add((normal + side * u + other * v) * 0.5f);
+                    normals.Add(normal);
+                }
+
+                triangles.AddRange(new[] { first, first + 1, first + 2, first, first + 2, first + 3 });
+            }
+
+            _box = new Mesh { name = "Grey box" };
+            _box.SetVertices(vertices);
+            _box.SetNormals(normals);
+            _box.SetTriangles(triangles, 0);
+            _box.RecalculateBounds();
+            return _box;
+        }
+    }
+}

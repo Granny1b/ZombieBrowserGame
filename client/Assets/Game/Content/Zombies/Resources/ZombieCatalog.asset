@@ -15,3 +15,4 @@ MonoBehaviour:
   _definitions:
   - {fileID: 11400000, guid: d53c18845fe782e46b24e3d7d73de583, type: 2}
   _assets: {fileID: 11400000, guid: 8efa9452efe7fd848b9e1f7373a397e4, type: 2}
+  _placeholder: {fileID: 2100000, guid: a437fd17a4be4d948b59e28846ea59b2, type: 2}

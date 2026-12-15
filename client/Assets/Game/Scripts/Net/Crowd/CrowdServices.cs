@@ -38,8 +38,11 @@ namespace Game.Net
     /// <summary>Client: the crowd as drawn this frame (aim, hit claims, bots). Implemented by the adapter.</summary>
     public interface ICrowdView
     {
-        /// <summary>At least one living crowd member is drawn, so <c>FishNetRemoteView.Current</c> is what the player sees.</summary>
+        /// <summary>At least one crowd member (a corpse included) is drawn, so <c>FishNetRemoteView.Current</c> is what the player sees.</summary>
         bool AnyDrawn { get; }
+
+        /// <summary>The earliest tick at which a present member may be drawn; <see cref="uint.MaxValue"/> without any.</summary>
+        uint EarliestEnterTick { get; }
 
         /// <summary>The nearest drawn crowd member along the ray, and the pose it is drawn at.</summary>
         bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit, out HitboxPose pose);

@@ -212,7 +212,9 @@ namespace Game.Net.FishNet
             if (Owner.IsValid)
             {
                 var rules = NetServices.Damage?.Rules ?? CombatRulesSettings.Default;
-                DiedTargetRpc(Owner, death.KillerClientId >= 0 ? (short)Mathf.Clamp(death.KillerClientId, 0, short.MaxValue) : (short)-1,
+                var killer = death.KillerClientId == KillFeed.ZombieClientId ? KillFeed.ZombieClientId
+                    : Mathf.Clamp(death.KillerClientId, -1, short.MaxValue);
+                DiedTargetRpc(Owner, (short)killer,
                     (byte)(death.WeaponIndex >= 0 && death.WeaponIndex < 255 ? death.WeaponIndex : 255), (byte)death.Region,
                     KillFeed.DistanceDm(death.DistanceCm), (ushort)Mathf.Clamp(rules.DeathScreenMs, 0, ushort.MaxValue));
             }

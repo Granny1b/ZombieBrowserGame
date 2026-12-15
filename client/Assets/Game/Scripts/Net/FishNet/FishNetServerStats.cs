@@ -404,6 +404,7 @@ namespace Game.Net.FishNet
                     .Append(",\"batchMax\":").Append(d.BatchMax).Append('}');
             }
 
+            CrowdServices.Server?.AppendJson(j.Append(",\"zombies\":"));
             return j.Append('}').ToString();
         }
 

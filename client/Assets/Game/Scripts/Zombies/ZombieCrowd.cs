@@ -139,6 +139,20 @@ namespace Game.Zombies
         public ViewTime View { get; private set; }
         public bool AnyDrawn { get; private set; }
 
+        public uint EarliestEnterTick
+        {
+            get
+            {
+                var earliest = uint.MaxValue;
+                for (var i = 0; i < _ghosts.Count; i++)
+                {
+                    earliest = Math.Min(earliest, _ghosts[i].EnterTick);
+                }
+
+                return earliest;
+            }
+        }
+
         /// <summary>Entries about zombies this client does not have (always 0 on an ordered channel).</summary>
         public int Unknown { get; private set; }
 
@@ -216,7 +230,7 @@ namespace Game.Zombies
                 Play(ghost, shown);
                 Place(ghost, view, shown);
                 ghost.Hittable = !ghost.Dead && !DiesBy(ghost, latest);
-                AnyDrawn |= !ghost.Dead;
+                AnyDrawn = true;
             }
         }
 
