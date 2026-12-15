@@ -107,7 +107,7 @@ Because the owner is a property of the container, an item cannot have two owners
 - **Carried weight** = equipment + backpack, including rounds loaded in weapons, in whole grams.
 - **Limit** = base + `ExtraCarryGrams` of the worn backpack.
 - A stack can be picked up partly: if 100 rounds lie there and 40 fit, you take 40 and 60 stay.
-- If a character is ever above the weight or slot limit (a designer lowers a value between sessions), it may still do everything that does not make it worse. It never gets stuck and nothing is deleted.
+- If a character is ever above the weight or slot limit (a designer lowers a value between sessions), it may still do everything that does not make it worse, one-for-one swaps included. It never gets stuck and nothing is deleted.
 - When a smaller backpack is put on, items in slots that disappear move to free slots by themselves. If they do not all fit, the swap is refused and nothing changes (Q4).
 
 **Judgement:** a hard limit (Q1) is also the cheapest to build. A slowdown would make weight an input to predicted movement, so each pickup would need to reach the owner's prediction at the right tick.
@@ -145,7 +145,7 @@ The game server handles one request at a time on its main thread. Two players gr
 
 - **Loot spot:** a marker on the map with a loot table, the zone's tier and a refill time. It puts items on the ground or fills a crate.
 - **Containers are shared.** Everyone sees the same contents, first come first served, and several players can have one open.
-- **Refill** per Q5. A refill only tops up a spot that is empty. Dropped player items are not touched.
+- **Refill** per Q5. A refill only tops up a spot that is empty. Dropped player items are not touched. Equal stacks are joined, and what does not fit in a crate is left out and never existed, so a rich roll fills a small crate instead of being refused (`InventoryWorld.Refill`). The refill count goes up on every attempt, whatever came of it, so the next attempt rolls something else.
 - **Items dropped by players** stay on the ground as long as a body (Q5). There is a limit per server (starting value 1500 ground items); above it the oldest go first. Every expired item is recorded.
 - **Death** is one transaction: all equipment and backpack items move to a new `Body` container in the same slots. It runs on the `DeathEvent` of ADR 005. The dead player's new character starts with the Q3 kit. Bodies expire per Q5; what is left in them is destroyed and recorded.
 - **Leaving** per Q7 uses the same path: if the character is killed in those seconds, its items are on a body.
@@ -157,7 +157,7 @@ A `LootTableDefinition` describes one kind of place (`loot.house`, `loot.police`
 - **One table, one weight per tier.** Each row has an item and four weights. A designer sees in one line that a carbine is 0 in tier 1 and 40 in tier 4, instead of comparing four tables.
 - **Rows** can also point to another table ("any pistol ammo"), up to 4 levels deep. Circular references are refused when the table is validated.
 - **Rolls:** between min and max rolls per refill. Each roll picks one row by weight. An "empty" weight per tier makes nothing a possible result.
-- **Amounts:** min to max per row. An amount above the stack size becomes several stacks. Weapons can come partly loaded, with a fill range in permille.
+- **Amounts:** min to max per row. An amount above the stack size becomes several stacks. Weapons can come partly loaded, with a fill range in permille. Every whole number of rounds in that range is equally likely, the full magazine included.
 - **Random numbers** come from our own small generator, not `System.Random` or `UnityEngine.Random`, so a seed gives the same loot on every platform. The seed combines a server secret, the loot spot's id and its refill count. The server logs it, so any roll can be repeated when someone reports odd loot, and a player cannot predict it.
 - **Server only.** The roll code and the tables live in a server-only assembly and do not ship in client builds.
 
@@ -272,14 +272,17 @@ All are data, tuned later. They go in `Content/Items/` with the Item Editor roun
 - **Found on the way:** a character above a lowered *slot* limit would have been refused everything. Fixed and tested (I3).
 - **Not done:** V5 and V6 need the netcode round. Loading a saved character into `InventoryWorld` comes with Phase 5.
 
+### Results: review fixes (2026-12-15)
+
+A review of round 1 found no way to duplicate or lose an item. It found three smaller defects, all fixed with a test each:
+
+- **A rich roll was refused whole** when it had more stacks than the crate has slots, so small crates stayed empty exactly when the roll was good. Loot now goes through `Refill` (I6). `Spawn` stays all or none.
+- **Magazine fill rounded down**, so a full 5-round magazine came in about 1 of 1000 drops. Rounds and durability are now picked as whole numbers (I7). The pinned loot of V4 did not change.
+- **A character above a lowered slot limit could not swap weapons** with an item in an overflow slot. One-for-one swaps now work (I3).
+- **Tests:** the whole EditMode suite gives 621 passed, 0 failed. The random test also runs `Refill`. A separate random test with its own bookkeeping (1.6 million operations) found no lost or duplicated item.
+
 ## Doc updates at merge
 
-Not changed on this branch, because other sessions work in these files.
+The roadmap, `README.md` and `client/CLAUDE.md` texts are applied. Left for the netcode round:
 
-- **`docs/decisions/README.md`**, index row: `| [007](007-inventory-and-loot.md) | Inventory and loot: item instances, carry limits, ammo as items, loot tables, bodies | Proposed | 2026-12-15 |`
-- **`docs/roadmap.md`**, under the Phase 4 heading: "Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Round 1 done: the engine-free rules (items, stacks, equipment, weight, transactions) and seeded loot-table rolls with EditMode tests. Not networked, no UI, no content assets yet." No checkbox is ticked by round 1.
-- **`docs/roadmap.md`**, Phase 5 "Save strategy": replace "plus periodic checkpoint (e.g. every 60 s)" with "plus a periodic checkpoint for position, health and needs; items are saved through one ordered journal per game server (ADR 007 I10)". Section 9, `game_servers`: add `last_journal_seq`.
-- **`docs/roadmap.md`**, section 2 "Inventory style": "decided: slot + weight (ADR 007)".
-- **`client/CLAUDE.md`**, new section "Inventory (Phase 4, ADR 007)": "`Game.Inventory.Core` (shared rules) and `Game.Inventory.Server` (authority, loot rolls; never in client builds) have no engine references. All changes go through `InventoryWorld`; never write a slot or an item any other way. Every commit returns its changes; do not drop them, Phase 5 stores them. Tests: `Game.Inventory.Tests`."
-- **`client/CLAUDE.md`**, "Folder rules": mention the two sub-assemblies next to `Game.Net.Server`.
 - **ADR 005**, W1 and the starter kit: "Superseded in part by ADR 007 I5: the reserve is the sum of ammo stacks and the kit is a list of items" (when the netcode round lands, not before).
