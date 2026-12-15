@@ -24,6 +24,8 @@ namespace Game.UI
     /// <see cref="HitMarkerState"/>, <see cref="ReticleMath"/>, <see cref="HudMath"/>, <see cref="HudText"/>).
     /// Art: plain code-built images and the built-in font are the committed fallback; paid HUD art (Synty Interface) only
     /// through the asset IDs in <see cref="HudSkinIds"/>, resolved from the git-ignored local registry override.
+    /// With the owner's Field Kit art mapped (<see cref="HudSkinIds.FieldKit"/>), <see cref="FieldKitView"/> replaces the
+    /// plain health bar and weapon panel on the same canvas and adds stamina, weapon slots, compass and injury flash.
     /// No allocation per frame: texts are rebuilt only when the value they show changes.
     /// </summary>
     [DefaultExecutionOrder(1000)] // after the camera rig's LateUpdate (the reticle's blocked state and the camera's yaw)
@@ -50,6 +52,11 @@ namespace Game.UI
 
         private Font _font;
         private RectTransform _root;
+        private AssetRegistry _skins;
+
+        // The Field Kit art (null without it: the plain health bar and weapon panel are built instead)
+        private FieldKitView _kit;
+        private InjuryFlash _injury;
 
         // Health
         private GameObject _healthRoot;
@@ -137,7 +144,7 @@ namespace Game.UI
             go.AddComponent<GameHud>();
         }
 
-        private void Awake() => Build();
+        private void Awake() => Build(AssetRegistry.LocalOverride);
 
         private void OnEnable()
         {
@@ -164,7 +171,11 @@ namespace Game.UI
 
         private void OnHitConfirmed(HitConfirmInfo info) => _hit.Trigger(info, Time.unscaledTime);
 
-        private void OnDamaged(DamagedInfo info) => _damage.Add(info.FromYaw, Time.unscaledTime);
+        private void OnDamaged(DamagedInfo info)
+        {
+            _damage.Add(info.FromYaw, Time.unscaledTime);
+            _injury.Trigger(info.AmountCentiHp, _maxHealth, Time.unscaledTime);
+        }
 
         private void OnKillFeed(KillFeedLine line) => _feed.Add(line, Time.unscaledTime);
 
@@ -175,6 +186,7 @@ namespace Game.UI
             _deathLine.text = HudText.DeathLine(info, catalog != null ? catalog.DisplayNameAt(info.WeaponIndex) : null);
             _shownCountdownTenths = int.MinValue;
             _damage.Clear();
+            _injury = default;
         }
 
         // ---- per frame ----
@@ -191,16 +203,15 @@ namespace Game.UI
             var alive = connected && !dead && _motor != null;
             var state = alive ? _motor.State : default;
 
-            SetActive(_healthRoot, (alive || dead) && ClientCombatEvents.LocalHealthCentiHp >= 0);
-            if (_healthRoot.activeSelf)
+            var showHealth = (alive || dead) && ClientCombatEvents.LocalHealthCentiHp >= 0;
+            var showWeapon = alive && state.Armed;
+            if (_kit != null)
             {
-                UpdateHealth();
+                UpdateKit(state, now, alive, showHealth, showWeapon);
             }
-
-            SetActive(_ammoRoot, alive && state.Armed);
-            if (_ammoRoot.activeSelf)
+            else
             {
-                UpdateWeapon(state);
+                UpdatePlain(state, showHealth, showWeapon);
             }
 
             var following = alive && _rig != null && _rig.IsFollowing && _camera != null;
@@ -263,6 +274,45 @@ namespace Game.UI
                 _maxHealthFor = catalog;
                 _maxHealth = catalog != null ? catalog.BakeRules().MaxHealthCentiHp : CombatRulesSettings.Default.MaxHealthCentiHp;
                 _shownMaxHealth = int.MinValue;
+            }
+        }
+
+        private void UpdateKit(in MotorState state, float now, bool alive, bool showHealth, bool showWeapon)
+        {
+            var compass = alive && _camera != null;
+            _kit.SetVisible(showHealth, showWeapon, compass);
+            _kit.Fit(_root.rect.size);
+            if (showHealth)
+            {
+                _kit.SetHealth(ClientCombatEvents.LocalHealthCentiHp, _maxHealth);
+                _kit.SetStamina(state.Stamina, alive ? _motor.Settings.StaminaMax : 0);
+            }
+
+            if (showWeapon)
+            {
+                _kit.SetWeapons(state.Weapon, _motor.Loadout);
+            }
+
+            if (compass)
+            {
+                _kit.SetHeading(_camera.transform.eulerAngles.y);
+            }
+
+            _kit.SetInjury(alive ? _injury.Alpha(now) : 0f);
+        }
+
+        private void UpdatePlain(in MotorState state, bool showHealth, bool showWeapon)
+        {
+            SetActive(_healthRoot, showHealth);
+            if (showHealth)
+            {
+                UpdateHealth();
+            }
+
+            SetActive(_ammoRoot, showWeapon);
+            if (showWeapon)
+            {
+                UpdateWeapon(state);
             }
         }
 
@@ -518,8 +568,13 @@ namespace Game.UI
 
         // ---- building (once) ----
 
-        private void Build()
+        /// <summary>
+        /// Builds the canvas once. <paramref name="skins"/>: the local registry override with the owner's HUD art, null for
+        /// the plain HUD (clean clones, CI). Called by Awake; public for the edit-mode tests.
+        /// </summary>
+        public void Build(AssetRegistry skins)
         {
+            _skins = skins;
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
             var canvas = gameObject.AddComponent<Canvas>();
@@ -532,13 +587,37 @@ namespace Game.UI
             scaler.matchWidthOrHeight = 1f; // the canvas is always 1080 units high: ReticleMath.HalfCanvasHeight
             _root = (RectTransform)transform;
 
-            BuildHealth();
-            BuildAmmo();
+            _kit = FieldKitView.TryCreate(skins, _root, WeaponName, WeaponIcon);
+            if (_kit == null)
+            {
+                BuildHealth();
+                BuildAmmo();
+            }
+
             BuildReticle();
             BuildHitMarker();
             BuildKillFeed();
             BuildDamage();
             BuildDeathScreen();
+        }
+
+        private static string WeaponName(int weaponIndex)
+        {
+            var catalog = WeaponCatalog.Active;
+            return catalog != null ? catalog.DisplayNameAt(weaponIndex) : null;
+        }
+
+        /// <summary>The weapon's icon (the sprite on the UI prefab mapped to its <c>IconId</c>), or null without one.</summary>
+        private Sprite WeaponIcon(int weaponIndex)
+        {
+            var weapons = WeaponCatalog.Active != null ? WeaponCatalog.Active.Weapons : null;
+            if (weapons == null || weaponIndex < 0 || weaponIndex >= weapons.Length || weapons[weaponIndex] == null)
+            {
+                return null;
+            }
+
+            var entry = AssetRegistry.Resolve(weapons[weaponIndex].IconId, null, _skins);
+            return entry != null && entry.Prefab != null && entry.Prefab.TryGetComponent<Image>(out var image) ? image.sprite : null;
         }
 
         private void BuildHealth()
@@ -783,9 +862,9 @@ namespace Game.UI
         /// behind the element's own children, stretched over it, never a raycast target; <paramref name="fallback"/> (the
         /// plain committed graphic) is hidden then. Returns the skin's graphics (for tinting), or null without a skin.
         /// </summary>
-        private static Graphic[] TrySkin(string id, RectTransform parent, Graphic fallback)
+        private Graphic[] TrySkin(string id, RectTransform parent, Graphic fallback)
         {
-            var entry = AssetRegistry.Resolve(id, null);
+            var entry = AssetRegistry.Resolve(id, null, _skins);
             if (entry == null || entry.Prefab == null)
             {
                 return null;

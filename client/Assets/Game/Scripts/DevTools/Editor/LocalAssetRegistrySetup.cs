@@ -170,6 +170,8 @@ namespace Game.DevTools.Editor
             AssetDatabase.SaveAssets();
             AssetRegistry.ResetLocalOverrideCache();
 
+            LocalHudSetup.AddTo(registry); // the owner's HUD art, when it is on this PC
+
             Debug.Log($"{Tag} {RegistryPath}: {AssetRegistry.PlayerCharacterId} -> {character.name} " +
                       $"(trimmed copy {PlayerPrefabPath}, controller {ControllerPath}, avatar {(avatar != null ? avatar.name : "none")}; " +
                       $"walk ring at {motor.WalkSpeed} m/s, run ring at {motor.RunSpeed} m/s, sprint at {motor.SprintSpeed} m/s, " +
@@ -260,7 +262,7 @@ namespace Game.DevTools.Editor
             return null;
         }
 
-        private static T FindByName<T>(string name, string typeFilter, string extension) where T : Object
+        internal static T FindByName<T>(string name, string typeFilter, string extension) where T : Object
         {
             foreach (var guid in AssetDatabase.FindAssets($"{name} {typeFilter}", ExistingPaidFolders()))
             {
@@ -455,7 +457,7 @@ namespace Game.DevTools.Editor
 
         private static string Dir(string assetPath) => Path.GetDirectoryName(assetPath)?.Replace('\\', '/');
 
-        private static void EnsureFolder(string assetFolder)
+        internal static void EnsureFolder(string assetFolder)
         {
             if (string.IsNullOrEmpty(assetFolder) || AssetDatabase.IsValidFolder(assetFolder))
             {

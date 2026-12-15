@@ -10,6 +10,9 @@ Home of the **local asset registry override** (roadmap section 6, ADR 003 D1). O
   - `Local/Characters/character.player.prefab`: a trimmed, unpacked copy of the chosen Synty character.
   - `Local/Animation/PlayerLocomotion.controller`: our Animator Controller, generated from the clip set
     (`Tools > Setup > Regenerate Character Animator` after editing the clips).
+  - `Local/Hud/`: the owner's Field Kit HUD art without the parts the game does not bind (`ui.hud.field_kit`) and one
+    small UI prefab per weapon icon (`icon.weapon.*`). Only when `HUD_FieldKit.prefab` is in a paid folder; rebuild just
+    these with `Tools > Setup > Add Field Kit HUD To Local Registry`. Without them the HUD is the plain one.
   - `Local/Editor/PlayerAnimationClips.asset`: the clips the controller is built from (editor-only).
 - The committed registry is `Assets/Game/Content/AssetRegistry.asset` (`character.player` -> nothing: the capsule).
 - `Tools > Build > Linux Server` moves `Local/Resources` aside while it builds, so the dedicated server never contains
