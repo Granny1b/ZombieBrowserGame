@@ -1,0 +1,285 @@
+# ADR 007: Inventory and loot: item instances, carry limits, ammo as items, loot tables, bodies and the path to persistence
+
+| | |
+|---|---|
+| **Status** | Proposed. The eight [owner decisions](#owner-decisions) were made on 2026-12-15. Nothing is networked and there is no UI yet. The project owner sets `Accepted` (see [README.md](README.md)). |
+| **Date** | 2026-12-15 |
+| **Deciders** | Project owner. Research and draft by Claude Code. |
+| **Roadmap item** | Phase 4, "Inventory & loot (+ Item & Loot editors)": all items. Prepares Phase 5 "Anti-dupe", "Save strategy" and "Crash safety". |
+| **Supersedes / superseded by** | none. Builds on [ADR 001](001-netcode-library.md) (interest), [ADR 002](002-backend-stack.md) (API) and [ADR 005](005-weapons-and-combat.md) (loadout, ammo, starter kit, death). Follows the crowd pattern of ADR 006 (zombies, on its own branch). |
+
+**How to read this document.** Statements about our code refer to commit `9e1186b`, read on 2026-12-15. Statements marked **Judgement:** are opinion. Numbers under "Starting values" and "Bandwidth" are targets or estimates, not measurements. Byte counts are payload bytes.
+
+## Context
+
+Phase 3 gives every player the same weapons from a `StarterKitDefinition`, with ammo as a counter per ammo type. Nothing can be picked up, dropped or lost. Phase 4 replaces that with real items, and Phase 5 stores them for good.
+
+Constraints that shape the design:
+
+- **Root rules 1 and 3.** Clients only send requests. Every item has a UUID and exactly one owner (stash, character or world). Ownership changes happen in API transactions and are written to `item_audit`.
+- **The weapon step is predicted.** Owner and server both simulate the active weapon every tick (ADR 005 W1). The server owns holstered magazines and reserves and reports them with `WeaponInventory` messages. ADR 005 left the reserve as a counter on purpose, so that Phase 4 can back it with item stacks.
+- **The bandwidth budget is full.** Player states alone take about 65 kbit/s of the 64 kbit/s budget at 20 players. Loot must cost close to nothing while nothing changes.
+- **Duplication is the worst bug this genre has.** One duplicated item in a persistent economy cannot be taken back. The rules must make it impossible by construction, and tests must try to break them.
+
+## Requirements
+
+| # | Requirement | Weight |
+|---|---|---|
+| G1 | No operation, in any order or with any input, duplicates or loses an item or a round | Gate |
+| G2 | An operation either happens completely or changes nothing | Gate |
+| G3 | The server decides. A client cannot name a result, reach into another player's inventory, or learn what a closed container holds | Gate |
+| G4 | Every change produces a record that `item_audit` can store | Gate |
+| R1 | The Phase 3 weapon prediction keeps working without new mispredictions | 5 |
+| R2 | Phase 5 adds storage without changing the rules | 5 |
+| R3 | Loot adds at most about 2 kbit/s while running through a town, and nothing while standing still | 4 |
+| R4 | Items and loot tables are data a designer can edit and preview | 4 |
+| R5 | The rules run without Unity, so they can be tested in milliseconds | 3 |
+
+## Owner decisions
+
+These change how the game feels, so the owner decided them, on 2026-12-15. Every recommended answer was accepted.
+
+| # | Question | Recommended | Owner's answer |
+|---|---|---|---|
+| Q1 | **What happens when you carry too much weight?** | You cannot pick up more than your limit. Clear, and movement stays as it is | **Refuse the pickup** (as recommended) |
+| Q2 | **What is ammo in your backpack?** | Loose rounds in stacks ("60 x 5.56"). A reload takes from the stacks. The other way is magazines as separate items that you fill and swap | **Loose rounds** (as recommended) |
+| Q3 | **What do you start with after dying?** | A small kit: fire axe, light pistol with 15 rounds loaded and 15 spare. Enough to defend yourself, too little to make dying free | **Small kit** (as recommended) |
+| Q4 | **What happens to the contents when you take off or swap a backpack?** | Contents never travel inside a pack. You can only take it off or swap it when everything still fits in what remains. A pack on the ground is always empty | **Must fit** (as recommended) |
+| Q5 | **How long do bodies stay, and when does loot come back?** | A body stays 10 minutes. A loot spot refills 15 minutes after it was emptied, and only when no player is within 60 m | **10 / 15 minutes, 60 m** (as recommended) |
+| Q6 | **Does picking up a weapon, armor or backpack put it on?** | Yes, when its slot is empty. Otherwise it goes in the backpack | **If the slot is empty** (as recommended) |
+| Q7 | **What happens when somebody closes the game in the world?** | The character stays in the world for 15 seconds and can be killed and looted, so leaving does not save you in a fight | **Stays 15 s** (as recommended) |
+| Q8 | **Do items wear out?** | Armor and helmets do: each hit they stop wears them. Weapons do not jam or break for now | **Armor only** (as recommended) |
+
+**Already settled by the roadmap, not asked again:** inventory is slots plus weight, not a grid (section 2); everything you carry can be lost, so a body holds everything (section 1); the stash comes in Phase 5 and only opens in safe zones and the main menu.
+
+## Design
+
+### I1. Definition and instance
+
+**`ItemDefinition`** is what an item *is*: a ScriptableObject in `Content/Items/`, edited in the Item Editor and, like weapons, baked into plain engine-free values (`ItemSettings`) that the rules use.
+
+| Field | Meaning |
+|---|---|
+| `Id` | `weapon.*`, `ammo.*`, `armor.*`, `helmet.*`, `backpack.*`, `med.*`, `food.*`, `misc.*`. Stable forever |
+| `Category`, `DisplayName` | for rules and UI |
+| `MaxStack` | 1 = does not stack |
+| `WeightGrams` | per unit, whole grams |
+| `EquipSlots` | which equipment slots accept it |
+| `MagazineSize`, `AmmoIds` | weapons only: rounds it can hold and the ammo it accepts |
+| `MaxDurability` | 0 = does not wear |
+| `ArmorPermille` | armor and helmets: damage stopped (ADR 005 W9 already has the term, 0 today) |
+| `ExtraSlots`, `ExtraCarryGrams` | backpacks only |
+| `ModelId`, `IconId` | asset IDs, never paid files |
+
+A weapon or ammo item does not repeat the weapon's numbers. Its `ItemSettings` takes magazine size and ammo ids from `WeaponDefinition`/`AmmoDefinition`, so there is one place to edit them. Ids already match (`weapon.ar_carbine`).
+
+**`ItemInstance`** is one real item: `Id` (UUID), definition, `Quantity`, `Durability`, and for weapons `LoadedAmmo` and `LoadedRounds`. It is an immutable value. Changing an item means writing a new value to its slot, which makes undo trivial (I4).
+
+**Where UUIDs come from.** The game server creates a random UUID when an item first exists: a loot roll, a starter kit, or the new half of a split. They are never reused. A client never receives a UUID. It gets a 32-bit handle that is valid only for this server run, which is smaller and leaks nothing.
+
+**Stacks and identity.** A stack is one instance with a quantity.
+- **Split:** the original keeps its UUID with less in it. The part taken gets a new UUID. The record names both.
+- **Merge:** the target keeps its UUID. If the source becomes empty its UUID is retired. The record names both.
+
+So history can always be followed, also through "60 rounds became 40 + 20".
+
+### I2. One owner, one place
+
+Every item sits in exactly one slot of exactly one container, and the container has the owner:
+
+| Container | Owner | Slots |
+|---|---|---|
+| Equipment | character | 7 fixed: primary, secondary, sidearm, melee, armor, helmet, backpack. The first four are in the order of `WeaponSlot` |
+| Backpack | character | base slots + `ExtraSlots` of the worn backpack |
+| Crate | world | fixed per container type |
+| Body | world | equipment + backpack of the dead player |
+| Ground | world | one per server, grows as needed. The position of each item is kept by the network layer |
+| Stash | stash | Phase 5, only inside the API |
+
+Because the owner is a property of the container, an item cannot have two owners unless it is in two slots, and one index (UUID to slot) makes that impossible to write.
+
+**Equipping is a move.** Putting a rifle in the primary slot is a move from a backpack slot to an equipment slot, with the rule that the item must fit the slot. Long guns fit both long-gun slots, as `StarterKitDefinition.Fits` already says. There is no separate "equipped" flag that could disagree with the place.
+
+**The quickbar** holds item *types*, not items ("key 5 = bandage"), and is a setting on the client. Pressing the key sends a `Use` request for a matching item. It owns nothing, so it cannot duplicate anything.
+
+### I3. Slots and weight
+
+- **Carried weight** = equipment + backpack, including rounds loaded in weapons, in whole grams.
+- **Limit** = base + `ExtraCarryGrams` of the worn backpack.
+- A stack can be picked up partly: if 100 rounds lie there and 40 fit, you take 40 and 60 stay.
+- If a character is ever above the weight or slot limit (a designer lowers a value between sessions), it may still do everything that does not make it worse. It never gets stuck and nothing is deleted.
+- When a smaller backpack is put on, items in slots that disappear move to free slots by themselves. If they do not all fit, the swap is refused and nothing changes (Q4).
+
+**Judgement:** a hard limit (Q1) is also the cheapest to build. A slowdown would make weight an input to predicted movement, so each pickup would need to reach the owner's prediction at the right tick.
+
+### I4. Transactions
+
+All changes go through one type, `InventoryWorld`, which is not networked and knows nothing of Unity.
+
+1. An operation opens a transaction and writes slots. Every write remembers the old value.
+2. Before commit, the **result** is checked, not the steps: each touched item fits its slot and stack size, each touched character is within its slots and weight, and **the books balance**: for every item type, the amount after equals the amount before, plus what was created and minus what was used up on purpose. Loaded rounds count as ammo.
+3. If any check fails, every slot gets its old value back and the caller gets a reason. Otherwise the changes go to the journal (I10) and then the operation is final. If the journal cannot take them, the operation is undone too: nothing happens without a record.
+
+Checking the result keeps rules like "swap two items" or "change backpack" simple, since the steps in between may be illegal. The balance check is the safety net: a future bug in an operation becomes a refused request and a logged error, not a duplicated rifle.
+
+The game server handles one request at a time on its main thread. Two players grabbing the same item in the same tick are handled in order: the first gets it, the second is refused.
+
+### I5. Ammo and magazines: from the starter kit to items
+
+| Phase 3 | Phase 4 |
+|---|---|
+| `StarterKitDefinition` builds the loadout on both sides from local assets | The server creates real items and sends the loadout. The kit becomes a list of items (Q3) |
+| `Reserve` per ammo id is a counter | `Reserve` = the sum of that ammo's stacks in the backpack. The weapon step does not change |
+| A reload lowers the counter | The server's step reports `RoundsLoaded`. The server moves that many rounds from the stacks (smallest stack first, which frees slots) into the weapon item |
+| A shot lowers `WeaponState.Magazine` | Unchanged, with no item write per shot. The weapon item's `LoadedRounds` is brought up to date when it matters: holster, reload, drop, move, death, leaving, save. It can only be lowered this way; the difference is recorded as fired |
+| One ammo per weapon | `AmmoIds` lists what fits. Switching ammo puts the old rounds back in the backpack and loads the new ones in one step. If the old rounds do not fit, nothing happens |
+
+**Effect on prediction (for the netcode round).** Today "nothing else changes" reserves and slots between messages (`OwnerLoadoutHistory`). With items, pickups and drops change them too.
+
+- A changed reserve uses the existing `WeaponInventory` message, stamped with the last input tick the server has run. `OwnerLoadoutHistory` already replaces values by tick. If the owner starts a reload in the moment before the message arrives, the reconcile corrects it, as it does today.
+- A changed weapon in a slot needs a new message: slot, weapon index, magazine, ammo, reserve and input tick.
+- A change to the weapon in hand always goes through the switch phase (holster or equip time) on the server. Equip times are longer than a normal round trip, so the owner knows the weapon before it can fire.
+- A weapon in the middle of a reload or swing can be dropped; the reload is cancelled and rounds that were not loaded never left the stacks.
+
+### I6. Ground loot, containers and bodies
+
+- **Loot spot:** a marker on the map with a loot table, the zone's tier and a refill time. It puts items on the ground or fills a crate.
+- **Containers are shared.** Everyone sees the same contents, first come first served, and several players can have one open.
+- **Refill** per Q5. A refill only tops up a spot that is empty. Dropped player items are not touched.
+- **Items dropped by players** stay on the ground as long as a body (Q5). There is a limit per server (starting value 1500 ground items); above it the oldest go first. Every expired item is recorded.
+- **Death** is one transaction: all equipment and backpack items move to a new `Body` container in the same slots. It runs on the `DeathEvent` of ADR 005. The dead player's new character starts with the Q3 kit. Bodies expire per Q5; what is left in them is destroyed and recorded.
+- **Leaving** per Q7 uses the same path: if the character is killed in those seconds, its items are on a body.
+
+### I7. Loot tables
+
+A `LootTableDefinition` describes one kind of place (`loot.house`, `loot.police`, `loot.military`). The map zone gives the tier (1 = countryside, 4 = military base).
+
+- **One table, one weight per tier.** Each row has an item and four weights. A designer sees in one line that a carbine is 0 in tier 1 and 40 in tier 4, instead of comparing four tables.
+- **Rows** can also point to another table ("any pistol ammo"), up to 4 levels deep. Circular references are refused when the table is validated.
+- **Rolls:** between min and max rolls per refill. Each roll picks one row by weight. An "empty" weight per tier makes nothing a possible result.
+- **Amounts:** min to max per row. An amount above the stack size becomes several stacks. Weapons can come partly loaded, with a fill range in permille.
+- **Random numbers** come from our own small generator, not `System.Random` or `UnityEngine.Random`, so a seed gives the same loot on every platform. The seed combines a server secret, the loot spot's id and its refill count. The server logs it, so any roll can be repeated when someone reports odd loot, and a player cannot predict it.
+- **Server only.** The roll code and the tables live in a server-only assembly and do not ship in client builds.
+
+### I8. Requests from the client
+
+`InventoryRequestKind` already exists (Pickup, Drop, Move, Split, Use). That set is enough: equip, unequip, swap and merge are all `Move`.
+
+| Request | Fields | The server also checks |
+|---|---|---|
+| `Pickup` | item handle, amount | within 2.5 m, not through a wall |
+| `Drop` | item handle, amount | puts it at the player's feet, not where the client says |
+| `Move` | item handle, target container and slot, amount | both containers are yours, or an open world container in reach |
+| `Split` | item handle, amount | goes to the first free slot |
+| `Use` | item handle | the item can be used. Effects are Phase 7 |
+| `Open` / `Close` (new) | container handle | within 2.5 m. Closes by itself when you walk away or die |
+
+For every request the server also checks that the player is alive and spawned, that the request rate is at most 10 per second with a short burst of 20, and that amounts are within range. The item is named by its handle, not by the slot it was in. A request based on an old view is refused (`ItemGone`) instead of moving whatever is in that slot now.
+
+Each request gets an answer: done, or the reason. The client does not predict the inventory. It marks the item as "moving" and waits for the answer, which takes one round trip. **Judgement:** predicting inventory adds a second way for client and server to disagree, for about 100 ms of gain.
+
+### I9. Replication and bandwidth
+
+| Data | Who gets it | When | Size (estimate) |
+|---|---|---|---|
+| Own inventory, full | the owner | at spawn | about 14 B per item, under 0.6 kB |
+| Own inventory, changes | the owner | on change | about 16 B per slot |
+| Ground item, crate or body enters | players nearby | once, when it enters their area | about 12 B |
+| Leaves or is taken | players who had it | once | 4 B |
+| Container contents | only players who have it open | at open and on change | about 12 B per item |
+| What others wear (armor, helmet, backpack) | observers | on change | 3 B; the weapon in hand exists already |
+
+**Ground items are not network objects.** A plain server array with the 40 m grid of `NetInterest` sends batched enter and leave messages, the same decision and reasons as ADR 006 Z1. Nothing is sent while nothing changes.
+
+**Estimate.** 30 items per 40 m cell, sprinting at about 7 m/s: a new row of 3 cells every 6 s = 90 x 12 B per 6 s = about **1.5 kbit/s** while sprinting through a town, 0 standing still. Joining in a full town costs about 3.2 kB once. Total traffic is already at the budget, so this must be measured together with the open 15 Hz reconcile option (ADR 005 W26).
+
+**Closed containers stay secret.** Their contents are only sent when opened, so a modified client cannot see through crates. Ground items in the area are visible to such a client; that cannot be avoided for something it must draw.
+
+### I10. Phase 5: persistence and `item_audit`
+
+**Every commit returns a list of changes**, and that list is the contract with Phase 5. One change holds: sequence number, item UUID, definition, owner before and after, quantity before and after, related UUID (split or merge) and a reason (loot spawn, starter kit, pickup, drop, move, split, loaded, unloaded, fired, used, worn, death, expired; a merge is a move or pickup with a related UUID). Every change becomes a row in `item_audit`, except a move between slots of the same owner, which only updates the item's slot. Changed quantities count too: picking up rounds onto a stack you already have moves value between owners although neither stack changes owner.
+
+**Saving items per character is not safe.** The roadmap plans a checkpoint every 60 s. Suppose A drops a rifle, B picks it up, B is saved, and the server crashes before A is saved. After the restart both have the rifle. The same happens in reverse as a loss.
+
+**Decision: one ordered journal per game server.** Changes get increasing sequence numbers. The server sends them to the API in order, in small batches (about every second, at once for death and leaving). The API applies each batch in one database transaction and stores the last sequence number of that server. Sending a batch twice has no effect.
+
+- **Crash:** everything after the last stored batch is lost for *everyone* at the same point, so no item is in two places and none disappears. At most about a second of looting is undone.
+- **Leaving:** a character is released for another server only after its last change is stored.
+- **API unreachable:** play continues and the journal grows. The server stops accepting joins and leaves after a limit. Details belong to the Phase 5 ADR.
+- **World items** get a database row when a character first takes them, with "from: world (server id)". Loot that nobody touched never costs a write. What lies on the ground after a restart is gone, except for what Phase 5 chooses to keep.
+
+This satisfies rule 3: the game server decides the move, and the *persistent* owner changes only in the API's transaction. Waiting for the API at every pickup was rejected, since it would add a round trip and make a slow API stop all looting.
+
+Mapping to the roadmap tables: `item_instances.slot` = container and slot; `quantity`, `durability` as they are; `data` holds loaded ammo and rounds; `owner_type`/`owner_id` from the container. `game_servers` gets `last_journal_seq`.
+
+### I11. Code layout
+
+| Assembly | Content |
+|---|---|
+| `Game.Inventory.Core` (new, `Scripts/Inventory/Core`, no engine references) | item settings, catalog, instance, slots, owners, results, carry rules. Shared: the client uses them to grey out impossible moves |
+| `Game.Inventory.Server` (new, `Scripts/Inventory/Server`, no engine references, `UNITY_SERVER \|\| UNITY_EDITOR`) | `InventoryWorld`, transactions, changes, loot tables, loot roller |
+| `Game.Inventory` (exists) | later: ScriptableObject definitions, client view of the inventory |
+| `Game.Inventory.Tests` (new, `Tests/Inventory`) | EditMode tests |
+
+"No engine references" is enforced by the compiler. A separate test assembly avoids edits to files other branches are changing.
+
+## Starting values
+
+All are data, tuned later. They go in `Content/Items/` with the Item Editor round.
+
+| Value | Start |
+|---|---|
+| Base slots / base carry weight | 8 slots, 20 kg |
+| Small / medium / large backpack | +8 slots, +5 kg / +16, +12 kg / +24, +20 kg |
+| Stack sizes | 9 mm 60, .45 60, 5.56 60, 7.62 60, 12 gauge 20, bandage 5 |
+| Weights | carbine 3.2 kg, battle rifle 4.3, sniper 5.5, shotgun 3.4, pistols 0.9-1.1, axe 2.5; rounds 8-25 g, shell 45 g; armor 4-9 kg |
+| Reach | 2.5 m |
+
+## Rounds after this one
+
+1. **This task:** design, engine-free rules, loot rolls, tests.
+2. **Netcode:** adapter in `Game.Net.FishNet`, requests, owner snapshot and changes, loadout from items, ground array, bodies on `DeathEvent`, leaving (Q7).
+3. **UI:** inventory screen, loot panel, pickup prompt, quickbar.
+4. **Tools and content:** `ItemDefinition` and `LootTableDefinition` assets, Item Editor, Loot Table Editor with preview over N rolls, loot spots and zone tiers on the grey-box map, armor values in the damage model.
+5. **Measure:** 20 bots that loot, fight and die; bandwidth, tick time, balance check errors = 0.
+
+## Consequences
+
+- **Positive.** Duplication is stopped in three places: the index, the balance check at commit, and the single ordered journal. The rules are tested in milliseconds without Unity. The weapon step stays as it is.
+- **Negative.** The inventory answers after one round trip. Partial pickups and automatic compaction are extra rules to explain in the UI. Loot tables with per-tier weights have wider rows.
+- **Risks.** (1) The prediction of reserves now has more sources of change; the netcode round must repeat ADR 005's zero-corrections gate with bots that loot. (2) One journal per server means a failing batch blocks everything behind it; the Phase 5 ADR needs a plan for a batch the API refuses. (3) Total bandwidth is already at its limit.
+- **Revisit** if weight should affect movement, if magazines become items (Q2), or if several game servers ever share one world.
+
+## Validation
+
+| # | Check | Pass |
+|---|---|---|
+| V1 | Randomized operations (valid and invalid) on many characters and containers | After every step each UUID is in one slot, and per item type created - used = present |
+| V2 | Refused operations | The whole world is identical to before, down to each slot |
+| V3 | Replay: the change list applied to a copy | The copy equals the original, so Phase 5 can rebuild state from the journal |
+| V4 | Loot rolls | Same seed = same loot; frequencies match the weights within statistical limits; pinned results for a fixed seed |
+| V5 | Netcode round: 8 looting bots, 120 ms | 0 balance errors, 0 new weapon corrections |
+| V6 | Final measurement with 20 bots | Loot traffic within R3 |
+
+### Results: round 1, engine-free core (2026-12-15)
+
+- **Built:** `Game.Inventory.Core` and `Game.Inventory.Server` as in I11, without assets, networking or UI. `InventoryWorld` has pickup, drop, move (also merge, swap, equip), equip, split, use, load, unload, fired rounds, wear, loot spawn, starter kit, death to a body, and expiry.
+- **Tests:** the whole EditMode suite in batch mode gives 612 passed, 0 failed, 1 skipped (the paid-asset reference check, which has nothing to check in a worktree without paid assets). 56 of them are new.
+- **V1-V3 pass.** 8 seeds x 4000 random operations on 4 characters, 2 crates, bodies and the ground. After every step the test counts all items itself, compares the world with a copy rebuilt from the journal alone, and checks that only spawns and kits add units and only firing, using and expiring remove them. Every refusal leaves every slot as it was. Each of the 15 operations must succeed at least 20 times per seed, so the test cannot pass by doing nothing.
+- **The safety net works:** 8 deliberately broken operations (item in two places, from nothing, lost, one round too many, unknown id, and so on) are all undone and counted.
+- **V4 passes.** Shares match the weights within 5 standard deviations in every tier (40,000 rolls each), the generator matches the published SplitMix64 values, and a separate Python version of the roller gives the same pinned loot.
+- **Compiles for both targets** (script compilation, not a full build): the Linux server contains `Game.Inventory.Server`, WebGL does not.
+- **Found on the way:** a character above a lowered *slot* limit would have been refused everything. Fixed and tested (I3).
+- **Not done:** V5 and V6 need the netcode round. Loading a saved character into `InventoryWorld` comes with Phase 5.
+
+## Doc updates at merge
+
+Not changed on this branch, because other sessions work in these files.
+
+- **`docs/decisions/README.md`**, index row: `| [007](007-inventory-and-loot.md) | Inventory and loot: item instances, carry limits, ammo as items, loot tables, bodies | Proposed | 2026-12-15 |`
+- **`docs/roadmap.md`**, under the Phase 4 heading: "Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Round 1 done: the engine-free rules (items, stacks, equipment, weight, transactions) and seeded loot-table rolls with EditMode tests. Not networked, no UI, no content assets yet." No checkbox is ticked by round 1.
+- **`docs/roadmap.md`**, Phase 5 "Save strategy": replace "plus periodic checkpoint (e.g. every 60 s)" with "plus a periodic checkpoint for position, health and needs; items are saved through one ordered journal per game server (ADR 007 I10)". Section 9, `game_servers`: add `last_journal_seq`.
+- **`docs/roadmap.md`**, section 2 "Inventory style": "decided: slot + weight (ADR 007)".
+- **`client/CLAUDE.md`**, new section "Inventory (Phase 4, ADR 007)": "`Game.Inventory.Core` (shared rules) and `Game.Inventory.Server` (authority, loot rolls; never in client builds) have no engine references. All changes go through `InventoryWorld`; never write a slot or an item any other way. Every commit returns its changes; do not drop them, Phase 5 stores them. Tests: `Game.Inventory.Tests`."
+- **`client/CLAUDE.md`**, "Folder rules": mention the two sub-assemblies next to `Game.Net.Server`.
+- **ADR 005**, W1 and the starter kit: "Superseded in part by ADR 007 I5: the reserve is the sum of ammo stacks and the kit is a list of items" (when the netcode round lands, not before).
