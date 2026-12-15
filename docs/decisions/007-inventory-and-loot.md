@@ -8,7 +8,7 @@
 | **Roadmap item** | Phase 4, "Inventory & loot (+ Item & Loot editors)": all items. Prepares Phase 5 "Anti-dupe", "Save strategy" and "Crash safety". |
 | **Supersedes / superseded by** | none. Builds on [ADR 001](001-netcode-library.md) (interest), [ADR 002](002-backend-stack.md) (API) and [ADR 005](005-weapons-and-combat.md) (loadout, ammo, starter kit, death). Follows the crowd pattern of ADR 006 (zombies, on its own branch). |
 
-**How to read this document.** Statements about our code refer to commit `4a20b61`, read on 2026-12-15. Statements marked **Judgement:** are opinion. Numbers under "Starting values" and "Bandwidth" are targets or estimates, not measurements. Byte counts are payload bytes.
+**How to read this document.** Statements about our code refer to commit `9e1186b`, read on 2026-12-15. Statements marked **Judgement:** are opinion. Numbers under "Starting values" and "Bandwidth" are targets or estimates, not measurements. Byte counts are payload bytes.
 
 ## Context
 
