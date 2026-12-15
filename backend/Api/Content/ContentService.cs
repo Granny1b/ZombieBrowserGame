@@ -13,7 +13,7 @@ internal enum PublishOutcome
     /// <summary>A new version was stored.</summary>
     Created,
 
-    /// <summary>The latest version already has this content hash; nothing was stored.</summary>
+    /// <summary>The latest version already has exactly this content; nothing was stored.</summary>
     AlreadyLatest,
 
     /// <summary>The publish was made from another version than the latest; nothing was stored.</summary>
@@ -30,8 +30,8 @@ internal sealed class ContentService(AppDbContext db)
     private const long PublishLockKey = 5_005_015;
 
     /// <summary>
-    /// Stores <paramref name="request"/> (already validated) as a new version, in one transaction. The hash is compared
-    /// before the base version, so repeating a publish whose answer got lost returns the version it created.
+    /// Stores <paramref name="request"/> (already validated) as a new version, in one transaction. The content is
+    /// compared before the base version, so repeating a publish whose answer got lost returns the version it created.
     /// </summary>
     public async Task<PublishResult> PublishAsync(PublishContentRequest request, CancellationToken cancellationToken)
     {
@@ -42,7 +42,7 @@ internal sealed class ContentService(AppDbContext db)
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({PublishLockKey})", cancellationToken);
 
         var latest = await NewestFirst().FirstOrDefaultAsync(cancellationToken);
-        if (latest is not null && latest.ContentHash == request.contentHash)
+        if (latest is not null && await HasSameContentAsync(latest, request, cancellationToken))
         {
             return new PublishResult(PublishOutcome.AlreadyLatest, ToDto(latest));
         }
@@ -78,15 +78,36 @@ internal sealed class ContentService(AppDbContext db)
         return [.. versions.Select(ToDto)];
     }
 
-    /// <summary>The newest version's snapshot, or null when nothing was published yet.</summary>
+    /// <summary>The newest version's snapshot, or null when nothing was published yet or it has no stored content.</summary>
     public async Task<ContentSnapshotResponse?> GetLatestSnapshotAsync(CancellationToken cancellationToken) =>
         await ToSnapshotAsync(await NewestFirst().FirstOrDefaultAsync(cancellationToken), cancellationToken);
 
-    /// <summary>One version's snapshot, or null when it does not exist.</summary>
+    /// <summary>One version's snapshot, or null when it does not exist or has no stored content.</summary>
     public async Task<ContentSnapshotResponse?> GetSnapshotAsync(long id, CancellationToken cancellationToken) =>
         await ToSnapshotAsync(
             await db.ContentVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == id, cancellationToken),
             cancellationToken);
+
+    /// <summary>
+    /// Does <paramref name="version"/> hold exactly what <paramref name="request"/> sends (notes and publisher aside)? The
+    /// hash alone is not enough: it covers neither display names and asset ids nor the catalog order.
+    /// </summary>
+    private async Task<bool> HasSameContentAsync(
+        ContentVersion version, PublishContentRequest request, CancellationToken cancellationToken)
+    {
+        if (version.ContentHash != request.contentHash || version.SchemaVersion != request.schemaVersion)
+        {
+            return false;
+        }
+
+        // Both sides are written from the DTOs with the same settings, so equal text means equal values in equal order.
+        return await ToSnapshotAsync(version, cancellationToken) is { } stored
+            && ToJson(stored.weapons) == ToJson(request.weapons)
+            && ToJson(stored.ammo) == ToJson(request.ammo ?? [])
+            && ToJson(stored.rules) == ToJson(request.rules);
+    }
+
+    private static string ToJson<T>(T value) => JsonSerializer.Serialize(value, ContentJson.Stored);
 
     private IQueryable<ContentVersion> NewestFirst() =>
         db.ContentVersions.AsNoTracking().OrderByDescending(v => v.Id);
@@ -104,13 +125,21 @@ internal sealed class ContentService(AppDbContext db)
             .OrderBy(d => d.SortOrder)
             .ToListAsync(cancellationToken);
 
+        // Every publish stores the rules. Without them this is a row from before the VersionedContent migration (or from
+        // before it was rolled back), which never had, or lost, its content.
+        var rules = Read<CombatRulesDto>(definitions, ItemDefinitionTypes.CombatRules).SingleOrDefault();
+        if (rules is null)
+        {
+            return null;
+        }
+
         return new ContentSnapshotResponse
         {
             version = ToDto(version),
             schemaVersion = version.SchemaVersion,
             weapons = Read<WeaponDefinitionDto>(definitions, ItemDefinitionTypes.Weapon),
             ammo = Read<AmmoDefinitionDto>(definitions, ItemDefinitionTypes.Ammo),
-            rules = Read<CombatRulesDto>(definitions, ItemDefinitionTypes.CombatRules).Single(),
+            rules = rules,
         };
     }
 
@@ -123,7 +152,7 @@ internal sealed class ContentService(AppDbContext db)
                 DefinitionId = id(items[i]),
                 Type = type,
                 SortOrder = i,
-                Data = JsonSerializer.Serialize(items[i], ContentJson.Stored),
+                Data = ToJson(items[i]),
             });
         }
     }

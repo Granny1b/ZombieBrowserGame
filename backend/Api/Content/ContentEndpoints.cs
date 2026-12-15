@@ -12,7 +12,7 @@ namespace Game.Api.Content;
 /// <list type="bullet">
 /// <item><c>GET /api/content/versions</c>: every version, newest first. Anonymous, like the two below.</item>
 /// <item><c>GET /api/content/versions/latest</c>: the newest snapshot, 404 before the first publish.</item>
-/// <item><c>GET /api/content/versions/{id}/weapons</c>: one version's snapshot, 404 when it does not exist.</item>
+/// <item><c>GET /api/content/versions/{id}/weapons</c>: one version's snapshot, 404 when it does not exist (or has no stored content).</item>
 /// <item><c>POST /api/admin/content/weapons</c>: publish; admin token (<see cref="AdminTokenFilter"/>), and not
 /// reachable through the public HTTPS site.</item>
 /// </list>
@@ -49,12 +49,12 @@ public static partial class ContentEndpoints
     private static async Task<IResult> GetLatestAsync(ContentService content, CancellationToken cancellationToken) =>
         await content.GetLatestSnapshotAsync(cancellationToken) is { } snapshot
             ? TypedResults.Json(snapshot)
-            : Error(StatusCodes.Status404NotFound, "No content version has been published yet.");
+            : Error(StatusCodes.Status404NotFound, "There is no published content yet.");
 
     private static async Task<IResult> GetVersionAsync(long id, ContentService content, CancellationToken cancellationToken) =>
         await content.GetSnapshotAsync(id, cancellationToken) is { } snapshot
             ? TypedResults.Json(snapshot)
-            : Error(StatusCodes.Status404NotFound, $"Content version {id} does not exist.");
+            : Error(StatusCodes.Status404NotFound, $"Content version {id} does not exist or has no stored content.");
 
     /// <summary>Reads the body itself instead of binding it, so the token is checked first (see <see cref="AdminTokenFilter"/>).</summary>
     private static async Task<IResult> PublishWeaponsAsync(
@@ -124,7 +124,7 @@ public static partial class ContentEndpoints
         Message = "Published content version {Id} (hash {Hash}, {Weapons} weapons, {Ammo} ammo)")]
     private static partial void LogPublished(ILogger logger, long id, string hash, int weapons, int ammo);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Publish ignored: version {Id} already has hash {Hash}")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Publish ignored: version {Id} (hash {Hash}) already has this content")]
     private static partial void LogAlreadyPublished(ILogger logger, long id, string hash);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Publish refused: based on version {BaseId}, the latest is {LatestId}")]

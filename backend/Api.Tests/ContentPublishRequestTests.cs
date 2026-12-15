@@ -68,6 +68,21 @@ public sealed class ContentPublishRequestTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("true", HttpStatusCode.NotFound)]
+    [InlineData("1", HttpStatusCode.NotFound)]
+    [InlineData("false", HttpStatusCode.BadRequest)] // past the token check: the body is not valid
+    public async Task Publish_ThroughThePublicSite_Returns404EvenWithTheToken(string publicSite, HttpStatusCode expected)
+    {
+        await using var factory = ContentTestClient.CreateFactory(ContentTestClient.NoDatabase);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Public-Site", publicSite); // what infra/proxy/Caddyfile sends
+
+        using var response = await client.PublishAsync("{ not json", Ct);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     // ------------------------------------------------------------------ body
 
     [Theory]

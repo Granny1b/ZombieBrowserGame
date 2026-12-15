@@ -181,6 +181,7 @@ editor goes through an SSH tunnel to the `:8000` site.
    docker compose up -d --force-recreate proxy
    docker compose up -d --build api
    curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<PUBLIC_HOST>/api/admin/content/weapons   # 404
+   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is -X POST 'https://<PUBLIC_HOST>/api/x%2Fy/../admin/content/weapons'   # 404; 401 = the API does not see X-Public-Site
    curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8000/api/admin/content/weapons    # 401; 503 = no usable token
    ```
 

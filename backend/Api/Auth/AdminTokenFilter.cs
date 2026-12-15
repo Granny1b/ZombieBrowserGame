@@ -8,8 +8,13 @@ namespace Game.Api.Auth;
 
 /// <summary>
 /// Guards the <c>/api/admin</c> route group with the static admin token (ADR 005 W15): 503 when no usable token is
-/// configured, 401 without <c>Authorization: Bearer &lt;token&gt;</c>. On the public HTTPS site the proxy already
-/// answers 404 for these routes (infra/proxy/Caddyfile); this check does not rely on that.
+/// configured, 401 without <c>Authorization: Bearer &lt;token&gt;</c>.
+/// <para>
+/// Requests from the public HTTPS site get 404 before any of that. The proxy blocks the plain path itself, but it cleans
+/// paths differently than Kestrel, so it cannot block every spelling that ends up here (<c>/api/x%2Fy/../admin/...</c>).
+/// It therefore marks every request with <see cref="PublicSiteHeader"/> (infra/proxy/Caddyfile), and this filter, which
+/// runs after routing, has the last word.
+/// </para>
 /// <para>
 /// Endpoint filters run after parameter binding, so an admin handler must not bind its body as a parameter: it reads
 /// the body itself, and an unauthenticated caller gets 401 before anything is read or parsed.
@@ -18,10 +23,20 @@ namespace Game.Api.Auth;
 internal sealed partial class AdminTokenFilter(IOptionsMonitor<AuthOptions> options, ILogger<AdminTokenFilter> logger)
     : IEndpointFilter
 {
+    /// <summary>Set by the proxy on every request, replacing what the client sent: "true" = the public site, else "false".</summary>
+    public const string PublicSiteHeader = "X-Public-Site";
+
     private const string BearerScheme = "Bearer";
 
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
+        // Anything but "false" counts as public. No header = no proxy in front (dotnet run, tests).
+        if (context.HttpContext.Request.Headers.TryGetValue(PublicSiteHeader, out var publicSite) && publicSite != "false")
+        {
+            LogAdminFromPublicSite(logger);
+            return TypedResults.NotFound();
+        }
+
         var auth = options.CurrentValue;
         if (!auth.ContentAdminEnabled)
         {
@@ -66,6 +81,9 @@ internal sealed partial class AdminTokenFilter(IOptionsMonitor<AuthOptions> opti
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Admin request refused: Auth:ContentAdminToken is missing, too short or still the placeholder")]
     private static partial void LogAdminDisabled(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Admin request refused: it came through the public site")]
+    private static partial void LogAdminFromPublicSite(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Admin request refused: missing or wrong token")]
     private static partial void LogAdminRejected(ILogger logger);

@@ -60,12 +60,13 @@ namespace Game.Contracts.Content
 
     /// <summary>
     /// Response of a publish: 201 with the new version, or 200 with the existing one when the latest version already has
-    /// the sent <see cref="PublishContentRequest.contentHash"/> (so a repeated publish is safe).
+    /// exactly the sent content (so a repeated publish is safe). Two versions can have the same
+    /// <see cref="PublishContentRequest.contentHash"/>: names, asset ids and the catalog order are not part of it.
     /// </summary>
     [Serializable]
     public class PublishContentResponse
     {
-        /// <summary>The version that was created, or the latest version when it already has this hash.</summary>
+        /// <summary>The version that was created, or the latest version when it already has this content.</summary>
         public ContentVersionDto version;
     }
 

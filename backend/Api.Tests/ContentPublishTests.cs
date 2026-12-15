@@ -70,7 +70,7 @@ public sealed class ContentPublishTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Publish_SameHashAsLatest_ReturnsTheExistingVersion()
+    public async Task Publish_SameContentAsLatest_ReturnsTheExistingVersion()
     {
         await using var factory = ContentTestClient.CreateFactory(await postgres.CreateDatabaseAsync(Ct));
         using var client = factory.CreateClient();
@@ -85,6 +85,67 @@ public sealed class ContentPublishTests(PostgresFixture postgres)
         Assert.Equal((first.id, first.publishedAt), (repeated.id, repeated.publishedAt));
         Assert.Equal(first.id, current.id);
         Assert.Single(await ListAsync(client));
+    }
+
+    /// <summary>The client's hash leaves these out, so such an edit arrives with the hash of the latest version.</summary>
+    [Theory]
+    [InlineData("name")]
+    [InlineData("model")]
+    [InlineData("ammo name")]
+    [InlineData("order")]
+    public async Task Publish_SameHashButOtherNamesOrOrder_IsStoredAsANewVersion(string edit)
+    {
+        await using var factory = ContentTestClient.CreateFactory(await postgres.CreateDatabaseAsync(Ct));
+        using var client = factory.CreateClient();
+        var request = ContentTestClient.StarterCatalog();
+        var first = await PublishOkAsync(client, request, HttpStatusCode.Created);
+        switch (edit)
+        {
+            case "name": request.weapons[0].displayName += " II"; break;
+            case "model": request.weapons[0].modelId = "weapon.other_model"; break;
+            case "ammo name": request.ammo[0].displayName += " II"; break;
+            default: (request.weapons[1], request.weapons[2]) = (request.weapons[2], request.weapons[1]); break;
+        }
+
+        // From a stale base it is a conflict, not "already published".
+        await AssertConflictAsync(client, request, first.id);
+        request.baseVersionId = first.id;
+        var second = await PublishOkAsync(client, request, HttpStatusCode.Created);
+        var repeated = await PublishOkAsync(client, request, HttpStatusCode.OK);
+
+        Assert.NotEqual(first.id, second.id);
+        Assert.Equal(first.contentHash, second.contentHash);
+        Assert.Equal(second.id, repeated.id);
+        var latest = await SnapshotAsync(client, ApiRoutes.ContentVersionsLatest);
+        Assert.Equal(request.weapons.Select(w => (w.id, w.displayName, w.modelId)), latest.weapons.Select(w => (w.id, w.displayName, w.modelId)));
+        Assert.Equal(request.ammo.Select(a => a.displayName), latest.ammo.Select(a => a.displayName));
+    }
+
+    [Fact]
+    public async Task VersionWithoutContent_IsListed_ReadsAs404_AndCanBeBuiltOn()
+    {
+        await using var factory = ContentTestClient.CreateFactory(await postgres.CreateDatabaseAsync(Ct));
+        using var client = factory.CreateClient();
+        var empty = new ContentVersion { PublishedAt = DateTimeOffset.UtcNow, PublishedBy = "tests", ContentHash = "" };
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ContentVersions.Add(empty);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(empty.Id, Assert.Single(await ListAsync(client)).id);
+        foreach (var route in new[] { ApiRoutes.ContentVersionsLatest, ApiRoutes.ContentVersionWeaponsFor(empty.Id) })
+        {
+            using var response = await client.GetAsync(route, Ct);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.False(string.IsNullOrEmpty((await response.ReadAsync<ContentErrorResponse>(Ct)).error));
+        }
+
+        var request = ContentTestClient.StarterCatalog();
+        request.baseVersionId = empty.Id;
+        var published = await PublishOkAsync(client, request, HttpStatusCode.Created);
+        Assert.Equal(published.id, (await SnapshotAsync(client, ApiRoutes.ContentVersionsLatest)).version.id);
     }
 
     [Fact]
@@ -123,7 +184,7 @@ public sealed class ContentPublishTests(PostgresFixture postgres)
         Assert.Equal(original.weapons.Length - 1, newSnapshot.weapons.Length);
         Assert.Equal(1234, newSnapshot.weapons[0].damageCentiHp);
 
-        // Going back to the first content is a new version: only the latest version's hash counts as "already published".
+        // Going back to the first content is a new version: only the latest version's content counts as "already published".
         original.baseVersionId = second.id;
         var third = await PublishOkAsync(client, original, HttpStatusCode.Created);
         Assert.Equal(first.contentHash, third.contentHash);
