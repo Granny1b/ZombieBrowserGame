@@ -13,9 +13,12 @@ namespace Game.Zombies
         public const float ShadowDistance = 20f;
         private const float ShadowHysteresis = 2f;
 
-        /// <summary>Beyond this distance a body gets a new pose only <see cref="FarPosesPerSecond"/> times a second.</summary>
+        /// <summary>Beyond this distance a body never moves at the full frame rate.</summary>
         public const float FullMotionDistance = 25f;
         private const float FarPosesPerSecond = 10f;
+
+        /// <summary>Nearer, but not among the <see cref="ZombieViews.FullMotionCount"/> nearest.</summary>
+        private const float CrowdedPosesPerSecond = 15f;
 
         private readonly ZombieCatalog _catalog;
         private readonly GameObject _root;
@@ -82,16 +85,25 @@ namespace Game.Zombies
             _root.SetActive(true);
             _animator.enabled = true;
             _corpseFrames = 0;
-            _nextPose = 0f;
             SetFar(false);
             _body.SetFrozen(false);
+            _nextPose = Time.time + Beat(ghost) / FarPosesPerSecond;
             _body.FragmentSeconds = _catalog.Get(ghost.Definition).Settings.DebrisMs * 0.001f;
             Move(ghost);
+
+            // Take the pose now: a far body is baked in this frame, and must not show the pose of the last one to use it.
+            _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            _animator.Update(0f);
             _body.Restore(ghost.Outfit, ghost.Loss, ghost.Dead, (ghost.Flags & ZombieKeyFlags.Moving) != 0,
                 (ghost.Flags & ZombieKeyFlags.Running) != 0);
+            _animator.Update(0f);
+            _animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
         }
 
-        public void Place(ZombieGhost ghost, float cameraDistance)
+        /// <summary>0..1, different for neighbours, so that they do not all get their pose in the same frame.</summary>
+        private static float Beat(ZombieGhost ghost) => Mathf.Repeat(ghost.Index * 0.618034f, 1f);
+
+        public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion)
         {
             Move(ghost);
             _cameraDistance = cameraDistance;
@@ -118,11 +130,11 @@ namespace Game.Zombies
             }
 
             SetFar(cameraDistance > (_far ? FullMotionDistance : FullMotionDistance + ShadowHysteresis));
-            _body.SetFrozen(_far);
-            if (_far && Time.time >= _nextPose)
+            _body.SetFrozen(_far || !fullMotion);
+            if (_body.Frozen && Time.time >= _nextPose && _body.BakedInView)
             {
-                // Spread over the frames: they come into view at different times and keep their own beat.
-                _nextPose = Mathf.Max(_nextPose + 1f / FarPosesPerSecond, Time.time + 0.5f / FarPosesPerSecond);
+                var interval = 1f / (_far ? FarPosesPerSecond : CrowdedPosesPerSecond);
+                _nextPose = Mathf.Max(_nextPose + interval, Time.time + interval * (0.5f + 0.5f * Beat(ghost)));
                 _body.Rebake();
             }
         }

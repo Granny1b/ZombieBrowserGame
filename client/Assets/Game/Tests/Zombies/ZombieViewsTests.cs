@@ -69,6 +69,39 @@ namespace Game.Tests.Zombies
             Assert.That(_views.Blood.LiveBursts, Is.EqualTo(1));
         }
 
+        private sealed class Probe : IZombieView
+        {
+            public bool Full;
+            public void Show(ZombieGhost ghost) { }
+            public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion) => Full = fullMotion;
+            public void Happened(ZombieGhost ghost, in ZombieEvent what) { }
+            public void Hide() { }
+            public void Destroy() { }
+        }
+
+        [Test]
+        public void OnlyTheNearestLivingMoveAtTheFullFrameRate()
+        {
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            for (var i = 0; i < 30; i++) _world.Spawn(new Vector3(0f, 0f, 3f + i * 0.7f));
+            Frame();
+            Frame();
+            _world.Hit(0, ZombiePart.Head, 500);
+            for (var i = 0; i < 20; i++) Frame(); // they enter a few at a time
+            foreach (var ghost in _world.Crowd.Ghosts) ghost.View = new Probe();
+            _views.Update(_world.Crowd);
+            var living = 0;
+            foreach (var ghost in _world.Crowd.Ghosts)
+            {
+                var full = ((Probe)ghost.View).Full;
+                if (ghost.Dead) Assert.That(full, Is.True, "a fall is shown in full");
+                else if (full) living++;
+            }
+
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(30));
+            Assert.That(living, Is.EqualTo(ZombieViews.FullMotionCount));
+        }
+
         [Test]
         public void BodiesAreReused_AndANewConnectionStartsClean()
         {

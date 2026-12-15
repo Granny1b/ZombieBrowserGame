@@ -182,6 +182,17 @@ namespace Game.Zombies
             }
         }
 
+        /// <summary>A camera saw one of the baked parts in the last frame.</summary>
+        public bool BakedInView
+        {
+            get
+            {
+                foreach (var copy in copies)
+                    if (copy && copy.enabled && copy.isVisible) return true;
+                return false;
+            }
+        }
+
         /// <summary>The death take has played out; nothing about it changes any more.</summary>
         public bool Settled => IsDead && Time.time >= settledAt;
 
