@@ -1,0 +1,199 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Game.Net;
+using Game.Net.Combat;
+using UnityEngine;
+
+[assembly: InternalsVisibleTo("Game.Tests.Zombies")]
+
+namespace Game.Zombies.Server
+{
+    /// <summary>The crowd on the server (<see cref="IZombieServer"/>, ADR 006). A plain object: no GameObjects, no colliders.</summary>
+    public sealed class ZombieServer : IZombieServer
+    {
+        /// <summary>Longer than any shot can still be rewound (the hitbox history keeps 48 ticks).</summary>
+        internal const uint ReuseAfterTicks = 50;
+
+        private readonly ZombieBrain _brain;
+        private readonly IZombieLevel _level;
+        private readonly ZombieDamage _damage = new ZombieDamage();
+        private readonly ZombieInterest _interest = new ZombieInterest();
+        private readonly List<ZombieEvent> _events = new List<ZombieEvent>(64);
+        private readonly List<ZombieShotResult> _results = new List<ZombieShotResult>(16);
+        private ZombieDefinition[] _definitions = Array.Empty<ZombieDefinition>();
+        private ZombieInstance[] _zombies = Array.Empty<ZombieInstance>();
+        private int _used; // indexes below this were used at least once
+        private uint _random = 1u;
+        private ZombieServerStats _stats;
+
+        public ZombieServer() : this(new PhysicsZombieLevel())
+        {
+        }
+
+        public ZombieServer(IZombieLevel level)
+        {
+            _level = level;
+            _brain = new ZombieBrain(level);
+        }
+
+        public ZombieServerStats Stats
+        {
+            get
+            {
+                var stats = _stats;
+                for (var i = 0; i < _used; i++)
+                {
+                    if (_zombies[i].Alive) stats.Alive++;
+                    else if (_zombies[i].Active) stats.Corpses++;
+                }
+
+                return stats;
+            }
+        }
+
+        internal ZombieInstance[] Zombies => _zombies;
+
+        internal List<ZombieEvent> Events => _events;
+
+        public void Begin(ZombieDefinition[] definitions, int capacity, uint seed)
+        {
+            _definitions = definitions ?? Array.Empty<ZombieDefinition>();
+            capacity = Mathf.Clamp(capacity, 0, ushort.MaxValue);
+            _zombies = new ZombieInstance[capacity];
+            for (var i = 0; i < capacity; i++)
+            {
+                _zombies[i] = new ZombieInstance { Index = i };
+            }
+
+            _used = 0;
+            _random = seed == 0u ? 1u : seed;
+            _stats = default;
+            _events.Clear();
+            _results.Clear();
+            _damage.Clear();
+            _interest.Begin(capacity);
+        }
+
+        public bool TrySpawn(int definition, Vector3 feet, float yaw, uint tick, out int index)
+        {
+            index = -1;
+            if (definition < 0 || definition >= _definitions.Length || definition >= ZombieHitShapes.MaxDefinitions ||
+                _definitions[definition] == null || !_level.Ground(feet + Vector3.up, 4f, out var ground))
+            {
+                return false;
+            }
+
+            for (var i = 0; i < _zombies.Length && index < 0; i++)
+            {
+                if (!_zombies[i].Active && (i >= _used || tick >= _zombies[i].ReusableAt))
+                {
+                    index = i;
+                }
+            }
+
+            if (index < 0)
+            {
+                return false;
+            }
+
+            _used = Math.Max(_used, index + 1);
+            _random = _random * 1664525u + 1013904223u;
+            feet.y = ground;
+            var settings = _definitions[definition].Settings;
+            var z = _zombies[index];
+            z.Active = true;
+            z.DefinitionIndex = definition;
+            z.Settings = settings;
+            z.Outfit = _definitions[definition].Outfit(_random >> 8);
+            z.Loss = LimbLoss.None;
+            for (var i = 0; i < ZombieAnatomy.Count; i++)
+            {
+                z.Health[i] = settings.PartHealthCentiHp((ZombiePart)i);
+            }
+
+            z.State = ZombieState.Idle;
+            z.Yaw = Mathf.Repeat(yaw, 360f);
+            z.To = new ZombieKey { Tick = tick, Feet = PoseQuantization.ToGrid(feet), Yaw = ZombieKey.PackYaw(yaw) };
+            z.From = z.To;
+            z.Moved = false;
+            z.Step = Vector3Int.zero;
+            z.Home = feet;
+            z.Random = _random ^ unchecked((uint)(index + 1) * 2654435761u);
+            z.Target = -1;
+            z.HasGoal = false;
+            z.Stuck = 0;
+            z.PauseUntil = tick + (uint)(z.Next01() * CombatUnits.MsToTicks(settings.WanderPauseMaxMs));
+            z.BusyUntil = z.NextAttack = z.AttackImpact = z.DeathTick = 0u;
+            z.Attacking = false;
+            z.AttackCount = (byte)(z.NextRandom() & 63u);
+            _interest.OnSpawned(index);
+            _stats.Spawned++;
+            return true;
+        }
+
+        public void OnShotResolved(in FireSubmission submission, in FireResult result)
+        {
+        }
+
+        public void OnHit(in ShotHit hit, in WeaponSettings weapon) => _damage.Add(hit, weapon);
+
+        public void Step(uint tick, List<ZombiePrey> players, IHitValidationService history, IShotResultSink playerDamage)
+        {
+            _events.Clear();
+            _results.Clear();
+            _damage.Apply(_zombies, tick, _events, _results, ref _stats);
+            for (var i = 0; i < _used; i++)
+            {
+                var z = _zombies[i];
+                z.Moved = false;
+                if (!z.Active)
+                {
+                    continue;
+                }
+
+                if (!z.Alive)
+                {
+                    if (tick - z.DeathTick >= (uint)CombatUnits.MsToTicks(z.Settings.CorpseMs))
+                    {
+                        z.Active = false;
+                        z.ReusableAt = tick + ReuseAfterTicks;
+                    }
+
+                    continue;
+                }
+
+                if (z.Attacking && tick >= z.AttackImpact && _brain.Impact(z, tick, players, playerDamage))
+                {
+                    _stats.AttacksLanded++;
+                }
+
+                // A third of the crowd decides in each tick, so the work and the messages are even.
+                if (tick % ZombieKey.NearTicks == (uint)(i % ZombieKey.NearTicks) && tick >= z.To.Tick)
+                {
+                    _brain.Decide(z, tick, _zombies, _used, players, _events, ref _stats);
+                }
+
+                history?.RecordPose(new NetTick(tick), ZombieKey.Pose(i, z.DefinitionIndex, z.From, z.To, z.Loss, tick));
+            }
+        }
+
+        public bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message) =>
+            _interest.Compose(clientId, position, tick, _zombies, _used, _events, _results, message, ref _stats);
+
+        public void ForgetClient(int clientId) => _interest.Forget(clientId);
+
+        public bool CanHit(int clientId, int entityId, ViewTime view)
+        {
+            var index = CrowdIds.ToIndex(entityId);
+            if ((uint)index >= (uint)_zombies.Length || !_interest.Had(clientId, index, view))
+            {
+                return false;
+            }
+
+            // The dead are drawn falling from their death tick on, and cannot be hit there.
+            var z = _zombies[index];
+            return z.State != ZombieState.Dead || view.Tick + (view.Alpha > 0f ? 1u : 0u) < z.DeathTick;
+        }
+    }
+}

@@ -1,0 +1,392 @@
+using System.Collections.Generic;
+using Game.Net;
+using Game.Net.Combat;
+using UnityEngine;
+
+namespace Game.Zombies.Server
+{
+    /// <summary>
+    /// The minimal AI and movement of ADR 006 Z5: idle, wander, chase the nearest visible player, attack. It decides at a
+    /// keyframe and gives the zombie its next one. No path-finding: it slides along walls and can get stuck behind them.
+    /// </summary>
+    internal sealed class ZombieBrain
+    {
+        private const float EyeHeight = 1.5f;
+        private const float CrawlEyeHeight = 0.45f;
+        private const float MaxPush = 0.8f;
+        private const float AttackHeight = 1.5f;
+
+        /// <summary>It stops walking at this share of its reach, so the next attack lands.</summary>
+        private const float StopShare = 0.7f;
+        private const float StartShare = 0.85f;
+        private const int MaxSightRays = 3;
+        private const int StuckDecisions = 5;
+
+        private readonly IZombieLevel _level;
+
+        public ZombieBrain(IZombieLevel level) => _level = level;
+
+        public void Decide(ZombieInstance z, uint tick, ZombieInstance[] all, int used, List<ZombiePrey> players,
+            List<ZombieEvent> events, ref ZombieServerStats stats)
+        {
+            var settings = z.Settings;
+            z.From = z.To;
+            z.From.Tick = tick;
+            var feet = z.From.Position;
+            var far = NearestDistance(feet, players) > NetInterest.CrowdGridCellSize;
+            var dt = (far ? ZombieKey.FarTicks : ZombieKey.NearTicks) * NetworkTimings.ServerTickInterval;
+
+            var busy = tick < z.BusyUntil;
+            var speed = 0f;
+            var heading = z.Yaw;
+            var limit = float.PositiveInfinity;
+            var running = false;
+            if (!busy)
+            {
+                var visible = FindTarget(z, feet, tick, players);
+                if (z.Target >= 0)
+                {
+                    running = Chase(z, feet, visible, tick, events, ref stats, ref speed, ref heading, ref limit);
+                    busy = z.Attacking;
+                }
+                else
+                {
+                    Wander(z, feet, tick, ref speed, ref heading, ref limit);
+                }
+            }
+
+            var step = Vector3.zero;
+            if (!busy)
+            {
+                // Turn first, then walk where it looks: a zombie never walks sideways.
+                var turn = ZombieAnatomy.Crawling(z.Loss) ? settings.CrawlTurnDegreesPerS : settings.TurnDegreesPerS;
+                z.Yaw = Mathf.Repeat(Mathf.MoveTowardsAngle(z.Yaw, heading, turn * dt), 360f);
+                if (speed > 0f)
+                {
+                    var off = Mathf.Abs(Mathf.DeltaAngle(z.Yaw, heading));
+                    speed *= Mathf.Clamp01((100f - off) / 60f);
+                    var radians = z.Yaw * Mathf.Deg2Rad;
+                    step = new Vector3(Mathf.Sin(radians), 0f, Mathf.Cos(radians)) * Mathf.Min(speed * dt, limit);
+                }
+
+                if (ZombieAnatomy.CanMove(z.Loss))
+                {
+                    step += Push(z, feet, speed > 0f, all, used) * dt;
+                }
+            }
+
+            var to = feet;
+            if (step.sqrMagnitude > 1e-6f)
+            {
+                to = ZombieMotor.Move(_level, feet, step, settings.BodyRadiusCm * 0.01f, settings.BodyHeightCm * 0.01f,
+                    settings.StepHeightCm * 0.01f);
+                z.Stuck = speed > 0f && (to - feet).sqrMagnitude < step.sqrMagnitude * 0.04f ? z.Stuck + 1 : 0;
+            }
+
+            var next = new ZombieKey { Feet = PoseQuantization.ToGrid(to), Yaw = ZombieKey.PackYaw(z.Yaw) };
+            if (z.Target >= 0) next.Flags |= ZombieKeyFlags.Alert;
+            if (speed > 0f && next.Feet != z.To.Feet)
+            {
+                next.Flags |= ZombieKeyFlags.Moving;
+                if (running) next.Flags |= ZombieKeyFlags.Running;
+            }
+
+            if (far && (next.Feet != z.To.Feet || next.Yaw != z.To.Yaw)) next.Flags |= ZombieKeyFlags.Far;
+            if (next.SameAs(z.To))
+            {
+                return; // nothing to say: it stays as it is, and the client keeps drawing that
+            }
+
+            next.Tick = tick + (uint)ZombieKey.Interval(next.Flags);
+            z.Step = next.Feet - z.To.Feet;
+            z.To = next;
+            z.Moved = true;
+        }
+
+        /// <summary>The tick an attack hits: whoever stepped out of its reach or arc dodged it.</summary>
+        public bool Impact(ZombieInstance z, uint tick, List<ZombiePrey> players, IShotResultSink damage)
+        {
+            z.Attacking = false;
+            if (!TryGetPrey(players, z.AttackTarget, out var prey))
+            {
+                return false;
+            }
+
+            ZombieKey.Sample(z.From, z.To, tick, out var feet, out var yaw, out _);
+            var attack = z.Settings.Attack(z.Loss);
+            var way = prey.Feet - feet;
+            var height = Mathf.Abs(way.y);
+            way.y = 0f;
+            var distance = way.magnitude;
+            if (height >= AttackHeight || distance > attack.ReachCm * 0.01f ||
+                (distance > 0.3f && Mathf.Abs(Mathf.DeltaAngle(yaw, ZombieDamage.YawTo(way))) > attack.ArcDegrees * 0.5f) ||
+                _level.Blocked(Eye(feet, z.Loss), Chest(prey)))
+            {
+                return false;
+            }
+
+            damage?.OnHit(new ShotHit
+            {
+                AttackerId = CrowdIds.ToEntity(z.Index),
+                AttackerClientId = KillFeed.ZombieClientId,
+                VictimId = prey.EntityId,
+                Region = HitboxRegion.Torso,
+                DistanceCm = Mathf.RoundToInt(distance * 100f),
+                Kind = ShotKind.Melee,
+                InputTick = tick,
+                ShotServerTick = tick,
+                WeaponIndex = -1,
+                AmmoKey = -1,
+                Origin = Eye(feet, z.Loss),
+                VictimFeet = prey.Feet,
+            }, new WeaponSettings
+            {
+                DamageCentiHp = attack.DamageCentiHp, HeadPermille = 1000, TorsoPermille = 1000, LegsPermille = 1000,
+                AmmoDamagePermille = 1000, PelletCount = 1,
+            });
+            return true;
+        }
+
+        /// <summary>Towards the player, or an attack when it is close enough. True when it runs.</summary>
+        private static bool Chase(ZombieInstance z, Vector3 feet, bool visible, uint tick, List<ZombieEvent> events,
+            ref ZombieServerStats stats, ref float speed, ref float heading, ref float limit)
+        {
+            z.State = ZombieState.Chase;
+            var attack = z.Settings.Attack(z.Loss);
+            var reach = attack.ReachCm * 0.01f;
+            var way = z.TargetFeet - feet;
+            var height = Mathf.Abs(way.y);
+            way.y = 0f;
+            var distance = way.magnitude;
+            if (distance > 0.05f)
+            {
+                heading = ZombieDamage.YawTo(way);
+            }
+
+            if (visible && height < AttackHeight && distance <= reach * StartShare && tick >= z.NextAttack &&
+                Mathf.Abs(Mathf.DeltaAngle(z.Yaw, heading)) <= attack.ArcDegrees * 0.4f)
+            {
+                z.State = ZombieState.Attack;
+                z.Attacking = true;
+                z.AttackTarget = z.Target;
+                z.AttackImpact = tick + (uint)Mathf.Max(1, CombatUnits.MsToTicks(attack.WindupMs));
+                z.BusyUntil = tick + (uint)CombatUnits.MsToTicks(attack.CommitMs);
+                z.NextAttack = tick + (uint)CombatUnits.MsToTicks(attack.CooldownMs);
+                stats.AttacksStarted++;
+                events.Add(new ZombieEvent
+                {
+                    Index = z.Index, Kind = ZombieEventKind.Attack, Tick = tick, ShooterClientId = -1,
+                    Direction = ZombieKey.PackYaw(z.Yaw),
+                    Data = (byte)((z.AttackCount++ & 127) | ((z.NextRandom() & 1u) != 0u ? 128 : 0)),
+                });
+                return false;
+            }
+
+            limit = Mathf.Max(0f, distance - (visible ? reach * StopShare : 0.4f));
+            if (limit <= 0.05f)
+            {
+                if (!visible)
+                {
+                    Forget(z); // it reached the place where it last saw the player
+                }
+
+                return false;
+            }
+
+            speed = z.Settings.SpeedCmPerS(z.Loss, true) * 0.01f;
+            return speed > 0f;
+        }
+
+        private static void Wander(ZombieInstance z, Vector3 feet, uint tick, ref float speed, ref float heading, ref float limit)
+        {
+            var settings = z.Settings;
+            z.State = ZombieState.Idle;
+            if (!z.HasGoal)
+            {
+                if (tick < z.PauseUntil || settings.WanderRadiusCm <= 0 || !ZombieAnatomy.CanMove(z.Loss))
+                {
+                    return;
+                }
+
+                var angle = z.Next01() * 2f * Mathf.PI;
+                var radius = Mathf.Sqrt(z.Next01()) * settings.WanderRadiusCm * 0.01f;
+                z.Goal = z.Home + new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
+                z.HasGoal = true;
+                z.Stuck = 0;
+            }
+
+            var way = z.Goal - feet;
+            way.y = 0f;
+            if (way.sqrMagnitude < 0.36f || z.Stuck > StuckDecisions)
+            {
+                z.HasGoal = false;
+                z.PauseUntil = tick + (uint)CombatUnits.MsToTicks(settings.WanderPauseMinMs +
+                    (int)(z.Next01() * (settings.WanderPauseMaxMs - settings.WanderPauseMinMs)));
+                return;
+            }
+
+            z.State = ZombieState.Wander;
+            heading = ZombieDamage.YawTo(way);
+            limit = way.magnitude;
+            speed = settings.SpeedCmPerS(z.Loss, false) * 0.01f;
+        }
+
+        private static void Forget(ZombieInstance z)
+        {
+            z.Target = -1;
+            z.HasGoal = false;
+        }
+
+        /// <summary>Keeps or picks the target; true when it sees it now.</summary>
+        private bool FindTarget(ZombieInstance z, Vector3 feet, uint tick, List<ZombiePrey> players)
+        {
+            var settings = z.Settings;
+            if (z.Target >= 0)
+            {
+                if (!TryGetPrey(players, z.Target, out var current))
+                {
+                    Forget(z); // dead or gone
+                }
+                else if (Sees(z, feet, current, 1.2f, 360f))
+                {
+                    z.TargetFeet = current.Feet;
+                    z.TargetSeen = tick;
+                    return true;
+                }
+                else if (tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(settings.LoseTargetMs))
+                {
+                    return false;
+                }
+                else
+                {
+                    Forget(z);
+                }
+            }
+
+            // The nearest first, and only a few rays: whoever is hidden behind them waits for the next decision.
+            var range = settings.SightCm * 0.01f;
+            var nearer = -1f;
+            for (var ray = 0; ray < MaxSightRays; ray++)
+            {
+                var best = range * range;
+                var found = -1;
+                for (var i = 0; i < players.Count; i++)
+                {
+                    var distance = (players[i].Feet - feet).sqrMagnitude;
+                    if (distance > nearer && distance <= best)
+                    {
+                        best = distance;
+                        found = i;
+                    }
+                }
+
+                if (found < 0)
+                {
+                    return false;
+                }
+
+                nearer = best;
+                if (Sees(z, feet, players[found], 1f, settings.SightDegrees))
+                {
+                    z.Target = players[found].EntityId;
+                    z.TargetFeet = players[found].Feet;
+                    z.TargetSeen = tick;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool Sees(ZombieInstance z, Vector3 feet, in ZombiePrey prey, float rangeScale, float degrees)
+        {
+            var way = prey.Feet - feet;
+            var range = z.Settings.SightCm * 0.01f * rangeScale;
+            var distance = way.sqrMagnitude;
+            if (distance > range * range)
+            {
+                return false;
+            }
+
+            var notice = z.Settings.NoticeCm * 0.01f;
+            var inView = degrees >= 360f || distance <= notice * notice ||
+                         Mathf.Abs(Mathf.DeltaAngle(z.Yaw, ZombieDamage.YawTo(way))) <= degrees * 0.5f;
+            return inView && !_level.Blocked(Eye(feet, z.Loss), Chest(prey));
+        }
+
+        /// <summary>Away from zombies that stand too close, m/s. A standing one only gives way when they really overlap.</summary>
+        private static Vector3 Push(ZombieInstance z, Vector3 feet, bool walking, ZombieInstance[] all, int used)
+        {
+            var radius = z.Settings.SeparationCm * 0.01f * (walking ? 1f : 0.6f);
+            var sum = Vector3.zero;
+            if (radius <= 0f)
+            {
+                return sum;
+            }
+
+            for (var i = 0; i < used; i++)
+            {
+                var other = all[i];
+                if (i == z.Index || !other.Alive)
+                {
+                    continue;
+                }
+
+                var way = feet - other.To.Position;
+                var distance = way.x * way.x + way.z * way.z;
+                if (distance >= radius * radius || Mathf.Abs(way.y) > 1.5f)
+                {
+                    continue;
+                }
+
+                distance = Mathf.Sqrt(distance);
+                way.y = 0f;
+                if (distance > 1e-3f)
+                {
+                    way /= distance;
+                }
+                else
+                {
+                    var angle = z.Index * 2.399963f; // on the same spot: a direction per index, so they always part
+                    way = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+                }
+
+                sum += way * (1f - distance / radius);
+            }
+
+            return Vector3.ClampMagnitude(sum, 1f) * MaxPush;
+        }
+
+        private static float NearestDistance(Vector3 feet, List<ZombiePrey> players)
+        {
+            var best = float.PositiveInfinity;
+            for (var i = 0; i < players.Count; i++)
+            {
+                var way = players[i].Feet - feet;
+                best = Mathf.Min(best, way.x * way.x + way.z * way.z);
+            }
+
+            return Mathf.Sqrt(best);
+        }
+
+        private static bool TryGetPrey(List<ZombiePrey> players, int entityId, out ZombiePrey prey)
+        {
+            for (var i = 0; i < players.Count; i++)
+            {
+                if (players[i].EntityId == entityId)
+                {
+                    prey = players[i];
+                    return true;
+                }
+            }
+
+            prey = default;
+            return false;
+        }
+
+        private static Vector3 Eye(Vector3 feet, LimbLoss loss) =>
+            feet + Vector3.up * (ZombieAnatomy.Crawling(loss) ? CrawlEyeHeight : EyeHeight);
+
+        private static Vector3 Chest(in ZombiePrey prey) => prey.Feet + Vector3.up * (prey.Crouched ? 0.7f : 1.2f);
+    }
+}

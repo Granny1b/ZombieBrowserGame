@@ -1,0 +1,21 @@
+{
+    "name": "Game.Zombies.Server",
+    "rootNamespace": "Game.Zombies.Server",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.Server",
+        "Game.Zombies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
