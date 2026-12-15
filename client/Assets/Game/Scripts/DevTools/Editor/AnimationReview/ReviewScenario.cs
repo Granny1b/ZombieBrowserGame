@@ -114,8 +114,10 @@ namespace Game.DevTools.AnimationReview
                     return m;
                 }
 
-                Add("swing", swing + 0.5f, t => Swing(Body(), t), Spread(6, (swing + 0.1f) / (swing + 0.5f)));
-                Add("swing_running", swing + 0.5f, t => Swing(Body(0f, run), t), Spread(6, (swing + 0.1f) / (swing + 0.5f)), moves: true);
+                var windup = weapon.WindupMs / 1000f;
+                var strike = System.Array.ConvertAll(new[] { 0.1f, 0.1f + windup * 0.9f, 0.15f + windup, 0.2f + windup, 0.35f + windup, 0.1f + swing }, x => x / (swing + 0.5f));
+                Add("swing", swing + 0.5f, t => Swing(Body(), t), strike);
+                Add("swing_running", swing + 0.5f, t => Swing(Body(0f, run), t), strike, moves: true);
                 return list;
             }
 

@@ -38,7 +38,7 @@ namespace Game.DevTools.AnimationReview
         }
 
         [Serializable]
-        private sealed class Report
+        internal sealed class Report
         {
             public string Unity;
             public string Character;
@@ -203,6 +203,7 @@ namespace Game.DevTools.AnimationReview
                         throw new InvalidOperationException("The review needs the local character (Tools > Setup > Create Local Asset Registry).");
                     }
 
+                    renderer.forceMatrixRecalculationPerRender = true; // else the pictures show the body one frame behind its weapon
                     var body = new SkinnedBody(renderer, stage.Visual.Animator);
                     height = body.Height;
                     character = stage.Visual.Instance.name;
