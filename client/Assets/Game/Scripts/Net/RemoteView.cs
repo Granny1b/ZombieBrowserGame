@@ -53,8 +53,9 @@ namespace Game.Net
     }
 
     /// <summary>
-    /// The one interpolation of player poses between two ticks. The client draws remote players with it and the server
-    /// rewinds hitboxes with it, so both compute the same floats from the same states and the same alpha.
+    /// The one interpolation of player poses between two ticks (ADR 003, "Interpolation rule for every field"). The client
+    /// draws remote players with it and the server rewinds hitboxes with it, so both compute the same values from the
+    /// same states and the same alpha, for every field.
     /// </summary>
     public static class PoseInterpolation
     {
@@ -62,6 +63,73 @@ namespace Game.Net
 
         /// <summary>Shortest way around, degrees.</summary>
         public static float Yaw(float from, float to, float alpha) => Mathf.LerpAngle(from, to, alpha);
+
+        /// <summary>Plain lerp of the dequantized pitch, degrees.</summary>
+        public static float Pitch(float from, float to, float alpha) => Mathf.LerpUnclamped(from, to, alpha);
+
+        /// <summary>
+        /// The rule for every discrete field (posture, flags): the earlier state's value before half-way, the later
+        /// one's from half-way on. One function for client and server, so both switch at the same alpha.
+        /// </summary>
+        public static T Discrete<T>(T from, T to, float alpha) => alpha < 0.5f ? from : to;
+
+        /// <summary>Every field of two received states blended at <paramref name="alpha"/> (tick = the earlier one's).</summary>
+        public static PoseSample Sample(in PoseSample from, in PoseSample to, float alpha) => new PoseSample
+        {
+            Tick = from.Tick,
+            Feet = Feet(from.Feet, to.Feet, alpha),
+            Yaw = Yaw(from.Yaw, to.Yaw, alpha),
+            Pitch = Pitch(from.Pitch, to.Pitch, alpha),
+            Flags = Discrete(from.Flags, to.Flags, alpha),
+        };
+    }
+
+    /// <summary>
+    /// Discrete per-player state in the remote-state broadcast (ADR 003, "Remote-state broadcast"): bits 0-1 the
+    /// <see cref="Net.Posture"/> (Prone reserved), then aiming, airborne, vaulting (step S12), sprinting; bits 6-7 spare.
+    /// No shoulder bit (D5). Use <see cref="PoseFlagBits"/> to pack and read it.
+    /// </summary>
+    [Flags]
+    public enum PoseFlags : byte
+    {
+        None = 0,
+
+        /// <summary>The two posture bits (<see cref="PoseFlagBits.GetPosture"/>).</summary>
+        PostureMask = 3,
+
+        Aiming = 4,
+        Airborne = 8,
+
+        /// <summary>A vault is running (<see cref="MotorState.VaultTicksLeft"/> above 0, step S12).</summary>
+        Vaulting = 16,
+
+        Sprinting = 32,
+
+        /// <summary>Every defined bit; the spare ones are cleared when a message is read.</summary>
+        Known = PostureMask | Aiming | Airborne | Vaulting | Sprinting,
+    }
+
+    /// <summary>Packs and reads <see cref="PoseFlags"/>.</summary>
+    public static class PoseFlagBits
+    {
+        public static PoseFlags Pack(Posture posture, bool aiming, bool airborne, bool vaulting, bool sprinting)
+        {
+            var flags = (PoseFlags)((byte)posture <= (byte)Posture.Prone ? (byte)posture : (byte)Posture.Stand);
+            if (aiming) flags |= PoseFlags.Aiming;
+            if (airborne) flags |= PoseFlags.Airborne;
+            if (vaulting) flags |= PoseFlags.Vaulting;
+            if (sprinting) flags |= PoseFlags.Sprinting;
+            return flags;
+        }
+
+        /// <summary>The posture in the two posture bits; the unused value 3 reads as Stand.</summary>
+        public static Posture GetPosture(PoseFlags flags)
+        {
+            var value = (byte)(flags & PoseFlags.PostureMask);
+            return value <= (byte)Posture.Prone ? (Posture)value : Posture.Stand;
+        }
+
+        public static bool Has(PoseFlags flags, PoseFlags flag) => (flags & flag) != 0;
     }
 
     /// <summary>One authoritative state of a remote player as the server sent it: where it stood after a tick.</summary>
@@ -70,6 +138,18 @@ namespace Game.Net
         public uint Tick;
         public Vector3 Feet;
         public float Yaw;
+
+        /// <summary>Degrees (positive down), dequantized from the broadcast (<see cref="PoseQuantization.UnpackPitch"/>).</summary>
+        public float Pitch;
+
+        /// <summary>Posture, aiming, airborne, vaulting and sprinting (<see cref="PoseFlagBits"/>).</summary>
+        public PoseFlags Flags;
+
+        public Posture Posture => PoseFlagBits.GetPosture(Flags);
+        public bool Aiming => PoseFlagBits.Has(Flags, PoseFlags.Aiming);
+        public bool Airborne => PoseFlagBits.Has(Flags, PoseFlags.Airborne);
+        public bool Sprinting => PoseFlagBits.Has(Flags, PoseFlags.Sprinting);
+        public bool Vaulting => PoseFlagBits.Has(Flags, PoseFlags.Vaulting);
     }
 
     /// <summary>
@@ -112,9 +192,16 @@ namespace Game.Net
         /// datagram) is inserted in order; when full, the oldest state is dropped. Returns false when the state was
         /// not stored (duplicate, or older than everything in a full buffer).
         /// </summary>
-        public bool Add(uint tick, Vector3 feet, float yaw)
+        public bool Add(uint tick, Vector3 feet, float yaw) => Add(new PoseSample { Tick = tick, Feet = feet, Yaw = yaw });
+
+        /// <summary>
+        /// Stores <paramref name="sample"/> (all fields as received). A duplicate tick is ignored; an older tick
+        /// (reordered datagram) is inserted in order; when full, the oldest state is dropped. Returns false when the state
+        /// was not stored (duplicate, or older than everything in a full buffer).
+        /// </summary>
+        public bool Add(in PoseSample sample)
         {
-            var sample = new PoseSample { Tick = tick, Feet = feet, Yaw = yaw };
+            var tick = sample.Tick;
             if (_count == 0 || tick > At(_count - 1).Tick)
             {
                 if (_count == _samples.Length)
@@ -163,15 +250,24 @@ namespace Game.Net
             return true;
         }
 
-        /// <summary>
-        /// The pose at <paramref name="view"/>. Returns false when the buffer is empty. <paramref name="exact"/> is
-        /// true when the states of <c>view.Tick</c> and (for a non-zero alpha) <c>view.Tick + 1</c> were both
-        /// present, so the result equals the server's <c>HitboxHistory</c> rewind to the same view time.
-        /// </summary>
+        /// <summary>The feet and yaw at <paramref name="view"/>; see <see cref="TrySample(ViewTime,out PoseSample,out bool)"/>.</summary>
         public bool TrySample(ViewTime view, out Vector3 feet, out float yaw, out bool exact)
         {
-            feet = default;
-            yaw = 0f;
+            var found = TrySample(view, out PoseSample pose, out exact);
+            feet = pose.Feet;
+            yaw = pose.Yaw;
+            return found;
+        }
+
+        /// <summary>
+        /// The pose at <paramref name="view"/>, every field blended by <see cref="PoseInterpolation.Sample"/>. Returns
+        /// false when the buffer is empty. <paramref name="exact"/> is true when the states of <c>view.Tick</c> and (for
+        /// a non-zero alpha) <c>view.Tick + 1</c> were both present, so the result equals the server's
+        /// <c>HitboxHistory</c> rewind to the same view time.
+        /// </summary>
+        public bool TrySample(ViewTime view, out PoseSample pose, out bool exact)
+        {
+            pose = default;
             exact = false;
             if (_count == 0)
             {
@@ -187,25 +283,21 @@ namespace Game.Net
 
             if (a < 0)
             {
-                var oldest = At(0); // view before the first state: hold it
-                feet = oldest.Feet;
-                yaw = oldest.Yaw;
+                pose = At(0); // view before the first state: hold it
                 return true;
             }
 
             var from = At(a);
             if (from.Tick == view.Tick && view.Alpha <= 0f)
             {
-                feet = from.Feet; // exactly on a received tick
-                yaw = from.Yaw;
+                pose = from; // exactly on a received tick
                 exact = true;
                 return true;
             }
 
             if (a == _count - 1)
             {
-                feet = from.Feet; // past the newest state: hold it (no extrapolation)
-                yaw = from.Yaw;
+                pose = from; // past the newest state: hold it (no extrapolation)
                 return true;
             }
 
@@ -221,8 +313,7 @@ namespace Game.Net
                 t = (float)((view.Value - from.Tick) / (to.Tick - (double)from.Tick)); // a state is missing: bridge it
             }
 
-            feet = PoseInterpolation.Feet(from.Feet, to.Feet, t);
-            yaw = PoseInterpolation.Yaw(from.Yaw, to.Yaw, t);
+            pose = PoseInterpolation.Sample(from, to, t);
             return true;
         }
     }
@@ -466,7 +557,9 @@ namespace Game.Net
         /// <paramref name="connectionId"/> despawned the player: it no longer draws it at any view time, so no later
         /// shot of it may hit the player. Forgets the acknowledgements of both runs (a run that is acknowledged again
         /// later, after a re-spawn, counts from that acknowledgement only). Reported on the reliable channel like the
-        /// shots, so every shot fired while the client still drew the player is validated before this arrives.
+        /// shots, so every shot fired while the client still drew the player arrives before this, and the server decides
+        /// a shot's targets when it arrives (a shot that waits for its input keeps that snapshot), so this never turns
+        /// such a shot into a miss.
         /// </summary>
         public void OnStoppedDrawing(int connectionId)
         {
@@ -517,12 +610,20 @@ namespace Game.Net
         public void Clear() => _entries.Clear();
     }
 
-    /// <summary>One player's state as it goes on the wire: feet on the <see cref="PoseQuantization"/> grid, packed yaw.</summary>
+    /// <summary>
+    /// One player's state as it goes on the wire (<see cref="PlayerStateCodec"/>): feet on the
+    /// <see cref="PoseQuantization"/> grid, packed yaw and pitch, and the discrete <see cref="PoseFlags"/>.
+    /// </summary>
     public struct QuantizedPose
     {
         public int ObjectId;
         public Vector3Int Feet;
         public ushort Yaw;
+
+        /// <summary>-90..90 degrees in 0..255 (<see cref="PoseQuantization.PackPitch"/>).</summary>
+        public byte Pitch;
+
+        public PoseFlags Flags;
     }
 
     /// <summary>
@@ -567,6 +668,58 @@ namespace Game.Net
 
         /// <summary>The yaw a client receives for <paramref name="yaw"/> (what the server records).</summary>
         public static float QuantizeYaw(float yaw) => UnpackYaw(PackYaw(yaw));
+
+        /// <summary>
+        /// Pitch range on the wire, degrees. Fixed (not the definition's limits), so tuning can never change the format.
+        /// 180 / 255 = about 0.71 degrees per step.
+        /// </summary>
+        public const float MaxPitch = 90f;
+
+        /// <summary>-90..90 degrees (clamped; NaN = 0) to 0..255.</summary>
+        public static byte PackPitch(float pitch)
+        {
+            if (float.IsNaN(pitch))
+            {
+                pitch = 0f;
+            }
+
+            var clamped = Mathf.Clamp(pitch, -MaxPitch, MaxPitch);
+            return (byte)Mathf.RoundToInt((clamped + MaxPitch) * (255f / (2f * MaxPitch)));
+        }
+
+        public static float UnpackPitch(byte pitch) => pitch * (2f * MaxPitch / 255f) - MaxPitch;
+
+        /// <summary>The pitch a client receives for <paramref name="pitch"/> (what the server records).</summary>
+        public static float QuantizePitch(float pitch) => UnpackPitch(PackPitch(pitch));
+
+        /// <summary>
+        /// The broadcast entry of a player in <paramref name="state"/>: feet, yaw and pitch quantized, plus the flags
+        /// (posture, aiming, airborne = not grounded, vaulting = a vault is running (step S12), sprinting). A vaulting
+        /// player keeps its Stand posture, so its hitboxes are the standing ones at the interpolated feet.
+        /// </summary>
+        public static QuantizedPose Quantize(int objectId, in MotorState state) => new QuantizedPose
+        {
+            ObjectId = objectId,
+            Feet = ToGrid(state.Position),
+            Yaw = PackYaw(state.Yaw),
+            Pitch = PackPitch(state.Pitch),
+            Flags = PoseFlagBits.Pack(state.Posture, state.Aiming, airborne: !state.Grounded,
+                vaulting: state.VaultTicksLeft > 0,
+                state.Sprinting),
+        };
+
+        /// <summary>
+        /// The state a client stores for a received entry, and exactly what the server records in its hitbox history for
+        /// the same entry (feet, yaw and pitch dequantized, flags as sent).
+        /// </summary>
+        public static PoseSample Dequantize(uint tick, in QuantizedPose pose) => new PoseSample
+        {
+            Tick = tick,
+            Feet = FromGrid(pose.Feet),
+            Yaw = UnpackYaw(pose.Yaw),
+            Pitch = UnpackPitch(pose.Pitch),
+            Flags = pose.Flags & PoseFlags.Known,
+        };
 
         /// <summary>True when <paramref name="feet"/> - <paramref name="origin"/> fits a signed 16-bit value per axis.</summary>
         public static bool FitsOffset(Vector3Int feet, Vector3Int origin) =>

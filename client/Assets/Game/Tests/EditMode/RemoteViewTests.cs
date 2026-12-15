@@ -243,5 +243,94 @@ namespace Game.Tests.EditMode
             Assert.That(PoseQuantization.TakeChunk(pending, chunk, 3), Is.EqualTo(0));
             Assert.That(chunk, Is.Empty);
         }
+
+        [Test]
+        public void PitchQuantization_CoversMinus90To90_InHalfAStep_ExactlyAndRepeatably()
+        {
+            var step = 180f / 255f;
+            Assert.That(PoseQuantization.UnpackPitch(0), Is.EqualTo(-90f));
+            Assert.That(PoseQuantization.UnpackPitch(255), Is.EqualTo(90f).Within(1e-4f));
+            for (var pitch = -90f; pitch <= 90f; pitch += 0.37f)
+            {
+                var quantized = PoseQuantization.QuantizePitch(pitch);
+                Assert.That(Mathf.Abs(quantized - pitch), Is.LessThanOrEqualTo(step * 0.5f + 1e-4f), pitch.ToString());
+                Assert.That(PoseQuantization.QuantizePitch(quantized), Is.EqualTo(quantized), "quantizing twice changes nothing");
+            }
+
+            Assert.That(PoseQuantization.PackPitch(-200f), Is.EqualTo(0), "clamped");
+            Assert.That(PoseQuantization.PackPitch(200f), Is.EqualTo(255));
+            Assert.That(PoseQuantization.PackPitch(float.NegativeInfinity), Is.EqualTo(0));
+            Assert.That(Mathf.Abs(PoseQuantization.QuantizePitch(float.NaN)), Is.LessThanOrEqualTo(step * 0.5f + 1e-4f), "NaN = level");
+            Assert.That(PoseQuantization.PackPitch(70f), Is.GreaterThan(PoseQuantization.PackPitch(-60f)), "monotonic");
+        }
+
+        [Test]
+        public void PoseFlags_PackAndRead_EveryCombination()
+        {
+            foreach (var posture in new[] { Posture.Stand, Posture.Crouch, Posture.Prone })
+            {
+                for (var bits = 0; bits < 16; bits++)
+                {
+                    bool aiming = (bits & 1) != 0, airborne = (bits & 2) != 0, vaulting = (bits & 4) != 0, sprinting = (bits & 8) != 0;
+                    var flags = PoseFlagBits.Pack(posture, aiming, airborne, vaulting, sprinting);
+                    var sample = new PoseSample { Flags = flags };
+                    Assert.That(sample.Posture, Is.EqualTo(posture));
+                    Assert.That(sample.Aiming, Is.EqualTo(aiming));
+                    Assert.That(sample.Airborne, Is.EqualTo(airborne));
+                    Assert.That(PoseFlagBits.Has(flags, PoseFlags.Vaulting), Is.EqualTo(vaulting));
+                    Assert.That(sample.Sprinting, Is.EqualTo(sprinting));
+                    Assert.That(flags & ~PoseFlags.Known, Is.EqualTo(PoseFlags.None), "spare bits stay clear");
+                }
+            }
+
+            Assert.That(PoseFlagBits.GetPosture((PoseFlags)3), Is.EqualTo(Posture.Stand), "the unused posture value");
+            Assert.That(PoseFlagBits.Pack((Posture)7, false, false, false, false), Is.EqualTo(PoseFlags.None));
+            var dequantized = PoseQuantization.Dequantize(5, new QuantizedPose { Flags = (PoseFlags)0xFF });
+            Assert.That(dequantized.Flags, Is.EqualTo(PoseFlags.Known), "spare bits from the wire are dropped");
+        }
+
+        [Test]
+        public void PoseInterpolation_Discrete_SwitchesHalfWay()
+        {
+            Assert.That(PoseInterpolation.Discrete(Posture.Stand, Posture.Crouch, 0f), Is.EqualTo(Posture.Stand));
+            Assert.That(PoseInterpolation.Discrete(Posture.Stand, Posture.Crouch, 0.49f), Is.EqualTo(Posture.Stand));
+            Assert.That(PoseInterpolation.Discrete(Posture.Stand, Posture.Crouch, 0.5f), Is.EqualTo(Posture.Crouch));
+            Assert.That(PoseInterpolation.Discrete(Posture.Stand, Posture.Crouch, 0.51f), Is.EqualTo(Posture.Crouch));
+            Assert.That(PoseInterpolation.Pitch(-10f, 30f, 0.25f), Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void PoseBuffer_InterpolatesPitch_AndSwitchesFlagsHalfWay()
+        {
+            var crouchAiming = PoseFlagBits.Pack(Posture.Crouch, true, false, false, false);
+            var buffer = new PoseBuffer();
+            buffer.Add(new PoseSample { Tick = 10, Feet = Vector3.zero, Yaw = 0f, Pitch = -10f, Flags = PoseFlags.None });
+            buffer.Add(new PoseSample { Tick = 11, Feet = Vector3.right, Yaw = 90f, Pitch = 30f, Flags = crouchAiming });
+            buffer.Add(new PoseSample { Tick = 13, Feet = Vector3.right * 3f, Yaw = 90f, Pitch = 50f, Flags = PoseFlags.Airborne });
+
+            Assert.That(buffer.TrySample(new ViewTime(10, 0.49f), out PoseSample before, out var exact), Is.True);
+            Assert.That(exact, Is.True);
+            Assert.That(before.Pitch, Is.EqualTo(PoseInterpolation.Pitch(-10f, 30f, 0.49f)));
+            Assert.That(before.Feet, Is.EqualTo(PoseInterpolation.Feet(Vector3.zero, Vector3.right, 0.49f)));
+            Assert.That(before.Posture, Is.EqualTo(Posture.Stand));
+            Assert.That(before.Aiming, Is.False);
+
+            buffer.TrySample(new ViewTime(10, 0.51f), out PoseSample after, out _);
+            Assert.That(after.Posture, Is.EqualTo(Posture.Crouch));
+            Assert.That(after.Aiming, Is.True);
+
+            // Tick 12 is missing: the bridge uses the same rule at the bridged fraction (12.0 is half-way 11..13).
+            buffer.TrySample(new ViewTime(11, 0.9f), out PoseSample bridgedBefore, out exact);
+            Assert.That(exact, Is.False);
+            Assert.That(bridgedBefore.Flags, Is.EqualTo(crouchAiming));
+            buffer.TrySample(new ViewTime(12, 0.1f), out PoseSample bridgedAfter, out _);
+            Assert.That(bridgedAfter.Flags, Is.EqualTo(PoseFlags.Airborne));
+            Assert.That(bridgedAfter.Pitch, Is.EqualTo(PoseInterpolation.Pitch(30f, 50f, 0.55f)).Within(1e-4f));
+
+            // Outside the received range every field holds.
+            buffer.TrySample(new ViewTime(20, 0.3f), out PoseSample held, out _);
+            Assert.That(held.Pitch, Is.EqualTo(50f));
+            Assert.That(held.Flags, Is.EqualTo(PoseFlags.Airborne));
+        }
     }
 }

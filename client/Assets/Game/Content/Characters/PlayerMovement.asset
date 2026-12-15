@@ -1,0 +1,68 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f86f82d029808394ea092120d9db010c, type: 3}
+  m_Name: PlayerMovement
+  m_EditorClassIdentifier: Game.Player::Game.Player.CharacterMovementDefinition
+  Motor:
+    WalkSpeed: 2
+    RunSpeed: 4.5
+    SprintSpeed: 7
+    CrouchSpeed: 2.2
+    AimSpeedMultiplier: 0.6
+    BackStrafeMultiplier: 0.75
+    AccelerationTime: 0.12
+    DecelerationTime: 0.12
+    SprintMinForward: 0.5
+    SprintMaxAngle: 45
+    StaminaMax: 10000
+    SprintDrainPerTick: 50
+    JumpStaminaCost: 1000
+    StaminaRegenPerTick: 40
+    StaminaRegenDelayTicks: 30
+    SprintRestartStamina: 2000
+    JumpSpeed: 5.5
+    Gravity: -20
+    MaxFallSpeed: 40
+    GroundStickSpeed: 2
+    PushRadius: 0.9
+    MaxPushSpeed: 1.2
+    PushHeightRange: 1.8
+    InputRepeatTicks: 4
+    StandPitch:
+      Min: -60
+      Max: 70
+    CrouchPitch:
+      Min: -60
+      Max: 70
+    Vault:
+      MinForward: 0.5
+      ProbeDistance: 0.8
+      KneeHeight: 0.4
+      ChestHeight: 1.4
+      MinHeight: 0.5
+      MaxHeight: 1.2
+      MaxDepth: 0.6
+      LandingOffset: 0.1
+      Clearance: 0.15
+      DurationTicks: 12
+      StaminaCost: 1000
+  StandCapsule:
+    Height: 1.8
+    Radius: 0.35
+  CrouchCapsule:
+    Height: 1.2
+    Radius: 0.35
+  Controller:
+    StepOffset: 0.35
+    SlopeLimit: 45
+    SkinWidth: 0.04
+    MinMoveDistance: 0

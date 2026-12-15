@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Game.Core;
 using Game.Net;
+using Game.Player;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -15,12 +16,17 @@ namespace Game.DevTools
     /// connection state, RTT, packet loss ("n/a (TCP)" on WebSocket), messages received per second (the snapshot
     /// rate) next to the tick rate, last/mean prediction error and reconcile corrections, and bytes in/out per second
     /// (transport payload). On a server or host it adds the server's totals.
+    /// Below it, while the local player exists, a temporary stamina bar (ADR 003 step S7, until the real HUD): the
+    /// predicted stamina with the sprint restart threshold marked, the regen delay, horizontal speed and the state's
+    /// sprint and aim flags. It reads the motor through <see cref="IPlayerMotorView"/>, so it stays netcode-free.
     /// </summary>
     public sealed class FrameStatsOverlay : MonoBehaviour
     {
         private const float SmoothingSeconds = 0.5f;
         private const float NetRefreshSeconds = 0.25f;
         private const float NetWidth = 420f;
+        private const float NetHeight = 116f;
+        private const float StaminaHeight = 46f;
 
         private readonly StringBuilder _net = new StringBuilder(512);
         private string _netText;
@@ -28,6 +34,8 @@ namespace Game.DevTools
         private float _smoothedDelta;
         private bool _visible = true;
         private GUIStyle _style;
+        private Transform _motorOwner; // the local player the cached view belongs to
+        private IPlayerMotorView _motor;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -127,9 +135,50 @@ namespace Game.DevTools
             if (_netText != null)
             {
                 // Top-right, clear of the connect panel (top-left) and the build label (bottom-right).
-                GUI.Box(new Rect(Screen.width - NetWidth - 10f, 10f, NetWidth, 116f), GUIContent.none);
-                GUI.Label(new Rect(Screen.width - NetWidth - 4f, 12f, NetWidth - 8f, 112f), _netText, _style);
+                GUI.Box(new Rect(Screen.width - NetWidth - 10f, 10f, NetWidth, NetHeight), GUIContent.none);
+                GUI.Label(new Rect(Screen.width - NetWidth - 4f, 12f, NetWidth - 8f, NetHeight - 4f), _netText, _style);
+                DrawStamina(new Rect(Screen.width - NetWidth - 10f, 10f + NetHeight + 4f, NetWidth, StaminaHeight));
             }
+        }
+
+        /// <summary>Temporary stamina bar of the local (predicted) player: client-only debug UI.</summary>
+        private void DrawStamina(Rect area)
+        {
+            var local = NetServices.LocalPlayer;
+            if (local != _motorOwner)
+            {
+                _motorOwner = local;
+                _motor = local != null ? local.GetComponent<IPlayerMotorView>() : null;
+            }
+
+            if (_motor == null || local == null)
+            {
+                return;
+            }
+
+            var state = _motor.State;
+            var settings = _motor.Settings;
+            var max = Mathf.Max(1, PlayerMotorSimulation.StaminaCap(settings));
+            var fill = Mathf.Clamp01(state.Stamina / (float)max);
+            var restart = Mathf.Clamp01(settings.SprintRestartStamina / (float)max);
+            var c = CultureInfo.InvariantCulture;
+            var text = string.Format(c, "stamina {0,3:0}%{1}  {2:0.00} m/s{3}{4}{5}{6}", fill * 100f,
+                state.RegenDelayTicks > 0 ? string.Format(c, " (regen in {0} t)", state.RegenDelayTicks) : string.Empty,
+                state.HorizontalVelocity.magnitude, state.Sprinting ? "  SPRINT" : string.Empty,
+                state.Aiming ? "  AIM" : string.Empty, state.Posture == Game.Net.Posture.Crouch ? "  CROUCH" : string.Empty,
+                state.VaultTicksLeft > 0 ? "  VAULT" : string.Empty);
+
+            GUI.Box(area, GUIContent.none);
+            GUI.Label(new Rect(area.x + 6f, area.y + 2f, area.width - 12f, 22f), text, _style);
+            var bar = new Rect(area.x + 6f, area.y + 26f, area.width - 12f, 12f);
+            var previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.6f);
+            GUI.DrawTexture(bar, Texture2D.whiteTexture);
+            GUI.color = fill >= restart || state.Sprinting ? new Color(0.3f, 0.85f, 0.4f) : new Color(0.95f, 0.55f, 0.2f);
+            GUI.DrawTexture(new Rect(bar.x, bar.y, bar.width * fill, bar.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(bar.x + bar.width * restart - 1f, bar.y - 2f, 2f, bar.height + 4f), Texture2D.whiteTexture);
+            GUI.color = previous;
         }
     }
 }

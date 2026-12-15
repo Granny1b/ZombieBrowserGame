@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 57ab6cd57c2d8b64b9843d0a62b63f5d, type: 3}
+  m_Name: PlayerHitboxes
+  m_EditorClassIdentifier: Game.Net::Game.Net.HitboxLayoutDefinition
+  Stand:
+    EyeHeight: 1.6
+    Head:
+      Bottom: 1.52
+      Top: 1.8
+      Radius: 0.13
+    Torso:
+      Bottom: 0.9
+      Top: 1.52
+      Radius: 0.25
+    Legs:
+      Bottom: 0
+      Top: 0.9
+      Radius: 0.2
+  Crouch:
+    EyeHeight: 1.1
+    Head:
+      Bottom: 1
+      Top: 1.26
+      Radius: 0.13
+    Torso:
+      Bottom: 0.5
+      Top: 1.06
+      Radius: 0.26
+    Legs:
+      Bottom: 0
+      Top: 0.5
+      Radius: 0.22
+  Shots:
+    MaxRange: 300
+    ParallaxRadius: 0.8
+    DirectionToleranceDegrees: 3
+    NearMissMargin: 0.1
+    InputWindowTicks: 10
+    BufferTimeoutTicks: 20
+    MaxPendingShots: 8

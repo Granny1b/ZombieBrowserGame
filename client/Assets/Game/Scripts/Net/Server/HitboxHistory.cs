@@ -1,23 +1,30 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Game.Net.Server
 {
     /// <summary>
     /// Server-side lag compensation (ADR 001 section 9.1 point 5): a ring buffer of every player's hitbox pose for
-    /// the last <see cref="Capacity"/> ticks (16 at 30 Hz = 533 ms; <see cref="HitValidationService.MaxRewindTicks"/>
-    /// explains what has to fit). Use it as rewind, raycast, restore:
+    /// the last <see cref="Capacity"/> ticks (48 at 30 Hz = 1.6 s; <see cref="HitValidationService.MaxRewindTicks"/>
+    /// explains what has to fit: the rewind window plus the time a shot may wait for its input tick). Use it as rewind, raycast, restore:
     /// <code>
     /// using (var scope = history.Rewind(clientViewTime)) { history.Raycast(origin, dir, range, shooterId, out var hit); }
     /// </code>
     /// The hitboxes are the <see cref="HitboxLayout"/> capsules placed at the recorded poses (pure maths, no physics
     /// colliders to move). "Rewind" to a whole tick selects that tick's frame; to a fraction between two ticks it
     /// blends the two frames with <see cref="PoseInterpolation"/>, the same interpolation the client draws remote
-    /// players with, so the server tests exactly the poses the client saw. "Restore" goes back to the newest frame.
+    /// players with (feet, yaw, pitch, and the discrete rule for the posture), so the server tests exactly the poses the
+    /// client saw. "Restore" goes back to the newest frame.
     /// </summary>
     public sealed class HitboxHistory
     {
-        public const int DefaultCapacity = 16;
+        /// <summary>
+        /// <see cref="HitValidationService.MaxRewindTicks"/> (14) + <see cref="ShotRules.MaxBufferTimeoutTicks"/> (30) +
+        /// the interpolation partner and the tick being simulated, rounded up (the view's age counts from the tick the
+        /// shot arrived in, but it is rewound when its input has run, up to the timeout later).
+        /// </summary>
+        public const int DefaultCapacity = 48;
 
         private sealed class Frame
         {
@@ -76,8 +83,16 @@ namespace Game.Net.Server
         /// again (the server was restarted in the same process): the old frames are dropped and recording starts
         /// over. It never throws, because it runs inside the netcode library's tick loop.
         /// </summary>
-        public void Record(NetTick tick, int entityId, Vector3 feet, float yaw)
+        public void Record(NetTick tick, int entityId, Vector3 feet, float yaw) =>
+            Record(tick, new HitboxPose { EntityId = entityId, Feet = feet, Yaw = yaw });
+
+        /// <summary>
+        /// Stores <paramref name="pose"/> for <paramref name="tick"/> (see <see cref="Record(NetTick,int,Vector3,float)"/>,
+        /// which records a standing pose with pitch 0).
+        /// </summary>
+        public void Record(NetTick tick, in HitboxPose pose)
         {
+            var entityId = pose.EntityId;
             if (_frameCount > 0 && tick.Value < _frames[_newest].Tick)
             {
                 Clear();
@@ -97,7 +112,7 @@ namespace Game.Net.Server
             {
                 if (frame.Poses[i].EntityId == entityId)
                 {
-                    frame.Poses[i] = new HitboxPose { EntityId = entityId, Feet = feet, Yaw = yaw };
+                    frame.Poses[i] = pose;
                     return;
                 }
             }
@@ -107,7 +122,7 @@ namespace Game.Net.Server
                 Array.Resize(ref frame.Poses, frame.Poses.Length * 2);
             }
 
-            frame.Poses[frame.Count++] = new HitboxPose { EntityId = entityId, Feet = feet, Yaw = yaw };
+            frame.Poses[frame.Count++] = pose;
         }
 
         /// <summary>
@@ -197,6 +212,8 @@ namespace Game.Net.Server
                 {
                     pose.Feet = PoseInterpolation.Feet(pose.Feet, next.Feet, alpha);
                     pose.Yaw = PoseInterpolation.Yaw(pose.Yaw, next.Yaw, alpha);
+                    pose.Pitch = PoseInterpolation.Pitch(pose.Pitch, next.Pitch, alpha);
+                    pose.Posture = PoseInterpolation.Discrete(pose.Posture, next.Posture, alpha);
                 }
 
                 _blend.Poses[_blend.Count++] = pose;
@@ -311,8 +328,12 @@ namespace Game.Net.Server
         /// <param name="targets">
         /// Only these players can be hit (those the shooter's client was sent at <see cref="ActiveView"/>); null = all.
         /// </param>
+        /// <param name="inflate">
+        /// Added to every capsule's radius: where the ray first comes within this of a hitbox (the near-miss distance of
+        /// <see cref="HitValidationService"/>'s direction check); 0 = the hitboxes themselves.
+        /// </param>
         public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, int ignoreEntityId, out HitboxHit hit,
-            IHitTargetFilter targets = null)
+            IHitTargetFilter targets = null, float inflate = 0f)
         {
             hit = HitboxHit.Miss;
             if (_frameCount == 0)
@@ -331,7 +352,7 @@ namespace Game.Net.Server
                     continue;
                 }
 
-                if (HitboxLayout.Raycast(pose.Feet, origin, direction, nearest, out var region, out var distance))
+                if (HitboxLayout.Raycast(pose, origin, direction, nearest, out var region, out var distance, inflate))
                 {
                     nearest = distance;
                     hit = new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance };
@@ -339,6 +360,35 @@ namespace Game.Net.Server
             }
 
             return hit.IsHit;
+        }
+
+        /// <summary>
+        /// The players <see cref="Raycast"/> would test at <paramref name="view"/> (rewound like it, then restored) that
+        /// <paramref name="targets"/> lets the shooter hit, without <paramref name="ignoreEntityId"/>, appended to
+        /// <paramref name="into"/>. A shot that has to wait for its input decides its targets when it arrives
+        /// (<see cref="HitValidationService.SubmitFire"/>), so a despawn report or a despawn in between cannot turn an
+        /// honest shot into a miss.
+        /// </summary>
+        public void CollectTargets(ViewTime view, int ignoreEntityId, IHitTargetFilter targets, List<int> into)
+        {
+            if (_frameCount == 0)
+            {
+                return;
+            }
+
+            using (Rewind(view))
+            {
+                var frame = ActiveFrame;
+                var active = ActiveView;
+                for (var i = 0; i < frame.Count; i++)
+                {
+                    var id = frame.Poses[i].EntityId;
+                    if (id != ignoreEntityId && (targets == null || targets.CanHit(id, active)))
+                    {
+                        into.Add(id);
+                    }
+                }
+            }
         }
     }
 

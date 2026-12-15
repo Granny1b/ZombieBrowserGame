@@ -30,30 +30,97 @@ namespace Game.Tests.EditMode
             return history;
         }
 
+        /// <summary>A service without level geometry (the fakes in ShotValidationTests add walls).</summary>
+        private static HitValidationService NewService() =>
+            new HitValidationService(HitboxHistory.DefaultCapacity, FakeLevel.Empty) { LogShots = false };
+
+        /// <summary>
+        /// Validates <paramref name="request"/> as if the server had simulated its input with the shooter's eye at the
+        /// request's origin, looking along its direction (step S10 rebuilds the origin from that recorded state).
+        /// </summary>
+        private static FireResult Validate(HitValidationService service, NetTick serverTick, double roundTrip,
+            FireRequest request, FireClaim claim, IHitTargetFilter targets = null) =>
+            service.ValidateFire(Shooter, 1,
+                ShotValidationTests.Aimed(request.Origin, request.Direction, serverTick: serverTick.Value), serverTick,
+                roundTrip, request, claim, targets);
+
         /// <summary>A shot along +Z at the given x and height.</summary>
         private static bool ShootAt(HitboxHistory history, float x, float height, out HitboxHit hit) =>
             history.Raycast(new Vector3(x, height, 0f), Vector3.forward, 100f, Shooter, out hit);
 
-        [TestCase(1.65f, HitboxRegion.Head)]
-        [TestCase(1.20f, HitboxRegion.Torso)]
-        [TestCase(0.50f, HitboxRegion.Legs)]
-        [TestCase(1.95f, HitboxRegion.None)]
-        public void Layout_RegionByHeight(float height, HitboxRegion expected)
+        private static HitboxPose At(Vector3 feet, Posture posture = Posture.Stand, int id = Target) =>
+            new HitboxPose { EntityId = id, Feet = feet, Posture = posture };
+
+        // Stand: head 1.52-1.80, torso 0.90-1.52 (r 0.25), legs 0-0.90. Crouch: head 1.00-1.26, torso 0.50-1.06 (r 0.26),
+        // legs 0-0.50. Prone is reserved and uses Stand's capsules.
+        [TestCase(Posture.Stand, 1.65f, HitboxRegion.Head)]
+        [TestCase(Posture.Stand, 1.20f, HitboxRegion.Torso)]
+        [TestCase(Posture.Stand, 0.50f, HitboxRegion.Legs)]
+        [TestCase(Posture.Stand, 1.95f, HitboxRegion.None)]
+        [TestCase(Posture.Crouch, 1.65f, HitboxRegion.None)] // over a crouched player's head
+        [TestCase(Posture.Crouch, 1.35f, HitboxRegion.None)]
+        [TestCase(Posture.Crouch, 1.15f, HitboxRegion.Head)]
+        [TestCase(Posture.Crouch, 0.80f, HitboxRegion.Torso)]
+        [TestCase(Posture.Crouch, 0.30f, HitboxRegion.Legs)]
+        [TestCase(Posture.Prone, 1.65f, HitboxRegion.Head)]
+        public void Layout_RegionByHeight(Posture posture, float height, HitboxRegion expected)
         {
-            var hit = HitboxLayout.Raycast(Vector3.zero, new Vector3(0f, height, -10f), Vector3.forward, 50f,
+            var hit = HitboxLayout.Raycast(At(Vector3.zero, posture), new Vector3(0f, height, -10f), Vector3.forward, 50f,
                 out var region, out var distance);
             Assert.That(region, Is.EqualTo(expected));
             Assert.That(hit, Is.EqualTo(expected != HitboxRegion.None));
             if (expected == HitboxRegion.Torso)
             {
-                Assert.That(distance, Is.EqualTo(10f - 0.25f).Within(1e-3f)); // front of the torso capsule
+                var radius = HitboxLayout.Active.Values(posture).Torso.Radius;
+                Assert.That(distance, Is.EqualTo(10f - radius).Within(1e-3f)); // front of the torso capsule
+            }
+        }
+
+        [Test]
+        public void Layout_EyeAndTorsoCentre_FollowThePosture()
+        {
+            var feet = new Vector3(3f, 1f, -2f);
+            Assert.That(HitboxLayout.Eye(feet, Posture.Stand).y, Is.EqualTo(2.6f).Within(1e-5f));
+            Assert.That(HitboxLayout.Eye(feet, Posture.Crouch).y, Is.EqualTo(2.1f).Within(1e-5f));
+            Assert.That(HitboxLayout.TorsoCentre(At(feet)).y, Is.EqualTo(1f + 1.21f).Within(1e-5f));
+            Assert.That(HitboxLayout.TorsoCentre(At(feet, Posture.Crouch)).y, Is.EqualTo(1f + 0.78f).Within(1e-5f));
+
+            // A bot aiming at the torso centre of the drawn posture hits the torso in both postures.
+            foreach (var posture in new[] { Posture.Stand, Posture.Crouch })
+            {
+                var target = At(new Vector3(0f, 0f, 20f), posture);
+                var eye = HitboxLayout.Eye(Vector3.zero, Posture.Stand);
+                var direction = (HitboxLayout.TorsoCentre(target) - eye).normalized;
+                Assert.That(HitboxLayout.Raycast(target, eye, direction, 100f, out var region, out _), Is.True);
+                Assert.That(region, Is.EqualTo(HitboxRegion.Torso), posture.ToString());
+            }
+        }
+
+        [Test]
+        public void Rewind_ACrouchedTarget_UsesTheCrouchedHitboxes()
+        {
+            // A head shot at 1.15 m: the crouched head (1.00-1.26) is there; standing it would be the torso.
+            var history = new HitboxHistory();
+            history.Record(new NetTick(10), At(new Vector3(0f, 0f, 10f)));
+            history.Record(new NetTick(11), At(new Vector3(0f, 0f, 10f), Posture.Crouch));
+            using (history.Rewind(new ViewTime(10, 0f)))
+            {
+                Assert.That(ShootAt(history, 0f, 1.15f, out var hit), Is.True);
+                Assert.That(hit.Region, Is.EqualTo(HitboxRegion.Torso));
+            }
+
+            using (history.Rewind(new ViewTime(11, 0f)))
+            {
+                Assert.That(ShootAt(history, 0f, 1.15f, out var hit), Is.True);
+                Assert.That(hit.Region, Is.EqualTo(HitboxRegion.Head));
+                Assert.That(ShootAt(history, 0f, 1.45f, out _), Is.False, "over the crouched head");
             }
         }
 
         [Test]
         public void Layout_RayStraightDown_HitsTheHeadCap()
         {
-            Assert.That(HitboxLayout.Raycast(Vector3.zero, new Vector3(0f, 5f, 0f), Vector3.down, 10f,
+            Assert.That(HitboxLayout.Raycast(At(Vector3.zero), new Vector3(0f, 5f, 0f), Vector3.down, 10f,
                 out var region, out var distance), Is.True);
             Assert.That(region, Is.EqualTo(HitboxRegion.Head));
             Assert.That(distance, Is.EqualTo(5f - 1.8f).Within(1e-3f));
@@ -62,14 +129,14 @@ namespace Game.Tests.EditMode
         [Test]
         public void Layout_ShortRange_Misses()
         {
-            Assert.That(HitboxLayout.Raycast(Vector3.zero, new Vector3(0f, 1.2f, -10f), Vector3.forward, 5f,
+            Assert.That(HitboxLayout.Raycast(At(Vector3.zero), new Vector3(0f, 1.2f, -10f), Vector3.forward, 5f,
                 out _, out _), Is.False);
         }
 
         [Test]
         public void Record_KeepsOnlyTheLastCapacityTicks()
         {
-            var history = WalkingTarget(1, 40);
+            var history = WalkingTarget(1, 40, capacity: 16); // a small ring: the oldest ticks drop out
             Assert.That(history.FrameCount, Is.EqualTo(16));
             Assert.That(history.NewestTick.Value, Is.EqualTo(40u));
             Assert.That(history.OldestTick.Value, Is.EqualTo(25u));
@@ -100,7 +167,7 @@ namespace Game.Tests.EditMode
         [Test]
         public void Service_Reset_ForgetsPosesAndTotals()
         {
-            var service = new HitValidationService { LogShots = false };
+            var service = NewService();
             for (var tick = 100u; tick < 110u; tick++)
             {
                 service.RecordPose(new NetTick(tick), Shooter, Vector3.zero, 0f);
@@ -108,7 +175,7 @@ namespace Game.Tests.EditMode
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
             var shot = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = 109 };
-            service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(109), SlowRoundTrip, shot, FireClaim.Miss);
+            Validate(service, new NetTick(110), SlowRoundTrip, shot, FireClaim.Miss);
             Assert.That(service.Stats.Shots, Is.EqualTo(1));
 
             service.Reset();
@@ -147,7 +214,7 @@ namespace Game.Tests.EditMode
         [Test]
         public void Rewind_ClampsToTheRecordedRange()
         {
-            var history = WalkingTarget(1, 40);
+            var history = WalkingTarget(1, 40, capacity: 16); // a small ring: the oldest ticks drop out
             using (var old = history.Rewind(new NetTick(3)))
             {
                 Assert.That(old.Exact, Is.False);
@@ -213,15 +280,14 @@ namespace Game.Tests.EditMode
         [Test]
         public void Validate_TheWindowFollowsTheShootersRoundTrip()
         {
-            var service = new HitValidationService { LogShots = false };
+            var service = NewService();
             for (uint tick = 100; tick <= 120; tick++)
             {
                 service.RecordPose(new NetTick(tick), Shooter, Vector3.zero, 0f);
             }
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
-            FireResult Check(double roundTrip, uint viewTick, float alpha) => service.ValidateFire(Shooter, 1, Vector3.zero,
-                new NetTick(121), roundTrip, new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
+            FireResult Check(double roundTrip, uint viewTick, float alpha) => Validate(service, new NetTick(121), roundTrip, new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
                 FireClaim.Miss);
 
             // 10 ms (0.3 ticks): 0.3 + 3 interpolation + 3 alignment = 6.3 ticks.
@@ -248,7 +314,7 @@ namespace Game.Tests.EditMode
             var rtt = new RoundTripEstimate();
             Assert.That(double.IsNaN(rtt.TicksOrNotMeasured), Is.True);
 
-            var service = new HitValidationService { LogShots = false };
+            var service = NewService();
             for (uint tick = 100; tick <= 120; tick++)
             {
                 service.RecordPose(new NetTick(tick), Shooter, Vector3.zero, 0f);
@@ -256,14 +322,14 @@ namespace Game.Tests.EditMode
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
             var shot = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = 111, Alpha = 0.5f }; // age 9.5
-            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(121), rtt.TicksOrNotMeasured, shot,
+            Assert.That(Validate(service, new NetTick(121), rtt.TicksOrNotMeasured, shot,
                 FireClaim.Miss).Verdict, Is.EqualTo(FireVerdict.Evaluated));
 
             // Once measured, the shooter's own round trip applies.
             rtt.OnPingSent(100);
             rtt.OnPong(100, 101);
             Assert.That(rtt.TicksOrNotMeasured, Is.EqualTo(1d));
-            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(121), rtt.TicksOrNotMeasured, shot,
+            Assert.That(Validate(service, new NetTick(121), rtt.TicksOrNotMeasured, shot,
                 FireClaim.Miss).Verdict, Is.EqualTo(FireVerdict.RejectedTooOld));
         }
 
@@ -466,6 +532,120 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void Rewind_PitchAndPosture_MatchTheClientPoseBufferExactly_AcrossAPostureChange()
+        {
+            // The broadcast's pitch and posture: the server records the dequantized entry it sends, the client the one it
+            // receives; at alpha 0.49 and 0.51 across a posture change both pick the same posture (the shared discrete
+            // rule) and lerp the same pitch, bit for bit.
+            var history = new HitboxHistory();
+            var buffer = new PoseBuffer();
+            var random = new System.Random(17);
+            for (uint tick = 300; tick < 316; tick++)
+            {
+                var posture = (tick / 2) % 2 == 0 ? Posture.Stand : Posture.Crouch; // changes every second tick
+                var wire = new QuantizedPose
+                {
+                    ObjectId = Target,
+                    Feet = PoseQuantization.ToGrid(new Vector3((float)random.NextDouble() * 80f, 0f, 10f)),
+                    Yaw = PoseQuantization.PackYaw((float)random.NextDouble() * 360f),
+                    Pitch = PoseQuantization.PackPitch((float)random.NextDouble() * 130f - 60f),
+                    Flags = PoseFlagBits.Pack(posture, aiming: tick % 3 == 0, airborne: false, vaulting: false, sprinting: false),
+                };
+                history.Record(new NetTick(tick), HitboxPose.FromSample(Target, PoseQuantization.Dequantize(tick, wire)));
+                buffer.Add(PoseQuantization.Dequantize(tick, wire)); // as the client stores it
+            }
+
+            var checkedChanges = 0;
+            for (uint tick = 300; tick < 315; tick++)
+            {
+                foreach (var alpha in new[] { 0f, 0.49f, 0.5f, 0.51f, 0.999f })
+                {
+                    var view = new ViewTime(tick, alpha);
+                    Assert.That(buffer.TrySample(view, out PoseSample drawn, out var exact), Is.True);
+                    Assert.That(exact, Is.True);
+                    using (history.Rewind(view))
+                    {
+                        Assert.That(history.TryGetActivePose(Target, out var rewound), Is.True);
+                        Assert.That(rewound.Feet.x, Is.EqualTo(drawn.Feet.x), view.ToString());
+                        Assert.That(rewound.Yaw, Is.EqualTo(drawn.Yaw), view.ToString());
+                        Assert.That(rewound.Pitch, Is.EqualTo(drawn.Pitch), view.ToString());
+                        Assert.That(rewound.Posture, Is.EqualTo(drawn.Posture), view.ToString());
+                    }
+
+                    buffer.TrySample(new ViewTime(tick + 1u, 0f), out PoseSample next, out _);
+                    buffer.TrySample(new ViewTime(tick, 0f), out PoseSample current, out _);
+                    if (current.Posture != next.Posture)
+                    {
+                        Assert.That(drawn.Posture, Is.EqualTo(alpha < 0.5f ? current.Posture : next.Posture), view.ToString());
+                        checkedChanges++;
+                    }
+                }
+            }
+
+            Assert.That(checkedChanges, Is.GreaterThan(10), "posture changes were crossed");
+        }
+
+        [Test]
+        public void Rewind_PostureHitboxes_MatchTheClientClaimExactly_AcrossAPostureChange()
+        {
+            // Step S9: the client claims against the posture it drew (PoseBuffer, shared discrete rule), the server
+            // raycasts the rewound pose with the same posture's capsules. Across a crouch and a stand-up, at alpha 0.49
+            // and 0.51, a shot at 1.15 m (crouched head, standing torso) and one at 1.45 m (standing torso, over a
+            // crouched head) give the same region and the same distance, bit for bit, on both sides.
+            var history = new HitboxHistory();
+            var buffer = new PoseBuffer();
+            for (uint tick = 400; tick < 410; tick++)
+            {
+                var posture = tick >= 403 && tick < 406 ? Posture.Crouch : Posture.Stand; // crouch at 403, stand at 406
+                var wire = new QuantizedPose
+                {
+                    ObjectId = Target,
+                    Feet = PoseQuantization.ToGrid(new Vector3(0.3f * (tick - 400), 0f, 10f)),
+                    Yaw = PoseQuantization.PackYaw(90f),
+                    Pitch = PoseQuantization.PackPitch(10f),
+                    Flags = PoseFlagBits.Pack(posture, aiming: false, airborne: false, vaulting: false, sprinting: false),
+                };
+                history.Record(new NetTick(tick), HitboxPose.FromSample(Target, PoseQuantization.Dequantize(tick, wire)));
+                buffer.Add(PoseQuantization.Dequantize(tick, wire));
+            }
+
+            var regions = new System.Collections.Generic.HashSet<HitboxRegion>();
+            foreach (var tick in new uint[] { 402, 405 })
+            {
+                foreach (var alpha in new[] { 0.49f, 0.51f })
+                {
+                    var view = new ViewTime(tick, alpha);
+                    Assert.That(buffer.TrySample(view, out PoseSample drawn, out _), Is.True);
+                    var drawnPose = HitboxPose.FromSample(Target, drawn);
+                    var expected = tick == 402 ? (alpha < 0.5f ? Posture.Stand : Posture.Crouch)
+                        : (alpha < 0.5f ? Posture.Crouch : Posture.Stand);
+                    Assert.That(drawnPose.Posture, Is.EqualTo(expected), view.ToString());
+                    foreach (var height in new[] { 1.15f, 1.45f })
+                    {
+                        var origin = new Vector3(drawnPose.Feet.x, height, 0f);
+                        var client = HitboxLayout.Raycast(drawnPose, origin, Vector3.forward, 100f, out var clientRegion,
+                            out var clientDistance);
+                        using (history.Rewind(view))
+                        {
+                            history.Raycast(origin, Vector3.forward, 100f, Shooter, out var server);
+                            Assert.That(server.IsHit, Is.EqualTo(client), $"{view} at {height} m");
+                            Assert.That(server.Region, Is.EqualTo(clientRegion), $"{view} at {height} m");
+                            if (client)
+                            {
+                                Assert.That(server.Distance, Is.EqualTo(clientDistance), $"{view} at {height} m");
+                            }
+                        }
+
+                        regions.Add(clientRegion);
+                    }
+                }
+            }
+
+            Assert.That(regions, Is.EquivalentTo(new[] { HitboxRegion.Head, HitboxRegion.Torso, HitboxRegion.None }),
+                "both postures' capsules were hit and missed");
+        }
+
+        [Test]
         public void Raycast_OnlyHitsPlayersTheShooterCanSee()
         {
             var history = new HitboxHistory();
@@ -480,7 +660,7 @@ namespace Game.Tests.EditMode
         [Test]
         public void Validate_ConfirmsAClientHitOnTheRewoundPose()
         {
-            var service = new HitValidationService { LogShots = false };
+            var service = NewService();
             for (uint tick = 1; tick <= 20; tick++)
             {
                 service.RecordPose(new NetTick(tick), Target, new Vector3(tick, 0f, 10f), 0f);
@@ -494,8 +674,8 @@ namespace Game.Tests.EditMode
                 Direction = (new Vector3(15f, 1.2f, 10f) - new Vector3(15f, HitboxLayout.EyeHeight, -20f)).normalized,
                 Tick = 15,
             };
-            var claim = new FireClaim { TargetId = Target, Region = HitboxRegion.Torso, TargetFeet = new Vector3(15f, 0f, 10f) };
-            var result = service.ValidateFire(Shooter, 1, new Vector3(15f, 0f, -20f), new NetTick(20), SlowRoundTrip, request, claim);
+            var claim = new FireClaim { TargetId = Target, Region = HitboxRegion.Torso, TargetPose = new HitboxPose { EntityId = Target, Feet = new Vector3(15f, 0f, 10f) } };
+            var result = Validate(service, new NetTick(20), SlowRoundTrip, request, claim);
 
             Assert.That(result.Verdict, Is.EqualTo(FireVerdict.Evaluated));
             Assert.That(result.Rewound, Is.EqualTo(new ViewTime(15, 0f)));
@@ -507,26 +687,30 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void Validate_RejectsOldViewTicks_AndFarOrigins()
+        public void Validate_RejectsOldViewTicks_AndIgnoresTheClientOrigin()
         {
-            var service = new HitValidationService { LogShots = false };
+            var service = NewService();
             service.RecordPose(new NetTick(100), Shooter, Vector3.zero, 0f);
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
+            // The shot arrives in server tick 101 and its input ran then: tick 100 (recorded) is the newest view it can have drawn.
+            var shooter = ShotValidationTests.Aimed(eye, Vector3.forward, serverTick: 101);
 
-            var old = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = (uint)(100 - HitValidationService.MaxRewindTicks - 1) };
-            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), SlowRoundTrip, old, FireClaim.Miss).Verdict,
+            var old = new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = (uint)(101 - HitValidationService.MaxRewindTicks - 1) };
+            Assert.That(service.ValidateFire(Shooter, 1, shooter, new NetTick(101), SlowRoundTrip, old, FireClaim.Miss).Verdict,
                 Is.EqualTo(FireVerdict.RejectedTooOld));
 
+            // Step S10: the origin is the shooter's recorded eye; the client's is only logged (no 3 m check any more).
             var far = new FireRequest { Origin = eye + Vector3.right * 10f, Direction = Vector3.forward, Tick = 100 };
-            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), SlowRoundTrip, far, FireClaim.Miss).Verdict,
-                Is.EqualTo(FireVerdict.RejectedOrigin));
+            var farResult = service.ValidateFire(Shooter, 1, shooter, new NetTick(101), SlowRoundTrip, far, FireClaim.Miss);
+            Assert.That(farResult.Verdict, Is.EqualTo(FireVerdict.Evaluated));
+            Assert.That(farResult.Origin, Is.EqualTo(eye));
 
             var zero = new FireRequest { Origin = eye, Direction = Vector3.zero, Tick = 100 };
-            Assert.That(service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(100), SlowRoundTrip, zero, FireClaim.Miss).Verdict,
+            Assert.That(service.ValidateFire(Shooter, 1, shooter, new NetTick(101), SlowRoundTrip, zero, FireClaim.Miss).Verdict,
                 Is.EqualTo(FireVerdict.RejectedInvalid));
 
             Assert.That(service.Stats.Shots, Is.EqualTo(3));
-            Assert.That(service.Stats.Rejected, Is.EqualTo(3));
+            Assert.That(service.Stats.Rejected, Is.EqualTo(2));
         }
 
         [Test]
@@ -600,7 +784,7 @@ namespace Game.Tests.EditMode
         [Test]
         public void Rewind_Fractional_ClampsOutsideTheRecordedRange()
         {
-            var history = WalkingTarget(1, 40);
+            var history = WalkingTarget(1, 40, capacity: 16); // a small ring: the oldest ticks drop out
             using (var future = history.Rewind(new ViewTime(40, 0.5f)))
             {
                 Assert.That(future.Exact, Is.False);
@@ -617,7 +801,7 @@ namespace Game.Tests.EditMode
         [Test]
         public void Validate_ConfirmsAHitAtAFractionalViewTime()
         {
-            var service = new HitValidationService { LogShots = false };
+            var service = NewService();
             for (uint tick = 1; tick <= 20; tick++)
             {
                 service.RecordPose(new NetTick(tick), Target, new Vector3(tick, 0f, 10f), 0f);
@@ -628,8 +812,8 @@ namespace Game.Tests.EditMode
             // fractional rewind hits the torso (radius 0.25 m) of a shot aimed at x = 14.6.
             var origin = new Vector3(14.6f, 1.2f, -20f);
             var request = new FireRequest { Origin = origin + Vector3.up * 0.4f, Direction = Vector3.forward, Tick = 14, Alpha = 0.6f };
-            var claim = new FireClaim { TargetId = Target, Region = HitboxRegion.Torso, TargetFeet = new Vector3(14.6f, 0f, 10f) };
-            var result = service.ValidateFire(Shooter, 1, new Vector3(15f, 0f, -20f), new NetTick(21), SlowRoundTrip, request, claim);
+            var claim = new FireClaim { TargetId = Target, Region = HitboxRegion.Torso, TargetPose = new HitboxPose { EntityId = Target, Feet = new Vector3(14.6f, 0f, 10f) } };
+            var result = Validate(service, new NetTick(21), SlowRoundTrip, request, claim);
             Assert.That(result.Verdict, Is.EqualTo(FireVerdict.Evaluated));
             Assert.That(result.Rewound, Is.EqualTo(new ViewTime(14, 0.6f)));
             Assert.That(result.AgeTicks, Is.EqualTo(21d - 14.6d).Within(1e-5));
@@ -638,21 +822,21 @@ namespace Game.Tests.EditMode
 
             var wholeTick = request;
             wholeTick.Alpha = 0f; // tick 14: the target stood 0.6 m to the left
-            Assert.That(service.ValidateFire(Shooter, 1, new Vector3(15f, 0f, -20f), new NetTick(21), SlowRoundTrip, wholeTick, FireClaim.Miss).Hit.IsHit,
+            Assert.That(Validate(service, new NetTick(21), SlowRoundTrip, wholeTick, FireClaim.Miss).Hit.IsHit,
                 Is.False);
         }
 
         [Test]
         public void Validate_ClampsTheViewTime_ToTheRecordedWindow()
         {
-            var service = new HitValidationService { LogShots = false };
+            var service = NewService();
             for (uint tick = 100; tick <= 120; tick++)
             {
                 service.RecordPose(new NetTick(tick), Shooter, Vector3.zero, 0f);
             }
 
             var eye = new Vector3(0f, HitboxLayout.EyeHeight, 0f);
-            FireVerdict Check(uint viewTick, float alpha) => service.ValidateFire(Shooter, 1, Vector3.zero, new NetTick(121),
+            FireVerdict Check(uint viewTick, float alpha) => Validate(service, new NetTick(121),
                 SlowRoundTrip, new FireRequest { Origin = eye, Direction = Vector3.forward, Tick = viewTick, Alpha = alpha },
                 FireClaim.Miss).Verdict;
 
@@ -677,8 +861,10 @@ namespace Game.Tests.EditMode
         [Test]
         public void Window_FitsTheHistory()
         {
-            // A view MaxRewindTicks old needs its tick and the next one; the current tick is not recorded yet.
-            Assert.That(HitboxHistory.DefaultCapacity, Is.GreaterThanOrEqualTo(HitValidationService.MaxRewindTicks + 2));
+            // A view MaxRewindTicks old (counted from the tick the shot arrived in) needs its tick and the next one, and
+            // the shot may wait up to the largest buffer timeout for its input before it is rewound.
+            Assert.That(HitboxHistory.DefaultCapacity,
+                Is.GreaterThanOrEqualTo(HitValidationService.MaxRewindTicks + 2 + ShotRules.MaxBufferTimeoutTicks));
             // 250 ms round trip + interpolation delay + alignment at 30 Hz.
             Assert.That(HitValidationService.MaxRewindTicks, Is.EqualTo(14));
         }

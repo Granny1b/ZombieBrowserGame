@@ -8,6 +8,8 @@ An ADR records one significant architecture decision: its context, the options w
 |---|---|---|---|
 | [001](001-netcode-library.md) | Netcode library: FishNet vs Netcode for GameObjects | Proposed | 2026-12-13 |
 | [002](002-backend-stack.md) | Backend stack (ASP.NET Core API + PostgreSQL) | Proposed | 2026-12-13 |
+| [003](003-third-person-character.md) | Third-person character: input/state model, posture, aim, fire origin and animation | Proposed | 2026-12-13 |
+| [004](004-player-collision.md) | Player-vs-player collision: soft separation, pushed on the server | Proposed | 2026-12-13 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 

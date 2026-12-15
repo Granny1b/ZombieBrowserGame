@@ -1,0 +1,340 @@
+using System;
+using System.Collections.Generic;
+using Game.Player;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+namespace Game.DevTools.Editor
+{
+    /// <summary>
+    /// Builds the character's Animator Controller from a <see cref="CharacterAnimationClipSet"/> with the
+    /// <see cref="CharacterAnimatorParameters"/> names (ADR 003, "Animation"), so it can be regenerated at any time
+    /// instead of being edited by hand. Layer 0:
+    /// <list type="bullet">
+    /// <item><b>Locomotion</b> (default): a 2D freeform directional blend tree on MoveX/MoveZ (m/s, local): idle at
+    /// 0, the walk ring at the movement definition's WalkSpeed, the run ring at RunSpeed, sprint forward at
+    /// SprintSpeed (<see cref="LocomotionPoints"/>). With <see cref="CharacterAnimationClipSet.MatchClipSpeed"/> each
+    /// clip plays at placement speed / natural speed.</item>
+    /// <item><b>Crouch</b> (Posture = 1, ADR 003 step S8; back to Locomotion when it is not): the same kind of tree with
+    /// the crouch idle at 0 and the crouch ring at the movement definition's CrouchSpeed (<see cref="CrouchPoints"/>).</item>
+    /// <item><b>Jump</b> (Jump trigger), <b>Fall</b> (Grounded false, or the jump clip ends; also from Crouch),
+    /// <b>Land</b> (Land trigger; back to Locomotion at its end, or at once when moving faster than 1.5 m/s; Locomotion
+    /// goes on to Crouch when the posture says so).</item>
+    /// <item><b>Vault</b> (ADR 003 step S12): from any state while Vaulting is true, back to Locomotion when it is not;
+    /// the clip (<see cref="CharacterAnimationClipSet.Vault"/>, else the jump start) plays once over the vault's
+    /// duration (<see cref="VaultClipSpeed"/>).</item>
+    /// </list>
+    /// Layer 0 has the IK pass on: <see cref="PlayerAnimationDriver"/> spreads AimPitch over the spine bones in
+    /// OnAnimatorIK (ADR 003 D6, procedural). Aiming is declared but not used by any state (no rifle clips yet).
+    /// Root motion is not used (in-place clips, the instance's Animator has applyRootMotion off).
+    /// The controller references the clips it is built from, so for Synty clips it is written into the git-ignored
+    /// local folder (<see cref="LocalAssetRegistrySetup"/>), never into Assets/Game.
+    /// </summary>
+    public static class CharacterAnimatorGenerator
+    {
+        public const string LocomotionState = "Locomotion";
+        public const string CrouchState = "Crouch";
+        public const string JumpState = "Jump";
+        public const string FallState = "Fall";
+        public const string LandState = "Land";
+        public const string VaultState = "Vault";
+
+        /// <summary>Playback speed limits of the vault clip (stretched or squeezed to the vault's duration).</summary>
+        public const float MinVaultSpeed = 0.5f;
+        public const float MaxVaultSpeed = 3f;
+
+        /// <summary>Clip playback speed limits when matching the clip's natural speed to its placement.</summary>
+        public const float MinTimeScale = 0.5f;
+        public const float MaxTimeScale = 2f;
+
+        /// <summary>One child of the locomotion blend tree.</summary>
+        public readonly struct Point
+        {
+            public readonly Vector2 Position;
+            public readonly AnimationClip Clip;
+            public readonly float TimeScale;
+
+            public Point(Vector2 position, AnimationClip clip, float timeScale)
+            {
+                Position = position;
+                Clip = clip;
+                TimeScale = timeScale;
+            }
+        }
+
+        /// <summary>
+        /// Deletes and recreates the controller at <paramref name="path"/> (references to the old one, such as the
+        /// local registry's, must be set again; <see cref="LocalAssetRegistrySetup"/> does).
+        /// </summary>
+        public static AnimatorController CreateAt(string path, CharacterAnimationClipSet clips, PlayerMotorSettings motor)
+        {
+            if (AssetDatabase.LoadMainAssetAtPath(path) != null)
+            {
+                AssetDatabase.DeleteAsset(path);
+            }
+
+            var controller = AnimatorController.CreateAnimatorControllerAtPath(path);
+            Populate(controller, clips, motor);
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            return controller;
+        }
+
+        /// <summary>
+        /// Fills <paramref name="controller"/> (which has one empty base layer: a new asset, or an in-memory controller
+        /// in tests) with the parameters and layer 0. Missing clips are skipped (an empty set still gives every
+        /// parameter and state).
+        /// </summary>
+        public static void Populate(AnimatorController controller, CharacterAnimationClipSet clips, PlayerMotorSettings motor)
+        {
+            if (controller == null)
+            {
+                throw new ArgumentNullException(nameof(controller));
+            }
+
+            if (controller.layers.Length == 0)
+            {
+                controller.AddLayer("Base Layer");
+            }
+
+            AddParameters(controller);
+
+            var machine = controller.layers[0].stateMachine;
+            var locomotion = machine.AddState(LocomotionState, new Vector3(300f, 100f, 0f));
+            locomotion.motion = BuildTree(controller, "Locomotion", LocomotionPoints(clips, motor));
+            machine.defaultState = locomotion;
+
+            var jumpClip = clips != null ? (clips.JumpStart != null ? clips.JumpStart : clips.Fall) : null;
+            var fallClip = clips != null ? (clips.Fall != null ? clips.Fall : clips.JumpStart) : null;
+            var jump = machine.AddState(JumpState, new Vector3(550f, 0f, 0f));
+            jump.motion = jumpClip;
+            var fall = machine.AddState(FallState, new Vector3(800f, 100f, 0f));
+            fall.motion = fallClip;
+            var land = machine.AddState(LandState, new Vector3(550f, 220f, 0f));
+            land.motion = clips != null ? clips.Land : null;
+
+            // Order matters where two can fire in the same frame: Jump before Fall (a jump also clears Grounded).
+            Transition(locomotion, jump, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Jump));
+            Transition(locomotion, fall, 0.2f, null, (AnimatorConditionMode.IfNot, 0f, CharacterAnimatorParameters.Grounded));
+            Transition(jump, land, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Land));
+            Transition(jump, fall, 0.2f, 0.9f);
+            Transition(fall, land, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Land));
+            // Safety net: grounded again without a Land trigger (a trigger reset by a later jump).
+            Transition(fall, locomotion, 0.2f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Grounded));
+            Transition(land, jump, 0.1f, null, (AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Jump));
+            Transition(land, locomotion, 0.15f, null, (AnimatorConditionMode.Greater, 1.5f, CharacterAnimatorParameters.Speed));
+            Transition(land, locomotion, 0.25f, 0.7f);
+
+            // Crouch (step S8): its own tree, entered and left on the Posture parameter (Stand 0, Crouch 1). The
+            // simulation never jumps while crouched (a jump stands the player up), but a crouched player can walk off
+            // a ledge: Fall, then back through Locomotion.
+            var crouch = machine.AddState(CrouchState, new Vector3(300f, 260f, 0f));
+            crouch.motion = BuildTree(controller, "Crouch", CrouchPoints(clips, motor));
+            Transition(locomotion, crouch, 0.2f, null, (AnimatorConditionMode.Equals, 1f, CharacterAnimatorParameters.Posture));
+            Transition(crouch, fall, 0.2f, null, (AnimatorConditionMode.IfNot, 0f, CharacterAnimatorParameters.Grounded));
+            Transition(crouch, locomotion, 0.2f, null, (AnimatorConditionMode.NotEqual, 1f, CharacterAnimatorParameters.Posture));
+
+            // Vault (step S12): any state while Vaulting is set (the driver keeps Grounded true and fires no Jump/Land
+            // then), the clip played once over the vault's duration; back to Locomotion when it ends (Locomotion goes on
+            // to Fall or Crouch by its own transitions).
+            var vault = machine.AddState(VaultState, new Vector3(800f, 260f, 0f));
+            var vaultClip = clips != null ? (clips.Vault != null ? clips.Vault : clips.JumpStart) : null;
+            vault.motion = vaultClip;
+            vault.speed = VaultClipSpeed(vaultClip != null ? vaultClip.length : 0f, motor);
+            var toVault = machine.AddAnyStateTransition(vault);
+            toVault.duration = 0.08f;
+            toVault.hasFixedDuration = true;
+            toVault.hasExitTime = false;
+            toVault.canTransitionToSelf = false;
+            toVault.AddCondition(AnimatorConditionMode.If, 0f, CharacterAnimatorParameters.Vaulting);
+            Transition(vault, locomotion, 0.15f, null, (AnimatorConditionMode.IfNot, 0f, CharacterAnimatorParameters.Vaulting));
+
+            // D6: the driver sets the spine's aim pitch in OnAnimatorIK, which Unity calls only with the IK pass on.
+            var layers = controller.layers;
+            layers[0].iKPass = true;
+            controller.layers = layers;
+        }
+
+        /// <summary>
+        /// The crouch blend tree's children, pure: the crouch idle at 0 and the crouch ring at
+        /// <see cref="PlayerMotorSettings.CrouchSpeed"/> (step S8; walking or aiming while crouched is slower and blends
+        /// towards idle). Missing clips are left out.
+        /// </summary>
+        public static List<Point> CrouchPoints(CharacterAnimationClipSet clips, PlayerMotorSettings motor)
+        {
+            var points = new List<Point>();
+            if (clips == null)
+            {
+                return points;
+            }
+
+            if (clips.CrouchIdle != null)
+            {
+                points.Add(new Point(Vector2.zero, clips.CrouchIdle, 1f));
+            }
+
+            AddRing(points, clips.Crouch, motor.CrouchSpeed, clips.MatchClipSpeed);
+            return points;
+        }
+
+        /// <summary>
+        /// The locomotion blend tree's children, pure: idle at 0; walk ring at <see cref="PlayerMotorSettings.WalkSpeed"/>
+        /// (the walk gait, step S7; kept below 80% of the run ring so the rings never overlap); run ring at
+        /// <see cref="PlayerMotorSettings.RunSpeed"/>; sprint forward at <see cref="PlayerMotorSettings.SprintSpeed"/>.
+        /// Backward and sideways rings sit at the full gait speed although the motor moves slower there
+        /// (<see cref="PlayerMotorSettings.BackStrafeMultiplier"/>): the blend tree then plays them at the matching
+        /// weight between idle and the ring. Missing clips are left out.
+        /// </summary>
+        public static List<Point> LocomotionPoints(CharacterAnimationClipSet clips, PlayerMotorSettings motor)
+        {
+            var points = new List<Point>();
+            if (clips == null)
+            {
+                return points;
+            }
+
+            var runSpeed = motor.RunSpeed;
+            if (clips.Idle != null)
+            {
+                points.Add(new Point(Vector2.zero, clips.Idle, 1f));
+            }
+
+            var walkSpeed = Mathf.Min(motor.WalkSpeed, 0.8f * runSpeed);
+            AddRing(points, clips.Walk, walkSpeed, clips.MatchClipSpeed);
+            AddRing(points, clips.Run, runSpeed, clips.MatchClipSpeed);
+
+            if (clips.SprintForward != null && motor.SprintSpeed > runSpeed)
+            {
+                points.Add(new Point(new Vector2(0f, motor.SprintSpeed), clips.SprintForward,
+                    TimeScale(motor.SprintSpeed, clips.SprintNaturalSpeed, clips.MatchClipSpeed)));
+            }
+
+            return points;
+        }
+
+        /// <summary>
+        /// Playback speed that makes a clip of <paramref name="clipLength"/> seconds last one vault
+        /// (<see cref="VaultSettings.DurationTicks"/> at <see cref="Game.Net.NetworkTimings.ServerTickRate"/>), clamped to
+        /// [<see cref="MinVaultSpeed"/>, <see cref="MaxVaultSpeed"/>]; 1 without a clip.
+        /// </summary>
+        public static float VaultClipSpeed(float clipLength, PlayerMotorSettings motor)
+        {
+            var seconds = PlayerMotorSimulation.VaultDuration(motor) / (float)Game.Net.NetworkTimings.ServerTickRate;
+            if (!(clipLength > 0f) || !(seconds > 0f))
+            {
+                return 1f;
+            }
+
+            return Mathf.Clamp(clipLength / seconds, MinVaultSpeed, MaxVaultSpeed);
+        }
+
+        /// <summary>placement / natural, clamped to [<see cref="MinTimeScale"/>, <see cref="MaxTimeScale"/>]; 1 when unknown or off.</summary>
+        public static float TimeScale(float placementSpeed, float naturalSpeed, bool match)
+        {
+            if (!match || !(naturalSpeed > 0f) || !(placementSpeed > 0f))
+            {
+                return 1f;
+            }
+
+            return Mathf.Clamp(placementSpeed / naturalSpeed, MinTimeScale, MaxTimeScale);
+        }
+
+        private static void AddRing(List<Point> points, CharacterAnimationClipSet.Directional ring, float speed, bool match)
+        {
+            if (ring == null || !(speed > 0f))
+            {
+                return;
+            }
+
+            var scale = TimeScale(speed, ring.NaturalSpeed, match);
+            foreach (var (direction, clip) in ring.All())
+            {
+                if (clip != null)
+                {
+                    points.Add(new Point(direction * speed, clip, scale));
+                }
+            }
+        }
+
+        private static void AddParameters(AnimatorController controller)
+        {
+            Add(controller, CharacterAnimatorParameters.MoveX, AnimatorControllerParameterType.Float);
+            Add(controller, CharacterAnimatorParameters.MoveZ, AnimatorControllerParameterType.Float);
+            Add(controller, CharacterAnimatorParameters.Speed, AnimatorControllerParameterType.Float);
+            Add(controller, CharacterAnimatorParameters.Grounded, AnimatorControllerParameterType.Bool, defaultBool: true);
+            Add(controller, CharacterAnimatorParameters.Jump, AnimatorControllerParameterType.Trigger);
+            Add(controller, CharacterAnimatorParameters.Land, AnimatorControllerParameterType.Trigger);
+            Add(controller, CharacterAnimatorParameters.Posture, AnimatorControllerParameterType.Int);
+            Add(controller, CharacterAnimatorParameters.AimPitch, AnimatorControllerParameterType.Float);
+            Add(controller, CharacterAnimatorParameters.Aiming, AnimatorControllerParameterType.Bool);
+            Add(controller, CharacterAnimatorParameters.Vaulting, AnimatorControllerParameterType.Bool);
+        }
+
+        private static void Add(AnimatorController controller, string name, AnimatorControllerParameterType type,
+            bool defaultBool = false)
+        {
+            foreach (var existing in controller.parameters)
+            {
+                if (existing.name == name)
+                {
+                    return;
+                }
+            }
+
+            controller.AddParameter(new AnimatorControllerParameter { name = name, type = type, defaultBool = defaultBool });
+        }
+
+        private static BlendTree BuildTree(AnimatorController controller, string name, List<Point> points)
+        {
+            var tree = new BlendTree
+            {
+                name = name,
+                blendType = BlendTreeType.FreeformDirectional2D,
+                blendParameter = CharacterAnimatorParameters.MoveX,
+                blendParameterY = CharacterAnimatorParameters.MoveZ,
+                useAutomaticThresholds = false,
+                hideFlags = HideFlags.HideInHierarchy,
+            };
+
+            if (!string.IsNullOrEmpty(AssetDatabase.GetAssetPath(controller)))
+            {
+                AssetDatabase.AddObjectToAsset(tree, controller);
+            }
+
+            var children = new List<ChildMotion>();
+            foreach (var point in points)
+            {
+                children.Add(new ChildMotion
+                {
+                    motion = point.Clip,
+                    position = point.Position,
+                    timeScale = point.TimeScale,
+                    directBlendParameter = CharacterAnimatorParameters.MoveX,
+                });
+            }
+
+            tree.children = children.ToArray();
+            return tree;
+        }
+
+        private static void Transition(AnimatorState from, AnimatorState to, float duration, float? exitTime,
+            params (AnimatorConditionMode Mode, float Threshold, string Parameter)[] conditions)
+        {
+            var t = from.AddTransition(to);
+            t.duration = duration;
+            t.hasFixedDuration = true;
+            t.hasExitTime = exitTime.HasValue;
+            if (exitTime.HasValue)
+            {
+                t.exitTime = exitTime.Value;
+            }
+
+            t.interruptionSource = TransitionInterruptionSource.None;
+            foreach (var (mode, threshold, parameter) in conditions)
+            {
+                t.AddCondition(mode, threshold, parameter);
+            }
+        }
+    }
+}

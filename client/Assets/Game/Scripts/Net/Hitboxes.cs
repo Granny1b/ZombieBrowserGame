@@ -11,12 +11,31 @@ namespace Game.Net
         Legs = 3,
     }
 
-    /// <summary>Where a hitbox owner stood at one tick: feet position and facing (degrees around +Y).</summary>
+    /// <summary>
+    /// Where a hitbox owner stood at one tick: feet position, facing (degrees around +Y), pitch (degrees, positive down)
+    /// and posture. The server records exactly the dequantized broadcast values (<see cref="PoseQuantization.Dequantize"/>),
+    /// so a rewind equals what the client drew. The posture picks the hitbox capsules and eye height (step S9); pitch is
+    /// kept for the aim pose, the capsules do not use it (they are vertical, so yaw does not matter either).
+    /// </summary>
     public struct HitboxPose
     {
         public int EntityId;
         public Vector3 Feet;
         public float Yaw;
+        public float Pitch;
+
+        /// <summary>Picks the hitbox capsules (<see cref="HitboxLayoutSettings.Capsules"/>); Prone is reserved and uses Stand's.</summary>
+        public Posture Posture;
+
+        /// <summary>The pose the server records for a broadcast entry (the same values the client stores).</summary>
+        public static HitboxPose FromSample(int entityId, in PoseSample sample) => new HitboxPose
+        {
+            EntityId = entityId,
+            Feet = sample.Feet,
+            Yaw = sample.Yaw,
+            Pitch = sample.Pitch,
+            Posture = sample.Posture,
+        };
     }
 
     /// <summary>Result of a hitbox raycast. <see cref="Region"/> is <see cref="HitboxRegion.None"/> for a miss.</summary>
@@ -49,43 +68,44 @@ namespace Game.Net
     }
 
     /// <summary>
-    /// The three player hitboxes (head, torso, legs) for the 1.8 m grey-box capsule, and the ray test against them.
-    /// The client uses it to decide what it believes it hit; the server uses the same shapes on rewound poses
+    /// The three player hitboxes (head, torso, legs) and the eye height, and the ray test against them. The client
+    /// uses it to decide what it believes it hit; the server uses the same shapes on rewound poses
     /// (<c>Game.Net.Server.HitboxHistory</c>). All capsules are vertical, so the result does not depend on yaw.
+    /// The values come from <see cref="Active"/>: the <see cref="HitboxLayoutDefinition"/> asset that the bootstrap
+    /// installs at start-up on server and clients alike (<see cref="HitboxLayoutSettings.Default"/> until then and in
+    /// tests). The capsules and eye height follow the pose's posture (ADR 003 step S9).
     /// </summary>
-    /// <remarks>Grey-box values. They move to the character definition with the Phase 3 damage model.</remarks>
     public static class HitboxLayout
     {
-        /// <summary>Shots start this far above the shooter's feet.</summary>
-        public const float EyeHeight = 1.6f;
+        /// <summary>The layout in use by this process. Set once at start-up, before any player spawns.</summary>
+        public static HitboxLayoutSettings Active { get; private set; } = HitboxLayoutSettings.Default;
 
-        public static readonly HitCapsule[] Capsules =
+        /// <summary>Installs <paramref name="layout"/> (null restores <see cref="HitboxLayoutSettings.Default"/>).</summary>
+        public static void SetActive(HitboxLayoutSettings layout) => Active = layout ?? HitboxLayoutSettings.Default;
+
+        /// <summary>Shots of a standing player start this far above its feet.</summary>
+        public static float EyeHeight => Active.EyeHeight(Posture.Stand);
+
+        /// <summary>Where shots of a player in <paramref name="posture"/> at <paramref name="feet"/> start (ADR 003, D5).</summary>
+        public static Vector3 Eye(Vector3 feet, Posture posture) => feet + Vector3.up * Active.EyeHeight(posture);
+
+        /// <summary>The centre of the torso capsule of <paramref name="pose"/> (what bots aim at).</summary>
+        public static Vector3 TorsoCentre(in HitboxPose pose)
         {
-            new HitCapsule(HitboxRegion.Head, 1.52f, 1.80f, 0.13f),
-            new HitCapsule(HitboxRegion.Torso, 0.90f, 1.52f, 0.25f),
-            new HitCapsule(HitboxRegion.Legs, 0.00f, 0.90f, 0.20f),
-        };
-
-        /// <summary>Nearest hitbox of a player standing at <paramref name="feet"/> along the ray, if any.</summary>
-        /// <param name="direction">Normalised.</param>
-        public static bool Raycast(Vector3 feet, Vector3 origin, Vector3 direction, float maxDistance,
-            out HitboxRegion region, out float distance)
-        {
-            region = HitboxRegion.None;
-            distance = maxDistance;
-            foreach (var capsule in Capsules)
-            {
-                var a = feet + Vector3.up * (capsule.Bottom + capsule.Radius);
-                var b = feet + Vector3.up * (capsule.Top - capsule.Radius);
-                if (HitMath.RaycastCapsule(origin, direction, a, b, capsule.Radius, out var t) && t <= distance)
-                {
-                    distance = t;
-                    region = capsule.Region;
-                }
-            }
-
-            return region != HitboxRegion.None;
+            var torso = Active.Values(pose.Posture).Torso;
+            return pose.Feet + Vector3.up * ((torso.Bottom + torso.Top) * 0.5f);
         }
+
+        /// <summary>Nearest hitbox of a player at <paramref name="pose"/> (its posture's capsules) along the ray, if any.</summary>
+        /// <param name="direction">Normalised.</param>
+        /// <param name="inflate">Added to every capsule's radius (the server's near-miss test); 0 = the hitboxes.</param>
+        public static bool Raycast(in HitboxPose pose, Vector3 origin, Vector3 direction, float maxDistance,
+            out HitboxRegion region, out float distance, float inflate = 0f) =>
+            Active.Raycast(pose.Posture, pose.Feet, origin, direction, maxDistance, out region, out distance, inflate);
+
+        // Statics survive play-mode restarts when domain reload is off.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => Active = HitboxLayoutSettings.Default;
     }
 
     /// <summary>Ray tests against simple shapes. Rays that start inside a shape do not hit it.</summary>

@@ -1,0 +1,262 @@
+using Game.Core;
+using Game.Net;
+using UnityEngine;
+
+namespace Game.Player
+{
+    /// <summary>
+    /// Resolves where a shot taken now would go (ADR 003, D5): called by <see cref="ThirdPersonCameraRig"/> every frame
+    /// right after it placed the camera, for the crosshair's blocked state. Implemented by the netcode adapter, which knows
+    /// the predicted eye and the drawn remote players.
+    /// </summary>
+    public interface IAimProvider
+    {
+        bool TryResolveAim(Vector3 cameraPosition, Vector3 cameraForward, out AimResolution aim);
+    }
+
+    /// <summary>
+    /// Third-person over-the-shoulder camera rig of the local player (ADR 003, D3: our own rig, no Cinemachine). The maths
+    /// is in <see cref="CameraRigMath"/>, the values in <see cref="ThirdPersonCameraDefinition"/> (read every frame).
+    /// Sits on the main camera (the grey-box generator adds it with its definition; <see cref="Follow"/> adds it with
+    /// default values if missing).
+    ///
+    /// Frame order (no jitter): FishNet's TimeManager runs first in Update (ticks, then the graphics child's
+    /// NetworkTickSmoother moves the graphics), <see cref="PlayerInputSampler"/> applies this frame's mouse look in
+    /// Update, and this rig places the camera in LateUpdate from the smoothed graphics position and the sampler's yaw and
+    /// pitch of the same frame.
+    ///
+    /// Features: pivot at the eye height it is given (<see cref="EyeHeight"/>, the predicted posture's), shoulder
+    /// swap (Q, smoothed), aim zoom while right mouse is held (distance, shoulder and FOV; mouse sensitivity scaled by
+    /// tan(fov/2)), collision with two sphere casts on level geometry only (<see cref="GameLayers.LevelMask"/>, never
+    /// players), instant in and eased out, hides the local character when the camera is inside it, and a crosshair dot
+    /// at the screen centre, tinted with a marker at the blocking point while the eye cannot see the aim point
+    /// (<see cref="Aim"/>, step S10). Aiming is the sampler's Aim button (also sent in the input, so the server and other players
+    /// see it); the shoulder side is client-only and never goes on the wire (D5). Pitch limits come from the movement
+    /// definition (<see cref="PitchLimits"/>, shared with the server). Disabled on the dedicated server, which boots the
+    /// same scene.
+    /// </summary>
+    [RequireComponent(typeof(Camera))]
+    public sealed class ThirdPersonCameraRig : MonoBehaviour
+    {
+        [SerializeField] private ThirdPersonCameraDefinition _definition;
+
+        private static readonly CameraSphereCast LevelCast = CastLevel;
+
+        private Camera _camera;
+        private Transform _target;
+        private PlayerInputSampler _look;
+        private CameraRigState _state;
+        private bool _characterHidden;
+        private Renderer[] _hiddenRenderers;
+        private AimResolution _aim;
+        private bool _hasAim;
+
+        /// <summary>The values in use: the definition's, or the code defaults without one.</summary>
+        public ThirdPersonCameraSettings Settings =>
+            _definition != null ? _definition.Settings : ThirdPersonCameraSettings.Default;
+
+        /// <summary>Eye height above the target's feet the pivot moves to (smoothed), metres. Set it when the posture changes.</summary>
+        public float EyeHeight { get; set; } = 1.6f;
+
+        /// <summary>
+        /// Pitch limits of the followed player's posture, from its <see cref="CharacterMovementDefinition"/> (shared with
+        /// the server, which clamps the input's pitch to the same values, so prediction and server agree). Handed to the
+        /// input sampler every frame. Set it when the posture changes.
+        /// </summary>
+        public PitchLimits PitchLimits { get; set; } = PlayerMotorSettings.Default.StandPitch;
+
+        /// <summary>The pose placed last frame (for aim code and debugging); valid when <see cref="HasPose"/>.</summary>
+        public CameraRigPose Pose { get; private set; }
+
+        /// <summary>A pose was placed since the rig started following its target.</summary>
+        public bool HasPose { get; private set; }
+
+        /// <summary>Resolves the aim each frame for the crosshair (the local player's netcode adapter); null = a plain dot.</summary>
+        public IAimProvider Aim { get; set; }
+
+        /// <summary>This frame's aim, valid when <see cref="HasAim"/>.</summary>
+        public AimResolution CurrentAim => _aim;
+
+        public bool HasAim => _hasAim;
+
+        /// <summary>The shoulder the camera sits over (camera-only, never sent; the tracer's fallback start mirrors it).</summary>
+        public bool ShoulderLeft => _look != null && _look.ShoulderLeft;
+
+        /// <summary>
+        /// Makes the main camera follow <paramref name="target"/> (the smoothed graphics), looking where
+        /// <paramref name="look"/> points, with the pivot at <paramref name="eyeHeight"/> and the look clamped to
+        /// <paramref name="pitchLimits"/>. Returns the rig, or null without a main camera.
+        /// </summary>
+        public static ThirdPersonCameraRig Follow(Transform target, PlayerInputSampler look, float eyeHeight,
+            PitchLimits pitchLimits)
+        {
+            var camera = Camera.main;
+            if (camera == null)
+            {
+                Debug.LogWarning("[Player] No main camera to follow the local player with.");
+                return null;
+            }
+
+            if (!camera.TryGetComponent<ThirdPersonCameraRig>(out var rig))
+            {
+                rig = camera.gameObject.AddComponent<ThirdPersonCameraRig>();
+                Debug.LogWarning("[Player] The main camera has no ThirdPersonCameraRig; using default camera values " +
+                                 "(regenerate the scene with Tools > Setup > Create Grey-Box Scene).");
+            }
+
+            rig.ShowCharacter();
+            rig._target = target;
+            rig._look = look;
+            rig.EyeHeight = eyeHeight;
+            rig.PitchLimits = pitchLimits;
+            look.SetLook(rig.Settings.MouseDegreesPerPixel, pitchLimits); // before the first frame's mouse look
+            rig._state = default; // snap on the first frame
+            rig._hasAim = false;
+            rig.HasPose = false;
+            return rig;
+        }
+
+        private void Awake()
+        {
+            _camera = GetComponent<Camera>();
+            useGUILayout = false;
+
+            // The dedicated server boots the same scene (so the main camera exists there), but has no local player
+            // and must not spend time on the camera: switch it off.
+            if (GameInfo.IsDedicatedServer)
+            {
+                enabled = false;
+            }
+        }
+
+        private void OnDisable() => ShowCharacter();
+
+        private void LateUpdate()
+        {
+            if (_target == null || _look == null)
+            {
+                return;
+            }
+
+            var settings = Settings;
+            var input = new CameraRigInput
+            {
+                Feet = _target.position,
+                EyeHeight = EyeHeight,
+                Yaw = _look.Yaw,
+                Pitch = _look.Pitch,
+                ShoulderLeft = _look.ShoulderLeft,
+                Aiming = _look.AimHeld,
+            };
+
+            var pose = CameraRigMath.Step(ref _state, settings, input, LevelCast, Time.deltaTime);
+            Pose = pose;
+            HasPose = true;
+            transform.SetPositionAndRotation(pose.Position, pose.Rotation);
+            _camera.fieldOfView = pose.FieldOfView;
+
+            // Where a shot taken now would go, from the camera just placed (the crosshair's blocked state).
+            _hasAim = Aim != null && Aim.TryResolveAim(pose.Position, pose.Rotation * Vector3.forward, out _aim);
+
+            // Applies from the next frame's mouse look: the same on-screen turn rate when zoomed in.
+            _look.SetLook(settings.MouseDegreesPerPixel * pose.SensitivityScale, PitchLimits);
+
+            if (pose.HideCharacter != _characterHidden)
+            {
+                if (pose.HideCharacter)
+                {
+                    HideCharacter();
+                }
+                else
+                {
+                    ShowCharacter();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Client-only crosshair: a dot at the screen centre (the camera ray), tinted while the eye cannot see the aim
+        /// point, plus a small marker where the shot would be blocked (step S10).
+        /// </summary>
+        private void OnGUI()
+        {
+            var settings = Settings;
+            var size = settings.CrosshairSize;
+            if (_target == null || Event.current.type != EventType.Repaint)
+            {
+                return;
+            }
+
+            var previous = GUI.color;
+            var blocked = _hasAim && _aim.Blocked;
+            if (size > 0f)
+            {
+                var centre = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+                DrawSquare(centre, size, blocked ? settings.CrosshairBlockedColor : Color.white);
+            }
+
+            var marker = settings.BlockedMarkerSize;
+            if (blocked && marker > 0f && _camera != null)
+            {
+                var screen = _camera.WorldToScreenPoint(_aim.BlockPoint);
+                if (screen.z > 0f)
+                {
+                    DrawSquare(new Vector2(screen.x, Screen.height - screen.y), marker, settings.CrosshairBlockedColor);
+                }
+            }
+
+            GUI.color = previous;
+        }
+
+        private static void DrawSquare(Vector2 centre, float size, Color color)
+        {
+            GUI.color = new Color(0f, 0f, 0f, 0.6f * color.a);
+            GUI.DrawTexture(new Rect(centre.x - size * 0.5f - 1f, centre.y - size * 0.5f - 1f, size + 2f, size + 2f),
+                Texture2D.whiteTexture);
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(centre.x - size * 0.5f, centre.y - size * 0.5f, size, size), Texture2D.whiteTexture);
+        }
+
+        // forceRenderingOff, not enabled: FishNetPredictedMotor uses Renderer.enabled to hide undrawn remote players.
+        private void HideCharacter()
+        {
+            _hiddenRenderers = _target.GetComponentsInChildren<Renderer>(); // fresh: the model under it may change
+            foreach (var r in _hiddenRenderers)
+            {
+                r.forceRenderingOff = true;
+            }
+
+            _characterHidden = true;
+        }
+
+        private void ShowCharacter()
+        {
+            if (_hiddenRenderers != null)
+            {
+                foreach (var r in _hiddenRenderers)
+                {
+                    if (r != null)
+                    {
+                        r.forceRenderingOff = false;
+                    }
+                }
+            }
+
+            _hiddenRenderers = null;
+            _characterHidden = false;
+        }
+
+        private static bool CastLevel(Vector3 origin, Vector3 direction, float radius, float maxDistance, out float hitDistance)
+        {
+            if (Physics.SphereCast(origin, radius, direction, out var hit, maxDistance, GameLayers.LevelMask,
+                    QueryTriggerInteraction.Ignore))
+            {
+                hitDistance = hit.distance;
+                return true;
+            }
+
+            hitDistance = maxDistance;
+            return false;
+        }
+    }
+}

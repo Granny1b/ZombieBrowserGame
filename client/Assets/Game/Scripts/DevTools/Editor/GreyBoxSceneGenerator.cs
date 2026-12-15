@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Game.Net;
 using Game.Net.FishNet.Editor;
+using Game.Player;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -13,10 +15,15 @@ namespace Game.DevTools.Editor
     /// <summary>
     /// Generates the grey-box test level entirely from code, so it can be regenerated at any time:
     /// a 400 m × 400 m ground (room for interest-management tests), boundary walls, crates / low walls / a container
-    /// as cover, two ramps onto a platform, player spawn markers, a directional light and a main camera.
+    /// as cover, crouch-height (1.3 m) covers, a crouch tunnel with a 1.3 m ceiling and its bot route (ADR 003 step S8),
+    /// a vault lane (thin walls of 0.5, 1.0, 1.2 and 1.5 m and a deep 1 m box) with its bot route (step S12),
+    /// two ramps onto a platform, player spawn markers, a directional light and a main camera.
     /// Phase 1 adds the netcode: the networked player and load-dummy prefabs, their interest conditions, the
     /// spawnable-prefab list and a configured NetworkManager object (<see cref="NetSceneSetup"/>). Materials are plain URP Lit colours in
     /// <c>Assets/Game/Placeholders/Materials</c>. The scene becomes the first (boot) scene of the build scene list.
+    /// Level geometry is on the Level layer (<see cref="GameLayers"/>), so camera collision and later level probes
+    /// never see players; the main camera gets a <see cref="ThirdPersonCameraRig"/> with the third-person camera
+    /// definition (<see cref="CameraDefinitionPath"/>, created with the defaults when missing) and its field of view.
     /// Running it again regenerates the scene and updates the generated assets in place (same GUIDs).
     ///
     /// Command line (exit code 0 = success, 1 = failure):
@@ -33,6 +40,10 @@ namespace Game.DevTools.Editor
         public const string BlockMaterialPath = MaterialsFolder + "/GreyBox_Block.mat";
         public const string PlayerMaterialPath = MaterialsFolder + "/GreyBox_Player.mat";
         public const string DummyMaterialPath = MaterialsFolder + "/GreyBox_Dummy.mat";
+
+        /// <summary>The local player's debug shot tracer (client-only visual, step S10).</summary>
+        public const string TracerMaterialPath = MaterialsFolder + "/GreyBox_Tracer.mat";
+        public const string CameraDefinitionPath = NetSceneSetup.CharacterContentFolder + "/PlayerCamera.asset";
 
         /// <summary>Unity's template scene. It is kept in the project but removed from the build list (see <see cref="UpdateBuildSettings"/>).</summary>
         public const string TemplateSampleScenePath = "Assets/Scenes/SampleScene.unity";
@@ -77,14 +88,19 @@ namespace Game.DevTools.Editor
             var blockMaterial = CreateOrUpdateMaterial(BlockMaterialPath, lit, new Color(0.62f, 0.62f, 0.62f));
             var playerMaterial = CreateOrUpdateMaterial(PlayerMaterialPath, lit, new Color(0.85f, 0.45f, 0.15f));
             var dummyMaterial = CreateOrUpdateMaterial(DummyMaterialPath, lit, new Color(0.35f, 0.55f, 0.3f));
+            var tracerMaterial = CreateOrUpdateMaterial(TracerMaterialPath, lit, new Color(1f, 0.85f, 0.2f));
 
+            NetSceneSetup.CheckLayers();
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
+            // After NewScene: it unloads unused assets, which would destroy a definition loaded before it.
+            var cameraDefinition = NetSceneSetup.LoadOrCreateDefinition<ThirdPersonCameraDefinition>(CameraDefinitionPath);
+
             BuildLighting();
-            BuildCamera();
+            BuildCamera(cameraDefinition);
             BuildLevel(groundMaterial, blockMaterial);
             var spawnPoints = BuildSpawnPoints();
-            NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, spawnPoints);
+            NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, tracerMaterial, spawnPoints);
 
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {
@@ -163,7 +179,7 @@ namespace Game.DevTools.Editor
             RenderSettings.ambientMode = AmbientMode.Skybox;
         }
 
-        private static void BuildCamera()
+        private static void BuildCamera(ThirdPersonCameraDefinition definition)
         {
             var cameraGo = new GameObject("Main Camera") { tag = "MainCamera" };
             cameraGo.transform.position = new Vector3(0f, 14f, -34f);
@@ -171,7 +187,12 @@ namespace Game.DevTools.Editor
             var camera = cameraGo.AddComponent<Camera>();
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 500f;
+            camera.fieldOfView = definition != null ? definition.Settings.FieldOfView : ThirdPersonCameraSettings.Default.FieldOfView;
             cameraGo.AddComponent<AudioListener>();
+            var rig = cameraGo.AddComponent<ThirdPersonCameraRig>(); // idle until the local player spawns
+            var so = new SerializedObject(rig);
+            so.FindProperty("_definition").objectReferenceValue = definition;
+            so.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static void BuildLevel(Material groundMaterial, Material blockMaterial)
@@ -216,6 +237,105 @@ namespace Game.DevTools.Editor
             Box("Platform_Top", platform, platformCenter, new Vector3(8f, platformHeight, 8f), 0f, blockMaterial);
             Ramp("Ramp_East", platform, platformCenter, platformHeight, 8f, 4f, 90f, blockMaterial);
             Ramp("Ramp_North", platform, platformCenter, platformHeight, 8f, 4f, 0f, blockMaterial);
+
+            BuildCrouchArea(level, blockMaterial);
+            BuildVaultLane(level, blockMaterial);
+        }
+
+        /// <summary>The vault lane runs along +X at this z (feet level), from <see cref="VaultLaneStartX"/>.</summary>
+        public const float VaultLaneZ = 32f;
+
+        public const float VaultLaneStartX = -17f;
+
+        /// <summary>Width of the lane's obstacles across the lane (along z), metres.</summary>
+        public const float VaultLaneWidth = 3f;
+
+        /// <summary>
+        /// The vault lane's obstacles in order (ADR 003 step S12): name, x of the near face (towards -X), top height and
+        /// depth along the lane. With the default vault values (0.5-1.2 m, thin up to 0.6 m): over the 0.5, 1.0 and 1.2 m
+        /// walls, onto the deep box, and a plain jump at the 1.5 m wall (too high).
+        /// </summary>
+        public static readonly (string Name, float FaceX, float Height, float Depth)[] VaultLaneObstacles =
+        {
+            ("Vault_Wall_050", -12f, 0.5f, 0.3f),
+            ("Vault_Wall_100", -7f, 1.0f, 0.3f),
+            ("Vault_Wall_120", -2f, 1.2f, 0.3f),
+            ("Vault_Box_100_Deep", 3f, 1.0f, 3f),
+            ("Vault_Wall_150_TooHigh", 11f, 1.5f, 0.3f),
+        };
+
+        /// <summary>
+        /// ADR 003 step S12: the vault lane (<see cref="VaultLaneObstacles"/>, across the lane) and its bot route
+        /// (<see cref="BotRoute.VaultLaneName"/>, empty objects: the lane's start, then each obstacle's face point, the
+        /// middle of its near face on the ground). Bots run it and press Jump at each face.
+        /// </summary>
+        private static void BuildVaultLane(Transform level, Material blockMaterial)
+        {
+            var lane = Group("VaultLane", level);
+            foreach (var (name, faceX, height, depth) in VaultLaneObstacles)
+            {
+                Box(name, lane, new Vector3(faceX + depth / 2f, height / 2f, VaultLaneZ),
+                    new Vector3(depth, height, VaultLaneWidth), 0f, blockMaterial);
+            }
+
+            var route = Group(BotRoute.VaultLaneName, null);
+            var start = new GameObject("Point_0").transform;
+            start.SetParent(route, false);
+            start.position = new Vector3(VaultLaneStartX, 0f, VaultLaneZ);
+            for (var i = 0; i < VaultLaneObstacles.Length; i++)
+            {
+                var point = new GameObject($"Point_{i + 1}").transform;
+                point.SetParent(route, false);
+                point.position = new Vector3(VaultLaneObstacles[i].FaceX, 0f, VaultLaneZ);
+            }
+        }
+
+        /// <summary>Clear height under the crouch tunnel's ceiling: the 1.2 m crouched capsule fits, the 1.8 m standing one does not.</summary>
+        public const float CrouchTunnelClearance = 1.3f;
+
+        /// <summary>The crouch tunnel runs along X, centred here (feet level), <see cref="CrouchTunnelLength"/> long.</summary>
+        public static readonly Vector3 CrouchTunnelCentre = new Vector3(0f, 0f, -28f);
+
+        public const float CrouchTunnelLength = 10f;
+        public const float CrouchTunnelInnerWidth = 2.4f;
+
+        /// <summary>
+        /// ADR 003 step S8: a crouch tunnel (two 1.3 m side walls under a ceiling slab whose underside is
+        /// <see cref="CrouchTunnelClearance"/> above the ground) and three crouch-height covers (1.3 m: they hide a crouched
+        /// player's head, top 1.26 m, unlike the 1.1 m low walls). Plus the bot route through the tunnel
+        /// (<see cref="BotRoute.CrouchTunnelName"/>, empty objects, no art): in front of one end, at that end, the middle,
+        /// at the other end, past it. Bots crouch from the entrance to the middle, then ask to stand, which is refused
+        /// until they are out.
+        /// </summary>
+        private static void BuildCrouchArea(Transform level, Material blockMaterial)
+        {
+            var tunnel = Group("CrouchTunnel", level);
+            const float wall = 0.4f;
+            const float slab = 0.3f;
+            var c = CrouchTunnelCentre;
+            var halfInner = CrouchTunnelInnerWidth / 2f;
+            Box("Tunnel_WallNorth", tunnel, c + new Vector3(0f, CrouchTunnelClearance / 2f, halfInner + wall / 2f),
+                new Vector3(CrouchTunnelLength, CrouchTunnelClearance, wall), 0f, blockMaterial);
+            Box("Tunnel_WallSouth", tunnel, c + new Vector3(0f, CrouchTunnelClearance / 2f, -halfInner - wall / 2f),
+                new Vector3(CrouchTunnelLength, CrouchTunnelClearance, wall), 0f, blockMaterial);
+            Box("Tunnel_Ceiling", tunnel, c + new Vector3(0f, CrouchTunnelClearance + slab / 2f, 0f),
+                new Vector3(CrouchTunnelLength, slab, CrouchTunnelInnerWidth + 2f * wall), 0f, blockMaterial);
+
+            var cover = Group("CrouchCover", level);
+            const float coverHeight = 1.3f;
+            Box("CrouchCover_01", cover, new Vector3(-8f, coverHeight / 2f, -36f), new Vector3(3f, coverHeight, 0.5f), 0f, blockMaterial);
+            Box("CrouchCover_02", cover, new Vector3(12f, coverHeight / 2f, -34f), new Vector3(3f, coverHeight, 0.5f), 30f, blockMaterial);
+            Box("CrouchCover_03", cover, new Vector3(-30f, coverHeight / 2f, 8f), new Vector3(3f, coverHeight, 0.5f), 90f, blockMaterial);
+
+            var route = Group(BotRoute.CrouchTunnelName, null);
+            var half = CrouchTunnelLength / 2f;
+            var xs = new[] { -half - 5f, -half - 1.5f, 0f, half + 1.5f, half + 5f };
+            for (var i = 0; i < xs.Length; i++)
+            {
+                var point = new GameObject($"Point_{i}").transform;
+                point.SetParent(route, false);
+                point.position = c + new Vector3(xs[i], 0f, 0f);
+            }
         }
 
         private static Transform[] BuildSpawnPoints()
@@ -284,6 +404,7 @@ namespace Game.DevTools.Editor
             go.transform.SetPositionAndRotation(position, Quaternion.Euler(euler));
             go.transform.localScale = scale;
             go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            go.layer = GameLayers.Level;
             GameObjectUtility.SetStaticEditorFlags(go, LevelStaticFlags);
         }
 

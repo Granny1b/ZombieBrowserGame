@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 7725920950542358151}
   - component: {fileID: 4515395280633808823}
   - component: {fileID: 6783868464263280193}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: NetLoadDummy
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -167,7 +167,7 @@ GameObject:
   - component: {fileID: 5305435651856357334}
   - component: {fileID: 9023382538176569176}
   - component: {fileID: 7427283004861729}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: Body
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -257,7 +257,7 @@ GameObject:
   - component: {fileID: 7822833280092192381}
   - component: {fileID: 3055137790811940}
   - component: {fileID: 6662797502003692195}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: Visor
   m_TagString: Untagged
   m_Icon: {fileID: 0}

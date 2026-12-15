@@ -1,30 +1,41 @@
 using FishNet.Connection;
 using FishNet.Object;
+using Game.Player;
 using UnityEngine;
 
 namespace Game.Net.FishNet
 {
     /// <summary>
-    /// Debug hitscan for the lag-compensation test (ADR 001 M6). The owner sends a <see cref="FireRequest"/>
-    /// (origin, direction, and the exact view time other players were drawn at: <see cref="FishNetRemoteView.Current"/>,
-    /// tick + alpha) plus, for the log only, what it believes it hit (<see cref="FireClaim"/>: a raycast against the
-    /// hitboxes of the other players at exactly the interpolated poses it draws). The server hands both to
-    /// <see cref="NetServices.HitValidation"/>, which rewinds to the same interpolation, raycasts, restores and logs
-    /// client vs server.
-    /// Players aim with the camera centre; bots aim at the nearest player they see, with a little spread.
+    /// Debug hitscan for the lag-compensation test (ADR 001 M6) with the step S10 aim model (ADR 003, D5). The owner
+    /// resolves its aim after it simulated the tick with the Fire press: the camera picks the aim point
+    /// (<see cref="AimResolver"/>: the camera ray from the eye's depth on, against the level and the drawn hitboxes of
+    /// the other players), the shot goes from the predicted eye (feet + the posture's eye height) to it and stops at the
+    /// first level surface. It sends a <see cref="FireRequest"/> (direction, the input tick of the Fire press, and the
+    /// exact view time other players were drawn at: <see cref="FishNetRemoteView.Current"/>, tick + alpha) plus, for the
+    /// log only, what it believes it hit (<see cref="FireClaim"/>: the same eye ray against exactly the interpolated
+    /// poses it draws, up to the level). A short tracer from a visual muzzle shows the shot (client only). The server
+    /// hands the request to <see cref="NetServices.HitValidation"/>, which waits until it has simulated that input tick,
+    /// rebuilds the origin from its own state, checks the direction and the level, rewinds and logs client vs server.
+    /// Players aim with the camera centre; bots turn their input's look to the torso of the nearest player they draw for
+    /// the shot tick and fire only when their eye can see it.
     /// The server pings the owner every <see cref="PingIntervalTicks"/> ticks to measure its round trip
     /// (<see cref="RoundTripEstimate"/>), which bounds how old a view time it may claim.
     /// </summary>
     [RequireComponent(typeof(FishNetPredictedMotor))]
-    public sealed class FishNetDebugFire : NetworkBehaviour, IHitTargetFilter
+    public sealed class FishNetDebugFire : NetworkBehaviour, IHitTargetFilter, IAimTargets, IAimProvider
     {
         [Tooltip("Bots: random aim error, degrees (each axis), so some shots miss.")]
         [SerializeField] private float _botSpreadDegrees = 0.5f;
 
         private FishNetPredictedMotor _motor;
+        private CharacterVisual _visual;
+        private ShotTracer _tracer;
         private System.Random _random;
-        private uint _lastServerFireTick;
         private bool _warnedNoValidation;
+        private bool _serverTicking;
+
+        // Bot, owner: the player the shot of this tick aims at (chosen before the tick is simulated).
+        private FishNetPredictedMotor _botTarget;
 
         /// <summary>Server: the owner's round trip, ticks, from pings (bounds the rewind of its shots).</summary>
         private readonly RoundTripEstimate _roundTrip = new RoundTripEstimate();
@@ -43,15 +54,35 @@ namespace Game.Net.FishNet
 
         public int ClaimedHits { get; private set; }
 
-        private void Awake() => _motor = GetComponent<FishNetPredictedMotor>();
+        /// <summary>Owner: shots the client resolved as blocked by level geometry (the crosshair's blocked state).</summary>
+        public int BlockedShots { get; private set; }
+
+        /// <summary>
+        /// Bot: Fire presses it did not send a request for: sprinting (turning to the target would end the sprint), the
+        /// target's pitch outside the posture's limits, or the eye's line to the target blocked by level geometry (an honest
+        /// client does not shoot into a wall at a player behind it).
+        /// </summary>
+        public int BotShotsSkipped { get; private set; }
+
+        private static bool IsBot => NetServices.Launch != null && NetServices.Launch.Mode == LaunchMode.Bot;
+
+        private static ShotRules Rules => HitboxLayout.Active.Shots;
+
+        private void Awake()
+        {
+            _motor = GetComponent<FishNetPredictedMotor>();
+            _visual = GetComponentInChildren<CharacterVisual>(true);
+            _tracer = GetComponentInChildren<ShotTracer>(true);
+        }
 
         public override void OnStartServer()
         {
             _roundTrip.Reset();
             _firstPingSent = false;
-            _lastServerFireTick = 0;
             TimeManager.OnTick += ServerPing;
             _pinging = true;
+            TimeManager.OnTick += ServerTick;
+            _serverTicking = true;
             // JIT the target filter (and the send log it reads) now, not inside the first timed rewind.
             _ = ((IHitTargetFilter)this).CanHit(ObjectId, default);
         }
@@ -63,8 +94,18 @@ namespace Game.Net.FishNet
                 TimeManager.OnTick -= ServerPing;
             }
 
+            if (_serverTicking && TimeManager != null)
+            {
+                TimeManager.OnTick -= ServerTick;
+            }
+
             _pinging = false;
+            _serverTicking = false;
+            NetServices.HitValidation?.ForgetShooter(ObjectId); // drops its shots still waiting for their input
         }
+
+        /// <summary>Server, every tick: drop this player's shots that waited too long for their input tick.</summary>
+        private void ServerTick() => NetServices.HitValidation?.UpdateShooter(ObjectId, TimeManager.Tick);
 
         /// <summary>
         /// The server's estimate of the owner's round trip, ticks: 0 for a host's own player,
@@ -99,19 +140,122 @@ namespace Game.Net.FishNet
         [ServerRpc]
         private void PongServerRpc(uint serverTick) => _roundTrip.OnPong(serverTick, TimeManager.Tick);
 
-        /// <summary>Owner, once per tick with Fire pressed (called by the motor before it simulates the tick).</summary>
-        public void Fire(PlayerInput input)
+        /// <summary>
+        /// Owner, bots only, before the tick with Fire pressed is simulated: turns the input's look to the torso of the
+        /// nearest drawn player (keeping the world direction of the move), so the server's direction check sees the look
+        /// the shot needs. Drops the Fire press when the shot would not be honest or valid (see <see cref="BotShotsSkipped"/>).
+        /// </summary>
+        public PlayerInput PrepareShot(PlayerInput input)
+        {
+            _botTarget = null;
+            if (!IsOwner || !IsBot || !input.Has(PlayerButtons.Fire))
+            {
+                return input;
+            }
+
+            var state = _motor.State;
+            var eye = HitboxLayout.Eye(state.Position, state.Posture);
+            var target = NearestOtherPlayer(eye);
+            if (target == null)
+            {
+                return input; // nothing drawn: fires along its look
+            }
+
+            AimMath.YawPitch(HitboxLayout.TorsoCentre(target.VisualPose) - eye, out var yaw, out var pitch);
+            var limits = _motor.Settings.Pitch(state.Posture);
+            // Not while vaulting (no shot in a vault tick, step S12), nor with Jump pressed (turning the look would turn
+            // a vault probe away from the obstacle the bot runs at).
+            if (input.Has(PlayerButtons.Sprint) || input.Has(PlayerButtons.Jump) || state.VaultTicksLeft > 0 ||
+                !Mathf.Approximately(limits.Clamp(pitch), pitch))
+            {
+                BotShotsSkipped++;
+                input.Buttons &= ~PlayerButtons.Fire;
+                return input;
+            }
+
+            // Same world move direction under the new facing.
+            var move = Quaternion.Euler(0f, input.Yaw - yaw, 0f) * new Vector3(input.Move.x, 0f, input.Move.y);
+            input.Move = new Vector2(move.x, move.z);
+            input.Yaw = yaw;
+            input.Pitch = pitch;
+            _botTarget = target;
+            return input;
+        }
+
+        /// <summary>
+        /// Owner, right after the tick with Fire pressed was simulated (<paramref name="inputTick"/> = the tick FishNet
+        /// gave that replicate, the local tick): resolves the shot from the predicted state after it (the server uses its
+        /// own state after the same input) and sends the request.
+        /// </summary>
+        public void Fire(uint inputTick)
         {
             if (!IsOwner)
             {
                 return;
             }
 
-            var origin = _motor.State.Position + Vector3.up * HitboxLayout.EyeHeight;
-            var direction = Aim(origin, input.Yaw);
-            var claim = ClaimHit(origin, direction);
+            var state = _motor.State;
+            var eye = HitboxLayout.Eye(state.Position, state.Posture);
+            var look = AimMath.Forward(state.Yaw, state.Pitch);
+            var rules = Rules;
+            Vector3 direction;
+            float range;
+            var blocked = false;
+            if (IsBot)
+            {
+                var target = _botTarget;
+                _botTarget = null;
+                if (target != null && target.IsDrawn)
+                {
+                    var torso = HitboxLayout.TorsoCentre(target.VisualPose);
+                    var toTarget = torso - eye;
+                    if (PhysicsLevelRaycaster.Instance.Raycast(eye, toTarget.normalized, toTarget.magnitude, out _))
+                    {
+                        BotShotsSkipped++; // its eye cannot see the target: an honest client does not shoot
+                        return;
+                    }
+
+                    direction = (Quaternion.Euler(Spread(), Spread(), 0f) * toTarget).normalized;
+                }
+                else
+                {
+                    direction = look;
+                }
+
+                range = PhysicsLevelRaycaster.Instance.Raycast(eye, direction, rules.MaxRange, out var level)
+                    ? level
+                    : rules.MaxRange;
+            }
+            else
+            {
+                // The camera ray of the frame the player saw (the rig placed it last LateUpdate with the look this input
+                // carries), re-based on this eye in TryResolveAim.
+                var rig = _motor.Rig;
+                var camera = Camera.main;
+                var hasCamera = rig != null && rig.HasPose || camera != null;
+                var cameraPosition = rig != null && rig.HasPose ? rig.Pose.Position
+                    : camera != null ? camera.transform.position : eye;
+                if (hasCamera && TryResolveAim(cameraPosition, look, out var aim))
+                {
+                    direction = aim.Direction;
+                    range = aim.ShotRange;
+                    blocked = aim.Blocked;
+                }
+                else
+                {
+                    direction = look;
+                    range = PhysicsLevelRaycaster.Instance.Raycast(eye, direction, rules.MaxRange, out var level)
+                        ? level
+                        : rules.MaxRange;
+                }
+            }
+
+            var claim = ClaimHit(eye, direction, range);
             var view = CurrentViewTime();
-            var request = new FireRequest { Origin = origin, Direction = direction, Tick = view.Tick, Alpha = view.Alpha };
+            var request = new FireRequest
+            {
+                Origin = eye, Direction = direction, InputTick = inputTick, Tick = view.Tick, Alpha = view.Alpha,
+            };
 
             ShotsFired++;
             if (claim.IsHit)
@@ -119,7 +263,58 @@ namespace Game.Net.FishNet
                 ClaimedHits++;
             }
 
+            if (blocked)
+            {
+                BlockedShots++;
+            }
+
+            ShowTracer(eye, state.Yaw, eye + direction * (claim.IsHit ? claim.Distance : range));
             FireServerRpc(request, claim);
+        }
+
+        /// <summary>Client only: the debug tracer from the visual muzzle to where the shot ends.</summary>
+        private void ShowTracer(Vector3 eye, float yaw, Vector3 end)
+        {
+            var rig = _motor.Rig;
+            if (_tracer == null || rig == null)
+            {
+                return;
+            }
+
+            var settings = rig.Settings;
+            var muzzle = ShotTracer.MuzzlePoint(_visual != null ? _visual.Animator : null, eye, yaw, rig.ShoulderLeft,
+                settings.MuzzleFallbackOffset);
+            _tracer.Show(muzzle, end, settings.TracerSeconds, settings.TracerWidth);
+        }
+
+        /// <summary>
+        /// Owner: where a shot taken now would go, for a camera at <paramref name="cameraPosition"/> (the rig's last pose)
+        /// looking along <paramref name="cameraForward"/>: from the predicted eye to the aim point the camera ray finds.
+        /// The camera ray is first re-based on the predicted eye (<see cref="AimResolver.RebaseCamera"/>, by the rig's
+        /// pivot), so the pivot's lag (graphics smoothing, the eased eye height after a crouch) never puts it further from
+        /// the eye than the shoulder offset the server's parallax radius covers. The crosshair state (per frame) and the
+        /// shot use the same re-based ray.
+        /// </summary>
+        public bool TryResolveAim(Vector3 cameraPosition, Vector3 cameraForward, out AimResolution aim)
+        {
+            if (_motor == null)
+            {
+                aim = default;
+                return false;
+            }
+
+            var state = _motor.State;
+            var rig = _motor.Rig;
+            var eye = HitboxLayout.Eye(state.Position, state.Posture);
+            if (rig != null && rig.HasPose)
+            {
+                cameraPosition = AimResolver.RebaseCamera(cameraPosition, rig.Pose.Pivot, eye);
+            }
+
+            var margin = rig != null ? rig.Settings.BlockedMargin : ThirdPersonCameraSettings.Default.BlockedMargin;
+            aim = AimResolver.Resolve(cameraPosition, cameraForward, eye, Rules.MaxRange, margin,
+                PhysicsLevelRaycaster.Instance, this);
+            return true;
         }
 
         [ServerRpc]
@@ -137,15 +332,20 @@ namespace Game.Net.FishNet
                 return;
             }
 
-            var tick = TimeManager.Tick;
-            if (tick == _lastServerFireTick)
+            // The client's tick when it sent this request (the packet's tick): no input after it can exist yet. A host's
+            // own client shares the server's clock.
+            var senderTick = Owner.IsLocalClient ? TimeManager.LocalTick : TimeManager.LastPacketTick.LastRemoteTick;
+            service.SubmitFire(new FireSubmission
             {
-                return; // at most one shot per player and tick
-            }
-
-            _lastServerFireTick = tick;
-            service.ValidateFire(ObjectId, OwnerId, _motor.State.Position, new NetTick(tick), RoundTripTicks, request,
-                claim, this);
+                ShooterId = ObjectId,
+                ShooterClientId = OwnerId,
+                ArrivalTick = TimeManager.Tick,
+                SenderTick = senderTick,
+                RoundTripTicks = RoundTripTicks,
+                Request = request,
+                Claim = claim,
+                Targets = this,
+            }, out _);
         }
 
         /// <summary>
@@ -232,30 +432,6 @@ namespace Game.Net.FishNet
             return new ViewTime(view, 0f);
         }
 
-        private Vector3 Aim(Vector3 origin, float yaw)
-        {
-            var launch = NetServices.Launch;
-            if (launch != null && launch.Mode == LaunchMode.Bot)
-            {
-                var target = NearestOtherPlayer(origin);
-                var direction = target != null
-                    ? (target.VisualPosition + Vector3.up * 1.2f - origin).normalized // torso height
-                    : Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
-                var spread = Quaternion.Euler(Spread(), Spread(), 0f);
-                return (spread * direction).normalized;
-            }
-
-            // Third-person: shoot from the eye towards what the screen centre looks at.
-            var camera = Camera.main;
-            if (camera != null)
-            {
-                var aimPoint = camera.transform.position + camera.transform.forward * FireRequest.DebugRange;
-                return (aimPoint - origin).normalized;
-            }
-
-            return Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
-        }
-
         private float Spread()
         {
             _random ??= new System.Random(OwnerId * 104729 + 3); // per bot, repeatable
@@ -286,12 +462,33 @@ namespace Game.Net.FishNet
 
         /// <summary>
         /// What this client sees: the hitboxes of the other players where they are drawn. For remote players that is
-        /// the interpolated server state at the reported view time, i.e. exactly the pose the server rewinds to.
+        /// the interpolated server state at the reported view time, i.e. exactly the pose the server rewinds to. The
+        /// ray stops at <paramref name="range"/> (the first level surface), as the server's does.
         /// </summary>
-        private FireClaim ClaimHit(Vector3 origin, Vector3 direction)
+        private FireClaim ClaimHit(Vector3 origin, Vector3 direction, float range)
         {
-            var claim = FireClaim.Miss;
-            var nearest = FireRequest.DebugRange;
+            var nearest = NearestDrawnHit(origin, direction, range, out var region, out var distance);
+            return nearest != null
+                ? new FireClaim { TargetId = nearest.ObjectId, Region = region, Distance = distance, TargetPose = nearest.VisualPose }
+                : FireClaim.Miss;
+        }
+
+        /// <summary>The drawn hitboxes of the other players (the aim point's player candidates).</summary>
+        bool IAimTargets.Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit)
+        {
+            var nearest = NearestDrawnHit(origin, direction, maxDistance, out var region, out var distance);
+            hit = nearest != null
+                ? new HitboxHit { EntityId = nearest.ObjectId, Region = region, Distance = distance }
+                : HitboxHit.Miss;
+            return nearest != null;
+        }
+
+        private FishNetPredictedMotor NearestDrawnHit(Vector3 origin, Vector3 direction, float maxDistance,
+            out HitboxRegion region, out float distance)
+        {
+            FishNetPredictedMotor nearest = null;
+            region = HitboxRegion.None;
+            distance = maxDistance;
             foreach (var other in FishNetPredictedMotor.Spawned)
             {
                 if (other == _motor || !other.IsDrawn) // hidden: the view is before its first state
@@ -299,15 +496,15 @@ namespace Game.Net.FishNet
                     continue;
                 }
 
-                var feet = other.VisualPosition;
-                if (HitboxLayout.Raycast(feet, origin, direction, nearest, out var region, out var distance))
+                if (HitboxLayout.Raycast(other.VisualPose, origin, direction, distance, out var r, out var d))
                 {
-                    nearest = distance;
-                    claim = new FireClaim { TargetId = other.ObjectId, Region = region, Distance = distance, TargetFeet = feet };
+                    nearest = other;
+                    region = r;
+                    distance = d;
                 }
             }
 
-            return claim;
+            return nearest;
         }
     }
 }

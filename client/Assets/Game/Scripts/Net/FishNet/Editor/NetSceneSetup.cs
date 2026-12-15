@@ -17,7 +17,9 @@ using FishNet.Observing;
 using FishNet.Transporting;
 using FishNet.Transporting.Multipass;
 using FishNet.Transporting.Tugboat;
+using Game.Core;
 using Game.Net;
+using Game.Player;
 using UnityEditor;
 using UnityEngine;
 using BayouTransport = FishNet.Transporting.Bayou.Bayou;
@@ -32,8 +34,17 @@ namespace Game.Net.FishNet.Editor
     /// <item>the player prefab (<see cref="PlayerPrefabPath"/>) and the load-dummy prefab (<see cref="DummyPrefabPath"/>),</item>
     /// <item>their interest-management conditions (<see cref="ObserverFolder"/>, values from <see cref="NetInterest"/>),</item>
     /// <item>an explicit spawnable-prefab list (<see cref="PrefabObjectsPath"/>),</item>
-    /// <item>the NetworkManager object in the open scene, with every manager configured.</item>
+    /// <item>the NetworkManager object in the open scene, with every manager configured,</item>
+    /// <item>the shared character definitions (<see cref="CharacterContentFolder"/>), created with the code defaults
+    /// when missing and never overwritten (they are tuned in the inspector): the player prefab's CharacterController is
+    /// built from the movement definition, and the bootstrap gets both (hitbox layout, settings hash).</item>
+    /// <item>the committed asset registry (<see cref="AssetRegistryPath"/>), created when missing with the
+    /// <c>character.player</c> ID mapped to nothing (the capsule stays); the player's graphics get a
+    /// <see cref="CharacterVisual"/> for that ID (the git-ignored local override can map it to a Synty character) and a
+    /// <see cref="PlayerAnimationDriver"/> with the client-only animation definition (<see cref="AnimationDefinitionPath"/>,
+    /// created with the defaults when missing, never overwritten). The prefab references only committed assets.</item>
     /// </list>
+    /// Physics layers (<see cref="GameLayers"/>): the player prefab is on Player, the load dummy on Zombie.
     /// Called by <c>GreyBoxSceneGenerator</c>; safe to run again (assets are updated in place, GUIDs kept).
     /// </summary>
     public static class NetSceneSetup
@@ -52,22 +63,90 @@ namespace Game.Net.FishNet.Editor
         /// </summary>
         public const int RemoteTimeoutSeconds = 60;
 
-        // Player capsule (metres). Root = feet.
-        private const float PlayerHeight = 1.8f;
-        private const float PlayerRadius = 0.35f;
+        public const string CharacterContentFolder = "Assets/Game/Content/Characters";
+        public const string MovementDefinitionPath = CharacterContentFolder + "/PlayerMovement.asset";
+        public const string HitboxDefinitionPath = CharacterContentFolder + "/PlayerHitboxes.asset";
+        public const string AnimationDefinitionPath = CharacterContentFolder + "/PlayerAnimation.asset";
+
+        /// <summary>The committed asset registry (IDs to placeholders; see <see cref="AssetRegistry"/>).</summary>
+        public const string AssetRegistryPath = "Assets/Game/Content/AssetRegistry.asset";
 
         /// <summary>
         /// Creates or updates the net prefabs, then adds a configured NetworkManager to the open scene.
         /// Library-free signature, so callers (Game.DevTools.Editor) need no FishNet reference.
         /// </summary>
-        public static GameObject AddNetworking(Material playerMaterial, Material dummyMaterial, Transform[] spawnPoints)
+        public static GameObject AddNetworking(Material playerMaterial, Material dummyMaterial, Material tracerMaterial,
+            Transform[] spawnPoints)
         {
-            var prefabs = GeneratePrefabs(playerMaterial, dummyMaterial, out var player, out var dummy);
-            return CreateNetworkManager(prefabs, player, dummy, spawnPoints);
+            CheckLayers();
+            var movement = LoadOrCreateDefinition<CharacterMovementDefinition>(MovementDefinitionPath);
+            var hitboxes = LoadOrCreateDefinition<HitboxLayoutDefinition>(HitboxDefinitionPath);
+            var animation = LoadOrCreateDefinition<CharacterAnimationDefinition>(AnimationDefinitionPath);
+            var registry = LoadOrCreateAssetRegistry();
+            var prefabs = GeneratePrefabs(playerMaterial, dummyMaterial, tracerMaterial, movement, animation, registry,
+                out var player, out var dummy);
+            return CreateNetworkManager(prefabs, player, dummy, spawnPoints, movement, hitboxes);
+        }
+
+        /// <summary>The definition at <paramref name="path"/>; created with the code defaults when missing.</summary>
+        public static T LoadOrCreateDefinition<T>(string path) where T : ScriptableObject
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (asset != null)
+            {
+                return asset;
+            }
+
+            EnsureFolder(Path.GetDirectoryName(path)?.Replace('\\', '/'));
+            asset = ScriptableObject.CreateInstance<T>();
+            AssetDatabase.CreateAsset(asset, path);
+            Debug.Log($"[Net Setup] created {path} with the default values");
+            return asset;
+        }
+
+        /// <summary>
+        /// The committed registry; created when missing. Makes sure it lists <see cref="AssetRegistry.PlayerCharacterId"/>
+        /// (added without a prefab: the capsule placeholder is built into the player prefab). Existing entries are kept.
+        /// </summary>
+        public static AssetRegistry LoadOrCreateAssetRegistry()
+        {
+            var registry = LoadOrCreateDefinition<AssetRegistry>(AssetRegistryPath);
+            if (!registry.TryGet(AssetRegistry.PlayerCharacterId, out _))
+            {
+                registry.Set(new AssetRegistry.Entry { Id = AssetRegistry.PlayerCharacterId, Scale = 1f });
+                EditorUtility.SetDirty(registry);
+                AssetDatabase.SaveAssets();
+                Debug.Log($"[Net Setup] {AssetRegistryPath}: added {AssetRegistry.PlayerCharacterId} (no prefab: capsule)");
+            }
+
+            return registry;
+        }
+
+        /// <summary>The layers the generated content uses must exist with our names (ProjectSettings/TagManager.asset).</summary>
+        public static void CheckLayers()
+        {
+            foreach (var (index, name) in new[]
+                     {
+                         (GameLayers.Level, GameLayers.LevelName), (GameLayers.Player, GameLayers.PlayerName),
+                         (GameLayers.Zombie, GameLayers.ZombieName),
+                     })
+            {
+                if (LayerMask.LayerToName(index) != name)
+                {
+                    throw new InvalidOperationException(
+                        $"Layer {index} is '{LayerMask.LayerToName(index)}', expected '{name}' (ProjectSettings/TagManager.asset).");
+                }
+            }
+
+            if (!Physics.GetIgnoreLayerCollision(GameLayers.Player, GameLayers.Player))
+            {
+                Debug.LogWarning("[Net Setup] Player x Player collision is on in the physics layer matrix; ADR 004 turns it off.");
+            }
         }
 
         /// <summary>Creates or updates the observer conditions, the prefabs and the prefab list. Returns the list.</summary>
         private static SinglePrefabObjects GeneratePrefabs(Material playerMaterial, Material dummyMaterial,
+            Material tracerMaterial, CharacterMovementDefinition movement, CharacterAnimationDefinition animation, AssetRegistry registry,
             out NetworkObject player, out NetworkObject dummy)
         {
             EnsureFolder(PrefabFolder);
@@ -84,8 +163,8 @@ namespace Game.Net.FishNet.Editor
             // Crowds: a hash grid (cheap for many objects); the cell size lives on the HashGrid component.
             var crowdGrid = CreateOrLoadAsset<GridCondition>(CrowdGridConditionPath);
 
-            player = GeneratePlayerPrefab(playerMaterial, playerDistance);
-            dummy = GenerateDummyPrefab(dummyMaterial, crowdGrid);
+            player = GeneratePlayerPrefab(playerMaterial, tracerMaterial, playerDistance, movement, animation, registry);
+            dummy = GenerateDummyPrefab(dummyMaterial, crowdGrid, movement.StandCapsule);
 
             var prefabs = AssetDatabase.LoadAssetAtPath<SinglePrefabObjects>(PrefabObjectsPath);
             if (prefabs == null)
@@ -104,8 +183,10 @@ namespace Game.Net.FishNet.Editor
             return prefabs;
         }
 
-        private static NetworkObject GeneratePlayerPrefab(Material material, ObserverCondition interest)
+        private static NetworkObject GeneratePlayerPrefab(Material material, Material tracerMaterial, ObserverCondition interest,
+            CharacterMovementDefinition movement, CharacterAnimationDefinition animation, AssetRegistry registry)
         {
+            var shape = movement.StandCapsule;
             var root = new GameObject(Path.GetFileNameWithoutExtension(PlayerPrefabPath));
             try
             {
@@ -122,22 +203,37 @@ namespace Game.Net.FishNet.Editor
                 });
                 AddObserver(root, interest);
 
+                // From the movement definition (minMoveDistance 0: tiny per-tick moves must not be dropped in replays).
                 var controller = root.AddComponent<CharacterController>();
-                controller.height = PlayerHeight;
-                controller.radius = PlayerRadius;
-                controller.center = new Vector3(0f, PlayerHeight / 2f, 0f);
-                controller.stepOffset = 0.35f;
-                controller.slopeLimit = 45f;
-                controller.skinWidth = 0.04f;
-                controller.minMoveDistance = 0f; // tiny per-tick moves must not be dropped (prediction replays)
+                movement.ApplyTo(controller, Posture.Stand);
 
                 // Graphics: the owner's are smoothed between ticks; the visible meshes have no colliders.
                 var graphics = new GameObject("Graphics").transform;
                 graphics.SetParent(root.transform, false);
-                Visual(PrimitiveType.Capsule, "Body", graphics, new Vector3(0f, PlayerHeight / 2f, 0f),
-                    new Vector3(PlayerRadius * 2f, PlayerHeight / 2f, PlayerRadius * 2f), material);
-                Visual(PrimitiveType.Cube, "Visor", graphics, new Vector3(0f, 1.5f, PlayerRadius - 0.05f),
+                var body = Visual(PrimitiveType.Capsule, "Body", graphics, new Vector3(0f, shape.Height / 2f, 0f),
+                    new Vector3(shape.Radius * 2f, shape.Height / 2f, shape.Radius * 2f), material);
+                var visor = Visual(PrimitiveType.Cube, "Visor", graphics,
+                    new Vector3(0f, shape.Height - 0.3f, shape.Radius - 0.05f),
                     new Vector3(0.4f, 0.12f, 0.2f), material); // shows which way the player faces
+
+                // Client-only model by asset ID (the capsule above is the committed placeholder) and its animation.
+                var driver = graphics.gameObject.AddComponent<PlayerAnimationDriver>();
+                Set(driver, so => so.FindProperty("_definition").objectReferenceValue = animation);
+                var visual = graphics.gameObject.AddComponent<CharacterVisual>();
+                Set(visual, so =>
+                {
+                    so.FindProperty("_registry").objectReferenceValue = registry;
+                    so.FindProperty("_assetId").stringValue = AssetRegistry.PlayerCharacterId;
+                    so.FindProperty("_driver").objectReferenceValue = driver;
+                    var placeholder = so.FindProperty("_placeholder");
+                    placeholder.arraySize = 2;
+                    placeholder.GetArrayElementAtIndex(0).objectReferenceValue = body;
+                    placeholder.GetArrayElementAtIndex(1).objectReferenceValue = visor;
+                });
+
+                // Client-only debug tracer of the local player's shots (visual only; shots start at the eye, step S10).
+                var tracer = graphics.gameObject.AddComponent<ShotTracer>();
+                Set(tracer, so => so.FindProperty("_material").objectReferenceValue = tracerMaterial);
 
                 // Only the owner uses it: other clients place the root at the interpolated server state every frame
                 // and stop this smoother (FishNetPredictedMotor.StopSpectatorSmoothing), so its spectator settings
@@ -151,8 +247,17 @@ namespace Game.Net.FishNet.Editor
                 });
 
                 var motor = root.AddComponent<FishNetPredictedMotor>();
-                Set(motor, so => so.FindProperty("_graphics").objectReferenceValue = graphics);
+                Set(motor, so =>
+                {
+                    so.FindProperty("_graphics").objectReferenceValue = graphics;
+                    so.FindProperty("_movement").objectReferenceValue = movement;
+                    so.FindProperty("_visual").objectReferenceValue = visual;
+                    so.FindProperty("_animation").objectReferenceValue = driver;
+                });
                 root.AddComponent<FishNetDebugFire>(); // debug hitscan for the lag-compensation test (M6)
+
+                // Players do not collide with each other (ADR 004: Player x Player is off in the layer matrix).
+                SetLayerRecursively(root, GameLayers.Player);
 
                 var prefab = PrefabUtility.SaveAsPrefabAsset(root, PlayerPrefabPath, out var saved);
                 if (!saved || prefab == null)
@@ -174,7 +279,7 @@ namespace Game.Net.FishNet.Editor
         /// Server-owned load dummy: a capsule moved by the server (<see cref="FishNetLoadDummies"/>) and sent to
         /// observers by a server-authoritative NetworkTransform. No collider: dummies only load the network.
         /// </summary>
-        private static NetworkObject GenerateDummyPrefab(Material material, ObserverCondition interest)
+        private static NetworkObject GenerateDummyPrefab(Material material, ObserverCondition interest, CapsuleShape shape)
         {
             var root = new GameObject(Path.GetFileNameWithoutExtension(DummyPrefabPath));
             try
@@ -191,10 +296,11 @@ namespace Game.Net.FishNet.Editor
                     so.FindProperty("_interpolation").intValue = interpolationTicks; // spectator delay, ticks
                 });
 
-                Visual(PrimitiveType.Capsule, "Body", root.transform, new Vector3(0f, PlayerHeight / 2f, 0f),
-                    new Vector3(PlayerRadius * 2f, PlayerHeight / 2f, PlayerRadius * 2f), material);
-                Visual(PrimitiveType.Cube, "Visor", root.transform, new Vector3(0f, 1.5f, PlayerRadius - 0.05f),
+                Visual(PrimitiveType.Capsule, "Body", root.transform, new Vector3(0f, shape.Height / 2f, 0f),
+                    new Vector3(shape.Radius * 2f, shape.Height / 2f, shape.Radius * 2f), material);
+                Visual(PrimitiveType.Cube, "Visor", root.transform, new Vector3(0f, shape.Height - 0.3f, shape.Radius - 0.05f),
                     new Vector3(0.4f, 0.12f, 0.2f), material);
+                SetLayerRecursively(root, GameLayers.Zombie); // crowd stand-ins; no collider, kept out of LevelMask
 
                 var prefab = PrefabUtility.SaveAsPrefabAsset(root, DummyPrefabPath, out var saved);
                 if (!saved || prefab == null)
@@ -231,7 +337,7 @@ namespace Game.Net.FishNet.Editor
 
         /// <summary>Adds the configured NetworkManager object to the open scene.</summary>
         private static GameObject CreateNetworkManager(PrefabObjects prefabs, NetworkObject player, NetworkObject dummy,
-            Transform[] spawnPoints)
+            Transform[] spawnPoints, CharacterMovementDefinition movement, HitboxLayoutDefinition hitboxes)
         {
             var go = new GameObject("NetworkManager");
 
@@ -305,7 +411,11 @@ namespace Game.Net.FishNet.Editor
             go.AddComponent<TransportManager>().Transport = multipass;
 
             go.AddComponent<FishNetSession>();
-            go.AddComponent<FishNetBootstrap>();
+            Set(go.AddComponent<FishNetBootstrap>(), so =>
+            {
+                so.FindProperty("_movement").objectReferenceValue = movement;
+                so.FindProperty("_hitboxes").objectReferenceValue = hitboxes;
+            });
             var spawner = go.AddComponent<FishNetPlayerSpawner>();
             Set(spawner, so =>
             {
@@ -333,6 +443,15 @@ namespace Game.Net.FishNet.Editor
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        private static void SetLayerRecursively(GameObject go, int layer)
+        {
+            go.layer = layer;
+            foreach (Transform child in go.transform)
+            {
+                SetLayerRecursively(child.gameObject, layer);
+            }
+        }
+
         private static T CreateOrLoadAsset<T>(string path) where T : ScriptableObject
         {
             var asset = AssetDatabase.LoadAssetAtPath<T>(path);
@@ -345,7 +464,7 @@ namespace Game.Net.FishNet.Editor
             return asset;
         }
 
-        private static void Visual(PrimitiveType type, string name, Transform parent, Vector3 localPosition,
+        private static GameObject Visual(PrimitiveType type, string name, Transform parent, Vector3 localPosition,
             Vector3 localScale, Material material)
         {
             var go = GameObject.CreatePrimitive(type);
@@ -358,6 +477,8 @@ namespace Game.Net.FishNet.Editor
             {
                 go.GetComponent<MeshRenderer>().sharedMaterial = material;
             }
+
+            return go;
         }
 
         private static void EnsureFolder(string assetFolder)

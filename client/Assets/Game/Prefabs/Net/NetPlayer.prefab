@@ -11,7 +11,7 @@ GameObject:
   - component: {fileID: 8435936842886767309}
   - component: {fileID: 5768672178476456170}
   - component: {fileID: 3534948961161139903}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Visor
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -99,8 +99,11 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 5091336787065317461}
+  - component: {fileID: 250129150242193164}
+  - component: {fileID: 1082775768873455866}
+  - component: {fileID: 4522624257776383462}
   - component: {fileID: 8637044140190765015}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Graphics
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -124,6 +127,50 @@ Transform:
   - {fileID: 8435936842886767309}
   m_Father: {fileID: 3432017113825355723}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &250129150242193164
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6598789429392213512}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 50d4411822a023f43ae8d9e9dd4471b1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Player::Game.Player.PlayerAnimationDriver
+  _definition: {fileID: 11400000, guid: e723275f367386e4b9d0a52efb7445b5, type: 2}
+--- !u!114 &1082775768873455866
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6598789429392213512}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 653e9c637f8d49b4ca31e091f3abd0c1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Player::Game.Player.CharacterVisual
+  _registry: {fileID: 11400000, guid: 8efa9452efe7fd848b9e1f7373a397e4, type: 2}
+  _assetId: character.player
+  _placeholder:
+  - {fileID: 7755465787346506922}
+  - {fileID: 5381006320267779996}
+  _driver: {fileID: 250129150242193164}
+--- !u!114 &4522624257776383462
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6598789429392213512}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eb6046bae6e6d6849b3c6a1d562f759f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Player::Game.Player.ShotTracer
+  _material: {fileID: 2100000, guid: 50999a2439e020b43be966d4a7b33798, type: 2}
 --- !u!114 &8637044140190765015
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -169,7 +216,7 @@ GameObject:
   - component: {fileID: 772479376278113617}
   - component: {fileID: 1084191697586456917}
   - component: {fileID: 202471235603640905}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: Body
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -262,7 +309,7 @@ GameObject:
   - component: {fileID: 5210891421097920925}
   - component: {fileID: 8057206672394582348}
   - component: {fileID: 7149037897833254769}
-  m_Layer: 0
+  m_Layer: 7
   m_Name: NetPlayer
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -398,14 +445,10 @@ MonoBehaviour:
   _componentIndexCache: 255
   _addedNetworkObject: {fileID: 972477356597004465}
   _networkObjectCache: {fileID: 0}
-  _settings:
-    WalkSpeed: 4.5
-    SprintSpeed: 7
-    JumpSpeed: 5.5
-    Gravity: -20
-    MaxFallSpeed: 40
-    GroundStickSpeed: 2
+  _movement: {fileID: 11400000, guid: 4b2923c87baddda4bbfe699bc77cf424, type: 2}
   _graphics: {fileID: 5091336787065317461}
+  _visual: {fileID: 1082775768873455866}
+  _animation: {fileID: 250129150242193164}
 --- !u!114 &7149037897833254769
 MonoBehaviour:
   m_ObjectHideFlags: 0
