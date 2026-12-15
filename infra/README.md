@@ -161,6 +161,39 @@ next start hits Let's Encrypt rate limits).
 If the certificate fails: check that 80 is open to everyone (`curl -I http://<PUBLIC_HOST>/`
 from outside must answer with a redirect) and the proxy log. Caddy retries by itself with back-off.
 
+### 2.2 Content publishing (admin token)
+
+The Weapon Creator publishes content with `POST /api/admin/content/weapons` (ADR 005 W15). It needs
+`CONTENT_ADMIN_TOKEN` from `infra/.env`. The public HTTPS site answers 404 for `/api/admin`, so the
+editor goes through an SSH tunnel to the `:8000` site.
+
+1. A new `.env` from `setup-vm.sh` already has a random token. An older one needs the line added once,
+   on the VM (it prints nothing):
+
+   ```bash
+   cd ~/ZombieGrandZ/infra
+   grep -q '^CONTENT_ADMIN_TOKEN=' .env || printf '\nCONTENT_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
+   ```
+
+2. Recreate the proxy first (so the public site blocks `/api/admin`), then the API:
+
+   ```bash
+   docker compose up -d --force-recreate proxy
+   docker compose up -d --build api
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<PUBLIC_HOST>/api/admin/content/weapons   # 404
+   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is -X POST 'https://<PUBLIC_HOST>/api/x%2Fy/../admin/content/weapons'   # 404; 401 = the API does not see X-Public-Site
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8000/api/admin/content/weapons    # 401; 503 = no usable token
+   ```
+
+3. On the PC, open the tunnel in PowerShell: `ssh -N -L 8001:localhost:8000 <user>@<vm-host>`. The API
+   base URL is then `http://localhost:8001`. Give the Weapon Creator the token from `infra/.env`
+   (editor preferences or an environment variable), never in a file under `client/Assets/`, a chat or a log.
+
+Without a token, or with the `change-me` placeholder, the API works but publishing answers 503. To
+replace the token, change the line in `.env` and run `docker compose up -d api`.
+The published versions, with their notes and `publishedBy` name, are readable by everyone at
+`/api/content/versions`: use a nickname there, not an e-mail address.
+
 ### WebGL client through the proxy
 
 The proxy serves the WebGL build at `/` (with the `Content-Encoding: br` headers Unity's Brotli

@@ -34,7 +34,7 @@ public sealed class HealthEndpointTests(PostgresFixture postgres)
         var serverTime = DateTime.Parse(health.serverTimeUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
         Assert.Equal(DateTimeKind.Utc, serverTime.Kind);
 
-        // MigrateOnStartup=true applied every migration, and the Phase 0 table exists with snake_case columns.
+        // MigrateOnStartup=true applied every migration, and the content_versions table exists with snake_case columns.
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(Ct));
@@ -43,10 +43,10 @@ public sealed class HealthEndpointTests(PostgresFixture postgres)
         var columns = await db.Database
             .SqlQuery<string>($"SELECT column_name AS \"Value\" FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'content_versions' ORDER BY ordinal_position")
             .ToListAsync(Ct);
-        Assert.Equal(["id", "published_at", "published_by", "notes"], columns);
+        Assert.Equal(["id", "published_at", "published_by", "notes", "base_version_id", "content_hash", "schema_version"], columns);
 
         // And the mapping round-trips through it.
-        db.ContentVersions.Add(new ContentVersion { PublishedAt = DateTimeOffset.UtcNow, PublishedBy = "tests", Notes = "phase 0" });
+        db.ContentVersions.Add(new ContentVersion { PublishedAt = DateTimeOffset.UtcNow, PublishedBy = "tests", Notes = "phase 0", ContentHash = "0a1b2c3d" });
         await db.SaveChangesAsync(Ct);
         Assert.Equal(1, await db.ContentVersions.CountAsync(Ct));
     }

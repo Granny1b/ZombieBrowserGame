@@ -58,12 +58,34 @@ namespace Game.Contracts.Content
         public string publishedBy;
     }
 
-    /// <summary>Response of a publish: the new version.</summary>
+    /// <summary>
+    /// Response of a publish: 201 with the new version, or 200 with the existing one when the latest version already has
+    /// exactly the sent content (so a repeated publish is safe). Two versions can have the same
+    /// <see cref="PublishContentRequest.contentHash"/>: names, asset ids and the catalog order are not part of it.
+    /// </summary>
     [Serializable]
     public class PublishContentResponse
     {
-        /// <summary>The version that was created.</summary>
+        /// <summary>The version that was created, or the latest version when it already has this content.</summary>
         public ContentVersionDto version;
+    }
+
+    /// <summary>
+    /// Body of every error answer of the content and admin routes (400, 401, 404, 409, 413, 415, 503); the HTTP status
+    /// says which kind. No body: the proxy's own 404 for the admin routes on the public site, and the
+    /// 400 for a version id that is not a number.
+    /// </summary>
+    [Serializable]
+    public class ContentErrorResponse
+    {
+        /// <summary>What went wrong, one sentence.</summary>
+        public string error;
+
+        /// <summary>Every validation problem, prefixed with the definition's id (400); otherwise empty.</summary>
+        public string[] problems;
+
+        /// <summary>409: the version that is the latest now (0 = nothing published yet); otherwise 0.</summary>
+        public long latestVersionId;
     }
 
     /// <summary>Response of <c>GET</c> <see cref="Api.ApiRoutes.ContentVersions"/>, newest first.</summary>

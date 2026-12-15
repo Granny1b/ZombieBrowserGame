@@ -120,11 +120,15 @@ namespace Game.Tests.EditMode
             }
         }
 
-        private static InputCatchUpSettings Settings(bool enabled = true) =>
+        /// <summary>
+        /// The models' exact expectations are for a depth of 3 (the strictest setting measured); the default depth has its
+        /// own test, <see cref="DefaultDepth_DrainsABurstBackToSixWaiting_AndKeepsMoreBufferThanThree"/>.
+        /// </summary>
+        private static InputCatchUpSettings Settings(bool enabled = true, int aboveDepth = 3) =>
             new InputCatchUpSettings
             {
                 Enabled = enabled,
-                AboveDepth = InputCatchUpSettings.DefaultAboveDepth,
+                AboveDepth = aboveDepth,
                 Slack = InputCatchUpSettings.DefaultSlack,
                 WindowSeconds = InputCatchUpSettings.DefaultWindowSeconds,
             };
@@ -209,6 +213,51 @@ namespace Game.Tests.EditMode
                     Assert.That(finalDepth, Is.EqualTo(8), "upstream FishNet keeps the 7 late ticks queued for good");
                 }
             }
+        }
+
+        [Test]
+        public void DefaultDepth_DrainsABurstBackToSixWaiting_AndKeepsMoreBufferThanThree()
+        {
+            // Owner decision W27 (ADR 005, "Results: W22 VM rerun"): 12 late inputs arrive at once, then short 4-tick stalls
+            // follow. Depth 6 trims the burst back to 6 waiting and the buffer then hides every short stall; depth 3 trims
+            // further and runs fallback ticks in each of them.
+            var fallbackAfterBurst = new Dictionary<int, int>();
+            foreach (var depth in new[] { InputCatchUpSettings.DefaultAboveDepth, 3 })
+            {
+                var server = new ServerQueue(Settings(aboveDepth: depth));
+                uint next = 0;
+                uint late = 0;
+                var before = 0;
+                for (var tick = 0; tick < 900; tick++)
+                {
+                    var stalled = (tick >= 100 && tick < 112) || (tick >= 300 && tick % 100 < 4);
+                    late++;
+                    if (!stalled)
+                    {
+                        for (; late > 0; late--)
+                        {
+                            server.Receive(next++);
+                        }
+                    }
+
+                    if (tick == 290)
+                    {
+                        before = server.FallbackTicks;
+                        Assert.That(server.Queue.Count, Is.EqualTo(depth), "waiting before the tick");
+                    }
+
+                    server.Tick();
+                    Assert.That(server.Steps, Is.LessThanOrEqualTo(server.ServerTick + Slack));
+                }
+
+                fallbackAfterBurst[depth] = server.FallbackTicks - before;
+                Assert.That(server.Dropped, Is.EqualTo(0));
+                server.AssertWindowBound();
+            }
+
+            Assert.That(InputCatchUpSettings.DefaultAboveDepth, Is.EqualTo(6));
+            Assert.That(fallbackAfterBurst[6], Is.EqualTo(0));
+            Assert.That(fallbackAfterBurst[3], Is.GreaterThan(0));
         }
 
         [Test]

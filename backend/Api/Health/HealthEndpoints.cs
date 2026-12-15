@@ -32,21 +32,10 @@ public static partial class HealthEndpoints
     /// <summary>Maps the endpoints on the /api route group.</summary>
     public static RouteGroupBuilder MapHealthEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGet(RelativeToPrefix(ApiRoutes.Health), GetHealthAsync).WithName("Health");
-        api.MapGet(RelativeToPrefix(ApiRoutes.HealthLive), () => TypedResults.Text("ok")).WithName("Liveness");
+        api.MapGet(ApiRouteGroupExtensions.RelativeToPrefix(ApiRoutes.Health), GetHealthAsync).WithName("Health");
+        api.MapGet(ApiRouteGroupExtensions.RelativeToPrefix(ApiRoutes.HealthLive), () => TypedResults.Text("ok")).WithName("Liveness");
 
         return api;
-    }
-
-    /// <summary>ApiRoutes are absolute ("/api/health"); the route group already carries the "/api" prefix.</summary>
-    private static string RelativeToPrefix(string route)
-    {
-        if (!route.StartsWith(ApiRoutes.Prefix + "/", StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"Route '{route}' does not start with '{ApiRoutes.Prefix}/'.", nameof(route));
-        }
-
-        return route[ApiRoutes.Prefix.Length..];
     }
 
     internal static async Task<JsonHttpResult<HealthResponse>> GetHealthAsync(

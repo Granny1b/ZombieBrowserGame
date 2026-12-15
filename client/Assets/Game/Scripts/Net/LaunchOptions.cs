@@ -48,8 +48,8 @@ namespace Game.Net
     /// -connect ws://host:7770/play/1      (client)
     /// -bot -connect ws://gameserver-1:7770 [-strafe] [-botWeapon weapon.sniper_bolt] [-botSpeedhack]
     /// -allowDevLoadout                    (server: honour the bots' -botWeapon requests; off by default, never on a public server)
-    /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default repeat)
-    /// -inputCatchUp auto|on|off|N         (server: run 1 extra queued input per tick while more than N (default 3) waited,
+    /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default hold)
+    /// -inputCatchUp auto|on|off|N         (server: run 1 extra queued input per tick while more than N (default 6) waited,
     ///                                      ADR 005 W22; off = one input per tick, FishNet's upstream behaviour; auto, the
     ///                                      default = on only with -inputFallback hold)
     /// -inputSlack N  -inputWindowSeconds S (server: the catch-up step budget: N slack steps (default 4, once per player),
@@ -99,16 +99,18 @@ namespace Game.Net
         /// </summary>
         public bool AllowDevLoadout;
 
+        /// <summary>The D8 default (owner decision ADR 005 W27, 2026-12-15, after the VM runs): hold.</summary>
+        public const LostInputFallback DefaultInputFallback = LostInputFallback.Hold;
+
         /// <summary>
         /// Server: what a player's tick without input simulates (<c>-inputFallback repeat|stand|hold</c>, ADR 003 D8). Kept
         /// switchable so the correction counts can be compared under jitter (late inputs) and loss.
         /// </summary>
-        public LostInputFallback InputFallback = LostInputFallback.Repeat;
+        public LostInputFallback InputFallback = DefaultInputFallback;
 
         /// <summary>
         /// Server: the bounded input catch-up and its step budget (ADR 005 W22; <c>-inputCatchUp</c>, <c>-inputSlack</c>,
-        /// <c>-inputWindowSeconds</c>). Default auto (on only with <c>-inputFallback hold</c>, so off with the D8 default
-        /// <c>repeat</c>), depth 3, slack 4, window 2 s; resolved against <see cref="InputFallback"/> by
+        /// <c>-inputWindowSeconds</c>). Default auto (on only with <c>-inputFallback hold</c>, the D8 default), depth 6, slack 4, window 2 s; resolved against <see cref="InputFallback"/> by
         /// <see cref="Parse"/>; logged in the launch line.
         /// </summary>
         public InputCatchUpSettings InputCatchUp = InputCatchUpSettings.Default;
@@ -187,7 +189,7 @@ namespace Game.Net
                 }
                 else
                 {
-                    options.Warnings.Add($"-inputFallback: '{fallback}' is not repeat, stand or hold, using repeat");
+                    options.Warnings.Add($"-inputFallback: '{fallback}' is not repeat, stand or hold, using {FallbackName(options.InputFallback)}");
                 }
             }
 

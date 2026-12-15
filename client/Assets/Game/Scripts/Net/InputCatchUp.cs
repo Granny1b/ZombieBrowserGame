@@ -11,7 +11,12 @@ namespace Game.Net
         /// <summary>At most this many queued inputs beyond the tick's own one run in one server tick.</summary>
         public const int MaxExtraPerTick = 1;
 
-        public const int DefaultAboveDepth = 3;
+        /// <summary>
+        /// 6 (owner decision W27, 2026-12-15, from the VM runs in ADR 005 "Results: W22 VM rerun"): at 120 ms + jitter a
+        /// depth of 3 drained the buffer that hides the jitter (20x more fallback ticks, 6-7x more owner corrections); 6
+        /// kept the corrections of no catch-up and still stopped the queue from ratcheting up to its cap.
+        /// </summary>
+        public const int DefaultAboveDepth = 6;
         public const int DefaultSlack = 4;
         public const float DefaultWindowSeconds = 2f;
 
@@ -38,7 +43,7 @@ namespace Game.Net
 
         /// <summary>
         /// <see cref="Enabled"/> was not given on the command line (or was <c>auto</c>) and follows the D8 fallback: on
-        /// with <c>-inputFallback hold</c>, off with <c>repeat</c> (the default) or <c>stand</c>. Measured in ADR 005
+        /// with <c>-inputFallback hold</c> (the default), off with <c>repeat</c> or <c>stand</c>. Measured in ADR 005
         /// ("Results: W22"): catch-up with <c>repeat</c> was worse than no catch-up (each late input lands a step ahead of
         /// the owner, and a 3-deep buffer leaves 5-6x more fallback ticks), with <c>hold</c> it was the best run.
         /// </summary>
@@ -46,7 +51,7 @@ namespace Game.Net
 
         /// <summary>
         /// One extra input runs while more than this many inputs waited before the tick's own one ran (the depth the
-        /// <c>inputQueue</c> stats sample). 3 = the queue is trimmed back to 3 waiting before a tick (100 ms of buffer).
+        /// <c>inputQueue</c> stats sample). 6 = the queue is trimmed back to 6 waiting before a tick (200 ms of buffer).
         /// </summary>
         public int AboveDepth;
 
@@ -63,7 +68,7 @@ namespace Game.Net
         /// </summary>
         public float WindowSeconds;
 
-        /// <summary>The code default: auto with the D8 default <c>repeat</c>, so off (see <see cref="ForFallback"/>).</summary>
+        /// <summary>The code default: auto; on with the D8 default <c>hold</c> once resolved by <see cref="ForFallback"/>.</summary>
         public static InputCatchUpSettings Default => new InputCatchUpSettings
         {
             Enabled = false,
@@ -93,8 +98,8 @@ namespace Game.Net
             Math.Max(1, (int)Math.Round(Math.Max(0f, WindowSeconds) * Math.Max(1, tickRate)));
 
         /// <summary>
-        /// For the launch line, e.g. <c>inputCatchUp=off(auto) slack=4 window=2s</c>, <c>inputCatchUp=3(auto) ...</c> with
-        /// <c>hold</c>, or <c>inputCatchUp=5 ...</c> when given.
+        /// For the launch line, e.g. <c>inputCatchUp=6(auto) slack=4 window=2s</c>, <c>inputCatchUp=off(auto) ...</c> with
+        /// <c>repeat</c>, or <c>inputCatchUp=5 ...</c> when given.
         /// </summary>
         public string Describe() =>
             $"inputCatchUp={(Enabled ? AboveDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) : "off")}" +
