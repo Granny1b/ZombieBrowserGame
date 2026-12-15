@@ -113,10 +113,11 @@ namespace Game.DevTools.AnimationReview
                     continue;
                 }
 
-                loop.subSystemList[i].subSystemList = new List<PlayerLoopSystem>(loop.subSystemList[i].subSystemList)
-                {
-                    new PlayerLoopSystem { type = typeof(ReviewLateUpdate), updateDelegate = () => Step(options) },
-                }.ToArray();
+                var systems = new List<PlayerLoopSystem>(loop.subSystemList[i].subSystemList);
+                var scripts = systems.FindIndex(s => s.type == typeof(PreLateUpdate.ScriptRunBehaviourLateUpdate));
+                systems.Insert(scripts, new PlayerLoopSystem { type = typeof(AnimationRecording), updateDelegate = () => _afterAnimator?.Invoke() });
+                systems.Add(new PlayerLoopSystem { type = typeof(ReviewLateUpdate), updateDelegate = () => Step(options) });
+                loop.subSystemList[i].subSystemList = systems.ToArray();
             }
 
             PlayerLoop.SetPlayerLoop(loop);
@@ -129,6 +130,8 @@ namespace Game.DevTools.AnimationReview
                 _errors++;
             }
         }
+
+        private static System.Action _afterAnimator;
 
         private static void Step(Options options)
         {
@@ -204,6 +207,7 @@ namespace Game.DevTools.AnimationReview
                     height = body.Height;
                     character = stage.Visual.Instance.name;
                     var recording = new AnimationRecording(stage, body, weapon, scenario.Name);
+                    _afterAnimator = () => recording.LeftClip = stage.Root.InverseTransformPoint(stage.View.LeftArm.PalmPosition);
                     var columns = scenario.Keys.Length;
                     var whole = new Texture2D(columns * AnimationReviewStage.Cell, 5 * AnimationReviewStage.Cell, TextureFormat.RGB24, false);
                     var close = new Texture2D(whole.width, whole.height, TextureFormat.RGB24, false);

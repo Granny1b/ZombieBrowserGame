@@ -157,6 +157,9 @@ namespace Game.Weapons
             [Tooltip("Added to the aim pose: puts this weapon's sight line in front of the eye, metres.")]
             public Vector3 AdsOffset;
 
+            [Tooltip("The way into the sprint carry, round the right elbow: how far it dips (y, negative) and goes forward (z).")]
+            public Vector3 SprintPath;
+
             [Tooltip("This weapon is carried in a sprint and reloaded in its own poses below, not the hold's: a long stock needs other room.")]
             public bool OwnPoses;
 

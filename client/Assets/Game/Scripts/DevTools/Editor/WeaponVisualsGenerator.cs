@@ -126,6 +126,7 @@ namespace Game.DevTools.Editor
             // ---------------------------------------------------------------- the owner's models (names only)
             var e = Gun("weapon.ar_carbine", "SM_Wep_AssaultRifle_03", WeaponHold.Rifle, V(0f, 0.1f, 0.715f), 0.02f, 1.2f);
             e.SupportHandPosition = V(0f, 0.07f, 0.33f);
+            e.SprintPath = V(0f, -0.1f, 0.42f);
             e.HoldOffset = V(0f, 0f, 0.024f);
             e.AdsOffset = V(0f, 0f, -0.006f);
             e.SlideChild = "SM_Wep_AssaultRifle_03_Slide_01";
@@ -138,6 +139,7 @@ namespace Game.DevTools.Editor
 
             e = Gun("weapon.ar_battle", "SM_Wep_AssaultRifle_01", WeaponHold.Rifle, V(0f, 0.088f, 0.725f), 0.025f, 1.8f);
             e.SupportHandPosition = V(0f, 0.02f, 0.34f);
+            e.SprintPath = V(0f, -0.2f, 0.36f);
             e.HoldOffset = V(0f, 0f, 0.022f);
             e.AdsOffset = V(0f, 0f, -0.022f);
             e.SlideChild = "SM_Wep_AssaultRifle_01_Slide_01";
@@ -150,6 +152,7 @@ namespace Game.DevTools.Editor
 
             e = Gun("weapon.pistol_light", "SM_Wep_Pistol_01", WeaponHold.Pistol, V(0f, 0.061f, 0.215f), 0.02f, 6f);
             e.SupportHandPosition = V(-0.025f, -0.045f, 0.0f);
+            e.SprintPath = V(0f, 0.15f, 0.42f);
             e.SupportHandEuler = beside;
             e.SlideChild = "SM_Wep_Pistol_01_Slide_01";
             e.SlideTravel = 0.04f;
@@ -161,6 +164,7 @@ namespace Game.DevTools.Editor
 
             e = Gun("weapon.pistol_heavy", "SM_Wep_Revolver_01", WeaponHold.Pistol, V(0f, 0.075f, 0.325f), 0.03f, 13f);
             e.SupportHandPosition = V(-0.025f, -0.045f, 0.0f);
+            e.SprintPath = V(0f, 0.15f, 0.42f);
             e.SupportHandEuler = beside;
             e.MagazineChild = "SM_Wep_Revolver_01_Cylinder_Spin_01";
             e.ReloadMotion = WeaponReloadMotion.SwingOut;
@@ -172,6 +176,7 @@ namespace Game.DevTools.Editor
             e.GripPosition = V(0.02f, -0.02f, -0.03f);
             e.GripEuler = V(6f, -9f, -97f);
             e.SupportHandPosition = V(0f, 0.0f, 0.34f);
+            e.SprintPath = V(0f, -0.1f, 0.42f);
             e.Cycle = WeaponCycle.Lever;
             e.BoltChild = "SM_Wep_Shotgun_01_Handle_01";
             e.ActionPosition = V(0.02f, -0.05f, -0.005f);
@@ -185,6 +190,7 @@ namespace Game.DevTools.Editor
             e.GripPosition = V(0.022f, -0.02f, -0.035f);
             e.GripEuler = V(6f, -9f, -97f);
             e.SupportHandPosition = V(0f, -0.01f, 0.27f);
+            e.SprintPath = V(-0.2f, -0.2f, 0.42f);
             e.HoldOffset = V(0.02f, 0.02f, 0.092f);
             e.OwnPoses = true;
             e.OwnSprint = P(V(-0.099f, -0.172f, 0.362f), V(-30f, -34f, 38f), 10f);
@@ -213,6 +219,7 @@ namespace Game.DevTools.Editor
                 var p = Gun(id, string.Empty, named.Hold, pistol ? V(0f, 0.045f, 0.18f) : V(0f, 0.095f, 0.72f), named.KickBack, named.KickPitch);
                 p.SupportHandPosition = pistol ? V(-0.025f, -0.045f, 0f) : V(0f, 0.05f, 0.36f);
                 p.SupportHandEuler = pistol ? beside : under;
+                p.SprintPath = named.SprintPath;
                 p.MagazinePosition = pistol ? V(0f, -0.1f, -0.01f) : V(0f, -0.1f, 0.16f);
                 p.ActionPosition = pistol ? V(0f, 0.07f, 0f) : V(0.05f, 0.1f, 0.1f);
                 p.MagazineChild = named.Hold == WeaponHold.Stockless ? string.Empty : PlaceholderWeapon.Magazine;

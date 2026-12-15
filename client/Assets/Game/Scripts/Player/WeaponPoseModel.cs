@@ -166,7 +166,7 @@ namespace Game.Player
     public sealed class WeaponPoseModel
     {
         /// <summary>Seconds the blends take to come most of the way; they start and end softly.</summary>
-        private const float AimTime = 0.085f, SprintTime = 0.11f, CrouchTime = 0.12f, ArmTime = 0.18f;
+        private const float AimTime = 0.085f, SprintTime = 0.13f, CrouchTime = 0.12f, ArmTime = 0.18f, ReleaseTime = 0.2f;
 
         /// <summary>Seconds after a shot in which a sprint pose does not come back.</summary>
         private const float FireHoldSeconds = 0.35f;
@@ -221,8 +221,8 @@ namespace Game.Player
 
         private static readonly Key[] ShellRoundLeft =
         {
-            new Key(0f, HandAnchor.Pouch), new Key(0.45f, HandAnchor.Magazine), new Key(0.6f, HandAnchor.Magazine),
-            new Key(1f, HandAnchor.Pouch),
+            new Key(0f, HandAnchor.Pouch), new Key(0.43f, HandAnchor.Magazine), new Key(0.5f, HandAnchor.Magazine),
+            new Key(0.96f, HandAnchor.Pouch),
         };
 
         private static readonly Key[] ShellEndLeft = { new Key(0f, HandAnchor.Pouch), new Key(0.9f, HandAnchor.Hold) };
@@ -243,6 +243,7 @@ namespace Game.Player
 
         private float _aim;
         private float _sprint;
+        private Vector3 _carryPath;
         private float _crouch;
         private float _thrust;
         private float _aimSpeed, _sprintSpeed, _crouchSpeed, _leftArmSpeed;
@@ -424,7 +425,11 @@ namespace Game.Player
             hold.Position += Vector3.forward * (0.065f * _thrust);
             pose.Aimed = _aim * (1f - _sprint);
             pose.Steady = Mathf.Lerp(0.75f, 0.85f, _aim) * (1f - _sprint);
-            hold.Position += Vector3.forward * (0.4f * _sprint * (1f - _sprint)); // round the chest, not through it
+
+            // Round the chest and the elbow, not through them: forward, low on the way into the carry, high on the way out.
+            // The way is chosen at either end, so turning back halfway does not jump.
+            _carryPath = _sprint < 0.01f ? _entry.SprintPath : _sprint > 0.99f ? (_entry.Hold == WeaponHold.Pistol ? new Vector3(0f, 0.15f, 0.42f) : new Vector3(-0.2f, 0.52f, 0.42f)) : _carryPath;
+            hold.Position += _carryPath * (_sprint * (1f - _sprint));
             pose.HeadTilt = _hold.AimHeadTilt * _aim * (1f - _sprint);
 
             var t = _duration > 0f ? Mathf.Clamp01(_time / _duration) : 1f;
@@ -465,7 +470,7 @@ namespace Game.Player
                 ? new HandPath { From = HandAnchor.Hold, To = HandAnchor.Action, Blend = _shownLoose.RightOnAction }
                 : HandPath.At(HandAnchor.Hold);
             hold = AtTheCheek(hold, _shownLoose.RightOnAction);
-            _leftArm = Approach(_leftArm, leftArm, ref _leftArmSpeed, ArmTime, dt);
+            _leftArm = Approach(_leftArm, leftArm, ref _leftArmSpeed, leftArm > 0f ? ArmTime : ReleaseTime, dt);
             pose.LeftArm = _leftArm;
             Kick(ref pose, ref hold, input);
             Weight(ref hold, input, dt);
