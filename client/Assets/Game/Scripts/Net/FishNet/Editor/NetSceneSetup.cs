@@ -82,8 +82,18 @@ namespace Game.Net.FishNet.Editor
         /// Library-free signature, so callers (Game.DevTools.Editor) need no FishNet reference.
         /// </summary>
         public static GameObject AddNetworking(Material playerMaterial, Material dummyMaterial, Material tracerMaterial,
-            Transform[] spawnPoints)
+            Transform[] spawnPoints) =>
+            AddNetworking(playerMaterial, dummyMaterial, tracerMaterial, null, null, spawnPoints);
+
+        /// <summary>
+        /// As above, with the placeholder shot effect materials (ADR 005 round 2: muzzle flash and impact; visual bullets use
+        /// the tracer material). Null = that effect is not drawn.
+        /// </summary>
+        public static GameObject AddNetworking(Material playerMaterial, Material dummyMaterial, Material tracerMaterial,
+            Material flashMaterial, Material impactMaterial, Transform[] spawnPoints)
         {
+            _flashMaterial = flashMaterial;
+            _impactMaterial = impactMaterial;
             CheckLayers();
             var movement = LoadOrCreateDefinition<CharacterMovementDefinition>(MovementDefinitionPath);
             var hitboxes = LoadOrCreateDefinition<HitboxLayoutDefinition>(HitboxDefinitionPath);
@@ -156,6 +166,9 @@ namespace Game.Net.FishNet.Editor
                 Debug.LogWarning("[Net Setup] Player x Player collision is on in the physics layer matrix; ADR 004 turns it off.");
             }
         }
+
+        private static Material _flashMaterial;
+        private static Material _impactMaterial;
 
         /// <summary>Creates or updates the observer conditions, the prefabs and the prefab list. Returns the list.</summary>
         private static SinglePrefabObjects GeneratePrefabs(Material playerMaterial, Material dummyMaterial,
@@ -249,6 +262,16 @@ namespace Game.Net.FishNet.Editor
                 var tracer = graphics.gameObject.AddComponent<TracerPool>();
                 Set(tracer, so => so.FindProperty("_material").objectReferenceValue = tracerMaterial);
 
+                // Client-only shot effects (ADR 005 round 2): muzzle flash, impacts, visual bullets of projectile weapons,
+                // pooled; committed placeholder materials (weapon effects by asset id come in round 4).
+                var shotFx = graphics.gameObject.AddComponent<ShotFx>();
+                Set(shotFx, so =>
+                {
+                    so.FindProperty("_flashMaterial").objectReferenceValue = _flashMaterial;
+                    so.FindProperty("_impactMaterial").objectReferenceValue = _impactMaterial;
+                    so.FindProperty("_projectileMaterial").objectReferenceValue = tracerMaterial;
+                });
+
                 // Only the owner uses it: other clients place the root at the interpolated server state every frame
                 // and stop this smoother (FishNetPredictedMotor.StopSpectatorSmoothing), so its spectator settings
                 // are unused.
@@ -273,6 +296,7 @@ namespace Game.Net.FishNet.Editor
                 root.AddComponent<NetRoundTrip>();
                 root.AddComponent<BotAim>();
                 root.AddComponent<WeaponFireSender>();
+                root.AddComponent<FishNetPlayerCombat>(); // health SyncVar, hit confirm, damage notice (ADR 005 W9-W12)
 
                 // Players do not collide with each other (ADR 004: Player x Player is off in the layer matrix).
                 SetLayerRecursively(root, GameLayers.Player);

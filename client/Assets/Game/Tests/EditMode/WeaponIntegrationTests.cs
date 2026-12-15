@@ -581,6 +581,61 @@ namespace Game.Tests.EditMode
             Assert.That((int)PlayerButtons.Trigger, Is.EqualTo(4), "the old Fire bit");
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Recoil_OwnerAimAndServerSnapshot_UseTheSameOffset_ThroughASpray(bool aiming)
+        {
+            // ADR 005 W5 cross-test (review finding on round 2): the owner's shot look (WeaponFireSender.Fire through
+            // ShotRecoil) and the server's (ShooterSnapshot.FromStep, what the direction check measures against) come from
+            // one helper fed the state after the step, the loadout after Apply and the step result. Pinned to the spray
+            // index each shot was fired at (0, 1, 2, ... while the trigger is held), not the state's incremented one.
+            var player = Armed(rifleMagazine: 30, rifleReserve: 0);
+            var buttons = PlayerButtons.Trigger | (aiming ? PlayerButtons.Aim : PlayerButtons.None);
+            var shots = 0;
+            var nonZero = 0;
+            for (uint tick = 1; tick <= 120 && player.State.Weapon.Magazine > 0; tick++)
+            {
+                var input = Input(buttons);
+                input.Yaw = 30f;
+                input.Pitch = -5f;
+                var result = player.Step(input, FlatGround.Instance);
+                var owner = ShotRecoil.ShotLook(player.State, player.Loadout, result);
+                var snapshot = ShooterSnapshot.FromStep(tick, tick + 100u, player.State, player.Loadout, result);
+                Assert.That(snapshot.Fire, Is.EqualTo(result.Fired), $"tick {tick}");
+                if (!result.Fired)
+                {
+                    Assert.That(snapshot.RecoilPitchMillideg | snapshot.RecoilYawMillideg, Is.Zero);
+                    continue;
+                }
+
+                Assert.That(player.State.Aiming, Is.EqualTo(aiming));
+                Assert.That(snapshot.SprayIndex, Is.EqualTo(shots), $"shot {shots}: the index it was fired at");
+                RecoilModel.Offset(Rifle(), shots, aiming, out var pitch, out var yaw);
+                Assert.That(snapshot.RecoilPitchMillideg, Is.EqualTo(pitch), $"shot {shots}");
+                Assert.That(snapshot.RecoilYawMillideg, Is.EqualTo(yaw), $"shot {shots}");
+                Assert.That(owner, Is.EqualTo(snapshot.ShotLook), $"shot {shots}: owner and server, bit for bit");
+                Assert.That(owner, Is.EqualTo(AimMath.ShotLook(player.State.Yaw, player.State.Pitch, pitch, yaw)));
+                Assert.That(snapshot.Kind, Is.EqualTo(ShotKind.Bullet));
+                Assert.That(snapshot.WeaponIndex, Is.EqualTo(3));
+                Assert.That(snapshot.AmmoKey, Is.EqualTo(0));
+                Assert.That(snapshot.Aiming, Is.EqualTo(aiming));
+                if ((pitch | yaw) != 0)
+                {
+                    nonZero++;
+                }
+
+                shots++;
+            }
+
+            Assert.That(shots, Is.GreaterThanOrEqualTo(10), "a spray");
+            Assert.That(nonZero, Is.EqualTo(shots - 1), "every shot after the first carries a kick");
+
+            // A swing or an idle step has no offset: the plain look.
+            var idle = default(WeaponStepResult);
+            ShotRecoil.Offset(player.State, player.Loadout, idle, out var idlePitch, out var idleYaw);
+            Assert.That(idlePitch | idleYaw, Is.Zero);
+        }
+
         [Test]
         public void Loadout_SharesReserveByAmmo_AndSnapshotsRoundTrip()
         {

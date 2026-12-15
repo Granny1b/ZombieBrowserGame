@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Game.Net.Combat;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -17,7 +18,18 @@ namespace Game.Net.Server
     /// first level surface (<see cref="ILevelRaycaster"/>; static geometry needs no rewind), and the
     /// <see cref="HitboxHistory"/> is rewound to the view time the client drew (tick + alpha, interpolated exactly like
     /// the client), raycast and restored. Logs the client's claim next to the server result with the rewind cost.
-    /// Phase 3 adds damage on top of the same result.
+    /// <para>
+    /// ADR 005 round 2 (W5-W7, W10): one evaluation path with the shot kinds of the server's own weapon step
+    /// (<see cref="ShooterSnapshot.Kind"/>). The direction is checked against the look turned by the enforced recoil
+    /// offset (<see cref="ShooterSnapshot.ShotLook"/>, the same <see cref="AimMath.ShotLook"/> the owner aims with). Bullets
+    /// and pellets: the client's un-spread direction is turned by the server's spread (<see cref="SpreadModel"/>: authored
+    /// pellets shared, jitter and every cone sample from a per-match secret in Hybrid mode), all rays in one rewind, hits
+    /// beyond the weapon's max range dropped. Projectiles go to <see cref="ServerProjectiles"/>, melee swings to
+    /// <see cref="ServerMelee"/>. Every hit and every resolved request goes to <see cref="ResultSink"/> (the damage service),
+    /// also for requests that waited for their input. A shooter's requests for inputs that ran after its death are
+    /// <see cref="FireVerdict.RejectedDead"/>. A view time far older than the latency estimate is counted
+    /// (<see cref="FireStats.ViewTimeSuspect"/>), not enforced.
+    /// </para>
     /// <para>
     /// Causality (review round 4): the view time must be before the server tick the request arrived in and before the
     /// server tick in which its input was simulated (the client drew it before it sent that input), so a request sent
@@ -67,14 +79,34 @@ namespace Game.Net.Server
             return roundTrip + NetworkTimings.InterpolationDelayTicks + AlignmentTicks;
         }
 
+        /// <summary>At most this many rays per shot (the weapon definitions' wire limit: 16 pellets).</summary>
+        public const int MaxPellets = 16;
+
         private readonly HitboxHistory _history;
         private readonly ILevelRaycaster _level;
         private readonly Dictionary<int, ShooterInputs> _shooters = new Dictionary<int, ShooterInputs>();
         private readonly Stack<ArrivalTargets> _targetPool = new Stack<ArrivalTargets>();
         private readonly StringBuilder _line = new StringBuilder(256);
+        private readonly ServerProjectiles _projectiles;
+        private readonly ServerMelee _melee;
+        private readonly Action<IHitTargetFilter> _releaseTargets;
         private FireStats _stats;
         private bool _hasClaimedPose;
         private HitboxPose _claimedPose;
+        private SpreadSeedMode _spreadMode = SpreadSeedMode.Hybrid;
+
+        // The rays of the shot being evaluated: emitted to the sink only when the shot is not rejected (no allocation).
+        private readonly PendingHit[] _pendingHits = new PendingHit[MaxPellets];
+        private int _pendingCount;
+
+        // Set while a shot's targets went to a projectile or a swing (released when that ends, not after validation).
+        private bool _targetsRetained;
+
+        private struct PendingHit
+        {
+            public HitboxHit Hit;
+            public Vector3 VictimFeet;
+        }
 
         /// <summary>Used by <see cref="NetServices.HitValidation"/> (created by type name): level occlusion by Unity physics.</summary>
         public HitValidationService() : this(HitboxHistory.DefaultCapacity)
@@ -90,7 +122,66 @@ namespace Game.Net.Server
         {
             _history = new HitboxHistory(historyCapacity);
             _level = level ?? PhysicsLevelRaycaster.Instance;
+            _releaseTargets = ReleaseTargets;
+            _projectiles = new ServerProjectiles(_history, _level, _releaseTargets);
+            _melee = new ServerMelee(_history, _level, _releaseTargets);
+            MatchSecret = NewSecret();
             WarmUp();
+        }
+
+        /// <summary>
+        /// The per-match spread secret (ADR 005 W6, Hybrid): mixed into every cone sample and pellet jitter, never sent.
+        /// Random per service (a new server process or <see cref="Reset"/> draws a new one); tests set it.
+        /// </summary>
+        public uint MatchSecret { get; set; }
+
+        private static uint NewSecret()
+        {
+            var bytes = new byte[4];
+            using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(bytes);
+            }
+
+            return BitConverter.ToUInt32(bytes, 0);
+        }
+
+        /// <inheritdoc/>
+        public IShotResultSink ResultSink { get; set; }
+
+        /// <inheritdoc/>
+        public bool ZeroSpread { get; set; }
+
+        /// <summary>Where cone and pellet randomness comes from (ADR 005 W6; from the combat rules).</summary>
+        public SpreadSeedMode SpreadSeedMode
+        {
+            get => _spreadMode;
+            set => _spreadMode = value;
+        }
+
+        public void Configure(in CombatRulesSettings rules) => _spreadMode = rules.SpreadSeedMode;
+
+        public int ProjectilesInFlight => _projectiles.InFlight;
+
+        /// <summary>Melee swings waiting for (or in) their active ticks (tests).</summary>
+        public int SwingsActive => _melee.Active;
+
+        public void Tick(uint serverTick) => _projectiles.Tick(serverTick, ResultSink);
+
+        public void MarkDead(int shooterId, uint serverTick)
+        {
+            var shooter = Shooter(shooterId);
+            shooter.Dead = true;
+            shooter.DeathServerTick = serverTick;
+        }
+
+        public void MarkAlive(int shooterId)
+        {
+            if (_shooters.TryGetValue(shooterId, out var shooter))
+            {
+                shooter.Dead = false;
+                shooter.DeathServerTick = 0;
+            }
         }
 
         /// <summary>
@@ -122,24 +213,71 @@ namespace Game.Net.Server
         /// <summary>
         /// The players a waiting request's filter allowed when it arrived (at its view time; pooled). The live filter can
         /// change while the request waits for its input: the client's despawn report clears its acknowledgements
-        /// (<see cref="SentStateLog.OnStoppedDrawing"/>), a despawned player is no longer found.
+        /// (<see cref="SentStateLog.OnStoppedDrawing"/>), a despawned player is no longer found. The death rule still
+        /// applies at every view the request's projectile or swing is tested at later (<see cref="DeadAtView"/>; review
+        /// finding on round 2: a blend of the frame before a death keeps the dead player's pose).
         /// </summary>
         private sealed class ArrivalTargets : IHitTargetFilter
         {
             public readonly List<int> Allowed = new List<int>(16);
-            public bool CanHit(int entityId, ViewTime view) => Allowed.Contains(entityId);
+            private readonly HitValidationService _service;
+
+            public ArrivalTargets(HitValidationService service) => _service = service;
+
+            public bool CanHit(int entityId, ViewTime view) =>
+                Allowed.Contains(entityId) && !_service.DeadAtView(entityId, view);
         }
+
+        /// <summary>
+        /// A player that died (<see cref="MarkDead"/>) is out of lag compensation (ADR 005 W10) at any view that blends into
+        /// its death tick or later: it records no pose from that tick on, and a blend with only the "from" side recorded
+        /// would keep that pose. The same rule as the adapter's live filter; applied by the pooled arrival filters.
+        /// </summary>
+        internal bool DeadAtView(int entityId, ViewTime view) =>
+            _shooters.TryGetValue(entityId, out var player) && player.Dead &&
+            view.Tick + (view.Alpha > 0f ? 1u : 0u) >= player.DeathServerTick;
 
         private void Release(in FireSubmission submission)
         {
-            if (submission.Targets is ArrivalTargets targets)
+            if (_targetsRetained)
+            {
+                _targetsRetained = false; // a projectile or swing keeps them until it ends
+                return;
+            }
+
+            ReleaseTargets(submission.Targets);
+        }
+
+        private void ReleaseTargets(IHitTargetFilter filter)
+        {
+            if (filter is ArrivalTargets targets)
             {
                 targets.Allowed.Clear();
                 _targetPool.Push(targets);
             }
         }
 
-        public FireStats Stats => _stats;
+        public FireStats Stats
+        {
+            get
+            {
+                var stats = _stats;
+                stats.ProjectilesLaunched = _projectiles.Launched;
+                stats.ProjectileHits = _projectiles.Hits;
+                stats.ProjectileLevelHits = _projectiles.LevelHits;
+                stats.ProjectilesExpired = _projectiles.Expired;
+                stats.MeleeSwings = _melee.Swings;
+                stats.MeleeSweeps = _melee.Sweeps;
+                stats.MeleeHits = _melee.Hits;
+                stats.SinkHits += _projectiles.Hits + _melee.Hits; // the hitscan loop counts its own
+                stats.ProjectileChords = _projectiles.Chords;
+                stats.ProjectileMicrosecondsTotal = _projectiles.MicrosecondsTotal;
+                stats.ProjectileMicrosecondsMax = _projectiles.MicrosecondsMax;
+                stats.MeleeMicrosecondsTotal = _melee.MicrosecondsTotal;
+                stats.MeleeMicrosecondsMax = _melee.MicrosecondsMax;
+                return stats;
+            }
+        }
 
         /// <summary>
         /// Which shots get a <c>[Fire]</c> line. Off by default (round 1 of Phase 3: at 60 bots the per-shot lines were
@@ -176,9 +314,13 @@ namespace Game.Net.Server
 
         public void Reset()
         {
+            _projectiles.Clear();
+            _melee.Clear();
             _history.Clear();
             _shooters.Clear();
             _stats = default;
+            _targetsRetained = false;
+            MatchSecret = NewSecret();
         }
 
         /// <summary>Shots of <paramref name="shooterId"/> waiting for their input tick (tests and stats).</summary>
@@ -216,17 +358,25 @@ namespace Game.Net.Server
                     // Inputs run in tick order: a later one ran, so this one was lost and never will.
                     Reject(submission, FireVerdict.RejectedInputMissing, snapshot.ServerTick);
                 }
+                else if (shooter.RanAfterDeath(snapshot.ServerTick))
+                {
+                    Reject(submission, FireVerdict.RejectedDead, snapshot.ServerTick);
+                }
                 else if (!snapshot.Fire)
                 {
                     Reject(submission, FireVerdict.RejectedNotFired, snapshot.ServerTick);
                 }
                 else
                 {
-                    Validate(submission, snapshot, Elapsed(submission.ArrivalTick, snapshot.ServerTick));
+                    Validate(submission, snapshot, Elapsed(submission.ArrivalTick, snapshot.ServerTick),
+                        snapshot.ServerTick, shooter);
                 }
 
                 Release(submission);
             }
+
+            // A validated swing sweeps its active inputs as they run (ADR 005 W7).
+            _melee.OnInput(shooterId, snapshot, shooter, ResultSink);
         }
 
         public FireSubmitStatus SubmitFire(in FireSubmission submission, out FireResult result)
@@ -251,18 +401,30 @@ namespace Game.Net.Server
             {
                 shooter.HasShot = true;
                 shooter.LastShotInputTick = inputTick;
-                if (!snapshot.Fire)
+                if (shooter.RanAfterDeath(snapshot.ServerTick) || !snapshot.Fire)
                 {
-                    result = Reject(submission, FireVerdict.RejectedNotFired, submission.ArrivalTick);
+                    result = Reject(submission, shooter.RanAfterDeath(snapshot.ServerTick)
+                        ? FireVerdict.RejectedDead
+                        : FireVerdict.RejectedNotFired, submission.ArrivalTick);
                     return FireSubmitStatus.Rejected;
                 }
 
-                result = Validate(submission, snapshot, 0);
+                result = Validate(submission, snapshot, 0, submission.ArrivalTick, shooter);
+                if (_targetsRetained)
+                {
+                    _targetsRetained = false; // the shooter's live filter: nothing pooled to keep
+                }
+
                 return FireSubmitStatus.Validated;
             }
             else if (shooter.HasInputs && inputTick <= shooter.NewestInputTick)
             {
                 verdict = FireVerdict.RejectedInputMissing;
+            }
+            else if (shooter.Dead)
+            {
+                // Not simulated yet, and the shooter is dead: its later inputs get no weapon step (ADR 005 W10).
+                verdict = FireVerdict.RejectedDead;
             }
             else if (shooter.Waiting.Count >= rules.MaxPendingShots)
             {
@@ -275,7 +437,7 @@ namespace Game.Net.Server
                 var buffered = submission;
                 if (submission.Targets != null)
                 {
-                    var targets = _targetPool.Count > 0 ? _targetPool.Pop() : new ArrivalTargets();
+                    var targets = _targetPool.Count > 0 ? _targetPool.Pop() : new ArrivalTargets(this);
                     _history.CollectTargets(submission.Request.GetViewTime(), submission.ShooterId, submission.Targets,
                         targets.Allowed);
                     buffered.Targets = targets;
@@ -319,6 +481,8 @@ namespace Game.Net.Server
 
         public void ForgetShooter(int shooterId)
         {
+            _projectiles.Forget(shooterId);
+            _melee.Forget(shooterId);
             if (!_shooters.TryGetValue(shooterId, out var shooter))
             {
                 return;
@@ -407,10 +571,10 @@ namespace Game.Net.Server
             return result;
         }
 
-        private FireResult Validate(in FireSubmission submission, in ShooterSnapshot shooter, int bufferedTicks)
+        private FireResult Validate(in FireSubmission submission, in ShooterSnapshot shooter, int bufferedTicks,
+            uint nowTick, ShooterInputs inputs)
         {
-            var result = Evaluate(submission.ShooterId, shooter, new NetTick(submission.ArrivalTick),
-                submission.RoundTripTicks, submission.Request, submission.Claim, submission.Targets);
+            var result = Evaluate(submission, shooter, nowTick, inputs);
             result.BufferedTicks = bufferedTicks;
             CountAndLog(submission, result);
             return result;
@@ -436,13 +600,54 @@ namespace Game.Net.Server
                 HasClaim = true,
                 Targets = targets,
             };
-            return Validate(submission, shooter, 0);
+            var result = Validate(submission, shooter, 0, serverTick.Value, Shooter(shooterId));
+            _targetsRetained = false; // the caller's filter: nothing pooled
+            return result;
         }
 
-        private FireResult Evaluate(int shooterId, in ShooterSnapshot shooter, NetTick serverTick,
-            double shooterRoundTripTicks, in FireRequest request, in FireClaim claim, IHitTargetFilter targets)
+        /// <summary>
+        /// The weapon's hit range, metres: its <see cref="WeaponSettings.MaxRangeCm"/> within the shot rules' range (a
+        /// weapon without one, e.g. a default in tests, uses the rules' range).
+        /// </summary>
+        public static float WeaponRange(in WeaponSettings weapon, float rulesRange) =>
+            weapon.MaxRangeCm > 0 ? Mathf.Min(rulesRange, weapon.MaxRangeCm / 100f) : rulesRange;
+
+        /// <summary>
+        /// The spread cone of a shot, millidegrees (ADR 005 W6): hip or ADS base + moving penalty + bloom of the spray
+        /// index, x the crouch factor; 0 with <see cref="ZeroSpread"/>.
+        /// </summary>
+        public int ConeMillideg(in ShooterSnapshot shooter) =>
+            ZeroSpread ? 0 : SpreadModel.ConeMillideg(shooter.Weapon, shooter.SprayIndex, shooter.Aiming,
+                shooter.Posture == Posture.Crouch, shooter.SpeedCmPerS);
+
+        /// <summary>
+        /// The direction of ray <paramref name="pellet"/> of a shot: the client's un-spread <paramref name="direction"/>
+        /// turned by the server's spread offset (<see cref="SpreadModel.PelletOffset"/>, seeded by shooter and input tick;
+        /// the secret part from <see cref="MatchSecret"/> in Hybrid mode).
+        /// </summary>
+        public Vector3 PelletDirection(int shooterId, in ShooterSnapshot shooter, Vector3 direction, int coneMillideg,
+            int pellet)
+        {
+            if (coneMillideg <= 0)
+            {
+                return direction;
+            }
+
+            SpreadModel.PelletOffset(shooter.Weapon, coneMillideg, pellet,
+                SpreadModel.SharedSeed(shooterId, shooter.InputTick),
+                SpreadModel.SecretSeed(MatchSecret, shooterId, shooter.InputTick), _spreadMode, out var pitch, out var yaw);
+            return AimMath.Turn(direction, pitch, yaw);
+        }
+
+        private FireResult Evaluate(in FireSubmission submission, in ShooterSnapshot shooter, uint nowTick,
+            ShooterInputs inputs)
         {
             var rules = Rules;
+            var shooterId = submission.ShooterId;
+            var request = submission.Request;
+            var claim = submission.Claim;
+            var targets = submission.Targets;
+            var serverTick = submission.ArrivalTick;
             var result = new FireResult
             {
                 Hit = HitboxHit.Miss,
@@ -452,89 +657,219 @@ namespace Game.Net.Server
                 DirectionErrorDegrees = float.NaN,
                 AllowedDegrees = float.NaN,
                 LevelDistance = rules.MaxRange,
+                Kind = shooter.Kind,
             };
             var view = request.GetViewTime();
-            result.AgeTicks = serverTick.Value - view.Value;
-            result.MaxAgeTicks = MaxAgeTicks(shooterRoundTripTicks);
+            result.AgeTicks = serverTick - view.Value;
+            result.MaxAgeTicks = MaxAgeTicks(submission.RoundTripTicks);
             var direction = request.Direction;
             _hasClaimedPose = false;
+            _pendingCount = 0;
 
             if (!IsFinite(direction) || direction.sqrMagnitude < 1e-6f || !IsFinite(result.Origin))
             {
                 result.Verdict = FireVerdict.RejectedInvalid;
+                return result;
             }
-            else if ((result.Verdict = CheckView(view, Math.Min(serverTick.Value, shooter.ServerTick), result.AgeTicks,
-                         result.MaxAgeTicks)) != FireVerdict.Evaluated)
-            {
-                // Rejected for its view time (invalid, no history, not before its arrival or its input's server tick, too old).
-            }
-            else
-            {
-                direction.Normalize();
-                var origin = result.Origin;
-                var range = rules.MaxRange;
 
-                // Static level geometry: no rewind. The shot never reaches anything behind the first surface.
-                if (!_level.Raycast(origin, direction, range, out var levelDistance) || levelDistance > range)
+            if ((result.Verdict = CheckView(view, Math.Min(serverTick, shooter.ServerTick), result.AgeTicks,
+                    result.MaxAgeTicks)) != FireVerdict.Evaluated)
+            {
+                return result; // rejected for its view time (invalid, no history, not before its arrival or its input's server tick, too old)
+            }
+
+            // Valve-style cross-check (ADR 005 W7), counted only: the claimed view against the latency estimate.
+            if (!double.IsNaN(submission.RoundTripTicks))
+            {
+                var expected = serverTick - Math.Max(0d, submission.RoundTripTicks) * 0.5d - NetworkTimings.InterpolationDelayTicks;
+                result.ViewTimeSuspect = view.Value < expected - rules.ViewTimeSuspectTicks;
+            }
+
+            if (shooter.Kind == ShotKind.Melee)
+            {
+                // The swing is swept from the server's own eye and look on its active inputs; the request only names its
+                // start and the view time. One target per swing (ServerMelee).
+                result.SwingRegistered = true;
+                _targetsRetained = true;
+                _melee.Start(new SwingStart
                 {
-                    levelDistance = range;
+                    ShooterId = shooterId,
+                    ShooterClientId = submission.ShooterClientId,
+                    InputTick = shooter.InputTick,
+                    View = view,
+                    WeaponIndex = shooter.WeaponIndex,
+                    AmmoKey = shooter.AmmoKey,
+                    Targets = targets,
+                }, inputs, ResultSink);
+                return result;
+            }
+
+            direction.Normalize();
+            var origin = result.Origin;
+            var range = rules.MaxRange;
+            var weaponRange = WeaponRange(shooter.Weapon, range);
+            var projectile = shooter.Kind == ShotKind.Projectile;
+            var cone = ConeMillideg(shooter);
+            var pellets = projectile ? 1 : Mathf.Clamp(shooter.Weapon.PelletCount, 1, MaxPellets);
+            result.Pellets = projectile ? 0 : pellets;
+
+            // Static level geometry: no rewind. The shot never reaches anything behind the first surface.
+            if (!_level.Raycast(origin, direction, range, out var levelDistance) || levelDistance > range)
+            {
+                levelDistance = range;
+            }
+
+            result.LevelDistance = levelDistance;
+            var anyHit = false;
+            var anyBlocked = false;
+
+            // Rewind, raycast, restore: the part that must stay well under 0.2 ms per shot (M6). The raycast covers
+            // the whole range, so a player behind the wall is seen (WORLD_BLOCKED) and the direction check knows how
+            // far the aim point can have been. Every pellet is tested inside the same rewind.
+            float near;
+            var start = Stopwatch.GetTimestamp();
+            using (var scope = _history.Rewind(view))
+            {
+                _history.Raycast(origin, direction, range, shooterId, out var central, targets);
+
+                // Where the shot first comes within the near-miss margin of a hitbox it may hit: the parallax distance
+                // of a shot aimed at a near player that misses it by a little (alignment, a silhouette edge).
+                near = central.IsHit ? central.Distance : range;
+                if (rules.NearMissMargin > 0f &&
+                    _history.Raycast(origin, direction, near, shooterId, out var graze, targets, rules.NearMissMargin))
+                {
+                    near = graze.Distance;
                 }
 
-                result.LevelDistance = levelDistance;
-
-                // Rewind, raycast, restore: the part that must stay well under 0.2 ms per shot (M6). The raycast covers
-                // the whole range, so a player behind the wall is seen (WORLD_BLOCKED) and the direction check knows how
-                // far the aim point can have been.
-                float near;
-                var start = Stopwatch.GetTimestamp();
-                using (var scope = _history.Rewind(view))
+                if (!projectile)
                 {
-                    _history.Raycast(origin, direction, range, shooterId, out result.Hit, targets);
-
-                    // Where the shot first comes within the near-miss margin of a hitbox it may hit: the parallax distance
-                    // of a shot aimed at a near player that misses it by a little (alignment, a silhouette edge).
-                    near = result.Hit.IsHit ? result.Hit.Distance : range;
-                    if (rules.NearMissMargin > 0f &&
-                        _history.Raycast(origin, direction, near, shooterId, out var graze, targets, rules.NearMissMargin))
+                    var nearest = float.PositiveInfinity;
+                    for (var p = 0; p < pellets; p++)
                     {
-                        near = graze.Distance;
+                        HitboxHit hit;
+                        float pelletLevel;
+                        if (p == 0 && cone <= 0)
+                        {
+                            hit = central; // no spread: the client's ray itself
+                            pelletLevel = levelDistance;
+                        }
+                        else
+                        {
+                            var pelletDirection = PelletDirection(shooterId, shooter, direction, cone, p);
+                            if (!_level.Raycast(origin, pelletDirection, range, out pelletLevel) || pelletLevel > range)
+                            {
+                                pelletLevel = range;
+                            }
+
+                            _history.Raycast(origin, pelletDirection, range, shooterId, out hit, targets);
+                        }
+
+                        if (!hit.IsHit)
+                        {
+                            continue;
+                        }
+
+                        if (hit.Distance > pelletLevel)
+                        {
+                            anyBlocked = true; // behind the wall: the wall was hit
+                            continue;
+                        }
+
+                        if (hit.Distance > weaponRange)
+                        {
+                            result.OutOfRange = true;
+                            continue;
+                        }
+
+                        anyHit = true;
+                        _history.TryGetActivePose(hit.EntityId, out var victim);
+                        _pendingHits[_pendingCount++] = new PendingHit { Hit = hit, VictimFeet = victim.Feet };
+                        if (hit.Distance < nearest)
+                        {
+                            nearest = hit.Distance;
+                            result.Hit = hit;
+                        }
                     }
-
-                    result.Rewound = scope.View;
-                    result.RewindMicroseconds = (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
-
-                    // Diagnostics only (not timed): the rewound pose of the player the client claims it hit.
-                    _hasClaimedPose = claim.IsHit && _history.TryGetActivePose(claim.TargetId, out _claimedPose);
                 }
 
-                // The camera picked the aim point; the eye shoots at it. The nearer that point, the further the shot may
-                // turn from the camera's (= the input's) look: what the shot reaches (or nearly reaches) first bounds it.
-                var reached = Mathf.Min(near, levelDistance);
-                result.AllowedDegrees = rules.AllowedDeviationDegrees(reached);
-                result.DirectionErrorDegrees = Vector3.Angle(direction, shooter.Look);
-                if (result.Hit.IsHit && result.Hit.Distance > levelDistance)
+                result.Rewound = scope.View;
+                result.RewindMicroseconds = (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
+
+                // Diagnostics only (not timed): the rewound pose of the player the client claims it hit.
+                _hasClaimedPose = claim.IsHit && _history.TryGetActivePose(claim.TargetId, out _claimedPose);
+            }
+
+            // The camera picked the aim point; the eye shoots at it. The nearer that point, the further the shot may
+            // turn from the camera's look, which is the input's look turned by the enforced recoil offset (ADR 005 W5):
+            // what the shot reaches (or nearly reaches) first bounds it.
+            var reached = Mathf.Min(near, levelDistance);
+            result.AllowedDegrees = rules.AllowedDeviationDegrees(reached);
+            result.DirectionErrorDegrees = Vector3.Angle(direction, shooter.ShotLook);
+            result.Blocked = !anyHit && anyBlocked;
+            result.PelletHits = _pendingCount;
+            result.Verdict = FireVerdict.Evaluated;
+            if (!(result.DirectionErrorDegrees <= result.AllowedDegrees))
+            {
+                if (anyHit || projectile)
                 {
-                    result.Blocked = true;
+                    // A hit the input's look cannot have aimed at: the cheat signal. No ray of it counts. A projectile's
+                    // hits come later, so one outside the bound is never launched (it could still hit).
+                    result.Verdict = FireVerdict.RejectedDirection;
                     result.Hit = HitboxHit.Miss;
+                    result.PelletHits = 0;
+                    _pendingCount = 0;
+                    return result;
                 }
 
-                result.Verdict = FireVerdict.Evaluated;
-                if (!(result.DirectionErrorDegrees <= result.AllowedDegrees))
-                {
-                    if (result.Hit.IsHit)
-                    {
-                        // A hit the input's look cannot have aimed at: the cheat signal.
-                        result.Verdict = FireVerdict.RejectedDirection;
-                        result.Hit = HitboxHit.Miss;
-                    }
-                    else
-                    {
-                        // A miss has no effect, so there is nothing to reject (an honest near miss lands here too).
-                        result.OutsideTolerance = true;
-                    }
-                }
+                // A miss has no effect, so there is nothing to reject (an honest near miss lands here too).
+                result.OutsideTolerance = true;
             }
 
+            if (projectile)
+            {
+                // The bullet flies in the shooter's timeline (ServerProjectiles): spread applied once, hits later.
+                result.ProjectileLaunched = true;
+                _targetsRetained = true;
+                _projectiles.Launch(new ProjectileLaunch
+                {
+                    ShooterId = shooterId,
+                    ShooterClientId = submission.ShooterClientId,
+                    InputTick = shooter.InputTick,
+                    ShotServerTick = shooter.ServerTick,
+                    View = view,
+                    Origin = origin,
+                    Direction = PelletDirection(shooterId, shooter, direction, cone, 0),
+                    Weapon = shooter.Weapon,
+                    WeaponIndex = shooter.WeaponIndex,
+                    AmmoKey = shooter.AmmoKey,
+                    Targets = targets,
+                }, nowTick, ResultSink);
+                return result;
+            }
+
+            var sink = ResultSink;
+            for (var i = 0; i < _pendingCount; i++)
+            {
+                ref readonly var pending = ref _pendingHits[i];
+                _stats.SinkHits++;
+                sink?.OnHit(new ShotHit
+                {
+                    AttackerId = shooterId,
+                    AttackerClientId = submission.ShooterClientId,
+                    VictimId = pending.Hit.EntityId,
+                    Region = pending.Hit.Region,
+                    DistanceCm = Mathf.RoundToInt(pending.Hit.Distance * 100f),
+                    Kind = shooter.Kind,
+                    InputTick = shooter.InputTick,
+                    ShotServerTick = shooter.ServerTick,
+                    WeaponIndex = shooter.WeaponIndex,
+                    AmmoKey = shooter.AmmoKey,
+                    Origin = origin,
+                    VictimFeet = pending.VictimFeet,
+                }, shooter.Weapon);
+            }
+
+            _pendingCount = 0;
             return result;
         }
 
@@ -546,6 +881,8 @@ namespace Game.Net.Server
             {
                 Log(submission, result);
             }
+
+            ResultSink?.OnShotResolved(submission, result);
         }
 
         private void Count(in FireResult result, in FireClaim claim, bool hasClaim)
@@ -592,17 +929,38 @@ namespace Game.Net.Server
                 _stats.DirectionMissed++;
             }
 
-            _stats.RewindMicrosecondsTotal += result.RewindMicroseconds;
-            _stats.RewindMicrosecondsMax = Math.Max(_stats.RewindMicrosecondsMax, result.RewindMicroseconds);
+            if (result.ViewTimeSuspect)
+            {
+                _stats.ViewTimeSuspect++;
+            }
+
+            if (result.OutOfRange)
+            {
+                _stats.OutOfRange++;
+            }
+
+            if (result.Kind == ShotKind.Pellets)
+            {
+                _stats.Pellets += result.Pellets;
+                _stats.PelletHits += result.PelletHits;
+            }
+
+            if (!result.SwingRegistered)
+            {
+                // A swing start runs no rewind (its sweeps are timed in ServerMelee): kept out of the mean.
+                _stats.RewindSamples++;
+                _stats.RewindMicrosecondsTotal += result.RewindMicroseconds;
+                _stats.RewindMicrosecondsMax = Math.Max(_stats.RewindMicrosecondsMax, result.RewindMicroseconds);
+            }
             var server = result.Hit.IsHit;
             if (server)
             {
                 _stats.ServerHits++;
             }
 
-            if (!hasClaim)
+            if (!hasClaim || result.ProjectileLaunched || result.SwingRegistered)
             {
-                return; // no debug claim: nothing to compare
+                return; // no debug claim, or a kind whose hits come later (projectile, swing): nothing to compare
             }
 
             _stats.Claimed++;
@@ -670,10 +1028,23 @@ namespace Game.Net.Server
                 return;
             }
 
+            _line.Append(", ").Append(result.Kind);
+            if (result.Pellets > 1)
+            {
+                _line.Append(' ').Append(result.PelletHits).Append('/').Append(result.Pellets).Append(" pellets hit");
+            }
+
+            if (result.ViewTimeSuspect)
+            {
+                _line.Append(", VIEW TIME SUSPECT");
+            }
+
             _line.Append(", rewound to ").Append(result.Rewound.ToString())
                 .Append(" | client: ").Append(hasClaim ? Describe(claim.IsHit, claim.TargetId, claim.Region, claim.Distance) : "no claim")
                 .Append(" | server: ").Append(Describe(result.Hit.IsHit, result.Hit.EntityId, result.Hit.Region, result.Hit.Distance))
                 .Append(" | ").Append(result.Blocked ? "WORLD_BLOCKED"
+                    : result.ProjectileLaunched ? "PROJECTILE (hits as it flies)"
+                    : result.SwingRegistered ? "SWING (swept on its active ticks)"
                     : hasClaim ? Verdict(claim, result.Hit)
                     : result.Hit.IsHit ? "SERVER HIT" : "server miss");
 

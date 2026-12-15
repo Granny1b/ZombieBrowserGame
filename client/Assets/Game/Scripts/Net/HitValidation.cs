@@ -91,6 +91,13 @@ namespace Game.Net
 
         /// <summary>Its input tick was not simulated within <see cref="ShotRules.BufferTimeoutTicks"/>; dropped.</summary>
         TimedOut = 13,
+
+        /// <summary>
+        /// The shooter was dead when its input ran (ADR 005 W10): a request for an input the server simulated after the
+        /// shooter's death tick, or for one not simulated yet while the shooter is dead (a dead player gets no weapon step).
+        /// A shot whose input ran before the death still counts (a trade), even when its request is evaluated later.
+        /// </summary>
+        RejectedDead = 14,
     }
 
     /// <summary>
@@ -140,11 +147,122 @@ namespace Game.Net
 
         public int RecoilYawMillideg;
 
+        /// <summary>The shooter aimed (ADS) on that input: the spread cone's ADS base (ADR 005 W6).</summary>
+        public bool Aiming;
+
+        /// <summary>The shooter's horizontal speed after the step, cm/s (the spread cone's moving penalty).</summary>
+        public int SpeedCmPerS;
+
+        /// <summary>
+        /// The server's weapon step ran an active tick of a melee swing on that input (ADR 005 W7): the server sweeps it
+        /// once the swing's request was validated.
+        /// </summary>
+        public bool SwingActive;
+
+        /// <summary>
+        /// The baked settings of the weapon that fired (or swung) on that input: range, falloff, damage, spread, projectile
+        /// and melee values for the server's evaluation (plain struct, never a Game.Weapons type). Default when nothing
+        /// fired: a default weapon has no damage, no spread and the shot rules' range.
+        /// </summary>
+        public Combat.WeaponSettings Weapon;
+
+        /// <summary>The weapon's catalog index (the kill feed's weapon index; -1 = unknown).</summary>
+        public int WeaponIndex;
+
+        /// <summary>The loaded ammo's catalog index (-1 = none).</summary>
+        public int AmmoKey;
+
         /// <summary>Where the shot starts: feet + the posture's eye height.</summary>
         public Vector3 Eye => HitboxLayout.Eye(Feet, Posture);
 
         /// <summary>The input's look direction.</summary>
         public Vector3 Look => AimMath.Forward(Yaw, Pitch);
+
+        /// <summary>
+        /// Where an honest shot of this input goes before spread: the look turned by the enforced recoil offset (ADR 005 W5,
+        /// <see cref="AimMath.ShotLook"/>; the owner's aim adds the same offset). The direction check is measured against it.
+        /// </summary>
+        public Vector3 ShotLook => AimMath.ShotLook(Yaw, Pitch, RecoilPitchMillideg, RecoilYawMillideg);
+
+        /// <summary>
+        /// The server's snapshot of one simulated client input (ADR 003 D5, ADR 005 W2/W5/W7): from the state after the
+        /// step (<paramref name="after"/>), the loadout after <c>WeaponLoadout.Apply</c> and the step's result. The weapon
+        /// fields are filled when the step fired, started or ran a swing; the recoil offset comes from
+        /// <see cref="ShotRecoil.Offset"/>, the function the owner aims with (cross-tested in <c>WeaponIntegrationTests</c>).
+        /// </summary>
+        public static ShooterSnapshot FromStep(uint inputTick, uint serverTick, in MotorState after,
+            in Combat.WeaponLoadout loadout, in Combat.WeaponStepResult step)
+        {
+            var snapshot = new ShooterSnapshot
+            {
+                InputTick = inputTick,
+                ServerTick = serverTick,
+                Feet = after.Position,
+                Posture = after.Posture,
+                Yaw = after.Yaw,
+                Pitch = after.Pitch,
+                Fire = step.Fired || step.SwingStarted, // a swing's request names its start (ADR 005 W7)
+                Aiming = after.Aiming,
+                SpeedCmPerS = Mathf.RoundToInt(after.HorizontalVelocity.magnitude * 100f),
+                SwingActive = step.SwingActive,
+                WeaponIndex = -1,
+                AmmoKey = -1,
+            };
+            if (step.Fired || step.SwingStarted || step.SwingActive)
+            {
+                // The weapon that fired or swings (the active slot after the step; a shot never switches in its tick).
+                var slot = loadout.Get(after.Weapon.Slot);
+                var settings = slot.Settings;
+                snapshot.Weapon = settings;
+                snapshot.WeaponIndex = slot.WeaponIndex;
+                snapshot.AmmoKey = slot.AmmoKey;
+                snapshot.Kind = settings.ShotKind;
+                snapshot.Pellets = (byte)Mathf.Clamp(settings.PelletCount, 1, byte.MaxValue);
+                if (step.Fired)
+                {
+                    snapshot.SprayIndex = step.ShotSprayIndex;
+                    ShotRecoil.Offset(after, loadout, step, out snapshot.RecoilPitchMillideg, out snapshot.RecoilYawMillideg);
+                }
+            }
+
+            return snapshot;
+        }
+    }
+
+    /// <summary>
+    /// The enforced recoil of the shot a weapon step fired (ADR 005 W5): which state, slot and spray index feed
+    /// <see cref="Combat.RecoilModel.Offset"/>, in one place for the owner's aim (<c>WeaponFireSender.Fire</c>) and the
+    /// server's snapshot (<see cref="ShooterSnapshot.FromStep"/>), so a one-sided change cannot make honest sprays
+    /// <see cref="FireVerdict.RejectedDirection"/> (review finding on round 2; cross-tested by stepping the simulation).
+    /// </summary>
+    public static class ShotRecoil
+    {
+        /// <summary>
+        /// The offset of the shot <paramref name="step"/> fired, millidegrees (pitch positive up): the weapon in the active
+        /// slot after the step, the step's <see cref="Combat.WeaponStepResult.ShotSprayIndex"/> (the index before the shot
+        /// was counted, not the state's incremented one) and the state's Aiming after the step. 0/0 when nothing fired
+        /// (a swing, an unarmed or idle step).
+        /// </summary>
+        public static void Offset(in MotorState after, in Combat.WeaponLoadout loadout, in Combat.WeaponStepResult step,
+            out int pitchMillideg, out int yawMillideg)
+        {
+            pitchMillideg = 0;
+            yawMillideg = 0;
+            if (!step.Fired || !after.Armed)
+            {
+                return;
+            }
+
+            Combat.RecoilModel.Offset(loadout.Get(after.Weapon.Slot).Settings, step.ShotSprayIndex, after.Aiming,
+                out pitchMillideg, out yawMillideg);
+        }
+
+        /// <summary>The look of the state after the step turned by the shot's offset (<see cref="AimMath.ShotLook"/>).</summary>
+        public static Vector3 ShotLook(in MotorState after, in Combat.WeaponLoadout loadout, in Combat.WeaponStepResult step)
+        {
+            Offset(after, loadout, step, out var pitch, out var yaw);
+            return AimMath.ShotLook(after.Yaw, after.Pitch, pitch, yaw);
+        }
     }
 
     /// <summary>A fire request as the server received it, with what is needed to validate it later.</summary>
@@ -243,6 +361,32 @@ namespace Game.Net
         /// player, so there is nothing to reject. Counted in <see cref="FireStats.DirectionMissed"/>, not as a cheat signal.
         /// </summary>
         public bool OutsideTolerance;
+
+        /// <summary>The kind the server evaluated (its own step's, <see cref="ShooterSnapshot.Kind"/>).</summary>
+        public Combat.ShotKind Kind;
+
+        /// <summary>Pellets (rays) evaluated in the rewind, and how many of them hit a player (ADR 005 W7).</summary>
+        public int Pellets;
+
+        public int PelletHits;
+
+        /// <summary>
+        /// A hit (the nearest of the shot's rays) lay beyond the weapon's <see cref="Combat.WeaponSettings.MaxRangeCm"/>:
+        /// no damage, <see cref="Hit"/> is a miss.
+        /// </summary>
+        public bool OutOfRange;
+
+        /// <summary>A projectile was launched (its hits come later, through the result sink).</summary>
+        public bool ProjectileLaunched;
+
+        /// <summary>A melee swing was registered (its active ticks are swept as they run; hits come through the sink).</summary>
+        public bool SwingRegistered;
+
+        /// <summary>
+        /// The view time is more than <see cref="ShotRules.ViewTimeSuspectTicks"/> older than the latency-based estimate
+        /// (arrival - round trip / 2 - interpolation; ADR 005 W7). Counted only, never enforced.
+        /// </summary>
+        public bool ViewTimeSuspect;
     }
 
     /// <summary>One counter per <see cref="FireVerdict"/> (the <c>verdicts</c> object of the server stats line).</summary>
@@ -262,9 +406,10 @@ namespace Game.Net
         public int Duplicate;
         public int Overflow;
         public int TimedOut;
+        public int Dead;
 
-        /// <summary>Verdicts 0..<see cref="FireVerdict.TimedOut"/>.</summary>
-        public const int VerdictCount = (int)FireVerdict.TimedOut + 1;
+        /// <summary>Verdicts 0..<see cref="FireVerdict.RejectedDead"/>.</summary>
+        public const int VerdictCount = (int)FireVerdict.RejectedDead + 1;
 
         public void Add(FireVerdict verdict)
         {
@@ -284,6 +429,7 @@ namespace Game.Net
                 case FireVerdict.RejectedDuplicate: Duplicate++; break;
                 case FireVerdict.RejectedOverflow: Overflow++; break;
                 case FireVerdict.TimedOut: TimedOut++; break;
+                case FireVerdict.RejectedDead: Dead++; break;
             }
         }
 
@@ -303,6 +449,7 @@ namespace Game.Net
             FireVerdict.RejectedDuplicate => Duplicate,
             FireVerdict.RejectedOverflow => Overflow,
             FireVerdict.TimedOut => TimedOut,
+            FireVerdict.RejectedDead => Dead,
             _ => 0,
         };
 
@@ -323,6 +470,7 @@ namespace Game.Net
             FireVerdict.RejectedDuplicate => "duplicate",
             FireVerdict.RejectedOverflow => "overflow",
             FireVerdict.TimedOut => "timedOut",
+            FireVerdict.RejectedDead => "dead",
             _ => "unknown",
         };
     }
@@ -424,10 +572,64 @@ namespace Game.Net
 
         public int BufferedTicksMax;
 
+        /// <summary>
+        /// Evaluated shots whose validation ran a rewind (bullets, pellets, projectile launches; not melee swing starts,
+        /// which only register the swing): the denominator of <see cref="RewindMicrosecondsMean"/>.
+        /// </summary>
+        public int RewindSamples;
+
         public double RewindMicrosecondsTotal;
         public double RewindMicrosecondsMax;
 
-        public double RewindMicrosecondsMean => Shots - Rejected > 0 ? RewindMicrosecondsTotal / (Shots - Rejected) : 0d;
+        /// <summary>Evaluated shots whose view time was suspiciously old (<see cref="FireResult.ViewTimeSuspect"/>; counter only).</summary>
+        public int ViewTimeSuspect;
+
+        /// <summary>Rays evaluated for pellet shots (shotguns) and how many hit a player.</summary>
+        public int Pellets;
+
+        public int PelletHits;
+
+        /// <summary>Hits beyond the weapon's max range (no damage).</summary>
+        public int OutOfRange;
+
+        /// <summary>
+        /// Hits handed to the result sink (bullets, pellets, projectiles and melee; what the damage service gets, so it
+        /// equals the damage service's <c>hits</c> when nothing else feeds it).
+        /// </summary>
+        public int SinkHits;
+
+        /// <summary>Projectiles launched, and how they ended: a player, the level, or the max flight time or range.</summary>
+        public int ProjectilesLaunched;
+
+        public int ProjectileHits;
+        public int ProjectileLevelHits;
+        public int ProjectilesExpired;
+
+        /// <summary>Melee swings registered, active ticks swept, and swings that hit a player (one target per swing).</summary>
+        public int MeleeSwings;
+
+        public int MeleeSweeps;
+        public int MeleeHits;
+
+        /// <summary>
+        /// Projectile chords flown (one rewind + raycast each, one per tick per bullet in flight) and their cost
+        /// (rewind, raycasts, restore), microseconds: total and the largest single chord.
+        /// </summary>
+        public int ProjectileChords;
+
+        public double ProjectileMicrosecondsTotal;
+        public double ProjectileMicrosecondsMax;
+
+        /// <summary>The cost of the melee sweeps (<see cref="MeleeSweeps"/>: rewind, sweep, restore), microseconds.</summary>
+        public double MeleeMicrosecondsTotal;
+
+        public double MeleeMicrosecondsMax;
+
+        public double RewindMicrosecondsMean => RewindSamples > 0 ? RewindMicrosecondsTotal / RewindSamples : 0d;
+
+        public double ProjectileMicrosecondsMean => ProjectileChords > 0 ? ProjectileMicrosecondsTotal / ProjectileChords : 0d;
+
+        public double MeleeMicrosecondsMean => MeleeSweeps > 0 ? MeleeMicrosecondsTotal / MeleeSweeps : 0d;
     }
 
     /// <summary>
@@ -571,8 +773,42 @@ namespace Game.Net
         /// <summary>Server, every tick for every player: drops its shots that waited longer than the buffer timeout.</summary>
         void UpdateShooter(int shooterId, uint serverTick);
 
-        /// <summary>Server: the player despawned; forget its recorded inputs and drop its waiting shots.</summary>
+        /// <summary>Server: the player despawned; forget its recorded inputs, drop its waiting shots, projectiles and swing.</summary>
         void ForgetShooter(int shooterId);
+
+        /// <summary>
+        /// Where every result goes (ADR 005 W7: replaces the discarded <c>out</c> result, also for buffered shots): resolved
+        /// shots and every hit (bullets, pellets, projectile chords, melee sweeps). The damage service by default
+        /// (<see cref="NetServices.HitValidation"/>); null = results are only counted.
+        /// </summary>
+        Combat.IShotResultSink ResultSink { get; set; }
+
+        /// <summary>
+        /// Server, once per tick after the tick's inputs ran (the adapter's post-tick, before the damage flush): advances
+        /// projectiles in flight by one chord (ADR 005 W7).
+        /// </summary>
+        void Tick(uint serverTick);
+
+        /// <summary>
+        /// Server: <paramref name="shooterId"/> died in server tick <paramref name="serverTick"/> (the damage flush).
+        /// Requests for inputs simulated later are <see cref="FireVerdict.RejectedDead"/>; earlier ones still count.
+        /// </summary>
+        void MarkDead(int shooterId, uint serverTick);
+
+        /// <summary>Server: the player lives again under the same id (a respawn in place); its new inputs count.</summary>
+        void MarkAlive(int shooterId);
+
+        /// <summary>The combat rules the server evaluates with (spread seed mode; ADR 005 W6, W29).</summary>
+        void Configure(in Combat.CombatRulesSettings rules);
+
+        /// <summary>
+        /// Debug measurement switch (<c>-zeroSpread</c>, ADR 005 W29): no spread on the server, so a client's claim and the
+        /// server's ray can be compared (round 2's hit-confirmation run). Never on in a real match.
+        /// </summary>
+        bool ZeroSpread { get; set; }
+
+        /// <summary>Projectiles in flight (tests and stats).</summary>
+        int ProjectilesInFlight { get; }
 
         FireStats Stats { get; }
 

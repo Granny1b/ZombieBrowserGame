@@ -46,7 +46,8 @@ namespace Game.Net
     /// <code>
     /// -server  -port 7770  -udpPort 7771  -serverId 1  -dummies 50  -statsInterval 5
     /// -connect ws://host:7770/play/1      (client)
-    /// -bot -connect ws://gameserver-1:7770 [-strafe]
+    /// -bot -connect ws://gameserver-1:7770 [-strafe] [-botWeapon weapon.sniper_bolt]
+    /// -allowDevLoadout                    (server: honour the bots' -botWeapon requests; off by default, never on a public server)
     /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default repeat)
     /// -fireLog off|rejected|all|N         (server: per-shot [Fire] lines; N = every rejection plus 1 in N shots; default off)
     /// -fireClaim on|off                   (client/bot: send the debug FireClaim with each shot; default on in the editor,
@@ -70,6 +71,22 @@ namespace Game.Net
         public bool Strafe;
 
         /// <summary>
+        /// Bot only (<c>-botWeapon &lt;id&gt;</c>, ADR 005 round 2): the weapon id (<c>weapon.sniper_bolt</c>, or without the
+        /// <c>weapon.</c> prefix) the bot asks the server to put in its starter kit's matching slot and to start with; the bot
+        /// then keeps that slot (no voluntary switches). Null = the plain starter kit with slot switches. The server decides
+        /// (<c>DevLoadoutBroadcast</c>): only a server started with <see cref="AllowDevLoadout"/> (or an editor host) honours
+        /// it, once per connection before its first spawn; otherwise, or for an unknown id, the plain kit is used.
+        /// </summary>
+        public string BotWeapon;
+
+        /// <summary>
+        /// Server (<c>-allowDevLoadout</c>, ADR 005 round 2): honour the dev weapon requests bots with <c>-botWeapon</c>
+        /// send (<c>DevLoadoutBroadcast</c>). Off by default: without it the server ignores every such request (counted,
+        /// one warning), so no client can pick its own loadout on a real server (root rule 1). Logged in the launch line.
+        /// </summary>
+        public bool AllowDevLoadout;
+
+        /// <summary>
         /// Server: what a player's tick without input simulates (<c>-inputFallback repeat|stand|hold</c>, ADR 003 D8). Kept
         /// switchable so the correction counts can be compared under jitter (late inputs) and loss.
         /// </summary>
@@ -77,6 +94,12 @@ namespace Game.Net
 
         /// <summary>Server: which shots get a <c>[Fire]</c> log line (<c>-fireLog</c>; default off, ADR 005 round 1).</summary>
         public FireLogPolicy FireLog = FireLogPolicy.Off;
+
+        /// <summary>
+        /// Server: <c>-zeroSpread</c> turns the server's spread cone off (every pellet on its authored pattern, every bullet
+        /// on the client's ray; ADR 005 W6), for direction and hitbox measurements only. Never on in a match.
+        /// </summary>
+        public bool ZeroSpread;
 
         /// <summary>
         /// Client/bot: <c>-fireClaim on|off</c>, or null when not given (then <see cref="SendsFireClaims"/> decides by build
@@ -105,6 +128,9 @@ namespace Game.Net
             var server = HasFlag(args, "-server");
             var bot = HasFlag(args, "-bot");
             options.Strafe = HasFlag(args, "-strafe");
+            options.ZeroSpread = HasFlag(args, "-zeroSpread");
+            options.AllowDevLoadout = HasFlag(args, "-allowDevLoadout");
+            options.BotWeapon = NormalizeWeaponId(Value(args, "-botWeapon"));
             options.ConnectUrl = Value(args, "-connect") ?? NullIfEmpty(getEnvironment("GAMESERVER_CONNECT"));
             var connectArg = Value(args, "-connect") != null;
 
@@ -191,14 +217,29 @@ namespace Game.Net
                 case LaunchMode.Server:
                     return $"server id={Server.ServerId} port={Server.Port} udpPort={Server.UdpPort} " +
                            $"dummies={Server.Dummies} statsInterval={Server.StatsIntervalSeconds.ToString(CultureInfo.InvariantCulture)}s " +
-                           $"inputFallback={FallbackName(InputFallback)} fireLog={FireLog}";
+                           $"inputFallback={FallbackName(InputFallback)} fireLog={FireLog}" +
+                           (ZeroSpread ? " zeroSpread" : string.Empty) +
+                           (AllowDevLoadout ? " allowDevLoadout" : string.Empty);
                 case LaunchMode.Bot:
-                    return $"bot connect={ConnectUrl}{(Strafe ? " strafe" : string.Empty)}";
+                    return $"bot connect={ConnectUrl}{(Strafe ? " strafe" : string.Empty)}" +
+                           (BotWeapon != null ? $" botWeapon={BotWeapon}" : string.Empty);
                 case LaunchMode.Client:
                     return $"client connect={ConnectUrl}";
                 default:
                     return "interactive";
             }
+        }
+
+        /// <summary>A weapon id as the catalog spells it: <c>weapon.</c> added when missing; null for null or blank.</summary>
+        public static string NormalizeWeaponId(string value)
+        {
+            value = NullIfEmpty(value);
+            if (value == null)
+            {
+                return null;
+            }
+
+            return value.StartsWith("weapon.", StringComparison.OrdinalIgnoreCase) ? value : "weapon." + value;
         }
 
         /// <summary>Parses a <c>-fireLog</c> value: off, rejected, all, or N (every rejection plus one shot in N).</summary>

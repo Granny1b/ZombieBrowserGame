@@ -15,6 +15,34 @@ namespace Game.Net
             yaw = d.sqrMagnitude > 0f ? Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg : 0f;
             pitch = -Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg;
         }
+
+        /// <summary>
+        /// The direction an honest shot leaves in before spread (ADR 005 W5, enforced recoil): the look
+        /// <paramref name="yaw"/>/<paramref name="pitch"/> turned by the recoil offset of the shot's spray index
+        /// (<see cref="Combat.RecoilModel.Offset"/>, millidegrees, pitch positive up). The one function the owner's aim
+        /// (<see cref="AimResolver"/> callers) and the server's direction check (<see cref="ShooterSnapshot.ShotLook"/>) use.
+        /// </summary>
+        public static Vector3 ShotLook(float yaw, float pitch, int recoilPitchMillideg, int recoilYawMillideg)
+        {
+            Combat.RecoilModel.ApplyToLook(yaw, pitch, recoilPitchMillideg, recoilYawMillideg, out var shotYaw,
+                out var shotPitch);
+            return Forward(shotYaw, shotPitch);
+        }
+
+        /// <summary>
+        /// <paramref name="direction"/> turned by an offset in millidegrees (pitch positive up, yaw positive right): the
+        /// server's spread offsets of each pellet (ADR 005 W6). An offset of 0/0 returns the direction unchanged.
+        /// </summary>
+        public static Vector3 Turn(Vector3 direction, int pitchMillideg, int yawMillideg)
+        {
+            if (pitchMillideg == 0 && yawMillideg == 0)
+            {
+                return direction;
+            }
+
+            YawPitch(direction, out var yaw, out var pitch);
+            return ShotLook(yaw, pitch, pitchMillideg, yawMillideg);
+        }
     }
 
     /// <summary>

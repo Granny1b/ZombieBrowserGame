@@ -19,7 +19,9 @@ namespace Game.Net.FishNet
     /// the shot (<see cref="FireClaim"/>). A tracer from a visual muzzle shows the shot (client only, <see cref="TracerPool"/>).
     /// The server hands the request to <see cref="NetServices.HitValidation"/>, which waits until it has simulated that
     /// input tick, rebuilds the origin from its own state, checks the direction and the level, rewinds and decides.
-    /// Players aim with the camera centre; bots through <see cref="BotAim"/>.
+    /// Players aim with the camera centre; bots through <see cref="BotAim"/>. The owner also shows its own muzzle flash,
+    /// impact and (projectile weapons) visual bullet at once (<see cref="ShotFx"/>; ADR 005 W12). Dead players (ADR 005
+    /// W10) are never claimed hit, aimed at, or hit on the server at a view time after their death tick.
     /// </summary>
     [RequireComponent(typeof(FishNetPredictedMotor), typeof(NetRoundTrip))]
     public sealed class WeaponFireSender : NetworkBehaviour, IHitTargetFilter, IAimTargets, IAimProvider
@@ -29,6 +31,7 @@ namespace Game.Net.FishNet
         private BotAim _botAim;
         private CharacterVisual _visual;
         private TracerPool _tracers;
+        private ShotFx _shotFx;
         private bool _warnedNoValidation;
         private bool _serverTicking;
         private bool _sendClaims;
@@ -37,6 +40,14 @@ namespace Game.Net.FishNet
         public int ShotsFired { get; private set; }
 
         public int ClaimedHits { get; private set; }
+
+        /// <summary>This process's owner shots and claimed hits over every player object it owned (respawns included).</summary>
+        public static int TotalShotsFired { get; private set; }
+
+        public static int TotalClaimedHits { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => TotalShotsFired = TotalClaimedHits = 0;
 
         /// <summary>Owner: shots the client resolved as blocked by level geometry (the crosshair's blocked state).</summary>
         public int BlockedShots { get; private set; }
@@ -53,6 +64,7 @@ namespace Game.Net.FishNet
             _botAim = GetComponent<BotAim>();
             _visual = GetComponentInChildren<CharacterVisual>(true);
             _tracers = GetComponentInChildren<TracerPool>(true);
+            _shotFx = GetComponentInChildren<ShotFx>(true);
         }
 
         public override void OnStartClient()
@@ -92,11 +104,15 @@ namespace Game.Net.FishNet
             _botAim != null && BotAim.IsBot ? _botAim.PrepareInput(input) : input;
 
         /// <summary>
-        /// Owner, right after the first prediction of a tick whose weapon step fired (<paramref name="inputTick"/> = the
-        /// tick FishNet gave that replicate, the local tick): resolves the shot from the predicted state after it (the
-        /// server uses its own state after the same input) and sends the request.
+        /// Owner, right after the first prediction of a tick whose weapon step fired or started a melee swing
+        /// (<paramref name="inputTick"/> = the tick FishNet gave that replicate, the local tick): resolves the shot from the
+        /// predicted state after it (the server uses its own state after the same input) and sends the request. The shot
+        /// leaves along the look turned by the enforced recoil offset of the shot <paramref name="step"/> fired (ADR 005 W5,
+        /// <see cref="ShotRecoil"/>, the function the server's snapshot uses for its direction check), so the tracer is the
+        /// server's un-spread ray. A swing (<see cref="ShotKind.Melee"/>) sends the look and the view time only: the server sweeps
+        /// its active ticks from its own eye and look.
         /// </summary>
-        public void Fire(uint inputTick, ShotKind kind)
+        public void Fire(uint inputTick, ShotKind kind, in WeaponStepResult step)
         {
             if (!IsOwner)
             {
@@ -105,17 +121,33 @@ namespace Game.Net.FishNet
 
             var state = _motor.State;
             var eye = HitboxLayout.Eye(state.Position, state.Posture);
-            var look = AimMath.Forward(state.Yaw, state.Pitch);
             var rules = Rules;
             Vector3 direction;
             float range;
             var blocked = false;
-            if (BotAim.IsBot)
+            var melee = kind == ShotKind.Melee;
+            // The shot's recoil offset from the state after the step, the active slot and the step's spray index:
+            // ShotRecoil, the same function the server's snapshot uses (ShooterSnapshot.FromStep; cross-tested). A swing
+            // has none (0/0, the plain look).
+            var loadout = _motor.Loadout;
+            ShotRecoil.Offset(state, loadout, step, out var recoilPitch, out var recoilYaw);
+            var look = AimMath.ShotLook(state.Yaw, state.Pitch, recoilPitch, recoilYaw);
+
+            if (melee)
             {
                 direction = look;
-                if (_botAim != null && !_botAim.TryAim(eye, look, out direction, out _))
+                range = 0f;
+            }
+            else if (BotAim.IsBot)
+            {
+                // Every shot the step fired gets its request (the trigger was held back before the tick when the target
+                // could not be shot honestly): at the torso when aimed, else along the look.
+                var aimed = false;
+                direction = _botAim != null ? _botAim.Aim(eye, look, out aimed) : look;
+                if (aimed)
                 {
-                    return; // skipped: the eye cannot see the target
+                    // The bot's look is on the torso; the shot leaves where the recoil kicks it, like a player's.
+                    direction = AimMath.Turn(direction, recoilPitch, recoilYaw);
                 }
 
                 range = LevelRange(eye, direction, rules.MaxRange);
@@ -123,7 +155,7 @@ namespace Game.Net.FishNet
             else
             {
                 // The camera ray of the frame the player saw (the rig placed it last LateUpdate with the look this input
-                // carries), re-based on this eye in TryResolveAim.
+                // carries), turned by the shot's recoil offset and re-based on this eye in TryResolveAim.
                 var rig = _motor.Rig;
                 var camera = Camera.main;
                 var hasCamera = rig != null && rig.HasPose || camera != null;
@@ -149,12 +181,27 @@ namespace Game.Net.FishNet
                 Direction = direction, InputTick = inputTick, Tick = view.Tick, Alpha = view.Alpha, Kind = kind,
             });
             direction = request.Direction;
-            var claim = ClaimHit(eye, direction, range);
+            // The claim stops where the server's hit stops: at the level and at the weapon's own range (the server's
+            // HitValidationService.WeaponRange), so a player drawn beyond the weapon's range is not claimed as a hit the
+            // server would count OutOfRange. The tracer still runs to the level.
+            var claimRange = range;
+            if (state.Armed)
+            {
+                var weapon = loadout.Get(state.Weapon.Slot).Settings;
+                if (weapon.MaxRangeCm > 0)
+                {
+                    claimRange = Mathf.Min(range, weapon.MaxRangeCm / 100f);
+                }
+            }
+
+            var claim = melee ? FireClaim.Miss : ClaimHit(eye, direction, claimRange);
 
             ShotsFired++;
+            TotalShotsFired++;
             if (claim.IsHit)
             {
                 ClaimedHits++;
+                TotalClaimedHits++;
             }
 
             if (blocked)
@@ -162,7 +209,10 @@ namespace Game.Net.FishNet
                 BlockedShots++;
             }
 
-            ShowTracer(eye, state.Yaw, eye + direction * (claim.IsHit ? claim.Distance : range));
+            if (!melee)
+            {
+                ShowShot(eye, state.Yaw, direction, claim.IsHit ? claim.Distance : range, !claim.IsHit && range < rules.MaxRange);
+            }
             var wire = FireRequestCodec.Pack(request);
             if (_sendClaims)
             {
@@ -178,19 +228,47 @@ namespace Game.Net.FishNet
         private static float LevelRange(Vector3 eye, Vector3 direction, float maxRange) =>
             PhysicsLevelRaycaster.Instance.Raycast(eye, direction, maxRange, out var level) ? level : maxRange;
 
-        /// <summary>Client only: a tracer from the visual muzzle to where the shot ends.</summary>
-        private void ShowTracer(Vector3 eye, float yaw, Vector3 end)
+        /// <summary>
+        /// Client only: the owner's own shot, at once (prediction): a muzzle flash, then a tracer from the visual muzzle to
+        /// where the shot ends with an impact on the level (<paramref name="levelEnd"/>), or for a projectile weapon a
+        /// visual bullet along the shot (it shows its own impact). Visual only.
+        /// </summary>
+        private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd)
         {
             var rig = _motor.Rig;
-            if (_tracers == null || rig == null)
+            if (rig == null)
             {
-                return;
+                return; // bots and the dedicated server draw nothing
             }
 
             var settings = rig.Settings;
             var muzzle = TracerPool.MuzzlePoint(_visual != null ? _visual.Animator : null, eye, yaw, rig.ShoulderLeft,
                 settings.MuzzleFallbackOffset);
-            _tracers.Show(muzzle, end, settings.TracerSeconds, settings.TracerWidth);
+            var end = eye + direction * distance;
+            var state = _motor.State;
+            var weapon = state.Armed ? _motor.Loadout.Get(state.Weapon.Slot).Settings : default;
+            if (_shotFx != null)
+            {
+                _shotFx.Flash(muzzle, direction);
+                if (state.Armed && weapon.Projectile)
+                {
+                    var range = weapon.MaxRangeCm > 0 ? weapon.MaxRangeCm / 100f : Rules.MaxRange;
+                    _shotFx.Projectile(muzzle, (end - muzzle).normalized, weapon.MuzzleVelocityCmPerS / 100f,
+                        ProjectileModel.ZeroRiseCmPerS(weapon) / 100f, ProjectileModel.GravityCmPerS2(weapon) / 100f,
+                        Mathf.Max(1, weapon.MaxFlightTicks) / (float)NetworkTimings.ServerTickRate, range);
+                    return;
+                }
+
+                if (levelEnd)
+                {
+                    _shotFx.Impact(end, -direction);
+                }
+            }
+
+            if (_tracers != null)
+            {
+                _tracers.Show(muzzle, end, settings.TracerSeconds, settings.TracerWidth);
+            }
         }
 
         /// <summary>
@@ -247,7 +325,8 @@ namespace Game.Net.FishNet
             }
 
             // The client's tick when it sent this request (the packet's tick): no input after it can exist yet. A host's
-            // own client shares the server's clock.
+            // own client shares the server's clock. The result goes to the service's result sink (the damage service,
+            // ADR 005 W7), also when the request has to wait for its input; the returned copy is not needed here.
             var senderTick = Owner.IsLocalClient ? TimeManager.LocalTick : TimeManager.LastPacketTick.LastRemoteTick;
             service.SubmitFire(new FireSubmission
             {
@@ -277,6 +356,15 @@ namespace Game.Net.FishNet
             }
 
             if (!FishNetPredictedMotor.TryGetSpawned(entityId, out var target))
+            {
+                return false;
+            }
+
+            // A dead player leaves lag compensation (ADR 005 W10): from its death tick on it records no pose, and a view
+            // that blends into that tick or later never finds it (a blend with one recorded side would keep that pose).
+            var combat = target.Combat;
+            if (combat != null && combat.ServerDead &&
+                view.Tick + (view.Alpha > 0 ? 1u : 0u) >= combat.ServerDeathTick)
             {
                 return false;
             }
@@ -318,7 +406,7 @@ namespace Game.Net.FishNet
             distance = maxDistance;
             foreach (var other in FishNetPredictedMotor.Spawned)
             {
-                if (other == _motor || !other.IsDrawn) // hidden: the view is before its first state
+                if (other == _motor || !other.IsDrawn || other.IsDeadView) // hidden (view before its first state) or dead
                 {
                     continue;
                 }

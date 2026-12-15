@@ -67,7 +67,44 @@ namespace Game.Weapons
         /// load the same ammo share it), the <see cref="StartSlot"/> equipped and ready. Server and owner build the same
         /// values from the same assets, so the first reconcile matches. False (unarmed) when nothing is in the kit.
         /// </summary>
-        public bool TryBuild(WeaponCatalog catalog, out WeaponLoadout loadout, out WeaponState weapon)
+        public bool TryBuild(WeaponCatalog catalog, out WeaponLoadout loadout, out WeaponState weapon) =>
+            TryBuild(catalog, NoOverride, out loadout, out weapon);
+
+        /// <summary>No weapon override (<see cref="TryBuild(WeaponCatalog,int,out WeaponLoadout,out WeaponState)"/>).</summary>
+        public const int NoOverride = -1;
+
+        /// <summary>
+        /// The kit slot a weapon override goes into (ADR 005 round 2, <c>-botWeapon</c>): sidearms and melee weapons into
+        /// their own slot; a long gun into the long-gun slot whose kit weapon has the same class (the shotgun replaces the
+        /// kit's shotgun), else the primary slot. -1 for null.
+        /// </summary>
+        public int OverrideSlot(WeaponDefinition weapon)
+        {
+            if (weapon == null)
+            {
+                return -1;
+            }
+
+            if (weapon.Slot == WeaponSlot.Sidearm || weapon.Slot == WeaponSlot.Melee)
+            {
+                return (int)weapon.Slot;
+            }
+
+            var secondary = Get(WeaponSlot.Secondary);
+            var primary = Get(WeaponSlot.Primary);
+            return secondary != null && secondary.Class == weapon.Class && (primary == null || primary.Class != weapon.Class)
+                ? (int)WeaponSlot.Secondary
+                : (int)WeaponSlot.Primary;
+        }
+
+        /// <summary>
+        /// <see cref="TryBuild(WeaponCatalog,out WeaponLoadout,out WeaponState)"/> with the catalog weapon at
+        /// <paramref name="overrideWeaponIndex"/> (wire index; <see cref="NoOverride"/> or out of range = none) in its
+        /// <see cref="OverrideSlot"/>, equipped at spawn (a dev loadout for exercising every weapon with bots, ADR 005
+        /// round 2). Its reserve is the kit's reserve of its ammo id, like any slot. The server decides the override and
+        /// tells the owner (a SyncVar on the player), so both build the same loadout.
+        /// </summary>
+        public bool TryBuild(WeaponCatalog catalog, int overrideWeaponIndex, out WeaponLoadout loadout, out WeaponState weapon)
         {
             loadout = default;
             weapon = default;
@@ -76,9 +113,12 @@ namespace Game.Weapons
                 return false;
             }
 
+            var weapons = catalog.Weapons ?? Array.Empty<WeaponDefinition>();
+            var replacement = overrideWeaponIndex >= 0 && overrideWeaponIndex < weapons.Length ? weapons[overrideWeaponIndex] : null;
+            var replacedSlot = OverrideSlot(replacement);
             for (var slot = WeaponSlot.Primary; slot <= WeaponSlot.Melee; slot++)
             {
-                var definition = Get(slot);
+                var definition = (int)slot == replacedSlot ? replacement : Get(slot);
                 if (definition == null)
                 {
                     continue;
@@ -91,7 +131,8 @@ namespace Game.Weapons
                     catalog.IndexOf(definition.Id)));
             }
 
-            var start = loadout.Has((int)StartSlot) ? (int)StartSlot : loadout.CycleSlot((int)StartSlot, 1);
+            var wanted = replacedSlot >= 0 ? replacedSlot : (int)StartSlot;
+            var start = loadout.Has(wanted) ? wanted : loadout.CycleSlot(wanted, 1);
             if (!loadout.Has(start))
             {
                 return false;

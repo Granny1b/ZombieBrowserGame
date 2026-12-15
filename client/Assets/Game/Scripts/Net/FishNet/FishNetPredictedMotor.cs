@@ -3,6 +3,7 @@ using FishNet.Component.Transforming.Beta;
 using FishNet.Connection;
 using FishNet.Object;
 using FishNet.Object.Prediction;
+using FishNet.Object.Synchronizing;
 using FishNet.Transporting;
 using Game.Core;
 using Game.Net.Combat;
@@ -39,6 +40,15 @@ namespace Game.Net.FishNet
     /// A tick whose input did not reach the server in time is simulated with the player's last known input without its
     /// edge buttons (ADR 003, D8; <c>-inputFallback stand</c> restores the Phase 1 "stand still", <c>hold</c> skips the
     /// step), for at most <see cref="PlayerMotorSettings.InputRepeatTicks"/> ticks in a row; then the player stops.
+    /// Death (ADR 005 W10, round 2): while <see cref="FishNetPlayerCombat.IsDead"/> the player simulates
+    /// <see cref="PlayerMotorSimulation.DeathInput"/> (input lock) with no weapon step, the server keeps reconciling the
+    /// owner (so the owner's body, which predicted alive ticks until the dead flag arrived, converges to the server's
+    /// corpse; review finding on round 2) but records no hitbox pose (so it leaves the lag-compensation targets), it pushes nobody, clients draw it falling over
+    /// (procedural) and never aim at it; <see cref="FishNetPlayerSpawner"/> replaces it with a fresh player after the
+    /// death screen time. Remote shot effects (ADR 005 W11): the broadcast's fired flag (<see cref="PoseFlags.Fired"/>,
+    /// set from the server's own step of that tick) shows a muzzle flash and tracer (or a visual bullet, or nothing for a
+    /// melee swing) on the remote interpolation timeline, from the drawn pose of that tick, with the weapon of
+    /// <see cref="FishNetPlayerCombat.EquippedIndex"/>.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class FishNetPredictedMotor : NetworkBehaviour, IPlayerMotorView
@@ -100,6 +110,28 @@ namespace Game.Net.FishNet
 
         [Tooltip("Writes the Animator parameters from this player's state every frame (on the graphics child). Optional.")]
         [SerializeField] private PlayerAnimationDriver _animation;
+
+        /// <summary>A dead player's procedural fall takes this long, seconds (client visual).</summary>
+        public const float DeathFallSeconds = 0.45f;
+
+        /// <summary>No starter-kit weapon override (<see cref="KitOverrideIndex"/>).</summary>
+        private const byte NoKitOverride = 255;
+
+        // Server -> everyone (read by the owner when it builds its spawn loadout): the catalog index of the weapon the
+        // server put in this player's kit for -botWeapon (ADR 005 round 2), 255 = the plain kit. Set before the spawn, so
+        // it arrives with the spawn message, before OnStartNetwork.
+        private readonly SyncVar<byte> _kitWeapon =
+            new SyncVar<byte>(NoKitOverride, new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.Observers));
+
+        private int _kitOverride = StarterKitNoOverride; // server: what the spawner asked for
+        private int _kitBuiltWith = StarterKitNoOverride; // the override the current loadout was built with
+        private const int StarterKitNoOverride = -1;
+
+        private FishNetPlayerCombat _combat;
+        private ShotFx _shotFx;
+        private TracerPool _tracers;
+        private RemoteShotCursor _shotCursor;
+        private bool _firedThisTick; // server: this tick's weapon step fired or started a swing (the broadcast's flag)
 
 
         private static readonly List<FishNetPredictedMotor> SpawnedList = new List<FishNetPredictedMotor>();
@@ -196,8 +228,14 @@ namespace Game.Net.FishNet
         /// <summary>Server: reconciles that carried the weapon timer block (ADR 005 wire budget; server stats).</summary>
         public static long ServerReconcileWeaponTimerBlocks { get; private set; }
 
+        /// <summary>Server: reconciles sent to dead owners (their body converges to the server's corpse; server stats).</summary>
+        public static long ServerReconcilesDead { get; private set; }
+
         /// <summary>Server: shots its own weapon steps produced (all players, since start; ADR 005 W2).</summary>
         public static long ServerShotsProduced { get; private set; }
+
+        /// <summary>Server: melee swings its own weapon steps started (all players, since start; ADR 005 W7).</summary>
+        public static long ServerSwingsStarted { get; private set; }
         private int _loggedCorrections;
 
         // Remote view (a client that neither owns this player nor runs the server).
@@ -255,7 +293,30 @@ namespace Game.Net.FishNet
         /// pitch quantized (<see cref="PoseQuantization"/>) plus the discrete flags (posture, aiming, airborne,
         /// sprinting), so both sides start from bit-identical states.
         /// </summary>
-        public QuantizedPose QuantizedState => PoseQuantization.Quantize(ObjectId, _state);
+        public QuantizedPose QuantizedState => PoseQuantization.Quantize(ObjectId, _state, _firedThisTick);
+
+        /// <summary>
+        /// Dead (ADR 005 W10): the server's verdict on the server, the dead SyncVar on clients. Dead players are
+        /// input-locked and never aimed at or claimed hit.
+        /// </summary>
+        public bool IsDeadView => _combat != null && _combat.IsDead;
+
+        /// <summary>The player's combat component (health, death, equipped weapon).</summary>
+        public FishNetPlayerCombat Combat => _combat;
+
+        /// <summary>The catalog index of the starter-kit weapon override this player was built with (-1 = the plain kit).</summary>
+        public int KitOverrideIndex => _kitBuiltWith;
+
+        /// <summary>
+        /// Server, before the spawn: put the catalog weapon <paramref name="weaponIndex"/> in this player's starter kit
+        /// (<see cref="Game.Weapons.StarterKitDefinition.TryBuild(Game.Weapons.WeaponCatalog,int,out WeaponLoadout,out WeaponState)"/>,
+        /// <c>-botWeapon</c>); -1 = the plain kit. Sent to every client with the spawn, so the owner builds the same.
+        /// </summary>
+        public void ServerSetKitOverride(int weaponIndex)
+        {
+            _kitOverride = weaponIndex >= 0 && weaponIndex < NoKitOverride ? weaponIndex : StarterKitNoOverride;
+            _kitWeapon.Value = _kitOverride >= 0 ? (byte)_kitOverride : NoKitOverride;
+        }
 
         /// <summary>
         /// Client: the earliest server tick it stored a state of this remote player for since spawning it (and
@@ -315,8 +376,10 @@ namespace Game.Net.FishNet
             ServerReconcileMaxBytes = 0;
             ServerReconcileVaultBlocks = 0;
             ServerReconcileWeaponTimerBlocks = 0;
+            ServerReconcilesDead = 0;
             ServerInventoryMessages = 0;
             ServerShotsProduced = 0;
+            ServerSwingsStarted = 0;
             CorruptReconciles = 0;
             _serializerChecked = false;
         }
@@ -359,6 +422,9 @@ namespace Game.Net.FishNet
             CharacterMovementDefinition.Apply(_movement, controller, Posture.Stand);
             _body = new CharacterControllerBody(controller);
             _fire = GetComponent<WeaponFireSender>();
+            _combat = GetComponent<FishNetPlayerCombat>();
+            _shotFx = GetComponentInChildren<ShotFx>(true);
+            _tracers = GetComponentInChildren<TracerPool>(true);
 
             // The model (client only) must exist before the renderers are collected for the remote-view hiding.
             if (_visual != null)
@@ -372,22 +438,11 @@ namespace Game.Net.FishNet
         public override void OnStartNetwork()
         {
             CheckReconcileSerializer();
-            // Server and owner start from the same state (full stamina, at rest) and the same starter kit (ADR 005 W10).
-            _state = PlayerMotorSimulation.Spawn(transform.position, transform.eulerAngles.y, _settings);
-            var catalog = FishNetBootstrap.ActiveWeapons;
-            if (catalog != null && catalog.StarterKit != null &&
-                catalog.StarterKit.TryBuild(catalog, out var loadout, out var weapon))
-            {
-                _loadout = loadout;
-                _state.Armed = true;
-                _state.Weapon = weapon;
-            }
-            else
-            {
-                _loadout = default;
-            }
-
-            _ammoHistory.Reset(_loadout);
+            // Server and owner start from the same state (full stamina, at rest) and the same starter kit (ADR 005 W10),
+            // with the server's weapon override for this player when it set one (-botWeapon; the SyncVar on clients).
+            BuildSpawnState(IsServerStarted ? _kitOverride : KitWeaponFromSyncVar());
+            _shotCursor.Reset();
+            _firedThisTick = false;
             _ownerStep = default;
             _ownerStepTicked = false;
             _lastKnownInput = new PlayerInput { Yaw = _state.Yaw };
@@ -404,6 +459,37 @@ namespace Game.Net.FishNet
             _subscribed = true;
             SpawnedList.Add(this);
             SpawnedById[ObjectId] = this;
+        }
+
+        private int KitWeaponFromSyncVar() => _kitWeapon.Value == NoKitOverride ? StarterKitNoOverride : _kitWeapon.Value;
+
+        /// <summary>The spawn state and starter loadout (server and owner build the same from the same kit and override).</summary>
+        private void BuildSpawnState(int kitOverride)
+        {
+            _state = PlayerMotorSimulation.Spawn(transform.position, transform.eulerAngles.y, _settings);
+            var catalog = FishNetBootstrap.ActiveWeapons;
+            if (catalog != null && catalog.StarterKit != null &&
+                catalog.StarterKit.TryBuild(catalog, kitOverride, out var loadout, out var weapon))
+            {
+                _loadout = loadout;
+                _state.Armed = true;
+                _state.Weapon = weapon;
+            }
+            else
+            {
+                _loadout = default;
+            }
+
+            _kitBuiltWith = kitOverride;
+            _ammoHistory.Reset(_loadout);
+        }
+
+        public override void OnStartServer()
+        {
+            if (_combat != null)
+            {
+                _combat.ServerSetEquipped(_state.Armed ? _loadout.Get(_state.Weapon.Slot).WeaponIndex : -1);
+            }
         }
 
         public override void OnStopNetwork()
@@ -445,6 +531,7 @@ namespace Game.Net.FishNet
                 {
                     _remoteStates ??= new PoseBuffer();
                     _remoteStates.Clear();
+                    _shotCursor.Reset();
                     _isRemoteView = true;
                     SetDrawn(false); // until the view reaches its first state
                 }
@@ -461,6 +548,13 @@ namespace Game.Net.FishNet
             }
 
             NetServices.LocalPlayer = transform;
+            if (!IsServerStarted && KitWeaponFromSyncVar() != _kitBuiltWith)
+            {
+                // The override did not reach OnStartNetwork (it normally does: sync types come with the spawn). Nothing
+                // was predicted yet, so rebuild from the server's value.
+                BuildSpawnState(KitWeaponFromSyncVar());
+            }
+
             if (!IsServerStarted) // a host's own player is never reconciled
             {
                 _predictionStats = NetServices.Stats?.Prediction;
@@ -478,10 +572,17 @@ namespace Game.Net.FishNet
                 // lane (step S12: vaults over and onto obstacles, and a jump at the one that is too high) now and then.
                 var route = launch.Strafe ? null : BotRoute.FromScene();
                 var vaultRoute = launch.Strafe ? null : BotRoute.FromScene(BotRoute.VaultLaneName);
-                _input = new BotInputSource(seed: OwnerId * 7919 + 17, launch.Strafe, transform.eulerAngles.y, route, vaultRoute);
-                Debug.Log($"[Bot] controlling player object {ObjectId} as client {OwnerId}" +
+                // A respawn is a new player object: a new walk (own seed per life), the same combat totals.
+                var seed = OwnerId * 7919 + 17 + BotAim.Spawns * 104729;
+                _input = new BotInputSource(seed, launch.Strafe, transform.eulerAngles.y, route, vaultRoute);
+                var forcedSlot = _kitBuiltWith >= 0 && _state.Armed ? _state.Weapon.Slot : -1;
+                GetComponent<BotAim>()?.OnOwnerSpawned(seed, forcedSlot);
+                var kitWeapon = _kitBuiltWith >= 0 ? FishNetBootstrap.WeaponIdAt(_kitBuiltWith) : null;
+                Debug.Log($"[Bot] controlling player object {ObjectId} as client {OwnerId} (life {BotAim.Spawns})" +
                           $"{(launch.Strafe ? " (strafe)" : string.Empty)}{(route != null ? $" (route {BotRoute.CrouchTunnelName}, {route.Points.Length} points)" : string.Empty)}" +
-                          $"{(vaultRoute != null ? $" (route {BotRoute.VaultLaneName}, {vaultRoute.Points.Length} points)" : string.Empty)}");
+                          $"{(vaultRoute != null ? $" (route {BotRoute.VaultLaneName}, {vaultRoute.Points.Length} points)" : string.Empty)}" +
+                          (kitWeapon != null ? $" (weapon {kitWeapon} forced in slot {forcedSlot})"
+                              : launch.BotWeapon != null ? $" (botWeapon {launch.BotWeapon} NOT applied by the server: plain kit; is it started with -allowDevLoadout?)" : string.Empty));
                 return;
             }
 
@@ -530,6 +631,11 @@ namespace Game.Net.FishNet
 
         private void OnTick()
         {
+            if (IsServerStarted)
+            {
+                _firedThisTick = false; // set by this tick's step (the broadcast after it carries it)
+            }
+
             if (!IsOwner || _input == null)
             {
                 if (IsServerStarted && !IsOwner && Owner.IsValid && !Owner.IsLocalClient)
@@ -552,7 +658,7 @@ namespace Game.Net.FishNet
             }
 
             var input = _input.Sample(_state.Position, (float)TimeManager.TickDelta);
-            if (_fire != null)
+            if (_fire != null && !IsDeadView) // dead: input-locked anyway (the step uses DeathInput)
             {
                 input = _fire.PrepareInput(input); // bots: weapon byte, reloads, look turned to the target (or trigger dropped)
             }
@@ -568,11 +674,11 @@ namespace Game.Net.FishNet
             // After the step, from this tick's first prediction only (never a replay; ADR 005 W12): the shot starts at the
             // eye of the state after this input, as the server rebuilds it from its own state after the same input tick.
             // FishNet gave this replicate the local tick (ADR 003, D5). Sent only when the owner's own weapon step
-            // produced a shot; the server's step must produce the same one (else RejectedNotFired). A swing sends nothing
-            // in round 1 (melee validation is round 2).
-            if (_ownerStepTicked && _ownerStep.Fired && _fire != null)
+            // produced a shot or started a melee swing (ADR 005 W7: the request of kind melee names the swing's start;
+            // the server sweeps its active ticks); the server's step must produce the same one (else RejectedNotFired).
+            if (_ownerStepTicked && (_ownerStep.Fired || _ownerStep.SwingStarted) && _fire != null)
             {
-                _fire.Fire(TimeManager.LocalTick, ShotKindOf(_state.Weapon.Slot));
+                _fire.Fire(TimeManager.LocalTick, ShotKindOf(_state.Weapon.Slot), _ownerStep);
             }
 
             // The crouch toggle follows a stand-up the simulation did for a Jump or Sprint (never a refused one); the
@@ -600,7 +706,17 @@ namespace Game.Net.FishNet
                 _recordedPose = HitboxPose.FromSample(ObjectId, sample);
                 _recordedFeet = sample.Feet;
                 _hasRecordedPose = true;
-                NetServices.HitValidation?.RecordPose(new NetTick(tick), _recordedPose);
+                if (!IsDeadView)
+                {
+                    // A dead player leaves lag compensation (ADR 005 W10): no pose from its death tick on, so no rewind
+                    // after its death finds it (the target filter drops the blend into that tick as well).
+                    NetServices.HitValidation?.RecordPose(new NetTick(tick), _recordedPose);
+                }
+
+                if (_isHostView && _firedThisTick)
+                {
+                    ShowShotFx(_recordedPose.Feet, _recordedPose.Yaw, _recordedPose.Pitch, _recordedPose.Posture);
+                }
             }
         }
 
@@ -637,8 +753,10 @@ namespace Game.Net.FishNet
             }
 
             PlaceView();
+            UpdateRemoteShotFx();
             ShowPlaceholderPosture();
             DriveAnimation();
+            ShowDeath();
             if (_rig != null)
             {
                 // The predicted posture's values; the rig smooths the eye height (EyeHeightSmoothTime).
@@ -680,6 +798,124 @@ namespace Game.Net.FishNet
                 _drawnPose = HitboxPose.FromSample(ObjectId, pose);
                 transform.SetPositionAndRotation(pose.Feet, Quaternion.Euler(0f, pose.Yaw, 0f));
             }
+        }
+
+        /// <summary>
+        /// Client, remote views (ADR 005 W11): every received state with the fired flag whose tick the view time reached
+        /// since the last frame shows its shot effects once, at that state's pose (<see cref="RemoteShotCursor"/>).
+        /// </summary>
+        private void UpdateRemoteShotFx()
+        {
+            if (!_isRemoteView || !_drawn || _remoteStates == null)
+            {
+                return;
+            }
+
+            _shotCursor.Begin(_remoteStates, FishNetRemoteView.Current.Tick);
+            while (_shotCursor.Next(_remoteStates, out var fired))
+            {
+                ShowShotFx(fired.Feet, fired.Yaw, fired.Pitch, fired.Posture);
+            }
+        }
+
+        /// <summary>
+        /// Client: another player's shot effects (placeholders; ADR 005 W11): the weapon in its hand
+        /// (<see cref="FishNetPlayerCombat.EquippedIndex"/>) decides: nothing for a melee swing (the swing is drawn from
+        /// round 4), a visual bullet for a projectile weapon, else a muzzle flash and a tracer per pellet (the authored
+        /// pattern, cosmetic: the server's spread is secret) to the first level surface within the weapon's range, with an
+        /// impact there. The look is the pose's own (the recoil kick is not on the wire). No allocation.
+        /// </summary>
+        private void ShowShotFx(Vector3 feet, float yaw, float pitch, Posture posture)
+        {
+            if (GameInfo.IsDedicatedServer)
+            {
+                return;
+            }
+
+            var hasWeapon = FishNetBootstrap.TryGetWeaponSettings(_combat != null ? _combat.EquippedIndex : -1, out var weapon);
+            if (hasWeapon && weapon.IsMelee)
+            {
+                return;
+            }
+
+            var camera = CameraSettings();
+            var eye = HitboxLayout.Eye(feet, posture);
+            var look = AimMath.Forward(yaw, pitch);
+            var muzzle = TracerPool.MuzzlePoint(_visual != null ? _visual.Animator : null, eye, yaw, false,
+                camera.MuzzleFallbackOffset);
+            var range = hasWeapon && weapon.MaxRangeCm > 0 ? weapon.MaxRangeCm / 100f : HitboxLayout.Active.Shots.MaxRange;
+            if (_shotFx != null)
+            {
+                _shotFx.Flash(muzzle, look);
+            }
+
+            if (hasWeapon && weapon.Projectile)
+            {
+                if (_shotFx != null)
+                {
+                    _shotFx.Projectile(muzzle, look, weapon.MuzzleVelocityCmPerS / 100f, ProjectileModel.ZeroRiseCmPerS(weapon) / 100f,
+                        ProjectileModel.GravityCmPerS2(weapon) / 100f, Mathf.Max(1, weapon.MaxFlightTicks) / (float)NetworkTimings.ServerTickRate,
+                        range);
+                }
+
+                return;
+            }
+
+            var pattern = hasWeapon ? weapon.PelletPattern : null;
+            var pellets = hasWeapon && weapon.PelletCount > 1 ? Mathf.Min(weapon.PelletCount, 8) : 1;
+            for (var i = 0; i < pellets; i++)
+            {
+                var direction = look;
+                if (pellets > 1 && pattern != null && i < pattern.Length)
+                {
+                    var cone = weapon.SpreadHipMillideg;
+                    direction = AimMath.Turn(look, pattern[i].YPermille * cone / 1000, pattern[i].XPermille * cone / 1000);
+                }
+
+                var hitLevel = PhysicsLevelRaycaster.Instance.Raycast(eye, direction, range, out var distance);
+                var end = eye + direction * distance;
+                if (_tracers != null)
+                {
+                    _tracers.Show(muzzle, end, camera.TracerSeconds, camera.TracerWidth);
+                }
+
+                if (hitLevel && _shotFx != null)
+                {
+                    _shotFx.Impact(end, -direction);
+                }
+            }
+        }
+
+        private static ThirdPersonCameraSettings CameraSettings()
+        {
+            var local = NetServices.LocalPlayer;
+            var rig = local != null && local.TryGetComponent<FishNetPredictedMotor>(out var motor) ? motor.Rig : null;
+            return rig != null ? rig.Settings : ThirdPersonCameraSettings.Default;
+        }
+
+        /// <summary>
+        /// Client: a dead player falls over backwards (procedural, ADR 005 W10) from the moment its dead flag arrived; the
+        /// graphics child (pivot at the feet) is tilted, after its tick smoother was stopped (the owner's too: it no
+        /// longer moves). The object is despawned at the respawn, so nothing is restored.
+        /// </summary>
+        private void ShowDeath()
+        {
+            if (_graphics == null || _combat == null || !IsClientStarted || !_combat.IsDead || _combat.DiedAtTime < 0f)
+            {
+                return;
+            }
+
+            if (!_smootherStopped)
+            {
+                StopSpectatorSmoothing();
+                if (!_smootherStopped)
+                {
+                    return; // the smoother is not started yet; next frame
+                }
+            }
+
+            var t = Mathf.Clamp01((Time.time - _combat.DiedAtTime) / DeathFallSeconds);
+            _graphics.localRotation = Quaternion.Euler(-90f * t * t, 0f, 0f);
         }
 
         /// <summary>
@@ -925,10 +1161,19 @@ namespace Game.Net.FishNet
                 return;
             }
 
+            // Also while dead (ADR 005 W10, review finding on round 2): the owner learns of its death about a round trip
+            // after the death tick (the dead SyncVar) and predicts alive ticks until then; only reconciles from the death
+            // tick on put its body where the server's corpse lies (its replays use DeathInput once the flag is known).
+            // A dead body at rest costs about 33-36 B per tick until the respawn replaces the player.
             if (IsServerStarted)
             {
                 var size = MotorStateCodec.Size(_state);
                 ServerReconciles++;
+                if (IsDeadView)
+                {
+                    ServerReconcilesDead++;
+                }
+
                 ServerReconcileBytes += size;
                 ServerReconcileMaxBytes = Mathf.Max(ServerReconcileMaxBytes, size);
                 if (_state.VaultTicksLeft > 0)
@@ -1036,13 +1281,22 @@ namespace Game.Net.FishNet
 
             // Only the server pushes (ADR 004 step 1); the owner predicts without it and is corrected by the reconcile.
             // A vaulting player is not pushed (the vault teleports along its arc, no Move), but still pushes others.
-            // The weapon step follows the motor (ADR 005 W1), frozen on a fallback tick (W3: !known).
+            // The weapon step follows the motor (ADR 005 W1), frozen on a fallback tick (W3: !known) and while dead
+            // (W10: the input is locked to DeathInput).
             var push = IsServerStarted ? ServerSeparationPush() : Vector3.zero;
             var before = _state;
             _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body, push,
-                _loadout, known, out var weapon);
+                _loadout, known, alive: !IsDeadView, out var weapon);
             transform.rotation = Quaternion.Euler(0f, _state.Yaw, 0f);
             _loadout.Apply(weapon, before.Weapon);
+            if (IsServerStarted)
+            {
+                _firedThisTick |= weapon.Fired || weapon.SwingStarted; // the broadcast's fired flag (ADR 005 W11)
+                if (_combat != null)
+                {
+                    _combat.ServerSetEquipped(_state.Armed ? _loadout.Get(_state.Weapon.Slot).WeaponIndex : -1);
+                }
+            }
             if (IsOwner && state.ContainsTicked() && !state.ContainsReplayed())
             {
                 _ownerStep = weapon; // first prediction of this tick: FX and the fire request (OnTick)
@@ -1072,25 +1326,15 @@ namespace Game.Net.FishNet
                 // the server's own step producing a shot (a vault tick, an empty magazine, a reload, a switch, a pending
                 // rate or an unsupported mode never do). data.GetTick() is the owner's tick of this input (FishNet
                 // numbers a client's replicates by its local tick; a host's own by the local tick).
-                var snapshot = new ShooterSnapshot
-                {
-                    InputTick = data.GetTick(),
-                    ServerTick = TimeManager.Tick,
-                    Feet = _state.Position,
-                    Posture = _state.Posture,
-                    Yaw = _state.Yaw,
-                    Pitch = _state.Pitch,
-                    Fire = weapon.Fired,
-                };
+                // The weapon fields and the recoil offset (ShotRecoil, the owner's function too) in one pure builder.
+                var snapshot = ShooterSnapshot.FromStep(data.GetTick(), TimeManager.Tick, _state, _loadout, weapon);
                 if (weapon.Fired)
                 {
                     ServerShotsProduced++;
-                    var settings = _loadout.Get(_state.Weapon.Slot).Settings;
-                    snapshot.Kind = settings.ShotKind;
-                    snapshot.Pellets = (byte)Mathf.Clamp(settings.PelletCount, 1, byte.MaxValue);
-                    snapshot.SprayIndex = weapon.ShotSprayIndex;
-                    RecoilModel.Offset(settings, weapon.ShotSprayIndex, _state.Aiming, out snapshot.RecoilPitchMillideg,
-                        out snapshot.RecoilYawMillideg);
+                }
+                else if (weapon.SwingStarted)
+                {
+                    ServerSwingsStarted++;
                 }
 
                 NetServices.HitValidation?.RecordShooterInput(ObjectId, snapshot);
@@ -1113,9 +1357,9 @@ namespace Game.Net.FishNet
             var radiusSquared = _settings.PushRadius * _settings.PushRadius;
             foreach (var other in SpawnedList)
             {
-                if (other == this || !other._hasRecordedPose)
+                if (other == this || !other._hasRecordedPose || other.IsDeadView)
                 {
-                    continue;
+                    continue; // a dead body pushes nobody
                 }
 
                 var dx = other._recordedFeet.x - _recordedFeet.x;

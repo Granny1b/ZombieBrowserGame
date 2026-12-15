@@ -237,6 +237,10 @@ namespace Game.DevTools.Editor
                 new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.556"), Rounds = 120 },
                 new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.12g"), Rounds = 24 },
                 new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.9mm"), Rounds = 60 },
+                // ADR 005 round 2: reserves for the catalog weapons outside the kit's slots (battle rifle and sniper,
+                // heavy pistol), used when a bot's -botWeapon puts one of them in its slot.
+                new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.762"), Rounds = 60 },
+                new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.45acp"), Rounds = 28 },
             };
         }
 

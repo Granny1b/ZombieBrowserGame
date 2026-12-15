@@ -347,18 +347,29 @@ namespace Game.Player
         /// released while Trigger is held, <see cref="Sanitize"/>). The weapon step runs only when the state is
         /// <see cref="MotorState.Armed"/> and <see cref="WeaponSimulation.Runs"/> allows it: never on a server fallback tick
         /// (<paramref name="inputReceived"/> false: the server never fires or spends ammo on a tick the client never sent),
-        /// never on a vault tick (<see cref="IsVaultTick"/>), never while dead (no death in round 1). The loadout is
+        /// never on a vault tick (<see cref="IsVaultTick"/>), never while dead. The loadout is
         /// read-only: <paramref name="weapon"/> reports what the caller applies (<see cref="WeaponLoadout.Apply"/>).
         /// </summary>
         public static MotorState Step(in MotorState state, in PlayerInput input, float dt, in PlayerMotorSettings settings,
             IMotorBody body, Vector3 externalVelocity, in WeaponLoadout loadout, bool inputReceived,
+            out WeaponStepResult weapon) =>
+            Step(state, input, dt, settings, body, externalVelocity, loadout, inputReceived, alive: true, out weapon);
+
+        /// <summary>
+        /// The same with the player's life (ADR 005 W10): a dead player (<paramref name="alive"/> false) is input-locked,
+        /// it simulates <see cref="DeathInput"/> instead of <paramref name="input"/> (no move, no buttons, its posture and
+        /// look kept: it settles under gravity and stops), and its weapon step never runs (no shot, no reload, no
+        /// switch).
+        /// </summary>
+        public static MotorState Step(in MotorState state, in PlayerInput input, float dt, in PlayerMotorSettings settings,
+            IMotorBody body, Vector3 externalVelocity, in WeaponLoadout loadout, bool inputReceived, bool alive,
             out WeaponStepResult weapon)
         {
-            var next = Step(state, input, dt, settings, body, externalVelocity);
+            var next = Step(state, alive ? input : DeathInput(state), dt, settings, body, externalVelocity);
             next.Armed = state.Armed;
             next.Weapon = state.Weapon;
             weapon = default;
-            if (state.Armed && WeaponSimulation.Runs(alive: true, inputReceived, IsVaultTick(state, next)))
+            if (state.Armed && WeaponSimulation.Runs(alive, inputReceived, IsVaultTick(state, next)))
             {
                 var context = new WeaponContext { Sprinting = next.Sprinting };
                 weapon = WeaponSimulation.Step(ref next.Weapon, input.WeaponInput, loadout, context);
@@ -366,6 +377,27 @@ namespace Game.Player
 
             return next;
         }
+
+        /// <summary>
+        /// What a dead player simulates (ADR 005 W10, input lock): no move and no buttons (so no jump, sprint, aim or
+        /// trigger), the state's own yaw, pitch and posture, the weapon byte of the state (its counters already consumed,
+        /// so nothing is pending). It slows to a stop and falls to the ground like a player without input.
+        /// </summary>
+        public static PlayerInput DeathInput(in MotorState state) => new PlayerInput
+        {
+            Move = Vector2.zero,
+            Yaw = state.Yaw,
+            Pitch = state.Pitch,
+            Buttons = PlayerButtons.None,
+            RequestedPosture = SimulatedPosture(state.Posture),
+            Weapon = new WeaponInput
+            {
+                RequestedSlot = state.Weapon.Slot,
+                RequestedFireMode = state.Weapon.Mode,
+                TriggerSeq = state.Weapon.SeenTriggerSeq,
+                ReloadSeq = state.Weapon.SeenReloadSeq,
+            }.Pack(),
+        };
 
         /// <summary>
         /// Advances <paramref name="state"/> by one tick of <paramref name="dt"/> seconds.

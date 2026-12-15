@@ -102,6 +102,7 @@ GameObject:
   - component: {fileID: 250129150242193164}
   - component: {fileID: 1082775768873455866}
   - component: {fileID: 4522624257776383462}
+  - component: {fileID: 2668093873440676188}
   - component: {fileID: 8637044140190765015}
   m_Layer: 7
   m_Name: Graphics
@@ -171,6 +172,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Game.Player::Game.Player.TracerPool
   _material: {fileID: 2100000, guid: 50999a2439e020b43be966d4a7b33798, type: 2}
+--- !u!114 &2668093873440676188
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6598789429392213512}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bfc1ca780872e184e9817cb810605a67, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Player::Game.Player.ShotFx
+  _flashMaterial: {fileID: 2100000, guid: 618e64df84b5a6747a18e8df9da6078a, type: 2}
+  _impactMaterial: {fileID: 2100000, guid: 17d7d8728ccf16e46887deec6f60610d, type: 2}
+  _projectileMaterial: {fileID: 2100000, guid: 50999a2439e020b43be966d4a7b33798, type: 2}
 --- !u!114 &8637044140190765015
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -311,6 +327,7 @@ GameObject:
   - component: {fileID: 34950479901354966}
   - component: {fileID: 7376545264167266878}
   - component: {fileID: 3278777670466646486}
+  - component: {fileID: 8116169211857748252}
   m_Layer: 7
   m_Name: NetPlayer
   m_TagString: Untagged
@@ -490,6 +507,21 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 23c431b52f178bb4eafc3583efd789a6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Net.FishNet::Game.Net.FishNet.WeaponFireSender
+  _componentIndexCache: 255
+  _addedNetworkObject: {fileID: 972477356597004465}
+  _networkObjectCache: {fileID: 0}
+--- !u!114 &8116169211857748252
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8820990693191579304}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c50719302460ea342875a02b34f502a1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Net.FishNet::Game.Net.FishNet.FishNetPlayerCombat
   _componentIndexCache: 255
   _addedNetworkObject: {fileID: 972477356597004465}
   _networkObjectCache: {fileID: 0}

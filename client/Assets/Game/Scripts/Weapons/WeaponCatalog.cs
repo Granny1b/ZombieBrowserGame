@@ -23,6 +23,30 @@ namespace Game.Weapons
         public StarterKitDefinition StarterKit;
         public ContentManifest Manifest;
 
+        /// <summary>
+        /// The catalog the running game uses (set by the netcode bootstrap in its Awake, before any player spawns; null
+        /// without one). Netcode-free code (the HUD in Game.UI: weapon names, max health) reads it here.
+        /// </summary>
+        public static WeaponCatalog Active { get; private set; }
+
+        public static void SetActive(WeaponCatalog catalog) => Active = catalog;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetActive() => Active = null;
+
+        /// <summary>The display name of the weapon at wire index <paramref name="index"/>, else its id, else null.</summary>
+        public string DisplayNameAt(int index)
+        {
+            var weapons = Weapons;
+            if (weapons == null || index < 0 || index >= weapons.Length || weapons[index] == null)
+            {
+                return null;
+            }
+
+            var weapon = weapons[index];
+            return !string.IsNullOrEmpty(weapon.DisplayName) ? weapon.DisplayName : weapon.Id;
+        }
+
         public CombatRulesSettings BakeRules() => CombatRulesDefinition.BakeOrDefault(Rules);
 
         public WeaponDefinition FindWeapon(string id)

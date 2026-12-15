@@ -48,3 +48,4 @@ MonoBehaviour:
     InputWindowTicks: 10
     BufferTimeoutTicks: 20
     MaxPendingShots: 24
+    ViewTimeSuspectTicks: 6

@@ -363,6 +363,58 @@ namespace Game.Net.Server
         }
 
         /// <summary>
+        /// A melee sweep in the active frame (ADR 005 W7): the nearest player whose capsules, inflated by
+        /// <paramref name="radius"/>, the segment reaches (distance 0 for one in front of the look it starts inside),
+        /// ignoring the shooter and players <paramref name="targets"/> does not allow (<see cref="HitboxLayout.Sweep"/>).
+        /// With <paramref name="level"/>, a player whose reached axis point the level hides from <paramref name="origin"/>
+        /// is skipped (an inflated capsule must not reach through a thin wall, review finding on round 2).
+        /// </summary>
+        public bool Sweep(Vector3 origin, Vector3 direction, float length, float radius, int ignoreEntityId,
+            out HitboxHit hit, IHitTargetFilter targets = null, ILevelRaycaster level = null)
+        {
+            hit = HitboxHit.Miss;
+            if (_frameCount == 0)
+            {
+                return false;
+            }
+
+            var frame = ActiveFrame;
+            var view = ActiveView;
+            var nearest = length;
+            for (var i = 0; i < frame.Count; i++)
+            {
+                var pose = frame.Poses[i];
+                if (pose.EntityId == ignoreEntityId || (targets != null && !targets.CanHit(pose.EntityId, view)))
+                {
+                    continue;
+                }
+
+                if (HitboxLayout.Sweep(pose, origin, direction, nearest, radius, out var region, out var distance,
+                        out var point) &&
+                    (!hit.IsHit || distance < nearest) && !Occluded(level, origin, point))
+                {
+                    nearest = distance;
+                    hit = new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance };
+                }
+            }
+
+            return hit.IsHit;
+        }
+
+        /// <summary>Whether level geometry lies between <paramref name="origin"/> and <paramref name="point"/>.</summary>
+        private static bool Occluded(ILevelRaycaster level, Vector3 origin, Vector3 point)
+        {
+            if (level == null)
+            {
+                return false;
+            }
+
+            var toPoint = point - origin;
+            var distance = toPoint.magnitude;
+            return distance > 1e-3f && level.Raycast(origin, toPoint / distance, distance, out var wall) && wall < distance;
+        }
+
+        /// <summary>
         /// The players <see cref="Raycast"/> would test at <paramref name="view"/> (rewound like it, then restored) that
         /// <paramref name="targets"/> lets the shooter hit, without <paramref name="ignoreEntityId"/>, appended to
         /// <paramref name="into"/>. A shot that has to wait for its input decides its targets when it arrives

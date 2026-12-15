@@ -56,6 +56,7 @@ namespace Game.Net.FishNet
         private TimeManager _timeManager;
         private FishNetCountingMultipass _multipass;
         private FishNetLoadDummies _dummies;
+        private FishNetPlayerSpawner _spawner;
 
         private long _tickStart = -1; // Stopwatch timestamp of the open tick measurement
         private int _ticks;
@@ -77,6 +78,7 @@ namespace Game.Net.FishNet
             _timeManager = GetComponent<TimeManager>();
             _multipass = GetComponent<FishNetCountingMultipass>();
             _dummies = GetComponent<FishNetLoadDummies>();
+            _spawner = GetComponent<FishNetPlayerSpawner>();
         }
 
         private void OnEnable()
@@ -321,9 +323,19 @@ namespace Game.Net.FishNet
                 .Append(",\"meanB\":").Append(F(reconciles > 0 ? (float)((double)FishNetPredictedMotor.ServerReconcileBytes / reconciles) : 0f, "0.00"))
                 .Append(",\"maxB\":").Append(FishNetPredictedMotor.ServerReconcileMaxBytes)
                 .Append(",\"vaultBlocks\":").Append(FishNetPredictedMotor.ServerReconcileVaultBlocks)
-                .Append(",\"weaponTimerBlocks\":").Append(FishNetPredictedMotor.ServerReconcileWeaponTimerBlocks).Append('}')
+                .Append(",\"weaponTimerBlocks\":").Append(FishNetPredictedMotor.ServerReconcileWeaponTimerBlocks)
+                .Append(",\"dead\":").Append(FishNetPredictedMotor.ServerReconcilesDead).Append('}')
                 .Append(",\"weapons\":{\"shots\":").Append(FishNetPredictedMotor.ServerShotsProduced)
+                .Append(",\"swings\":").Append(FishNetPredictedMotor.ServerSwingsStarted)
                 .Append(",\"inventoryMsgs\":").Append(FishNetPredictedMotor.ServerInventoryMessages).Append('}');
+            if (_spawner != null)
+            {
+                // Dev weapon requests (bots' -botWeapon): honoured only with -allowDevLoadout; ignored ones only counted.
+                var gate = _spawner.DevLoadout;
+                j.Append(",\"devLoadout\":{\"allowed\":").Append(gate.Allowed ? "true" : "false")
+                    .Append(",\"accepted\":").Append(gate.Accepted)
+                    .Append(",\"ignored\":").Append(gate.Ignored).Append('}');
+            }
 
             var hitValidation = NetServices.HitValidation;
             if (hitValidation != null)
@@ -347,6 +359,24 @@ namespace Game.Net.FishNet
                     .Append(",\"bufferedTicksMax\":").Append(fire.BufferedTicksMax)
                     .Append(",\"rewindUsMean\":").Append(F((float)fire.RewindMicrosecondsMean, "0.0"))
                     .Append(",\"rewindUsMax\":").Append(F((float)fire.RewindMicrosecondsMax, "0.0"))
+                    .Append(",\"viewTimeSuspect\":").Append(fire.ViewTimeSuspect)
+                    .Append(",\"outOfRange\":").Append(fire.OutOfRange)
+                    .Append(",\"pellets\":").Append(fire.Pellets)
+                    .Append(",\"pelletHits\":").Append(fire.PelletHits)
+                    .Append(",\"sinkHits\":").Append(fire.SinkHits)
+                    .Append(",\"projectiles\":{\"launched\":").Append(fire.ProjectilesLaunched)
+                    .Append(",\"hits\":").Append(fire.ProjectileHits)
+                    .Append(",\"levelHits\":").Append(fire.ProjectileLevelHits)
+                    .Append(",\"expired\":").Append(fire.ProjectilesExpired)
+                    .Append(",\"inFlight\":").Append(hitValidation.ProjectilesInFlight)
+                    .Append(",\"chords\":").Append(fire.ProjectileChords)
+                    .Append(",\"chordUsMean\":").Append(F((float)fire.ProjectileMicrosecondsMean, "0.0"))
+                    .Append(",\"chordUsMax\":").Append(F((float)fire.ProjectileMicrosecondsMax, "0.0")).Append('}')
+                    .Append(",\"melee\":{\"swings\":").Append(fire.MeleeSwings)
+                    .Append(",\"sweeps\":").Append(fire.MeleeSweeps)
+                    .Append(",\"hits\":").Append(fire.MeleeHits)
+                    .Append(",\"sweepUsMean\":").Append(F((float)fire.MeleeMicrosecondsMean, "0.0"))
+                    .Append(",\"sweepUsMax\":").Append(F((float)fire.MeleeMicrosecondsMax, "0.0")).Append('}')
                     .Append(",\"verdicts\":{");
                 for (var v = 0; v < FireVerdictCounts.VerdictCount; v++)
                 {
@@ -356,6 +386,22 @@ namespace Game.Net.FishNet
                 }
 
                 j.Append("}}");
+            }
+
+            var damage = NetServices.Damage;
+            if (damage != null)
+            {
+                var d = damage.Stats;
+                j.Append(",\"damage\":{\"hits\":").Append(d.Hits)
+                    .Append(",\"events\":").Append(d.Events)
+                    .Append(",\"deaths\":").Append(d.Deaths)
+                    .Append(",\"tradeDeaths\":").Append(d.TradeDeaths)
+                    .Append(",\"hitsOnDead\":").Append(d.HitsOnDead)
+                    .Append(",\"hitsOnUnknown\":").Append(d.HitsOnUnknown)
+                    .Append(",\"zeroDamage\":").Append(d.ZeroDamage)
+                    .Append(",\"overflow\":").Append(d.Overflow)
+                    .Append(",\"hp\":").Append(F((float)(d.DamageCentiHp / 100d), "0.0"))
+                    .Append(",\"batchMax\":").Append(d.BatchMax).Append('}');
             }
 
             return j.Append('}').ToString();

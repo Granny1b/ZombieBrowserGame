@@ -211,15 +211,45 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void SpareFlagBits_AreNeverSentOrRead()
+        public void EveryFlagBit_IsSentAndRead_FiredAndReloadingIncluded()
         {
-            var sent = new List<QuantizedPose> { new QuantizedPose { ObjectId = 3, Flags = (PoseFlags)0xFF } };
-            var bytes = Encode(1u, sent);
-            Assert.That(bytes[bytes.Length - 1], Is.EqualTo((byte)PoseFlags.Known), "written masked");
-            bytes[bytes.Length - 1] = 0xFF;
-            var read = new List<QuantizedPose>();
-            Decode(bytes, bytes.Length, read, out _);
-            Assert.That(read[0].Flags, Is.EqualTo(PoseFlags.Known), "read masked");
+            // ADR 005 W11: bit 6 = fired this tick, bit 7 = reloading; since then no bit is spare (Known = 0xFF).
+            Assert.That((byte)PoseFlags.Known, Is.EqualTo(0xFF));
+            Assert.That((byte)PoseFlags.Fired, Is.EqualTo(64));
+            Assert.That((byte)PoseFlags.Reloading, Is.EqualTo(128));
+            foreach (var flags in new[] { PoseFlags.Fired, PoseFlags.Reloading, PoseFlags.Fired | PoseFlags.Reloading | PoseFlags.Aiming, (PoseFlags)0xFF })
+            {
+                var sent = new List<QuantizedPose> { new QuantizedPose { ObjectId = 3, Flags = flags } };
+                var bytes = Encode(1u, sent);
+                Assert.That(bytes[bytes.Length - 1], Is.EqualTo((byte)flags), "written");
+                var read = new List<QuantizedPose>();
+                Assert.That(Decode(bytes, bytes.Length, read, out _), Is.True);
+                Assert.That(read[0].Flags, Is.EqualTo(flags), "read");
+                Assert.That(PoseQuantization.Dequantize(1u, read[0]).Flags, Is.EqualTo(flags), "dequantized");
+            }
+        }
+
+        [Test]
+        public void Quantize_SetsFired_OnlyWhenAsked_AndReloading_FromTheWeaponPhase()
+        {
+            var state = new MotorState { Grounded = true, Armed = true };
+            Assert.That(PoseQuantization.Quantize(1, state).Flags & (PoseFlags.Fired | PoseFlags.Reloading), Is.EqualTo(PoseFlags.None));
+            Assert.That(PoseFlagBits.Has(PoseQuantization.Quantize(1, state, fired: true).Flags, PoseFlags.Fired), Is.True);
+            state.Weapon.Phase = Game.Net.Combat.WeaponPhase.Reloading;
+            var reloading = PoseQuantization.Quantize(1, state);
+            Assert.That(PoseFlagBits.Has(reloading.Flags, PoseFlags.Reloading), Is.True);
+            Assert.That(PoseQuantization.Dequantize(5u, reloading).Reloading, Is.True);
+            state.Armed = false; // an unarmed state never shows a reload
+            Assert.That(PoseFlagBits.Has(PoseQuantization.Quantize(1, state).Flags, PoseFlags.Reloading), Is.False);
+        }
+
+        [Test]
+        public void FiredFlag_IsADiscreteField_ThatPicksOneSideOfABlend()
+        {
+            var a = new PoseSample { Tick = 10, Flags = PoseFlags.Fired };
+            var b = new PoseSample { Tick = 11, Flags = PoseFlags.None };
+            Assert.That(PoseInterpolation.Sample(a, b, 0.25f).Fired, Is.True);
+            Assert.That(PoseInterpolation.Sample(a, b, 0.75f).Fired, Is.False);
         }
 
         [Test]

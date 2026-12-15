@@ -79,6 +79,16 @@ namespace Game.Player
 
         public bool HasAim => _hasAim;
 
+        /// <summary>The rig follows a local player (the HUD shows its reticle only then).</summary>
+        public bool IsFollowing => _target != null;
+
+        /// <summary>
+        /// Draw the rig's own IMGUI crosshair dot and blocked marker (the fallback). The UGUI HUD (ADR 005 round 2,
+        /// <c>Game.UI.GameHud</c>) turns it off and draws the class reticle and the blocked marker from
+        /// <see cref="CurrentAim"/> instead.
+        /// </summary>
+        public bool DrawsCrosshair { get; set; } = true;
+
         /// <summary>The shoulder the camera sits over (camera-only, never sent; the tracer's fallback start mirrors it).</summary>
         public bool ShoulderLeft => _look != null && _look.ShoulderLeft;
 
@@ -182,7 +192,7 @@ namespace Game.Player
         {
             var settings = Settings;
             var size = settings.CrosshairSize;
-            if (_target == null || Event.current.type != EventType.Repaint)
+            if (!DrawsCrosshair || _target == null || Event.current.type != EventType.Repaint)
             {
                 return;
             }

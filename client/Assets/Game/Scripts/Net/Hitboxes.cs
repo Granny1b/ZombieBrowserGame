@@ -103,6 +103,19 @@ namespace Game.Net
             out HitboxRegion region, out float distance, float inflate = 0f) =>
             Active.Raycast(pose.Posture, pose.Feet, origin, direction, maxDistance, out region, out distance, inflate);
 
+        /// <summary>
+        /// A melee sweep (ADR 005 W7): the segment from <paramref name="origin"/> along <paramref name="direction"/> for
+        /// <paramref name="length"/> against the pose's capsules inflated by <paramref name="radius"/>. Unlike
+        /// <see cref="Raycast(in HitboxPose, Vector3, Vector3, float, out HitboxRegion, out float, float)"/>, a segment that
+        /// starts inside an inflated capsule hits it at distance 0 (point-blank swings), but only a capsule in front of the
+        /// look, and then the region whose axis the swept segment passes nearest (<see cref="HitboxLayoutSettings.Sweep"/>).
+        /// <paramref name="point"/> is the point on the hit capsule's axis the swing reaches (the server checks the level
+        /// between the eye and it).
+        /// </summary>
+        public static bool Sweep(in HitboxPose pose, Vector3 origin, Vector3 direction, float length, float radius,
+            out HitboxRegion region, out float distance, out Vector3 point) =>
+            Active.Sweep(pose.Posture, pose.Feet, origin, direction, length, radius, out region, out distance, out point);
+
         // Statics survive play-mode restarts when domain reload is off.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => Active = HitboxLayoutSettings.Default;
@@ -154,6 +167,75 @@ namespace Game.Net
             }
 
             return !float.IsPositiveInfinity(distance);
+        }
+
+        /// <summary>Distance from <paramref name="point"/> to the segment a-b.</summary>
+        public static float DistanceToSegment(Vector3 point, Vector3 a, Vector3 b) =>
+            Vector3.Distance(point, ClosestPointOnSegment(point, a, b));
+
+        /// <summary>The point of the segment a-b nearest to <paramref name="point"/>.</summary>
+        public static Vector3 ClosestPointOnSegment(Vector3 point, Vector3 a, Vector3 b)
+        {
+            var ab = b - a;
+            var lengthSquared = Vector3.Dot(ab, ab);
+            var t = lengthSquared > 1e-12f ? Mathf.Clamp01(Vector3.Dot(point - a, ab) / lengthSquared) : 0f;
+            return a + ab * t;
+        }
+
+        /// <summary>
+        /// The shortest distance between the segments p1-q1 and p2-q2, and the point of p2-q2 where it is reached
+        /// (Ericson, Real-Time Collision Detection 5.1.9; degenerate segments are points).
+        /// </summary>
+        public static float SegmentDistance(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2, out Vector3 onSecond)
+        {
+            const float epsilon = 1e-12f;
+            var d1 = q1 - p1;
+            var d2 = q2 - p2;
+            var r = p1 - p2;
+            var a = Vector3.Dot(d1, d1);
+            var e = Vector3.Dot(d2, d2);
+            var f = Vector3.Dot(d2, r);
+            float s, t;
+            if (a <= epsilon && e <= epsilon)
+            {
+                onSecond = p2;
+                return Vector3.Distance(p1, p2);
+            }
+
+            if (a <= epsilon)
+            {
+                s = 0f;
+                t = Mathf.Clamp01(f / e);
+            }
+            else
+            {
+                var c = Vector3.Dot(d1, r);
+                if (e <= epsilon)
+                {
+                    t = 0f;
+                    s = Mathf.Clamp01(-c / a);
+                }
+                else
+                {
+                    var b = Vector3.Dot(d1, d2);
+                    var denominator = a * e - b * b;
+                    s = denominator > epsilon ? Mathf.Clamp01((b * f - c * e) / denominator) : 0f;
+                    t = (b * s + f) / e;
+                    if (t < 0f)
+                    {
+                        t = 0f;
+                        s = Mathf.Clamp01(-c / a);
+                    }
+                    else if (t > 1f)
+                    {
+                        t = 1f;
+                        s = Mathf.Clamp01((b - c) / a);
+                    }
+                }
+            }
+
+            onSecond = p2 + d2 * t;
+            return Vector3.Distance(p1 + d1 * s, onSecond);
         }
 
         public static bool RaycastSphere(Vector3 origin, Vector3 direction, Vector3 centre, float radius,
