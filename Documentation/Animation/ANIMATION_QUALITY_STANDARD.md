@@ -39,9 +39,20 @@ The owner's text leaves these to the rig. They were set before tuning and have n
 
 **What is not counted, and why**
 - *A left arm that is not holding anything* (a pistol sprint) plays the body clip's own motion capture. Its quick reversals are
-  real motion, so they are not snaps. A jump while it takes hold or lets go is still counted.
+  real motion, so they are not snaps. While the arm takes hold or lets go, the part of the clip's swing that shows through (the share of
+  the arm the clip still has) is subtracted before the hand is judged; whatever our own blend adds still counts.
 - *Hands during a reload*: contact is only demanded in the moments the hand is meant to hold something.
 - *Recoil and strikes*: the fast part is excluded from "snap" only. Clipping, contact and joints are still measured in it.
+
+**Changes to the way of measuring** (none widens a limit; each is here because it changed a result)
+- *Iteration 7:* `equip` starts with the weapon in its holster. It used to start from a raised weapon, which the game never does.
+- *Iteration 7:* below 5% of our own pose the left arm counts as the clip's (it was 0.1%). It was 10% in iterations 10 to 17 and went back to
+  5% when the subtraction above replaced it.
+- *Iteration 18:* the subtraction above. Without it the two pistols' `start_run_sprint_stop` read 34 to 46 mm, most of it
+  at a moment the sprint clip alone measures 42 to 45 mm.
+- *Iteration 22:* the pictures of iterations 1 to 21 drew the **body one frame behind its weapon** (Unity skins once per frame, the tool
+  rendered before that), so fast moves looked like a hand leaving the weapon. Only the pictures were wrong: the measurements skin the
+  mesh themselves.
 
 ## 3. Score
 
