@@ -96,6 +96,9 @@ namespace Game.Weapons
             [Tooltip("Degrees the head leans onto the weapon while aiming.")]
             public float AimHeadTilt;
 
+            [Tooltip("Degrees the upper body straightens up while crouched, so the weapon stays out of the face.")]
+            public float CrouchTorsoPitch;
+
             [Tooltip("The left hand stays on the weapon while sprinting.")]
             public bool SupportWhileSprinting = true;
 
@@ -126,11 +129,17 @@ namespace Game.Weapons
 
             public Vector3 GripEuler;
 
+            [Tooltip("The right hand's fingers around the grip.")]
+            public HandShape GripShape;
+
             [Tooltip("The left hand holds the weapon too.")]
             public bool HasSupportHand;
 
             public Vector3 SupportHandPosition;
             public Vector3 SupportHandEuler;
+
+            [Tooltip("The left hand's fingers around the weapon.")]
+            public HandShape SupportShape;
 
             [Header("Muzzle and kick")]
             [Tooltip("Muzzle point in the weapon's space, metres (tracers and flashes start here).")]

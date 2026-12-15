@@ -74,7 +74,11 @@ namespace Game.Player
         private Quaternion _leftLocalRotation = Quaternion.identity;
         private Vector3 _leftFrom;
         private Quaternion _leftFromRotation = Quaternion.identity;
+        private HandShape _leftShape = HandShape.Relaxed;
+        private HandShape _leftShapeFrom = HandShape.Relaxed;
         private float _lastSettled = 1f;
+        private float _lastYaw, _lastPitch;
+        private bool _looked;
 
         /// <summary>The weapon model shown now, or null.</summary>
         public Transform Weapon => _current != null ? _current.Transform : null;
@@ -130,7 +134,7 @@ namespace Game.Player
 
             if (_current == null)
             {
-                _driver?.SetStance(0f, 0f);
+                _driver?.SetStance(0f, 0f, 0f);
                 return;
             }
 
@@ -138,14 +142,24 @@ namespace Game.Player
             Refresh(_current); // numbers edited in play mode show at once
             _model.SetVisual(_current.Hold, _current.Entry);
 #endif
-            var pose = _model.Update(input.Anim, dt);
-            _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt);
+            var anim = input.Anim;
+            anim.Crouching = input.Posture == Posture.Crouch;
+            Motion(ref anim, input.AimPitch, dt);
+            var pose = _model.Update(anim, dt);
+            _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch);
             Hide(_body != null && (!_body.enabled || _body.forceRenderingOff));
 
             // The hold frame: at the right shoulder, along the look.
             var body = transform.rotation;
             var origin = _right != null ? _right.Shoulder.position
                 : transform.position + body * (CapsuleShoulder + Vector3.up * HitboxLayout.Active.EyeHeight(input.Posture));
+            if (_right != null && pose.Carry > 0f)
+            {
+                var half = _right.ShoulderHalf;
+                var middle = (_right.Shoulder.position + _left.Shoulder.position) * 0.5f;
+                origin = Vector3.Lerp(origin, middle + body * new Vector3(half, 0f, 0f), pose.Carry);
+            }
+
             var look = body * Quaternion.Euler(-input.AimPitch * pose.PitchWeight, 0f, 0f);
             var weapon = _current.Transform;
             weapon.SetPositionAndRotation(origin + look * pose.Position, look * pose.Rotation);
@@ -159,6 +173,26 @@ namespace Game.Player
             PlaceLeftHand(pose, origin, body);
         }
 
+        /// <summary>How the body moves and turns, for the weapon's own weight.</summary>
+        private void Motion(ref WeaponAnimInput anim, float pitch, float dt)
+        {
+            var yaw = transform.eulerAngles.y;
+            if (_looked && dt > 0f)
+            {
+                anim.YawRate = Mathf.DeltaAngle(_lastYaw, yaw) / dt;
+                anim.PitchRate = (pitch - _lastPitch) / dt;
+            }
+
+            _looked = true;
+            _lastYaw = yaw;
+            _lastPitch = pitch;
+            if (_driver != null)
+            {
+                anim.Move = _driver.Move;
+                anim.Landed = _driver.SinceLanding <= 0f;
+            }
+        }
+
         // ------------------------------------------------------------------ hands
 
         private void PlaceRightHand(in WeaponPose pose, Quaternion look)
@@ -166,26 +200,33 @@ namespace Game.Player
             var e = _current.Entry;
             var position = e.GripPosition;
             var rotation = Quaternion.Euler(e.GripEuler);
+            var shape = e.GripShape;
             if (pose.Right.To != HandAnchor.Hold && pose.Right.Blend > 0f)
             {
                 ActionPalm(pose, rotation, out var actionPosition, out var actionRotation);
                 position = Vector3.Lerp(position, actionPosition, pose.Right.Blend);
                 rotation = Quaternion.Slerp(rotation, actionRotation, pose.Right.Blend);
+                if (e.Cycle == WeaponCycle.Bolt)
+                {
+                    shape = HandShape.Lerp(shape, HandShape.Pinch, pose.Right.Blend);
+                }
             }
 
             var weapon = _current.Transform;
-            _right.Solve(weapon.TransformPoint(position), weapon.rotation * rotation, look * new Vector3(0.75f, -1f, -0.15f), 1f);
-            _right.Curl(62f, e.Hold == WeaponHold.TwoHandedMelee ? 62f : 34f, 40f, 1f);
+            _right.Solve(weapon.TransformPoint(position), weapon.rotation * rotation, look * new Vector3(1f, -1f, -0.1f), 1f);
+            _right.Shape(shape, 1f);
         }
 
         private void PlaceLeftHand(in WeaponPose pose, Vector3 origin, Quaternion body)
         {
             LeftPalm(pose.Left.From, pose, origin, body, out var position, out var rotation);
+            var shape = LeftShape(pose.Left.From);
             if (pose.Left.To != pose.Left.From)
             {
                 LeftPalm(pose.Left.To, pose, origin, body, out var toPosition, out var toRotation);
                 position = Vector3.Lerp(position, toPosition, pose.Left.Blend);
                 rotation = Quaternion.Slerp(rotation, toRotation, pose.Left.Blend);
+                shape = HandShape.Lerp(shape, LeftShape(pose.Left.To), pose.Left.Blend);
             }
 
             // Eased over a phase change, in the body's space.
@@ -196,6 +237,7 @@ namespace Game.Player
             {
                 _leftFrom = _leftLocal;
                 _leftFromRotation = _leftLocalRotation;
+                _leftShapeFrom = _leftShape;
             }
 
             _lastSettled = pose.Settled;
@@ -203,10 +245,12 @@ namespace Game.Player
             {
                 local = Vector3.Lerp(_leftFrom, local, pose.Settled);
                 localRotation = Quaternion.Slerp(_leftFromRotation, localRotation, pose.Settled);
+                shape = HandShape.Lerp(_leftShapeFrom, shape, pose.Settled);
             }
 
             _leftLocal = local;
             _leftLocalRotation = localRotation;
+            _leftShape = shape;
             position = origin + body * local;
             rotation = body * localRotation;
 
@@ -219,8 +263,11 @@ namespace Game.Player
             }
 
             _left.Solve(position, rotation, body * new Vector3(-0.7f, -1f, -0.1f), pose.LeftArm);
-            _left.Curl(48f, 44f, 25f, pose.LeftArm);
+            _left.Shape(shape, pose.LeftArm);
         }
+
+        private HandShape LeftShape(HandAnchor anchor) => anchor == HandAnchor.Hold ? _current.Entry.SupportShape
+            : anchor == HandAnchor.Pouch ? HandShape.Relaxed : HandShape.Pinch;
 
         private void LeftPalm(HandAnchor anchor, in WeaponPose pose, Vector3 origin, Quaternion body, out Vector3 position,
             out Quaternion rotation)

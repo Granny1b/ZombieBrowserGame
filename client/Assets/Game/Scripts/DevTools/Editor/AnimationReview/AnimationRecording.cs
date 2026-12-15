@@ -68,6 +68,7 @@ namespace Game.DevTools.AnimationReview
             public Quaternion WeaponR, LeftR, RightR;
             public bool Violent; // recoil or a strike: fast on purpose
             public bool NewWeapon;
+            public bool LeftFree; // the left arm is the body clip's: motion capture, its reversals are not snaps
             public float Cycle; // normalized time of the body's clip
             public Vector3 LeftToe, RightToe; // world
         }
@@ -129,7 +130,7 @@ namespace Game.DevTools.AnimationReview
                 Weapon = root.InverseTransformPoint(view.Weapon.position), WeaponR = inverse * view.Weapon.rotation,
                 LeftHand = root.InverseTransformPoint(view.LeftArm.PalmPosition), LeftR = inverse * view.LeftArm.PalmRotation,
                 RightHand = root.InverseTransformPoint(view.RightArm.PalmPosition), RightR = inverse * view.RightArm.PalmRotation,
-                Violent = m.Strike || _sinceShot < 0.05f, NewWeapon = _weapon >= 0 && _weapon != view.WeaponIndex,
+                Violent = m.Strike || _sinceShot < 0.05f, NewWeapon = _weapon >= 0 && _weapon != view.WeaponIndex, LeftFree = pose.LeftArm <= 0.001f,
                 Cycle = _animator.GetCurrentAnimatorStateInfo(0).normalizedTime,
                 LeftToe = _leftToe != null ? _leftToe.position : default, RightToe = _rightToe != null ? _rightToe.position : default,
             };
@@ -313,6 +314,43 @@ namespace Game.DevTools.AnimationReview
             return r;
         }
 
+        /// <summary>Every sample: weapon, palms (rotation as degrees) and bones in the player's space, toes in the world.</summary>
+        public void WriteTrace(string path)
+        {
+            var text = new System.Text.StringBuilder("t,cycle,weapon_x,weapon_y,weapon_z,weapon_rx,weapon_ry,weapon_rz");
+            foreach (var name in new[] { "left_palm", "right_palm" })
+            {
+                text.Append($",{name}_x,{name}_y,{name}_z,{name}_rx,{name}_ry,{name}_rz");
+            }
+
+            text.Append(",left_toe_x,left_toe_y,left_toe_z,right_toe_x,right_toe_y,right_toe_z");
+            foreach (var bone in Bones)
+            {
+                text.Append($",{bone}_x,{bone}_y,{bone}_z,{bone}_rx,{bone}_ry,{bone}_rz");
+            }
+
+            void Add(Vector3 v) => text.Append(FormattableString.Invariant($",{v.x:0.#####},{v.y:0.#####},{v.z:0.#####}"));
+            foreach (var s in _samples)
+            {
+                text.Append(FormattableString.Invariant($"\n{s.T:0.0000},{s.Cycle:0.####}"));
+                Add(s.Weapon);
+                Add(s.WeaponR.eulerAngles);
+                Add(s.LeftHand);
+                Add(s.LeftR.eulerAngles);
+                Add(s.RightHand);
+                Add(s.RightR.eulerAngles);
+                Add(s.LeftToe);
+                Add(s.RightToe);
+                for (var i = 0; i < Bones.Length; i++)
+                {
+                    Add(s.P[i]);
+                    Add(s.R[i].eulerAngles);
+                }
+            }
+
+            System.IO.File.WriteAllText(path, text.ToString());
+        }
+
         private static string Gaps(Hand hand)
         {
             if (hand.FingerAll == 0)
@@ -433,7 +471,11 @@ namespace Game.DevTools.AnimationReview
                 }
 
                 Snap(ref worst, "right hand", a.RightHand, b.RightHand, c.RightHand, a.RightR, b.RightR, c.RightR, c.T);
-                Snap(ref worst, "left hand", a.LeftHand, b.LeftHand, c.LeftHand, a.LeftR, b.LeftR, c.LeftR, c.T);
+                if (!a.LeftFree || !b.LeftFree || !c.LeftFree)
+                {
+                    Snap(ref worst, "left hand", a.LeftHand, b.LeftHand, c.LeftHand, a.LeftR, b.LeftR, c.LeftR, c.T);
+                }
+
                 Snap(ref worst, "head", a.P[Head], b.P[Head], c.P[Head], a.R[Head], b.R[Head], c.R[Head], c.T);
                 Snap(ref worst, "chest", a.P[Chest], b.P[Chest], c.P[Chest], a.R[Chest], b.R[Chest], c.R[Chest], c.T);
             }

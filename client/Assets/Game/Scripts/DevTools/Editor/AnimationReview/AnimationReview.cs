@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Game.DevTools.Editor;
 using Game.Player;
 using Game.Weapons;
 using UnityEditor;
@@ -72,6 +73,7 @@ namespace Game.DevTools.AnimationReview
                 }
             }
 
+            WeaponVisualsGenerator.Regenerate(); // always the numbers in the code
             Begin(o);
         }
 
@@ -241,6 +243,7 @@ namespace Game.DevTools.AnimationReview
                         yield return 0;
                     }
 
+                    recording.WriteTrace($"{folder}/{name}__{scenario.Name}.csv");
                     var result = recording.Finish(scenario, _errors);
                     results.Add(result);
                     Debug.Log($"[Animation Review] {name} {scenario.Name}: {(result.Failed.Length == 0 ? "numbers pass" : string.Join("; ", result.Failed))}");

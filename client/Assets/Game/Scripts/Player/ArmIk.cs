@@ -1,24 +1,46 @@
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Player
 {
     /// <summary>
     /// One arm of a humanoid model, posed after the Animator wrote the frame (ADR 005 W18): an analytic two-bone reach for
-    /// shoulder, elbow and hand, and finger curls on top of the model's rest pose. The hand's axes are measured from its
-    /// finger bones, so any humanoid rig works without numbers. No allocation after the constructor.
+    /// shoulder, elbow and hand, and a <see cref="HandShape"/> for the fingers. The arm is built up from the model's rest
+    /// pose, not from the clip's arm, so the elbow always folds in its own hinge: it swings to where wrist and forearm are
+    /// least strained (<see cref="Swivel"/>), and the forearm and upper arm take most of the hand's roll, so the wrist is not wrung. The
+    /// hand's axes are measured from its finger bones, so any humanoid rig works without numbers. No allocation after the
+    /// constructor.
     /// </summary>
     public sealed class ArmIk
     {
+        /// <summary>Elbow places tried around the pole: -4..4 times this many degrees.</summary>
+        private const float SwivelStep = 20f;
+
+        /// <summary>Degrees that cost as much as each other: bending the wrist up or down, to a side, rolling the forearm, leaving the pole.</summary>
+        private const float FlexEase = 45f, SideEase = 22f, RollEase = 60f, PoleEase = 42f;
+
+        /// <summary>A hand at work rests a little towards the little finger.</summary>
+        private const float SideRest = 8f;
+
+        /// <summary>Shares of the hand's roll the forearm and the upper arm take; the wrist keeps the rest.</summary>
+        private const float ForearmRoll = 0.5f, UpperRoll = 0.15f;
+
         private struct Finger
         {
             public Transform Bone;
             public Quaternion Rest;
             public Vector3 Axis; // curl axis in the parent's space
-            public float Share;
-            public bool Index;
-            public bool Thumb;
+            public Vector3 Across; // thumb base only: turns the thumb in front of the palm
+            public int Group; // 0 thumb, 1 index, 2 the others
+            public int Joint;
         }
 
+        /// <summary>How far the shoulder lifts for a high hand and comes forward for a far one, degrees.</summary>
+        private const float Raise = 26f, Protract = 16f;
+
+        private readonly Transform _clavicle;
+        private readonly Quaternion _clavicleRest = Quaternion.identity;
+        private readonly Vector3 _torsoUp, _torsoForward; // in the clavicle's parent's space
         private readonly Transform _upper;
         private readonly Transform _lower;
         private readonly Transform _hand;
@@ -27,6 +49,11 @@ namespace Game.Player
         private readonly Quaternion _palm; // palm rotation in the hand bone's space
         private readonly float _palmLength;
         private readonly Finger[] _fingers;
+        private readonly Vector3 _thumbSide; // in the palm's space
+        private readonly Quaternion _upperBind; // the bone in the basis (along the bone, elbow hinge) of the rest pose
+        private readonly Quaternion _lowerBind;
+        private readonly float _restRoll;
+        private readonly float _side; // -1 left, 1 right
 
         /// <summary>All three arm bones exist.</summary>
         public bool Valid { get; }
@@ -34,12 +61,16 @@ namespace Game.Player
         /// <summary>The upper arm's joint.</summary>
         public Transform Shoulder => _upper;
 
+        /// <summary>The joint's distance from the middle of the body, in the rest pose.</summary>
+        public float ShoulderHalf { get; }
+
         /// <summary>How far the hand can be from the shoulder.</summary>
         public float Reach => (_upperLength + _lowerLength) * 0.995f;
 
         /// <summary>Reads the bones of <paramref name="animator"/> while the model still stands in its rest pose.</summary>
         public ArmIk(Animator animator, bool left)
         {
+            _side = left ? -1f : 1f;
             _upper = animator.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
             _lower = animator.GetBoneTransform(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
             _hand = animator.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
@@ -50,6 +81,16 @@ namespace Game.Player
                 return;
             }
 
+            _clavicle = animator.GetBoneTransform(left ? HumanBodyBones.LeftShoulder : HumanBodyBones.RightShoulder);
+            if (_clavicle != null)
+            {
+                var toParent = Quaternion.Inverse(_clavicle.parent.rotation);
+                _clavicleRest = _clavicle.localRotation;
+                _torsoUp = toParent * animator.transform.up;
+                _torsoForward = toParent * animator.transform.forward;
+            }
+
+            ShoulderHalf = Mathf.Abs(animator.transform.InverseTransformPoint(_upper.position).x);
             _upperLength = Vector3.Distance(_upper.position, _lower.position);
             _lowerLength = Vector3.Distance(_lower.position, _hand.position);
 
@@ -68,10 +109,19 @@ namespace Game.Player
             var palm = Quaternion.LookRotation(along, Vector3.Cross(along, right));
             _palm = Quaternion.Inverse(_hand.rotation) * palm;
             _palmLength = Mathf.Max(0.04f, along.magnitude);
+            _thumbSide = left ? Vector3.right : Vector3.left;
             _fingers = Fingers(animator, left, palm);
+
+            // In the rest pose the arm is straight; the elbow would fold it forward.
+            var upper = (_lower.position - _upper.position).normalized;
+            var lower = (_hand.position - _lower.position).normalized;
+            var hinge = Vector3.Cross(upper, animator.transform.forward).normalized;
+            _upperBind = Quaternion.Inverse(Quaternion.LookRotation(upper, hinge)) * _upper.rotation;
+            _lowerBind = Quaternion.Inverse(Quaternion.LookRotation(lower, hinge)) * _lower.rotation;
+            _restRoll = Roll(lower, hinge, palm);
         }
 
-        private static Finger[] Fingers(Animator animator, bool left, Quaternion palm)
+        private Finger[] Fingers(Animator animator, bool left, Quaternion palm)
         {
             var first = (int)(left ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal);
             var found = new Finger[15];
@@ -84,14 +134,14 @@ namespace Game.Player
                     continue;
                 }
 
-                var thumb = i < 3;
-                // Fingers fold about the palm's right axis; the thumb folds across the palm.
-                var axis = thumb ? palm * new Vector3(0.35f, left ? -0.8f : 0.8f, left ? -0.45f : 0.45f) : palm * Vector3.right;
+                // Fingers fold about the palm's right axis; the thumb folds over the palm and turns in front of it.
+                var group = i < 3 ? 0 : i < 6 ? 1 : 2;
+                var toParent = Quaternion.Inverse(bone.parent.rotation) * palm;
                 found[count++] = new Finger
                 {
-                    Bone = bone, Rest = bone.localRotation, Axis = (Quaternion.Inverse(bone.parent.rotation) * axis).normalized,
-                    Share = thumb ? (i == 0 ? 0.3f : 0.5f) : i % 3 == 0 ? 0.85f : i % 3 == 1 ? 1f : 0.7f,
-                    Index = i >= 3 && i < 6, Thumb = thumb,
+                    Bone = bone, Rest = bone.localRotation, Group = group, Joint = i % 3,
+                    Axis = (toParent * (group == 0 ? new Vector3(0.45f, 0.8f * _side, 0.2f * _side) : Vector3.right)).normalized,
+                    Across = (toParent * new Vector3(0f, 0f, _side)).normalized,
                 };
             }
 
@@ -110,8 +160,8 @@ namespace Game.Player
 
         /// <summary>
         /// Puts the palm at <paramref name="contact"/> with <paramref name="palmRotation"/> (forward along the fingers, up out
-        /// of the back of the hand), the elbow towards <paramref name="pole"/> (a world direction). Out of reach: as far as
-        /// the arm goes. <paramref name="weight"/> blends from the animated arm.
+        /// of the back of the hand), the elbow towards <paramref name="pole"/> (a world direction) as far as the wrist allows.
+        /// Out of reach: as far as the arm goes. <paramref name="weight"/> blends from the animated arm.
         /// </summary>
         public void Solve(Vector3 contact, Quaternion palmRotation, Vector3 pole, float weight)
         {
@@ -120,15 +170,22 @@ namespace Game.Player
                 return;
             }
 
+            var wrist = contact - palmRotation * PalmOffset;
+            Girdle(wrist, weight);
             var upperFrom = _upper.rotation;
             var lowerFrom = _lower.rotation;
             var handFrom = _hand.rotation;
             var shoulder = _upper.position;
-            var wrist = contact - palmRotation * PalmOffset;
+            var reach = (wrist - shoulder).normalized;
+            pole = Swivel(shoulder, wrist, reach, pole, palmRotation);
             Elbow(shoulder, wrist, pole, _upperLength, _lowerLength, out var elbow, out wrist);
 
-            _upper.rotation = Quaternion.FromToRotation(_lower.position - _upper.position, elbow - shoulder) * _upper.rotation;
-            _lower.rotation = Quaternion.FromToRotation(_hand.position - _lower.position, wrist - _lower.position) * _lower.rotation;
+            var upper = (elbow - shoulder).normalized;
+            var lower = (wrist - elbow).normalized;
+            var hinge = Vector3.Cross(Vector3.ProjectOnPlane(elbow - shoulder, reach), reach).normalized;
+            var roll = Roll(lower, hinge, palmRotation) - _restRoll;
+            _upper.rotation = Quaternion.AngleAxis(roll * UpperRoll, upper) * Quaternion.LookRotation(upper, hinge) * _upperBind;
+            _lower.rotation = Quaternion.AngleAxis(roll * (UpperRoll + ForearmRoll), lower) * Quaternion.LookRotation(lower, hinge) * _lowerBind;
             var hand = palmRotation * Quaternion.Inverse(_palm);
             if (weight >= 1f)
             {
@@ -141,6 +198,71 @@ namespace Game.Player
             _upper.rotation = Quaternion.Slerp(upperFrom, upperTo, weight);
             _lower.rotation = Quaternion.Slerp(lowerFrom, lowerTo, weight);
             _hand.rotation = Quaternion.Slerp(handFrom, hand, weight);
+        }
+
+        /// <summary>The shoulder goes with the arm: up with a raised hand, forward with a stretched one.</summary>
+        private void Girdle(Vector3 wrist, float weight)
+        {
+            if (_clavicle == null)
+            {
+                return;
+            }
+
+            var to = wrist - _upper.position;
+            var height = Vector3.Dot(to, _clavicle.parent.rotation * _torsoUp);
+            var raise = Raise * Mathf.SmoothStep(0f, 1f, (height + 0.2f) / 0.35f);
+            var forward = Protract * Mathf.SmoothStep(0f, 1f, (to.magnitude / (_upperLength + _lowerLength) - 0.72f) / 0.28f);
+            var turned = Quaternion.AngleAxis(raise * _side, _torsoForward) * Quaternion.AngleAxis(-forward * _side, _torsoUp) * _clavicleRest;
+            _clavicle.localRotation = Quaternion.Slerp(_clavicle.localRotation, turned, weight);
+        }
+
+        /// <summary>
+        /// The elbow's direction: turned from <paramref name="pole"/> about the shoulder-wrist line to where the wrist bends
+        /// and the forearm rolls least. An average of nine places, weighed by their strain, so it glides and never jumps from
+        /// one good place to another.
+        /// </summary>
+        private Vector3 Swivel(Vector3 shoulder, Vector3 wrist, Vector3 reach, Vector3 pole, Quaternion palmRotation)
+        {
+            pole = Vector3.ProjectOnPlane(pole, reach);
+            if (pole.sqrMagnitude < 1e-6f)
+            {
+                return pole;
+            }
+
+            pole.Normalize();
+            Elbow(shoulder, wrist, pole, _upperLength, _lowerLength, out var elbow, out var end);
+            var out2 = Vector3.Dot(elbow - shoulder, pole);
+            var middle = elbow - pole * out2;
+            var side = Vector3.Cross(reach, pole);
+            var toPalm = Quaternion.Inverse(palmRotation);
+            var thumb = palmRotation * _thumbSide;
+            float total = 0f, sum = 0f;
+            for (var i = -4; i <= 4; i++)
+            {
+                var angle = i * SwivelStep;
+                var direction = pole * Mathf.Cos(angle * Mathf.Deg2Rad) + side * Mathf.Sin(angle * Mathf.Deg2Rad);
+                var lower = (end - middle - direction * out2) / _lowerLength;
+                var inPalm = toPalm * lower;
+                var flex = Mathf.Atan2(inPalm.y, inPalm.z) * Mathf.Rad2Deg / FlexEase;
+                var toThumb = Mathf.Atan2(inPalm.x * _side, inPalm.z) * Mathf.Rad2Deg;
+                var aside = (toThumb + SideRest) / SideEase;
+                var hinge = Vector3.Cross(direction, reach);
+                var roll = Vector3.SignedAngle(Vector3.Cross(hinge, lower), Vector3.ProjectOnPlane(thumb, lower), lower) / RollEase;
+                var weight = Mathf.Exp(-2f * (flex * flex + aside * aside + roll * roll + angle * angle / (PoleEase * PoleEase)) + 2f);
+                total += weight;
+                sum += weight * angle;
+            }
+
+            var best = total > 1e-20f ? sum / total * Mathf.Deg2Rad : 0f;
+            return pole * Mathf.Cos(best) + side * Mathf.Sin(best);
+        }
+
+        /// <summary>The hand's roll about the forearm, degrees; 0 = the thumb points back over the upper arm (half way).</summary>
+        private float Roll(Vector3 lower, Vector3 hinge, Quaternion palm)
+        {
+            var middle = Vector3.Cross(hinge, lower);
+            var thumb = Vector3.ProjectOnPlane(palm * _thumbSide, lower);
+            return Vector3.SignedAngle(middle, thumb, lower);
         }
 
         /// <summary>
@@ -164,11 +286,8 @@ namespace Game.Player
             elbow = shoulder + direction * along + side * Mathf.Sqrt(Mathf.Max(0f, out2));
         }
 
-        /// <summary>
-        /// Closes the fingers by <paramref name="curl"/> degrees per joint (index finger and thumb on their own) from the
-        /// rest pose, blended over the animated pose by <paramref name="weight"/>.
-        /// </summary>
-        public void Curl(float curl, float index, float thumb, float weight)
+        /// <summary>Bends the fingers to <paramref name="shape"/>, from the rest pose, over the animated pose by <paramref name="weight"/>.</summary>
+        public void Shape(in HandShape shape, float weight)
         {
             if (weight <= 0f)
             {
@@ -177,8 +296,22 @@ namespace Game.Player
 
             foreach (var f in _fingers)
             {
-                var angle = (f.Thumb ? thumb : f.Index ? index : curl) * f.Share;
-                var pose = Quaternion.AngleAxis(angle, f.Axis) * f.Rest;
+                Quaternion pose;
+                if (f.Group == 0)
+                {
+                    pose = Quaternion.AngleAxis(f.Joint == 0 ? shape.Thumb.y : f.Joint == 1 ? shape.Thumb.y : shape.Thumb.z, f.Axis);
+                    if (f.Joint == 0)
+                    {
+                        pose = Quaternion.AngleAxis(shape.Thumb.x, f.Across) * Quaternion.AngleAxis(shape.Thumb.y * 0.5f, f.Axis);
+                    }
+                }
+                else
+                {
+                    var bend = f.Group == 1 ? shape.Index : shape.Fingers;
+                    pose = Quaternion.AngleAxis(f.Joint == 0 ? bend.x : f.Joint == 1 ? bend.y : bend.z, f.Axis);
+                }
+
+                pose *= f.Rest;
                 f.Bone.localRotation = weight >= 1f ? pose : Quaternion.Slerp(f.Bone.localRotation, pose, weight);
             }
         }

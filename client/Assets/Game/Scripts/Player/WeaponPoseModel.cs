@@ -21,6 +21,16 @@ namespace Game.Player
         public bool Aiming;
         public bool Sprinting;
         public bool Vaulting;
+        public bool Crouching;
+
+        /// <summary>The body's smoothed speed to its right (x) and forward (y), m/s.</summary>
+        public Vector2 Move;
+
+        /// <summary>How fast the look turns right and up, degrees per second.</summary>
+        public float YawRate, PitchRate;
+
+        /// <summary>The body touched the ground in this frame.</summary>
+        public bool Landed;
 
         /// <summary>The magazine is empty (known for the owner and on a host only).</summary>
         public bool MagazineEmpty;
@@ -100,6 +110,12 @@ namespace Game.Player
         /// <summary>Degrees the upper body turns right under the head.</summary>
         public float TorsoYaw;
 
+        /// <summary>Degrees the upper body straightens up (positive) under the head.</summary>
+        public float TorsoPitch;
+
+        /// <summary>0 = the hold frame sits on the right shoulder, 1 = on the chest (carried: the shoulders swing, the weapon less).</summary>
+        public float Carry;
+
         /// <summary>Degrees the head leans onto the weapon.</summary>
         public float HeadTilt;
 
@@ -140,7 +156,8 @@ namespace Game.Player
     /// </summary>
     public sealed class WeaponPoseModel
     {
-        private const float AimRate = 14f, SprintRate = 10f, ArmRate = 14f;
+        /// <summary>Seconds the blends take to come most of the way; they start and end softly.</summary>
+        private const float AimTime = 0.085f, SprintTime = 0.11f, CrouchTime = 0.12f, ArmTime = 0.1f;
 
         /// <summary>Seconds after a shot in which a sprint pose does not come back.</summary>
         private const float FireHoldSeconds = 0.35f;
@@ -215,18 +232,39 @@ namespace Game.Player
 
         private float _aim;
         private float _sprint;
+        private float _crouch;
+        private float _aimSpeed, _sprintSpeed, _crouchSpeed, _leftArmSpeed;
         private float _leftArm = 1f;
         private float _sinceShot = 100f;
         private float _kick;
         private float _kickSlow;
         private float _age;
         private float _sincePhase = 100f;
+        private Vector2 _lastMove;
+        private Spring _yawLag, _pitchLag, _rollLag, _drop, _push; // the weapon's own weight: degrees and metres
         private WeaponVisualDefinition.HoldPose _shown;
         private WeaponVisualDefinition.HoldPose _phaseFrom;
 
         // The rest of the last shown pose, and what it was when the phase changed.
         private Loose _shownLoose = Loose.Rest;
         private Loose _looseFrom = Loose.Rest;
+
+        /// <summary>A value that follows its target with a little overshoot.</summary>
+        private struct Spring
+        {
+            public float Value, Speed;
+
+            public void Follow(float target, float frequency, float damping, float dt)
+            {
+                // Semi-implicit and in short steps: stable at any frame rate.
+                for (var left = Mathf.Min(dt, 0.1f); left > 0f; left -= 0.01f)
+                {
+                    var step = Mathf.Min(left, 0.01f);
+                    Speed += ((target - Value) * frequency * frequency - 2f * damping * frequency * Speed) * step;
+                    Value += Speed * step;
+                }
+            }
+        }
 
         private struct Loose
         {
@@ -334,14 +372,17 @@ namespace Game.Player
 
             var busy = _phase == WeaponPhase.Reloading || _phase == WeaponPhase.Swing;
             var sprinting = (input.Sprinting || input.Vaulting) && !busy && _sinceShot > FireHoldSeconds;
-            _aim = Approach(_aim, input.Aiming && !busy && !input.Vaulting ? 1f : 0f, AimRate, dt);
-            _sprint = Approach(_sprint, sprinting ? 1f : 0f, SprintRate, dt);
+            _aim = Approach(_aim, input.Aiming && !busy && !input.Vaulting ? 1f : 0f, ref _aimSpeed, AimTime, dt);
+            _sprint = Approach(_sprint, sprinting ? 1f : 0f, ref _sprintSpeed, SprintTime, dt);
+            _crouch = Approach(_crouch, input.Crouching ? 1f : 0f, ref _crouchSpeed, CrouchTime, dt);
 
             var pose = new WeaponPose { Left = HandPath.At(HandAnchor.Hold), Right = HandPath.At(HandAnchor.Hold) };
             var leftArm = _entry.HasSupportHand && !input.Vaulting && (_hold.SupportWhileSprinting || !sprinting) ? 1f : 0f;
             var hold = Mix(Mix(_hold.Ready, _hold.Aim, _aim), _hold.Sprint, _sprint);
             hold.Position += _entry.HoldOffset * (1f - _sprint) + _entry.AdsOffset * (_aim * (1f - _sprint));
             pose.PitchWeight = 1f - 0.75f * _sprint;
+            pose.Carry = _sprint;
+            pose.TorsoPitch = _hold.CrouchTorsoPitch * _crouch;
             pose.HeadTilt = _hold.AimHeadTilt * _aim * (1f - _sprint);
 
             var t = _duration > 0f ? Mathf.Clamp01(_time / _duration) : 1f;
@@ -380,9 +421,10 @@ namespace Game.Player
             pose.Right = _shownLoose.RightOnAction > 0f
                 ? new HandPath { From = HandAnchor.Hold, To = HandAnchor.Action, Blend = _shownLoose.RightOnAction }
                 : HandPath.At(HandAnchor.Hold);
-            _leftArm = Approach(_leftArm, leftArm, ArmRate, dt);
+            _leftArm = Approach(_leftArm, leftArm, ref _leftArmSpeed, ArmTime, dt);
             pose.LeftArm = _leftArm;
             Kick(ref pose, ref hold, input);
+            Weight(ref hold, input, dt);
             pose.Position = hold.Position;
             pose.Rotation = Quaternion.Euler(hold.Euler);
             pose.TorsoYaw = hold.TorsoYaw;
@@ -632,6 +674,26 @@ namespace Game.Player
             }
         }
 
+        /// <summary>The weapon hangs behind a turn, a start and a landing, leans into a strafe, and swings past a little.</summary>
+        private void Weight(ref WeaponVisualDefinition.HoldPose hold, in WeaponAnimInput input, float dt)
+        {
+            var steady = 1f - 0.6f * _aim;
+            _yawLag.Follow(Mathf.Clamp(-input.YawRate * 0.022f, -7f, 7f), 13f, 0.62f, dt);
+            _pitchLag.Follow(Mathf.Clamp(input.PitchRate * 0.02f, -5f, 5f), 13f, 0.62f, dt);
+            _rollLag.Follow(Mathf.Clamp(-input.Move.x * 1.1f - input.YawRate * 0.012f, -7f, 7f), 10f, 0.7f, dt);
+            var push = dt > 0f ? Mathf.Clamp((_lastMove.y - input.Move.y) / dt * 0.0012f, -0.025f, 0.025f) : 0f;
+            _lastMove = input.Move;
+            _push.Follow(push, 12f, 0.6f, dt);
+            if (input.Landed)
+            {
+                _drop.Speed -= 0.55f;
+            }
+
+            _drop.Follow(0f, 14f, 0.5f, dt);
+            hold.Euler += new Vector3(_pitchLag.Value - _drop.Value * 120f, _yawLag.Value, _rollLag.Value) * steady;
+            hold.Position += new Vector3(_yawLag.Value * 0.0015f, _drop.Value, _push.Value) * steady;
+        }
+
         private void Kick(ref WeaponPose pose, ref WeaponVisualDefinition.HoldPose hold, in WeaponAnimInput input)
         {
             // Two decays: up within a frame or two, back over about a quarter second.
@@ -639,6 +701,7 @@ namespace Game.Player
             var rotation = Quaternion.Euler(hold.Euler);
             hold.Position += rotation * new Vector3(0f, _entry.KickPitch * 0.0012f, -_entry.KickBack) * kick;
             hold.Euler.x -= _entry.KickPitch * kick;
+            pose.TorsoPitch += _entry.KickBack * 60f * kick; // the shoulder takes it
 
             // Alive: a slow sway from the hip, less while aiming.
             var sway = Mathf.Lerp(1f, 0.3f, _aim) * (1f - _sprint);
@@ -688,8 +751,16 @@ namespace Game.Player
                 TorsoYaw = Mathf.Lerp(a.TorsoYaw, b.TorsoYaw, t),
             };
 
-        private static float Approach(float value, float target, float rate, float dt) =>
-            Mathf.Abs(target - value) < 0.001f ? target : Mathf.Lerp(value, target, 1f - Mathf.Exp(-rate * dt));
+        private static float Approach(float value, float target, ref float speed, float time, float dt)
+        {
+            if (Mathf.Abs(target - value) < 0.001f && Mathf.Abs(speed) < 0.05f)
+            {
+                speed = 0f;
+                return target;
+            }
+
+            return dt > 0f ? Mathf.SmoothDamp(value, target, ref speed, time, float.PositiveInfinity, dt) : value;
+        }
 
         private static float Ease(float t)
         {

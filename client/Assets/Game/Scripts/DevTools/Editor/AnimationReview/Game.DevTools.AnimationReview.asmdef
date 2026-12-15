@@ -3,6 +3,7 @@
     "rootNamespace": "Game.DevTools.AnimationReview",
     "references": [
         "Game.Core",
+        "Game.DevTools.Editor",
         "Game.Net",
         "Game.Player",
         "Game.Weapons"

@@ -47,9 +47,12 @@ namespace Game.Player
         private bool _hasAiming;
         private bool _hasVaulting;
         private float _aimPitch;
+        private FootPlanter _feet;
+        private Renderer _body;
         private bool _hasSpine;
         private Transform _spine, _chest, _upperChest, _neck, _head;
         private float _torsoYaw;
+        private float _torsoPitch;
         private float _headTilt;
 
         /// <summary>The Animator being driven (set by <see cref="CharacterVisual"/>); null = nothing to drive.</summary>
@@ -69,8 +72,11 @@ namespace Game.Player
 
                 // D6: the spine bones of a humanoid rig, and the relay that brings OnAnimatorIK here.
                 _hasSpine = false;
+                _feet = null;
                 if (value != null && value.isHuman)
                 {
+                    _feet = new FootPlanter(value);
+                    _body = value.GetComponentInChildren<SkinnedMeshRenderer>();
                     _spine = value.GetBoneTransform(HumanBodyBones.Spine);
                     _chest = value.GetBoneTransform(HumanBodyBones.Chest);
                     _upperChest = value.GetBoneTransform(HumanBodyBones.UpperChest);
@@ -97,6 +103,9 @@ namespace Game.Player
         /// <summary>The values in use: the definition's, or the code defaults.</summary>
         public CharacterAnimationSettings Settings =>
             _definition != null ? _definition.Settings : CharacterAnimationSettings.Default;
+
+        /// <summary>Seconds since the character touched the ground again.</summary>
+        public float SinceLanding { get; private set; } = 100f;
 
         /// <summary>Smoothed local velocity (x = MoveX, y = MoveZ), m/s.</summary>
         public Vector2 Move => _move;
@@ -147,6 +156,12 @@ namespace Game.Player
                 edge = _grounded.Update(input.Grounded, input.Velocity.y, dt);
             }
 
+            SinceLanding = edge == GroundedEdge.Land ? 0f : SinceLanding + dt;
+            if (_feet != null && (_body == null || _body.isVisible))
+            {
+                _feet.Update(_grounded.Grounded && !input.Vaulting, _move.magnitude, dt); // on the pose the Animator just wrote
+            }
+
             switch (edge)
             {
                 case GroundedEdge.Jump:
@@ -191,11 +206,12 @@ namespace Game.Player
         /// <summary>
         /// The weapon stance of the upper body (<see cref="PlayerWeaponView"/>, for the next frame): the chest turned
         /// <paramref name="torsoYaw"/> degrees to the right under a head that keeps looking ahead, the head leaning
-        /// <paramref name="headTilt"/> degrees to the right.
+        /// <paramref name="headTilt"/> degrees to the right, the back straightened by <paramref name="torsoPitch"/> degrees.
         /// </summary>
-        public void SetStance(float torsoYaw, float headTilt)
+        public void SetStance(float torsoYaw, float headTilt, float torsoPitch)
         {
             _torsoYaw = torsoYaw;
+            _torsoPitch = torsoPitch;
             _headTilt = headTilt;
         }
 
@@ -212,7 +228,7 @@ namespace Game.Player
                 return;
             }
 
-            if (_aimPitch == 0f && _torsoYaw == 0f && _headTilt == 0f)
+            if (_aimPitch == 0f && _torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f)
             {
                 return;
             }
@@ -229,7 +245,7 @@ namespace Game.Player
             Turn(HumanBodyBones.Spine, _spine, spine, spine / total, body, ref turned, ref pitch, ref yaw);
             Turn(HumanBodyBones.Chest, _chest, chest, chest / total, body, ref turned, ref pitch, ref yaw);
             Turn(HumanBodyBones.UpperChest, _upperChest, upper, upper / total, body, ref turned, ref pitch, ref yaw);
-            if (_torsoYaw == 0f && _headTilt == 0f)
+            if (_torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f)
             {
                 return; // the head simply rides on the chest
             }
@@ -258,7 +274,7 @@ namespace Game.Player
             pitch += pitchShare;
             yaw += yawShare;
             // Positive pitch = up = a negative angle about the right axis.
-            var world = Quaternion.AngleAxis(-_aimPitch * pitch, body.right) * Quaternion.AngleAxis(_torsoYaw * yaw, body.up);
+            var world = Quaternion.AngleAxis(-_aimPitch * pitch - _torsoPitch * yaw, body.right) * Quaternion.AngleAxis(_torsoYaw * yaw, body.up);
             SetTurn(bone, t, world, turned);
             turned = world;
         }

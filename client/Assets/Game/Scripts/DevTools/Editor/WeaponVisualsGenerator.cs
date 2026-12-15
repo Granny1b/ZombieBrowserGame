@@ -40,65 +40,80 @@ namespace Game.DevTools.Editor
             return asset;
         }
 
+        /// <summary>Writes the numbers below into the committed asset again (after changing them, or after Fit Hands).</summary>
+        [MenuItem("Tools/Setup/Regenerate Weapon Visuals", priority = 8)]
+        public static void Regenerate()
+        {
+            var asset = Ensure();
+            Fill(asset);
+            EditorUtility.SetDirty(asset);
+            AssetDatabase.SaveAssets();
+        }
+
         private static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
 
         private static HoldPose P(Vector3 position, Vector3 euler, float torsoYaw) => new HoldPose(position, euler, torsoYaw);
 
-        public static void Fill(WeaponVisualDefinition asset)
+        /// <param name="fitted">False: the hands as written here, before <see cref="WeaponHandFits"/> (where a fit starts).</param>
+        public static void Fill(WeaponVisualDefinition asset, bool fitted = true)
         {
             asset.Holds = new[]
             {
                 new HoldProfile
                 {
                     Hold = WeaponHold.Rifle,
-                    Ready = P(V(0.10f, 0.00f, 0.36f), V(3f, 3f, 0f), 42f),
-                    Aim = P(V(0.0f, 0.06f, 0.40f), V(0f, 0f, 0f), 40f),
-                    Sprint = P(V(-0.10f, -0.24f, 0.24f), V(-38f, -55f, 0f), 12f),
+                    Ready = P(V(0.08f, -0.08f, 0.38f), V(2f, 2f, 0f), 35f),
+                    Aim = P(V(0f, 0.034f, 0.45f), V(0f, 0f, 0f), 33f),
+                    Sprint = P(V(-0.07f, -0.23f, 0.30f), V(-29f, -49f, -3f), 10f),
                     Lowered = P(V(-0.02f, -0.45f, 0.18f), V(60f, -20f, 0f), 5f),
                     Reload = P(V(0.02f, 0.05f, 0.32f), V(-28f, -6f, -22f), 24f),
                     AimHeadTilt = 15f,
                     SupportWhileSprinting = true,
+                    CrouchTorsoPitch = 20f,
                 },
                 new HoldProfile
                 {
                     Hold = WeaponHold.Pistol,
-                    Ready = P(V(0.07f, 0.04f, 0.46f), V(4f, 0f, 0f), 10f),
-                    Aim = P(V(-0.04f, 0.14f, 0.58f), V(0f, 0f, 0f), 10f),
+                    Ready = P(V(0.03f, -0.11f, 0.46f), V(3f, 0f, 0f), 7f),
+                    Aim = P(V(-0.06f, 0.086f, 0.56f), V(0f, 0f, 0f), 5f),
                     Sprint = P(V(0.02f, -0.34f, 0.2f), V(25f, -12f, 0f), 0f),
                     Lowered = P(V(0.06f, -0.48f, 0.02f), V(75f, 0f, 0f), 0f),
                     Reload = P(V(0.04f, 0.08f, 0.34f), V(-26f, -10f, -14f), 6f),
                     AimHeadTilt = 3f,
                     SupportWhileSprinting = false,
+                    CrouchTorsoPitch = 20f,
                 },
                 new HoldProfile
                 {
                     Hold = WeaponHold.Stockless,
-                    Ready = P(V(0.12f, -0.04f, 0.34f), V(2f, 3f, 0f), 34f),
-                    Aim = P(V(-0.02f, 0.08f, 0.41f), V(0f, 0f, 0f), 32f),
-                    Sprint = P(V(-0.10f, -0.24f, 0.24f), V(-38f, -55f, 0f), 12f),
+                    Ready = P(V(0.08f, -0.10f, 0.36f), V(1f, 3f, 0f), 34f),
+                    Aim = P(V(-0.01f, 0.047f, 0.46f), V(0f, 0f, 0f), 33f),
+                    Sprint = P(V(-0.07f, -0.23f, 0.30f), V(-29f, -49f, -3f), 10f),
                     Lowered = P(V(-0.02f, -0.45f, 0.18f), V(60f, -20f, 0f), 5f),
                     Reload = P(V(0.02f, 0.02f, 0.32f), V(-24f, -6f, 25f), 22f),
                     AimHeadTilt = 8f,
                     SupportWhileSprinting = true,
+                    CrouchTorsoPitch = 20f,
                 },
                 new HoldProfile
                 {
                     Hold = WeaponHold.TwoHandedMelee,
-                    Ready = P(V(0.10f, -0.10f, 0.33f), V(-60f, 14f, 0f), 15f),
-                    Aim = P(V(-0.05f, -0.10f, 0.32f), V(-75f, -15f, 0f), 20f),
-                    Sprint = P(V(-0.06f, -0.26f, 0.24f), V(-40f, -50f, 0f), 10f),
+                    Ready = P(V(0.064f, -0.13f, 0.374f), V(-66f, -17f, 3f), 16f),
+                    Aim = P(V(-0.052f, -0.12f, 0.371f), V(-80f, -28f, 3f), 17f),
+                    Sprint = P(V(-0.082f, -0.222f, 0.345f), V(-46f, -35f, -5f), 5f),
                     Lowered = P(V(0f, -0.45f, 0.15f), V(40f, -30f, 0f), 0f),
                     Reload = P(V(-0.08f, -0.20f, 0.33f), V(-58f, -25f, 0f), 15f),
                     SupportWhileSprinting = true,
-                    SwingRaised = P(V(0.06f, 0.24f, 0.14f), V(-125f, 14f, 0f), 38f),
-                    SwingImpact = P(V(-0.03f, 0.05f, 0.47f), V(-14f, 4f, -16f), 6f),
-                    SwingFollow = P(V(-0.24f, -0.34f, 0.36f), V(46f, -38f, -25f), -26f),
+                    SwingRaised = P(V(0.073f, 0.172f, 0.273f), V(-117f, 5f, -4f), 33f),
+                    SwingImpact = P(V(-0.05f, -0.055f, 0.50f), V(-38f, -8f, -7f), 3f),
+                    SwingFollow = P(V(-0.212f, -0.36f, 0.368f), V(5f, -35f, -17f), -22f),
+                    CrouchTorsoPitch = 20f,
                 },
             };
 
-            var grip = V(20f, 0f, -90f);
-            var under = V(0f, 55f, 180f);
-            var beside = V(22f, 5f, 90f);
+            var grip = V(2f, -3f, -98f);
+            var under = V(-8f, 44f, 150f);
+            var beside = V(0f, 17f, 104f);
             var entries = new List<Entry>();
 
             Entry Gun(string id, string prefab, WeaponHold hold, Vector3 muzzle, float kickBack, float kickPitch) => new Entry
@@ -147,7 +162,7 @@ namespace Game.DevTools.Editor
 
             e = Gun("weapon.shotgun_pump", "SM_Wep_Shotgun_01", WeaponHold.Stockless, V(0f, 0.058f, 0.53f), 0.07f, 8f);
             e.GripPosition = V(0.02f, -0.02f, -0.03f);
-            e.GripEuler = V(42f, 0f, -90f);
+            e.GripEuler = V(6f, -9f, -97f);
             e.SupportHandPosition = V(0f, 0.0f, 0.34f);
             e.Cycle = WeaponCycle.Lever;
             e.BoltChild = "SM_Wep_Shotgun_01_Handle_01";
@@ -159,7 +174,7 @@ namespace Game.DevTools.Editor
 
             e = Gun("weapon.sniper_bolt", "SM_Wep_HuntingRifle_01", WeaponHold.Rifle, V(0f, 0.045f, 0.965f), 0.075f, 5f);
             e.GripPosition = V(0.022f, -0.02f, -0.035f);
-            e.GripEuler = V(38f, 0f, -90f);
+            e.GripEuler = V(6f, -9f, -97f);
             e.SupportHandPosition = V(0f, -0.01f, 0.34f);
             e.HoldOffset = V(0f, 0.04f, 0f);
             e.Cycle = WeaponCycle.Bolt;
@@ -205,14 +220,41 @@ namespace Game.DevTools.Editor
                 entries.Add(p);
             }
 
+            for (var i = 0; fitted && i < entries.Count; i++)
+            {
+                entries[i] = Fitted(entries[i]);
+            }
+
             asset.Entries = entries.ToArray();
+        }
+
+        /// <summary>The hands as fitted to the model's surface; a model that was never fitted keeps the points above.</summary>
+        private static Entry Fitted(Entry e)
+        {
+            if (!WeaponHandFits.All.TryGetValue($"{e.ModelId}|{e.PrefabName}", out var fit))
+            {
+                e.GripShape = e.SupportShape = HandShape.Pinch;
+                return e;
+            }
+
+            e.GripPosition = fit.Right.Position;
+            e.GripEuler = fit.Right.Euler;
+            e.GripShape = fit.Right.Shape;
+            if (e.HasSupportHand)
+            {
+                e.SupportHandPosition = fit.Left.Position;
+                e.SupportHandEuler = fit.Left.Euler;
+                e.SupportShape = fit.Left.Shape;
+            }
+
+            return e;
         }
 
         private static Entry Axe(string prefab) => new Entry
         {
             ModelId = "weapon.melee_fireaxe", PrefabName = prefab, Hold = WeaponHold.TwoHandedMelee,
-            GripPosition = V(0.022f, 0f, 0.06f), GripEuler = V(90f, 90f, 0f),
-            HasSupportHand = true, SupportHandPosition = V(-0.022f, 0.005f, -0.27f), SupportHandEuler = V(90f, -90f, 0f),
+            GripPosition = V(0.017f, -0.005f, 0.06f), GripEuler = V(60f, -32f, -126f),
+            HasSupportHand = true, SupportHandPosition = V(-0.002f, -0.018f, -0.27f), SupportHandEuler = V(7f, 98f, -179f),
         };
     }
 }
