@@ -636,6 +636,18 @@ Commit `4a20b61`, server release `20261215-160238`, matching WebGL build. 8 comp
 - **Limits.** Single runs except where two are shown, 240-380 client hits each, so differences of 1-3 points between single runs (the loss rows above all) are noise.
 - **Recommendation (Judgement), accepted by the owner the same day (W27):** `hold` as the D8 default with a catch-up depth of 6. It replaces the depth 3 recommended from the local runs above, which did not weigh the corrections.
 
+**Check on the new defaults (same day).** Commit `a3a1fce`, server release `20261215-163655` (launch line `inputFallback=hold ... inputCatchUp=6(auto)`), same method, only `-zeroSpread` given:
+
+| Network | Too old | Confirmed | Queue p99 (median) / max | Dropped | Fallback ticks | Corrections | Weapon pred. off |
+|---|---|---|---|---|---|---|---|
+| none | 0% | 99.72% (359/360) | 2 / 3 | 0 | 61 | 2.93% | 0.93% |
+| jitter, run 1 | 0.81% | 100% (329/329) | 6 / 9 | 0 | 325 | 1.40% | 0.60% |
+| jitter, run 2 | 0.65% | 100% (349/349) | 6 / 8 | 0 | 299 | 1.52% | 0.59% |
+| jitter + 2% loss, run 1 | 7.29% | 96.40% (321/333) | 7 / 16 | 27 | 1597 | 4.30% | 2.38% |
+| jitter + 2% loss, run 2 | 5.00% | 97.85% (319/326) | 7 / 16 | 19 | 1582 | 4.38% | 2.09% |
+
+Overflow 0, tick p99 median 3.2-4.1 ms, no exceptions. Confirmation passes without loss; too-old still fails with jitter and loss. The higher correction share without delay (2.93% against 1.67-1.94%) comes mostly from bursts of 2-4 cm corrections, some on two bots at once, with only 61 fallback ticks in the run: most likely the unpredicted soft push between touching players (Judgement, not traced).
+
 ## Sources (accessed 2026-12-15)
 
 Secondary sources and community wikis are marked; they are genre context only.
