@@ -180,9 +180,15 @@ namespace Game.UI
                          Bearing + "/Mark 0", Bearing + "/Mark 4",
                      })
             {
-                if (kit.Find(path).GetComponent<Text>() == null)
+                var text = kit.Find(path).GetComponent<Text>();
+                if (text == null)
                 {
                     return $"'{path}' has no Text";
+                }
+
+                if (text.font == null)
+                {
+                    return $"'{path}' has lost its font (is the art pack it comes from installed?)"; // it would show nothing
                 }
             }
 
@@ -320,7 +326,7 @@ namespace Game.UI
             _icon.preserveAspect = true;
             _name.text = _magazine.text = _hint.text = string.Empty;
             _reserve = Copy(_magazine, "Reserve", (RectTransform)_equipped.transform);
-            _name.rectTransform.sizeDelta = new Vector2(194f, 32f); // one line, up to the panel's right edge
+            _name.rectTransform.sizeDelta = new Vector2(194f, 44f); // up to the panel's right edge; lower than a line would shrink every name
             _name.rectTransform.anchoredPosition = new Vector2(38f, 26f);
             _name.horizontalOverflow = HorizontalWrapMode.Wrap;
             _name.verticalOverflow = VerticalWrapMode.Truncate;

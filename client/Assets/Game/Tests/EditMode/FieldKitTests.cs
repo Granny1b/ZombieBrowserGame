@@ -79,6 +79,11 @@ namespace Game.Tests.EditMode
             Assert.That(hud.transform.Find("Weapon"), Is.Not.Null);
 
             Assert.That(FieldKitView.Problem(Track(new GameObject("3D model")).transform), Does.Contain("RectTransform"));
+
+            // The art without the pack its fonts come from: the numbers would be invisible.
+            var fontless = FakeKit();
+            fontless.transform.Find("Exploration/Vitals/HealthValue").GetComponent<Text>().font = null;
+            Assert.That(FieldKitView.Problem(fontless.transform), Does.Contain("HealthValue").And.Contain("font"));
         }
 
         // ---- the art on the one canvas ----
@@ -372,6 +377,10 @@ namespace Game.Tests.EditMode
             Assert.That(kit, Is.Not.Null, "the mapped art does not fit: run Tools > Setup > Add Field Kit HUD To Local Registry");
             AssertShared(hud);
             AssertNoExampleText(kit);
+            var name = kit.Find("Exploration/Equipped/Name").GetComponent<Text>();
+            Assert.That(name.rectTransform.rect.height,
+                Is.GreaterThanOrEqualTo(name.font.lineHeight * name.resizeTextMaxSize / (float)name.font.fontSize),
+                "a box lower than one line shrinks every weapon name");
             foreach (var (iconId, _) in LocalHudSetup.WeaponIcons)
             {
                 Assert.That(local.TryGet(iconId, out var entry) && entry.Prefab != null && entry.Prefab.GetComponent<Image>().sprite != null,

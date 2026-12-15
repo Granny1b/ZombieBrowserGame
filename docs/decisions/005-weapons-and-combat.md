@@ -528,7 +528,7 @@ Implemented on `feat/weapons-combat` (not committed at the time of writing): pla
 
 ### Results: Field Kit HUD art (2026-12-15)
 
-The owner's HUD art is bound by asset ID at run time (`FieldKitView`), on the same single canvas (W24), with no raycaster. It shows only data the client already has: predicted weapon state, loadout and stamina, `ClientCombatEvents` health and damage, and the camera yaw. The texts keep the cached strings, so a shot allocates nothing (test). The dedicated server gets none of it (`Local/Resources` is moved aside; the build report check passed). Clean clones keep the plain HUD.
+The owner's HUD art is bound by asset ID at run time (`FieldKitView`), on the same single canvas (W24), with no raycaster. It shows only data the client already has: predicted weapon state, loadout and stamina, `ClientCombatEvents` health and damage, and the camera yaw. The texts keep the cached strings, so a shot allocates nothing (test). The dedicated server gets none of it (`Local/Resources` is moved aside; the build report check passed). Clean clones keep the plain HUD. Review fixes: weapon names are drawn at the art's size (the name box was lower than one line), a kit whose fonts are missing is refused, and the setup tool says when an earlier copy stays in use. EditMode 643/643 on top of `main`, with the art present.
 
 ### Results: round 2, review fixes (2026-12-15)
 

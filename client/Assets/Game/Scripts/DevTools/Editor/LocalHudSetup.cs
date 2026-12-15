@@ -69,14 +69,14 @@ namespace Game.DevTools.Editor
             var source = LocalAssetRegistrySetup.FindByName<GameObject>(FieldKitPrefabName, "t:Prefab", ".prefab");
             if (source == null)
             {
-                Debug.LogWarning($"{Tag} {FieldKitPrefabName}.prefab is not on this PC: the HUD stays plain.");
+                Debug.LogWarning($"{Tag} {FieldKitPrefabName}.prefab is not on this PC: {WithoutNewKit(registry)}.");
                 return false;
             }
 
             var problem = FieldKitView.Problem(source.transform);
             if (problem != null)
             {
-                Debug.LogWarning($"{Tag} {AssetDatabase.GetAssetPath(source)}: {problem}. The HUD stays plain.");
+                Debug.LogWarning($"{Tag} {AssetDatabase.GetAssetPath(source)}: {problem}; {WithoutNewKit(registry)}.");
                 return false;
             }
 
@@ -104,6 +104,11 @@ namespace Game.DevTools.Editor
                       (missing.Count > 0 ? $"; not found: {string.Join(", ", missing)}" : string.Empty) + ". All of it is git-ignored.");
             return true;
         }
+
+        private static string WithoutNewKit(AssetRegistry registry) =>
+            registry.TryGet(HudSkinIds.FieldKit, out var entry) && entry.Prefab != null
+                ? "the copy made earlier stays in use"
+                : "the HUD stays plain";
 
         private static void Set(AssetRegistry registry, string id, GameObject prefab) =>
             registry.Set(new AssetRegistry.Entry { Id = id, Prefab = prefab, Scale = 1f });
