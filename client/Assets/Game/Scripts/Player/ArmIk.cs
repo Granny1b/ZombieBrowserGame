@@ -185,6 +185,12 @@ namespace Game.Player
             var roll = Roll(lower, hinge, palmRotation) - _restRoll;
             _upper.rotation = Quaternion.AngleAxis(roll * UpperRoll, upper) * Quaternion.LookRotation(upper, hinge) * _upperBind;
             _lower.rotation = Quaternion.AngleAxis(roll * (UpperRoll + ForearmRoll), lower) * Quaternion.LookRotation(lower, hinge) * _lowerBind;
+            if (Loose > 0f)
+            {
+                var straight = Quaternion.FromToRotation(palmRotation * Vector3.forward, lower) * palmRotation;
+                palmRotation = Quaternion.Slerp(palmRotation, straight, Loose);
+            }
+
             var hand = palmRotation * Quaternion.Inverse(_palm);
             if (weight >= 1f)
             {
@@ -206,6 +212,12 @@ namespace Game.Player
             pole = Swivel(shoulder, wrist, (wrist - shoulder).normalized, pole, palmRotation);
             Elbow(shoulder, wrist, pole, _upperLength, _lowerLength, out elbow, out wrist);
         }
+
+        /// <summary>
+        /// 0 = the hand is turned exactly as asked, 1 = it follows the forearm (a hand on its way that holds nothing). Set
+        /// before <see cref="Solve"/>.
+        /// </summary>
+        public float Loose { get; set; }
 
         /// <summary>Metres a recoiling weapon pushes this shoulder back, set before <see cref="Solve"/>.</summary>
         public float Pushed { get; set; }

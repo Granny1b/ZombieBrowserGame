@@ -166,7 +166,7 @@ namespace Game.Player
     public sealed class WeaponPoseModel
     {
         /// <summary>Seconds the blends take to come most of the way; they start and end softly.</summary>
-        private const float AimTime = 0.085f, SprintTime = 0.11f, CrouchTime = 0.12f, ArmTime = 0.15f;
+        private const float AimTime = 0.085f, SprintTime = 0.11f, CrouchTime = 0.12f, ArmTime = 0.18f;
 
         /// <summary>Seconds after a shot in which a sprint pose does not come back.</summary>
         private const float FireHoldSeconds = 0.35f;
@@ -176,7 +176,10 @@ namespace Game.Player
         private const float MaxClockLead = 2f / 30f; // two ticks: ordinary frame and tick jitter
 
         /// <summary>Seconds a change of phase is eased over.</summary>
-        private const float SettleSeconds = 0.14f;
+        private const float SettleSeconds = 0.2f;
+
+        /// <summary>Degrees the back goes with an axe swing: up with it, then down behind it.</summary>
+        private const float SwingBack = 6f, SwingLean = -14f;
 
         private struct Key
         {
@@ -209,10 +212,9 @@ namespace Game.Player
         // Rounds put in by hand through an open bolt.
         private static readonly Key[] RoundsLeft =
         {
-            new Key(0.12f, HandAnchor.Hold), new Key(0.24f, HandAnchor.Pouch), new Key(0.34f, HandAnchor.Magazine),
-            new Key(0.38f, HandAnchor.Magazine), new Key(0.47f, HandAnchor.Pouch), new Key(0.57f, HandAnchor.Magazine),
-            new Key(0.61f, HandAnchor.Magazine), new Key(0.70f, HandAnchor.Pouch), new Key(0.80f, HandAnchor.Magazine),
-            new Key(0.84f, HandAnchor.Magazine), new Key(0.95f, HandAnchor.Hold),
+            new Key(0.14f, HandAnchor.Hold), new Key(0.28f, HandAnchor.Pouch), new Key(0.42f, HandAnchor.Magazine),
+            new Key(0.48f, HandAnchor.Magazine), new Key(0.60f, HandAnchor.Pouch), new Key(0.74f, HandAnchor.Magazine),
+            new Key(0.79f, HandAnchor.Magazine), new Key(0.89f, HandAnchor.Hold),
         };
 
         private static readonly Key[] ShellStartLeft = { new Key(0.15f, HandAnchor.Hold), new Key(1f, HandAnchor.Pouch) };
@@ -223,7 +225,7 @@ namespace Game.Player
             new Key(1f, HandAnchor.Pouch),
         };
 
-        private static readonly Key[] ShellEndLeft = { new Key(0f, HandAnchor.Pouch), new Key(0.35f, HandAnchor.Hold) };
+        private static readonly Key[] ShellEndLeft = { new Key(0f, HandAnchor.Pouch), new Key(0.9f, HandAnchor.Hold) };
 
         private WeaponVisualDefinition.HoldProfile _hold;
         private WeaponVisualDefinition.Entry _entry;
@@ -326,6 +328,23 @@ namespace Game.Player
             }
         }
 
+        /// <summary>
+        /// After <see cref="SetWeapon"/>: the new weapon starts in the hand where the old one was, instead of the hand jumping
+        /// to the new one's grip. <paramref name="palm"/> = the right palm in the hold frame.
+        /// </summary>
+        public void TakeFrom(Vector3 palm, Quaternion palmRotation)
+        {
+            var rotation = palmRotation * Quaternion.Inverse(Quaternion.Euler(_entry.GripEuler));
+            _shown.Position = palm - rotation * _entry.GripPosition;
+            _shown.Euler = rotation.eulerAngles;
+            if (_phase == WeaponPhase.Switching)
+            {
+                _phaseFrom = _shown;
+                _looseFrom = _shownLoose;
+                _sincePhase = 0f;
+            }
+        }
+
         /// <summary>Only the numbers changed (edited in play mode): nothing restarts.</summary>
         public void SetVisual(WeaponVisualDefinition.HoldProfile hold, in WeaponVisualDefinition.Entry entry)
         {
@@ -389,23 +408,23 @@ namespace Game.Player
 
             var pose = new WeaponPose { Left = HandPath.At(HandAnchor.Hold), Right = HandPath.At(HandAnchor.Hold) };
             var leftArm = _entry.HasSupportHand && !input.Vaulting && (_hold.SupportWhileSprinting || !sprinting) ? 1f : 0f;
-            var hold = Mix(Mix(_hold.Ready, _hold.Aim, _aim), _hold.Sprint, _sprint);
-            hold.Position += Vector3.Lerp(_entry.HoldOffset, Quaternion.Euler(_hold.Sprint.Euler) * _entry.HoldOffset, _sprint) + _entry.AdsOffset * (_aim * (1f - _sprint));
-            pose.PitchWeight = 1f - 0.75f * _sprint;
+            var hold = Mix(Mix(_hold.Ready, _hold.Aim, _aim), _entry.OwnPoses ? _entry.OwnSprint : _hold.Sprint, _sprint);
+            hold.Position += _entry.HoldOffset * (1f - _sprint) + _entry.AdsOffset * (_aim * (1f - _sprint));
+            pose.PitchWeight = (1f - 0.75f * _sprint) * (_entry.Hold == WeaponHold.TwoHandedMelee ? 0.6f : 1f); // an axe is carried, not pointed
             pose.Carry = _sprint;
             pose.TorsoPitch = _hold.CrouchTorsoPitch * _crouch;
 
             // Bent down: the stock a little further out of the shoulder; aimed, the left shoulder comes round with the arm.
             var standing = 1f - _sprint;
-            hold.Position += Vector3.forward * (_crouch * standing * Mathf.Lerp(0.02f, -0.015f, _aim));
-            hold.TorsoYaw += 5f * _crouch * standing * _aim * (_entry.Hold == WeaponHold.Pistol ? 0f : 1f);
+            hold.Position += Vector3.forward * (_crouch * standing * Mathf.Lerp(_entry.Hold == WeaponHold.TwoHandedMelee ? 0f : 0.02f, -0.032f, _aim));
+            hold.TorsoYaw += 8f * _crouch * standing * _aim * (_entry.Hold == WeaponHold.Pistol ? 0f : 1f);
 
             // Out of a sprint by a shot the weapon is level at once, the chest a moment later: it goes out in front first.
             _thrust *= Mathf.Exp(-16f * dt);
-            hold.Position += Vector3.forward * (0.045f * _thrust);
+            hold.Position += Vector3.forward * (0.065f * _thrust);
             pose.Aimed = _aim * (1f - _sprint);
-            pose.Steady = Mathf.Lerp(0.5f, 0.85f, _aim) * (1f - _sprint);
-            hold.Position += Vector3.forward * (0.28f * _sprint * (1f - _sprint)); // round the chest, not through it
+            pose.Steady = Mathf.Lerp(0.75f, 0.85f, _aim) * (1f - _sprint);
+            hold.Position += Vector3.forward * (0.4f * _sprint * (1f - _sprint)); // round the chest, not through it
             pose.HeadTilt = _hold.AimHeadTilt * _aim * (1f - _sprint);
 
             var t = _duration > 0f ? Mathf.Clamp01(_time / _duration) : 1f;
@@ -423,7 +442,7 @@ namespace Game.Player
                     leftArm = _stage != WeaponState.StageHolster && up > 0.5f ? leftArm : 0f; // the right hand puts it away alone
                     break;
                 case WeaponPhase.Swing:
-                    Swing(t, ref hold);
+                    Swing(t, ref pose, ref hold);
                     break;
                 default:
                     Cycle(ref pose);
@@ -445,6 +464,7 @@ namespace Game.Player
             pose.Right = _shownLoose.RightOnAction > 0f
                 ? new HandPath { From = HandAnchor.Hold, To = HandAnchor.Action, Blend = _shownLoose.RightOnAction }
                 : HandPath.At(HandAnchor.Hold);
+            hold = AtTheCheek(hold, _shownLoose.RightOnAction);
             _leftArm = Approach(_leftArm, leftArm, ref _leftArmSpeed, ArmTime, dt);
             pose.LeftArm = _leftArm;
             Kick(ref pose, ref hold, input);
@@ -599,7 +619,7 @@ namespace Game.Player
                     break;
             }
 
-            hold = Mix(hold, _hold.Reload, inReload);
+            hold = Mix(hold, _entry.OwnPoses ? _entry.OwnReload : _hold.Reload, inReload);
             pose.PitchWeight *= 1f - 0.5f * inReload;
             pose.HeadTilt *= 1f - inReload;
         }
@@ -613,9 +633,9 @@ namespace Game.Player
                 {
                     // The right hand opens the bolt, waits, and closes it at the end.
                     var take = Ease((t - 0.02f) / 0.05f) * (1f - Ease((t - 0.14f) / 0.05f)) +
-                               Ease((t - 0.82f) / 0.04f) * (1f - Ease((t - 0.93f) / 0.05f));
+                               Ease((t - 0.85f) / 0.05f) * (1f - Ease((t - 0.95f) / 0.05f));
                     pose.Right = new HandPath { From = HandAnchor.Hold, To = HandAnchor.Action, Blend = take };
-                    pose.Action = Ease((t - 0.07f) / 0.06f) * (1f - Ease((t - 0.87f) / 0.06f));
+                    pose.Action = Ease((t - 0.07f) / 0.06f) * (1f - Ease((t - 0.90f) / 0.05f));
                 }
 
                 return;
@@ -680,20 +700,37 @@ namespace Game.Player
             pose.Action = Ease((t - 0.22f) / 0.24f) * (1f - Ease((t - 0.52f) / 0.22f));
         }
 
-        private void Swing(float t, ref WeaponVisualDefinition.HoldPose hold)
+        /// <summary>A bolt is worked with the weapon up at the cheek: there the raised arm is clear of the stock.</summary>
+        private WeaponVisualDefinition.HoldPose AtTheCheek(in WeaponVisualDefinition.HoldPose hold, float right)
+        {
+            if (_entry.Cycle != WeaponCycle.Bolt || right <= 0f)
+            {
+                return hold;
+            }
+
+            var up = _hold.Aim;
+            up.Position += _entry.HoldOffset + _entry.AdsOffset;
+            return Mix(hold, up, 0.75f * right * (1f - _aim));
+        }
+
+        private void Swing(float t, ref WeaponPose pose, ref WeaponVisualDefinition.HoldPose hold)
         {
             switch (_stage)
             {
                 case WeaponState.StageWindup:
                     hold = Mix(hold, _hold.SwingRaised, Ease(t));
+                    pose.TorsoPitch += SwingBack * Ease(t);
                     break;
                 case WeaponState.StageActive:
+                    pose.TorsoPitch += Mathf.Lerp(SwingBack, SwingLean, Ease(t));
+
                     // Through the impact pose at the middle: fast and even.
                     hold = t < 0.5f ? Mix(_hold.SwingRaised, _hold.SwingImpact, t * 2f)
                         : Mix(_hold.SwingImpact, _hold.SwingFollow, t * 2f - 1f);
                     break;
                 default:
                     hold = Mix(_hold.SwingFollow, hold, Ease((t - 0.2f) / 0.8f));
+                    pose.TorsoPitch += SwingLean * (1f - Ease(t));
                     break;
             }
         }

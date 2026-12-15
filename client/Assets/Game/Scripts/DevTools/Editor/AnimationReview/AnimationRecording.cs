@@ -130,7 +130,7 @@ namespace Game.DevTools.AnimationReview
                 Weapon = root.InverseTransformPoint(view.Weapon.position), WeaponR = inverse * view.Weapon.rotation,
                 LeftHand = root.InverseTransformPoint(view.LeftArm.PalmPosition), LeftR = inverse * view.LeftArm.PalmRotation,
                 RightHand = root.InverseTransformPoint(view.RightArm.PalmPosition), RightR = inverse * view.RightArm.PalmRotation,
-                Violent = m.Strike || _sinceShot < 0.05f, NewWeapon = _weapon >= 0 && _weapon != view.WeaponIndex, LeftFree = pose.LeftArm <= 0.001f,
+                Violent = m.Strike || _sinceShot < 0.05f, NewWeapon = _weapon >= 0 && _weapon != view.WeaponIndex, LeftFree = pose.LeftArm <= 0.1f,
                 Cycle = _animator.GetCurrentAnimatorStateInfo(0).normalizedTime,
                 LeftToe = _leftToe != null ? _leftToe.position : default, RightToe = _rightToe != null ? _rightToe.position : default,
             };

@@ -82,8 +82,18 @@ namespace Game.DevTools.AnimationReview
                 t < 0.3f ? Body() : t < 1.3f ? Body(0f, run) : t < 2.5f ? Sprint(sprint) : t < 3.2f ? Body(0f, run) : Body(),
                 new[] { 0.05f, 0.12f, 0.35f, 0.5f, 0.65f, 0.85f }, moves: true);
             Add("crouch_stand", 2f, t => Body(crouch: t > 0.3f && t < 1.2f), new[] { 0.1f, 0.2f, 0.3f, 0.5f, 0.65f, 0.75f });
-            Add("equip", weapon.EquipMs / 1000f + 0.3f, t => Stage(Body(), WeaponPhase.Switching, t, 0f,
-                (WeaponState.StageEquip, weapon.EquipMs)), Spread(6));
+            Add("equip", weapon.EquipMs / 1000f + 0.3f, t =>
+            {
+                var m = Stage(Body(), WeaponPhase.Switching, t, 0f, (WeaponState.StageEquip, weapon.EquipMs));
+                if (t < -1e-4f)
+                {
+                    m.Weapon.Phase = WeaponPhase.Switching; // a draw follows the old weapon's way down, never a raised weapon
+                    m.Weapon.Stage = WeaponState.StageHolster;
+                    m.Weapon.StageSecondsLeft = 0f;
+                }
+
+                return m;
+            }, Spread(6));
             Add("unequip", weapon.HolsterMs / 1000f, t => Stage(Body(), WeaponPhase.Switching, t, 0f,
                 (WeaponState.StageHolster, weapon.HolsterMs)), Spread(6));
             Add("switch_weapon", (weapon.HolsterMs + weapon.EquipMs) / 1000f + 0.4f, t =>

@@ -179,7 +179,7 @@ namespace Game.Player
             }
 
             PlaceRightHand(pose, look);
-            PlaceLeftHand(pose, origin, body);
+            PlaceLeftHand(pose, origin, body, look);
         }
 
         /// <summary>How the body moves and turns, for the weapon's own weight.</summary>
@@ -223,13 +223,16 @@ namespace Game.Player
 
             var weapon = _current.Transform;
             _right.Pushed = pose.Push;
-            _right.Solve(weapon.TransformPoint(position), weapon.rotation * rotation, look * new Vector3(1f, -1f, -0.1f), 1f);
+            var working = pose.Right.To == HandAnchor.Hold ? 0f : pose.Right.Blend;
+            _right.Loose = 0f;
+            _right.Solve(weapon.TransformPoint(position), weapon.rotation * rotation, look * new Vector3(1f, Mathf.Lerp(-1f, -0.45f, working), -0.1f), 1f); // the elbow off the stock
             _right.Shape(shape, 1f);
         }
 
-        private void PlaceLeftHand(in WeaponPose pose, Vector3 origin, Quaternion body)
+        private void PlaceLeftHand(in WeaponPose pose, Vector3 origin, Quaternion body, Quaternion look)
         {
             LeftPalm(pose.Left.From, pose, origin, body, out var position, out var rotation);
+            var moving = pose.Left.From == pose.Left.To ? 1f : pose.Left.Blend;
             var shape = LeftShape(pose.Left.From);
             var pole = LeftPole(pose.Left.From);
             if (pose.Left.To != pose.Left.From)
@@ -238,7 +241,10 @@ namespace Game.Player
                 position = Vector3.Lerp(position, toPosition, pose.Left.Blend);
                 rotation = Quaternion.Slerp(rotation, toRotation, pose.Left.Blend);
                 shape = HandShape.Lerp(shape, LeftShape(pose.Left.To), pose.Left.Blend);
-                pole = Vector3.Lerp(pole, LeftPole(pose.Left.To), pose.Left.Blend);
+                // The elbow is back before the hand goes down to the pouch, and stays back until it is up again.
+                var back = pose.Left.To == HandAnchor.Pouch ? Mathf.Clamp01(pose.Left.Blend * 1.8f)
+                    : pose.Left.From == HandAnchor.Pouch ? Mathf.Clamp01(pose.Left.Blend * 1.8f - 0.8f) : pose.Left.Blend;
+                pole = Vector3.Slerp(pole, LeftPole(pose.Left.To), back);
                 if (pose.MagazineInHand)
                 {
                     // Straight out of the magazine well and straight in again, not across the other hand.
@@ -285,7 +291,11 @@ namespace Game.Player
                 _current.Magazine.SetPositionAndRotation(position + turn * arm, turn * rest);
             }
 
-            _left.Solve(position, rotation, body * pole, pose.LeftArm);
+            // Holding, the arm goes with the weapon; on its way with nothing in it the hand hangs loosely from the forearm.
+            var hold = (pose.Left.From == HandAnchor.Hold ? 1f - moving : 0f) + (pose.Left.To == HandAnchor.Hold ? moving : 0f);
+            var blend = pose.Left.From == pose.Left.To ? 0f : pose.Left.Blend;
+            _left.Loose = pose.MagazineInHand ? 0f : 14f * blend * blend * (1f - blend) * (1f - blend);
+            _left.Solve(position, rotation, Quaternion.Slerp(body, look, hold) * pole, pose.LeftArm);
             _left.Shape(shape, pose.LeftArm);
         }
 
@@ -331,7 +341,7 @@ namespace Game.Player
             {
                 var turn = Quaternion.Euler(e.ActionTravel * pose.Action, 0f, 0f);
                 position = _current.BoltRest + turn * (e.ActionPosition - _current.BoltRest);
-                rotation = turn * grip;
+                rotation = Quaternion.Euler(e.ActionTravel * 0.3f * pose.Action, 0f, 0f) * grip; // the arm does the rest
                 return;
             }
 
@@ -377,6 +387,9 @@ namespace Game.Player
         private void Equip(int index, bool playDraw)
         {
             var first = _index < 0;
+            var held = _current != null;
+            var palm = held ? _model.Pose.Position + _model.Pose.Rotation * _current.Entry.GripPosition : Vector3.zero;
+            var palmRotation = held ? _model.Pose.Rotation * Quaternion.Euler(_current.Entry.GripEuler) : Quaternion.identity;
             _index = index;
             if (_current != null)
             {
@@ -405,6 +418,10 @@ namespace Game.Player
             _current.Root.SetActive(true);
             Hide(_hidden, true);
             _model.SetWeapon(_current.Hold, _current.Entry, _current.Timings, playDraw && !first);
+            if (held)
+            {
+                _model.TakeFrom(palm, palmRotation);
+            }
         }
 
         private Model Build(WeaponDefinition weapon)

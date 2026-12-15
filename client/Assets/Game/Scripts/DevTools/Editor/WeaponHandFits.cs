@@ -34,7 +34,7 @@ namespace Game.DevTools.Editor
             ["weapon.ar_battle|"] = (F(V(0.0214f, -0.0353f, -0.0204f), V(-4f, 4f, -114f), V(0f, 0f, 60f), V(0f, 34f, 1f), V(41f, 53f, 0f)),
                 F(V(0.0032f, 0.0471f, 0.3612f), V(8f, 34f, 159f), V(0f, 0f, 60f), V(0f, 0f, 3f), V(0f, 88f, 2f))),
             ["weapon.ar_battle|SM_Wep_AssaultRifle_01"] = (F(V(0.0204f, -0.0282f, -0.0187f), V(-2f, 7f, -115f), V(0f, 0f, 60f), V(0f, 50f, 0f), V(46f, 29f, 3f)),
-                F(V(-0.0045f, 0.0243f, 0.3674f), V(3f, 34f, 155f), V(0f, 8f, 60f), V(0f, 0f, 0f), V(26f, 48f, 0f))),
+                F(V(0.013f, 0.0175f, 0.3539f), V(2f, 30f, 152f), V(0f, 0f, 60f), V(0f, 0f, 0f), V(66f, 46f, 3f))),
             ["weapon.ar_carbine|"] = (F(V(0.0214f, -0.0353f, -0.0204f), V(-4f, 4f, -114f), V(0f, 0f, 60f), V(0f, 34f, 1f), V(41f, 53f, 0f)),
                 F(V(0.0032f, 0.0471f, 0.3612f), V(8f, 34f, 159f), V(0f, 0f, 60f), V(0f, 0f, 3f), V(0f, 88f, 2f))),
             ["weapon.ar_carbine|SM_Wep_AssaultRifle_03"] = (F(V(0.0251f, -0.0225f, -0.0334f), V(-6f, 5f, -109f), V(0f, 0f, 60f), V(0f, 40f, 0f), V(0f, 60f, 2f)),
