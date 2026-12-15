@@ -1,6 +1,6 @@
 # Caddy reverse proxy (mounted at /etc/caddy/Caddyfile by infra/docker-compose.yml).
 #
-# Two sites with the same routes (snippet "zgz_routes"):
+# Two sites with the same routes (snippet "zgz_routes"), except that the HTTPS site hides /api/admin:
 #   http://:8000      plain-HTTP dev site. Container port 8000, published on the host as
 #                     ${PROXY_HTTP_PORT} (default 8000). PC, SSH tunnels, owner-only on the VM.
 #   {$PUBLIC_HOST}    HTTPS site. On the VM a real public name (<vm-ip-with-dashes>.sslip.io, e.g. 203-0-113-10.sslip.io) with a
@@ -11,6 +11,9 @@
 # PUBLIC_HOST comes from the proxy service's "environment:" in docker-compose.yml.
 #
 # Routes:
+#   /api/admin/*        -> HTTPS site: 404. Admin tools (the Weapon Creator's publish) use the :8000 site
+#                          through an SSH tunnel; the API checks the admin token. Odd spellings that get
+#                          past the path matcher are refused by the API, which sees X-Public-Site: true.
 #   /api, /api/*        -> api:8080 (the API itself maps every route under /api)
 #   /play/1, /play/1/*  -> gameserver-1:7770, WebSocket (Bayou). The server ignores the path, so
 #                          nothing is rewritten. 7770 is never published: Bayou trusts
@@ -29,10 +32,15 @@
 	}
 }
 
+# Argument: "true" on the public site, "false" on the dev site.
 (zgz_routes) {
 	@api path /api /api/*
 	handle @api {
-		reverse_proxy api:8080
+		reverse_proxy api:8080 {
+			# Replaces whatever the client sent. The API refuses admin requests marked "true". Keep it here and not
+			# in a "request_header": that one a client could remove again by naming it in its Connection header.
+			header_up X-Public-Site {args[0]}
+		}
 	}
 
 	# Game server 1 (WebSocket upgrade is handled by reverse_proxy automatically).
@@ -83,10 +91,18 @@
 # Plain HTTP (no TLS, no redirect). Not on container port 80, so the publicly reachable port 80
 # on the VM only answers ACME challenges and redirects to HTTPS.
 http://:8000 {
-	import zgz_routes
+	import zgz_routes false
 }
 
 # HTTPS with an automatic certificate (Let's Encrypt on the VM, local CA for *.localhost).
 {$PUBLIC_HOST} {
-	import zgz_routes
+	# No admin endpoints on the public site (ADR 005 W15). Keep this above the import: of several matching
+	# "handle" blocks only the first one runs. The path matcher ignores case and decodes %xx first, but Caddy and the
+	# API do not clean every path the same way (/api/x%2Fy/../admin/...): X-Public-Site covers the rest.
+	@admin path /api/admin /api/admin/*
+	handle @admin {
+		respond 404
+	}
+
+	import zgz_routes true
 }

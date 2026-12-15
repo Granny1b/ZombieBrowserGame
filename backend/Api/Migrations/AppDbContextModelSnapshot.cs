@@ -31,6 +31,16 @@ namespace Game.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("BaseVersionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("base_version_id");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("content_hash");
+
                     b.Property<string>("Notes")
                         .HasColumnType("text")
                         .HasColumnName("notes");
@@ -45,10 +55,73 @@ namespace Game.Api.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("published_by");
 
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
                     b.HasKey("Id")
                         .HasName("pk_content_versions");
 
+                    b.HasIndex("BaseVersionId")
+                        .HasDatabaseName("ix_content_versions_base_version_id");
+
                     b.ToTable("content_versions", (string)null);
+                });
+
+            modelBuilder.Entity("Game.Api.Data.ItemDefinition", b =>
+                {
+                    b.Property<int>("ContentVersionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("content_version_id");
+
+                    b.Property<string>("DefinitionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("definition_id");
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("data");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("type");
+
+                    b.HasKey("ContentVersionId", "DefinitionId")
+                        .HasName("pk_item_definitions");
+
+                    b.ToTable("item_definitions", (string)null);
+                });
+
+            modelBuilder.Entity("Game.Api.Data.ContentVersion", b =>
+                {
+                    b.HasOne("Game.Api.Data.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("BaseVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_content_versions_content_versions_base_version_id");
+                });
+
+            modelBuilder.Entity("Game.Api.Data.ItemDefinition", b =>
+                {
+                    b.HasOne("Game.Api.Data.ContentVersion", null)
+                        .WithMany("Definitions")
+                        .HasForeignKey("ContentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_item_definitions_content_versions_content_version_id");
+                });
+
+            modelBuilder.Entity("Game.Api.Data.ContentVersion", b =>
+                {
+                    b.Navigation("Definitions");
                 });
 #pragma warning restore 612, 618
         }

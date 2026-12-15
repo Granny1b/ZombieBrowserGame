@@ -1,3 +1,5 @@
+using Game.Api.Auth;
+using Game.Api.Content;
 using Game.Api.Data;
 using Game.Api.Health;
 
@@ -9,12 +11,15 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.IncludeFields = true);
 
 builder.Services.AddDatabase(builder.Configuration);
+builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
+builder.Services.AddScoped<ContentService>();
 
 var app = builder.Build();
 
 // Every route lives under /api: the reverse proxy forwards /api/* to this service unchanged.
 var api = app.MapGroup(Game.Contracts.Api.ApiRoutes.Prefix);
 api.MapHealthEndpoints();
+api.MapContentEndpoints();
 
 await app.MigrateDatabaseIfEnabledAsync();
 

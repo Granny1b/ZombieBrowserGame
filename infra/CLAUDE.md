@@ -3,7 +3,7 @@
 Everything runs on one Linux VM with Docker Compose.
 
 ## Services (`docker-compose.yml`)
-- `proxy`: Caddy (`proxy/Caddyfile`). Two sites with the same routes: the plain-HTTP dev site `http://:8000` (host port `PROXY_HTTP_PORT`) and the HTTPS site `{$PUBLIC_HOST}` (Let's Encrypt on the VM, Caddy's local CA for `zgz.localhost` on the PC). Routes: `/api*` → `api:8080`, `/play/1` and `/play/1/*` → `gameserver-1:7770` (WebSocket), everything else → the static WebGL build. Later: desktop download.
+- `proxy`: Caddy (`proxy/Caddyfile`). Two sites with the same routes, except `/api/admin`: the plain-HTTP dev site `http://:8000` (host port `PROXY_HTTP_PORT`) and the HTTPS site `{$PUBLIC_HOST}` (Let's Encrypt on the VM, Caddy's local CA for `zgz.localhost` on the PC). Routes: `/api/admin*` → 404 on the HTTPS site only (admin tools use the `:8000` site through an SSH tunnel), `/api*` → `api:8080`, `/play/1` and `/play/1/*` → `gameserver-1:7770` (WebSocket), everything else → the static WebGL build. Later: desktop download.
 - `api`: the ASP.NET Core backend.
 - `postgres`: data on a named volume. **Never** `docker compose down -v` without an explicit request.
 - `gameserver-1` (profiles `gameserver`, `bots`): the headless Unity Linux build (`GameServer.x86_64`), image `zgz-gameserver:dev` from `gameserver/Dockerfile`, build bind-mounted read-only from `infra/gameserver/builds/current`. Port 7770 (Bayou WebSocket) is internal only. `GAMESERVER_ID=1`, dummies and stats interval from `.env`. `cap_add: NET_ADMIN` for `tc netem` tests. A future `gameserver-<n>` gets its own service, `GAMESERVER_ID`, and `/play/<n>` handle in the Caddyfile.
@@ -31,9 +31,11 @@ Everything runs on one Linux VM with Docker Compose.
 - CI (`.github/workflows/backend.yml`, job "Docker Compose stack") runs `docker compose up -d --wait` with `.env.example`: it must keep working without a game-server build, so game-server services stay behind profiles.
 - Keep `API_ENVIRONMENT=Production` in compose: Development turns on the developer exception page.
 - Destructive actions (dropping volumes, deleting backups, resetting the DB) need an explicit OK from Sam first.
+- Never route `/api/admin` on the public HTTPS site, and keep `X-Public-Site` in the Caddyfile: it is what stops odd spellings of that path (the API refuses them). A new site must pass `true` or `false` to `zgz_routes`. `CONTENT_ADMIN_TOKEN` may be missing (the API then answers 503 on the admin endpoints), so it has no `:?` in compose; never print it or send it over plain HTTP outside the SSH tunnel.
 
 ## Checks after a change
 - `docker compose config --quiet` is valid (also with a VM-like env file: `--env-file <tmp>`, never by editing `infra/.env` for a test); `caddy validate` passes for both a public `PUBLIC_HOST` and `zgz.localhost` (`docker run --rm -e PUBLIC_HOST=... -v <Caddyfile>:/etc/caddy/Caddyfile:ro caddy:2 caddy validate --config /etc/caddy/Caddyfile`); new shell scripts pass `shellcheck`.
 - `docker compose ps` shows postgres and api `(healthy)`, proxy `Up` (no healthcheck), and on the VM gameserver-1 `(healthy)` (it listens on 7770).
 - `curl -fsS http://localhost:8000/api/health` (the `PROXY_HTTP_PORT` value) returns 200; on the VM also `curl -fsS https://<PUBLIC_HOST>/api/health`. A 503 means the API cannot reach postgres.
+- After a `Caddyfile` change: `docker compose up -d --force-recreate proxy` (compose does not notice a changed file, and `admin off` means no `caddy reload`), then `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<PUBLIC_HOST>/api/admin/content/weapons` prints 404, and so does `--path-as-is 'https://<PUBLIC_HOST>/api/x%2Fy/../admin/content/weapons'`; the same request to `http://localhost:8000` prints 401 (or 503 without a token).
 - The WebGL client at `https://<PUBLIC_HOST>/` connects to `wss://<PUBLIC_HOST>/play/1`; `docker compose logs gameserver-1` shows the connect and the JSON stats lines.
