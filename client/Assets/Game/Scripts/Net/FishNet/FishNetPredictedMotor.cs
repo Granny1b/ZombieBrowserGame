@@ -542,6 +542,11 @@ namespace Game.Net.FishNet
 
         private void LateUpdate()
         {
+            if (IsOwner && !_devSmoothingChecked)
+            {
+                ApplyDevSmoothingOverride();
+            }
+
             PlaceView();
             ShowPlaceholderPosture();
             DriveAnimation();
@@ -677,6 +682,57 @@ namespace Game.Net.FishNet
         /// on top of the interpolation (on a host: a tick behind the state that shots are rewound to), so it is
         /// stopped and the graphics sit exactly on the root.
         /// </summary>
+        private bool _devSmoothingChecked;
+
+        /// <summary>
+        /// Development builds only: <c>?smooth=N</c> in the WebGL page URL (or <c>-smooth N</c> on the command line)
+        /// sets the owner's NetworkTickSmoother interpolation to N ticks (1-8), to compare motion smoothness without a
+        /// rebuild. Release builds use the prefab's value.
+        /// </summary>
+        private void ApplyDevSmoothingOverride()
+        {
+            if (!Debug.isDebugBuild || _graphics == null || !_graphics.TryGetComponent<NetworkTickSmoother>(out var smoother))
+            {
+                _devSmoothingChecked = true;
+                return;
+            }
+
+            var universal = smoother.SmootherController?.UniversalSmoother;
+            if (universal == null)
+            {
+                return; // not initialised yet; try again next frame
+            }
+
+            _devSmoothingChecked = true;
+            var value = DevSmoothingValue();
+            if (value > 0)
+            {
+                universal.SetInterpolationValue((byte)value, forOwnerOrOfflineSmoother: true);
+                Debug.Log($"[Motion] owner smoothing interpolation set to {value} tick(s) (dev override)");
+            }
+        }
+
+        private static int DevSmoothingValue()
+        {
+            var url = Application.absoluteURL ?? string.Empty;
+            var at = url.IndexOf("smooth=", System.StringComparison.Ordinal);
+            if (at >= 0 && at + 7 < url.Length && int.TryParse(url.Substring(at + 7, 1), out var fromUrl) && fromUrl >= 1 && fromUrl <= 8)
+            {
+                return fromUrl;
+            }
+
+            var args = System.Environment.GetCommandLineArgs();
+            for (var i = 0; i + 1 < args.Length; i++)
+            {
+                if (args[i] == "-smooth" && int.TryParse(args[i + 1], out var fromArgs) && fromArgs >= 1 && fromArgs <= 8)
+                {
+                    return fromArgs;
+                }
+            }
+
+            return 0;
+        }
+
         private void StopSpectatorSmoothing()
         {
             if (_graphics == null)
