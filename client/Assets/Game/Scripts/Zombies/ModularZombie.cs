@@ -48,6 +48,7 @@ namespace Game.Zombies
         private bool sequenced;
         private uint lastSequence;
         private float until;
+        private float committedUntil = float.PositiveInfinity;
         private uint attackOrdinal;
         private bool alternate;
         private float pivotDegrees, pivotDuration;
@@ -268,10 +269,12 @@ namespace Game.Zombies
 
         public void SetMotion(bool isMoving, bool isRunning = false)
         {
-            if (moving == isMoving && running == isRunning && CurrentClip != null) return;
+            // The server moves it again: some attack takes are longer than it stands still, and it would slide in them.
+            bool walksOff = isMoving && action != null && Time.time >= committedUntil;
+            if (!walksOff && moving == isMoving && running == isRunning && CurrentClip != null) return;
             moving = isMoving;
             running = isRunning;
-            if (!IsDead && action == null) Resume(false);
+            if (!IsDead && (action == null || walksOff)) Resume(false);
         }
 
         public bool TryAttack(bool preferLeft, float elapsedSeconds = 0)
@@ -289,10 +292,14 @@ namespace Game.Zombies
 
         /// <summary>
         /// The server started an attack. It always shows, also over the end of the last one: some takes are longer than the
-        /// cooldown, and the windup is the player's only warning.
+        /// cooldown, and the windup is the player's only warning. After <paramref name="commitSeconds"/> it may walk off.
         /// </summary>
-        public bool ConfirmedAttack(bool preferLeft, uint ordinal) =>
-            !IsDead && Once(ZombiePerformance.Attack(missing, preferLeft, ordinal), 0f);
+        public bool ConfirmedAttack(bool preferLeft, uint ordinal, float commitSeconds)
+        {
+            if (IsDead || !Once(ZombiePerformance.Attack(missing, preferLeft, ordinal), 0f)) return false;
+            committedUntil = Time.time + commitSeconds;
+            return true;
+        }
 
         public bool TryCombo(ZombieCombo combo, float elapsedSeconds = 0)
         {
@@ -380,6 +387,7 @@ namespace Game.Zombies
             }
             if (clip == null || !clips.TryGetValue(clip, out float length) || elapsed >= length) return false;
             action = clip;
+            committedUntil = float.PositiveInfinity;
             pivotDegrees = 0;
             if (!Play(clip, elapsed > 0f, elapsed / length)) { action = null; return false; }
             until = Time.time + length - elapsed;

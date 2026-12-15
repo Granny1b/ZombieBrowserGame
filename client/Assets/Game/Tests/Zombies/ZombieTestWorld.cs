@@ -38,6 +38,19 @@ namespace Game.Tests.Zombies
             return any;
         }
 
+        public bool Fits(Vector3 bottom, Vector3 top, float radius)
+        {
+            foreach (var wall in Walls)
+            {
+                if (wall.max.y < bottom.y - radius || wall.min.y > top.y + radius) continue;
+                var grown = wall;
+                grown.Expand(new Vector3(radius * 2f, 100f, radius * 2f));
+                if (grown.Contains(bottom)) return false;
+            }
+
+            return true;
+        }
+
         public bool Ground(Vector3 from, float depth, out float height)
         {
             height = 0f;

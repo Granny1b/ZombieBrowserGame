@@ -174,7 +174,8 @@ namespace Game.Zombies
             switch (what.Kind)
             {
                 case ZombieEventKind.Attack:
-                    _body.ConfirmedAttack((what.Data & 128) != 0, (uint)(what.Data & 127));
+                    _body.ConfirmedAttack((what.Data & 128) != 0, (uint)(what.Data & 127),
+                        _catalog.Get(ghost.Definition).Settings.Attack(ghost.Loss).CommitMs * 0.001f);
                     break;
                 case ZombieEventKind.Sever:
                     _body.Sever(what.Part, debris: _cameraDistance < BloodFx.MaxDistance);

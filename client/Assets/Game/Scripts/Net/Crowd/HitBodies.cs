@@ -132,6 +132,7 @@ namespace Game.Net
             }
 
             hit.Distance = sweep.Distance;
+            hit.InsideGap = sweep.InsideGap;
             point = pose.Feet + Quaternion.Euler(0f, pose.Yaw, 0f) * sweep.Point;
             return true;
         }

@@ -78,7 +78,7 @@ namespace Game.Zombies.Server
             var to = feet;
             if (step.sqrMagnitude > 1e-6f)
             {
-                to = ZombieMotor.Move(_level, feet, step, settings.BodyRadiusCm * 0.01f, settings.BodyHeightCm * 0.01f,
+                to = ZombieMotor.MoveOnGrid(_level, feet, step, settings.BodyRadiusCm * 0.01f, settings.BodyHeightCm * 0.01f,
                     settings.StepHeightCm * 0.01f);
                 z.Stuck = speed > 0f && (to - feet).sqrMagnitude < step.sqrMagnitude * 0.04f ? z.Stuck + 1 : 0;
             }

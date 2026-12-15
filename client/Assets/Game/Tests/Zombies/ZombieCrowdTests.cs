@@ -497,6 +497,83 @@ namespace Game.Tests.Zombies
             }
         }
 
+        /// <summary>
+        /// Walls that are not parallel to the pose grid (review finding): the rounded step ended inside them and the next
+        /// cast no longer saw them. Zombies push and slide along one from both sides; none may ever touch it.
+        /// </summary>
+        [Test]
+        public void NobodyWalksIntoATurnedWall([Values(5f, 15f, -20f, 30f, 37f, 45f)] float degrees)
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                floor.layer = wall.layer = GameLayers.Level;
+                floor.transform.position = new Vector3(500f, -0.5f, 500f);
+                floor.transform.localScale = new Vector3(60f, 1f, 60f);
+                wall.transform.SetPositionAndRotation(new Vector3(500f, 1.5f, 500f), Quaternion.Euler(0f, degrees, 0f));
+                wall.transform.localScale = new Vector3(8f, 3f, 0.4f);
+                Physics.SyncTransforms();
+                var level = new PhysicsZombieLevel();
+                var random = new System.Random(11);
+                const float Radius = 0.35f;
+                var touched = 0;
+                var walked = 0f;
+                for (var run = 0; run < 60; run++)
+                {
+                    var side = run % 2 == 0 ? 1f : -1f;
+                    var at = PoseQuantization.Quantize(wall.transform.position + wall.transform.rotation *
+                        new Vector3((float)random.NextDouble() * 4f - 2f, -1.5f, side * 0.9f));
+                    for (var i = 0; i < 150; i++)
+                    {
+                        // Towards the wall, at any angle, also nearly along it.
+                        var turn = ((float)random.NextDouble() * 2f - 1f) * 88f;
+                        var step = wall.transform.rotation * Quaternion.Euler(0f, turn, 0f) * new Vector3(0f, 0f, -side * 0.11f);
+                        var to = ZombieMotor.MoveOnGrid(level, at, step, Radius, 1.7f, 0.35f);
+                        walked += (to - at).magnitude;
+                        at = to;
+                        Assert.That(PoseQuantization.Quantize(at), Is.EqualTo(at), "on the grid");
+                        var local = Quaternion.Inverse(wall.transform.rotation) * (at - wall.transform.position);
+                        if (Mathf.Abs(local.x) < 4f && Mathf.Abs(local.z) < 0.2f + Radius) touched++;
+                    }
+                }
+
+                Assert.That(touched, Is.EqualTo(0));
+                Assert.That(walked, Is.GreaterThan(200f), "they slide along it, they do not stick");
+            }
+            finally
+            {
+                Object.DestroyImmediate(floor);
+                Object.DestroyImmediate(wall);
+            }
+        }
+
+        [Test]
+        public void AJumpOfTheView_TakesOverOldEvents_WithoutPlayingThem()
+        {
+            var story = new Story();
+            _world.Crowd.Listener = story;
+            var index = _world.Spawn(new Vector3(0f, 0f, 6f));
+            _world.Step(3);
+            _world.Crowd.Advance(new ViewTime(_world.Tick - 1, 0f));
+            Assert.That(story.Lines, Is.EqualTo(new[] { $"enter {index} None False" }));
+            story.Lines.Clear();
+
+            _world.Hit(index, ZombiePart.ForearmL, 60); // the tab is hidden: events and messages pile up
+            _world.Step((int)ZombieCrowd.MaxCatchUpTicks + 10);
+            var late = _world.Tick;
+            var old = _world.Zombie(index).Loss;
+            Assert.That(old, Is.Not.EqualTo(LimbLoss.None));
+            _world.Hit(index, ZombiePart.ForearmR, 60, input: 2);
+            _world.Step(3);
+            _world.Crowd.Advance(new ViewTime(_world.Tick - 1, 0f));
+            _world.Crowd.TryGet(index, out var ghost);
+            Assert.That(ghost.Loss, Is.EqualTo(_world.Zombie(index).Loss));
+            Assert.That(story.Lines.Take(2), Is.EqualTo(new[] { $"left {index}", $"enter {index} {old} False" }), "shown again as it is now");
+            Assert.That(story.Lines.Count, Is.GreaterThan(2), "recent events still play");
+            Assert.That(story.Lines.Skip(2).All(line => uint.Parse(line.Split(' ')[2]) > late), Is.True, string.Join("; ", story.Lines));
+        }
+
         // ------------------------------------------------------------------ cost
 
         [Test]

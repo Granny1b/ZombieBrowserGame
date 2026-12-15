@@ -89,6 +89,18 @@ namespace Game.Tests.PlayMode
                 Assert.That(body.CurrentClip, Is.EqualTo("Zombie_Attack_Frenzy"));
                 yield return new WaitForSeconds(.3f);
                 Assert.That(animator.GetCurrentAnimatorStateInfo(0).IsName(body.CurrentClip));
+
+                // The server lets it walk after a second, the longest take lasts 1.8 s: it must not slide along in it.
+                body.Restore(body.Appearance, LimbLoss.None);
+                Assert.IsTrue(body.ConfirmedAttack(true, 5, .4f));
+                var attack = body.CurrentClip;
+                body.SetMotion(true, true);
+                Assert.That(body.CurrentClip, Is.EqualTo(attack), "the windup is never cut");
+                yield return new WaitForSeconds(.5f);
+                Assert.That(body.CurrentClip, Is.EqualTo(attack), "nothing moves it");
+                body.SetMotion(true, true);
+                Assert.That(body.CurrentClip, Is.Not.EqualTo(attack));
+                Assert.IsFalse(body.IsBusy);
             }
             finally { Object.Destroy(body.gameObject); }
         }

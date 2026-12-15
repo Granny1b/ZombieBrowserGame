@@ -9,6 +9,9 @@ namespace Game.Zombies.Server
         /// <summary>A free-standing capsule moved along a horizontal direction; the surface normal where it stops.</summary>
         bool Cast(Vector3 bottom, Vector3 top, float radius, Vector3 direction, float distance, out float hitDistance, out Vector3 normal);
 
+        /// <summary>Whether a capsule stands free of the level. <see cref="Cast"/> does not see what it already touches.</summary>
+        bool Fits(Vector3 bottom, Vector3 top, float radius);
+
         /// <summary>The ground below a point.</summary>
         bool Ground(Vector3 from, float depth, out float height);
 
@@ -25,6 +28,9 @@ namespace Game.Zombies.Server
             normal = any ? hit.normal : Vector3.zero;
             return any;
         }
+
+        public bool Fits(Vector3 bottom, Vector3 top, float radius) =>
+            !Physics.CheckCapsule(bottom, top, radius, GameLayers.LevelMask, QueryTriggerInteraction.Ignore);
 
         public bool Ground(Vector3 from, float depth, out float height)
         {
@@ -50,6 +56,9 @@ namespace Game.Zombies.Server
     {
         public const float MaxDrop = 0.6f;
         private const float Skin = 0.02f;
+
+        /// <summary>The least room between the body and a wall at a keyframe.</summary>
+        private const float Clearance = 0.002f;
 
         public static Vector3 Move(IZombieLevel level, Vector3 feet, Vector3 step, float radius, float height, float stepHeight)
         {
@@ -88,6 +97,48 @@ namespace Game.Zombies.Server
             }
 
             return feet;
+        }
+
+        /// <summary>
+        /// <see cref="Move"/>, ending on the pose grid. Rounding can push the body into a wall that is not parallel to the
+        /// grid, and a cast does not see a wall the body already touches: the zombie would walk through it. So a step ends
+        /// on the nearest grid point where the body stands free, or is not taken. That also keeps it off ledges it could
+        /// not climb back up.
+        /// </summary>
+        public static Vector3 MoveOnGrid(IZombieLevel level, Vector3 feet, Vector3 step, float radius, float height, float stepHeight)
+        {
+            var to = Move(level, feet, step, radius, height, stepHeight);
+            var grid = PoseQuantization.ToGrid(to);
+            var rounded = PoseQuantization.FromGrid(grid);
+            if (Fits(level, rounded, radius, height, stepHeight))
+            {
+                return rounded;
+            }
+
+            var best = feet;
+            var nearest = float.PositiveInfinity;
+            for (var x = -1; x <= 1; x++)
+            {
+                for (var z = -1; z <= 1; z++)
+                {
+                    var at = PoseQuantization.FromGrid(new Vector3Int(grid.x + x, grid.y, grid.z + z));
+                    var distance = (at - to).sqrMagnitude;
+                    if (distance < nearest && (x != 0 || z != 0) && Fits(level, at, radius, height, stepHeight))
+                    {
+                        nearest = distance;
+                        best = at;
+                    }
+                }
+            }
+
+            // One that already stands in something (it was put there) may walk out.
+            return nearest < float.PositiveInfinity || Fits(level, feet, radius, height, stepHeight) ? best : rounded;
+        }
+
+        private static bool Fits(IZombieLevel level, Vector3 feet, float radius, float height, float stepHeight)
+        {
+            var bottom = stepHeight + radius + Clearance;
+            return level.Fits(feet + Vector3.up * bottom, feet + Vector3.up * Mathf.Max(bottom, height - radius), radius + Clearance);
         }
     }
 }

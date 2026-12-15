@@ -114,6 +114,26 @@ namespace Game.Tests.Zombies
         }
 
         [Test]
+        public void APointBlankSwing_HitsTheZombieInTheCrosshair_WhateverOrderTheyAreIn([Values] bool sideFirst)
+        {
+            var body = ZombieHitShapes.Body(0, ZombieStance.Stand);
+            var eye = new Vector3(0f, 1.6f, 0f);
+            var ahead = new HitboxPose { EntityId = CrowdIds.ToEntity(1), Feet = new Vector3(0f, 0f, 0.6f), Yaw = 180f, Body = body };
+            var beside = new HitboxPose { EntityId = CrowdIds.ToEntity(2), Feet = new Vector3(0.52f, 0f, 0.3f), Yaw = 240f, Body = body };
+            foreach (var pose in new[] { ahead, beside })
+            {
+                Assert.That(HitboxLayout.Sweep(pose, eye, Vector3.forward, 1.8f, 0.3f, out HitboxHit hit, out _), Is.True);
+                Assert.That(hit.Distance, Is.EqualTo(0f), "the swing starts inside both");
+            }
+
+            var history = new HitboxHistory(4);
+            history.Record(new NetTick(1), sideFirst ? beside : ahead);
+            history.Record(new NetTick(1), sideFirst ? ahead : beside);
+            Assert.That(history.Sweep(eye, Vector3.forward, 1.8f, 0.3f, -1, out var first), Is.True);
+            Assert.That(first.EntityId, Is.EqualTo(ahead.EntityId));
+        }
+
+        [Test]
         public void AllLosses_GiveALegalSpeed_Stance_AndAttack()
         {
             var settings = _world.Definition.Settings;

@@ -57,6 +57,12 @@ namespace Game.Net
         public byte Part;
         public float Distance;
 
+        /// <summary>
+        /// Melee sweeps that start inside the body (<see cref="Distance"/> 0): how far the swing passes from the capsule's
+        /// axis, to choose between bodies. Infinite for other sweeps; not set by raycasts.
+        /// </summary>
+        public float InsideGap;
+
         public bool IsHit => Region != HitboxRegion.None;
 
         public static HitboxHit Miss => new HitboxHit { EntityId = -1 };
@@ -159,8 +165,11 @@ namespace Game.Net
                 return shapes != null && shapes.Sweep(pose, origin, direction, length, radius, out hit, out point);
             }
 
-            var any = Sweep(pose, origin, direction, length, radius, out var region, out var distance, out point);
-            hit = any ? new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance } : HitboxHit.Miss;
+            var any = Active.Sweep(pose.Posture, pose.Feet, origin, direction, length, radius, out var region, out var distance,
+                out point, out var gap);
+            hit = any
+                ? new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance, InsideGap = gap }
+                : HitboxHit.Miss;
             return any;
         }
 
@@ -181,7 +190,9 @@ namespace Game.Net
         private readonly Vector3 _end;
         private readonly float _radius;
         private bool _inside;
-        private float _insideGap;
+
+        /// <summary>Of the best capsule when the segment starts inside it, else infinite.</summary>
+        public float InsideGap;
 
         /// <summary>Of the best capsule so far (the length before any).</summary>
         public float Distance;
@@ -196,7 +207,7 @@ namespace Game.Net
             _end = origin + direction * length;
             _radius = radius;
             _inside = false;
-            _insideGap = float.PositiveInfinity;
+            InsideGap = float.PositiveInfinity;
             Distance = length;
             Point = default;
         }
@@ -215,13 +226,13 @@ namespace Game.Net
                 }
 
                 var gap = HitMath.SegmentDistance(_origin, _end, a, b, out var onAxis);
-                if (_inside && gap >= _insideGap)
+                if (_inside && gap >= InsideGap)
                 {
                     return false;
                 }
 
                 _inside = true;
-                _insideGap = gap;
+                InsideGap = gap;
                 Distance = 0f;
                 Point = onAxis;
                 return true;

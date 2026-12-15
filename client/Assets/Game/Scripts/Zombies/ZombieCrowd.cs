@@ -133,6 +133,9 @@ namespace Game.Zombies
     /// </summary>
     public sealed class ZombieCrowd : ICrowdView
     {
+        /// <summary>Events older than this are history when the view jumps (a browser tab that was hidden).</summary>
+        public const uint MaxCatchUpTicks = RemoteShotCursor.MaxCatchUpTicks;
+
         private readonly Dictionary<int, ZombieGhost> _byIndex = new Dictionary<int, ZombieGhost>();
         private readonly List<ZombieGhost> _ghosts = new List<ZombieGhost>(64);
         private readonly Stack<ZombieGhost> _pool = new Stack<ZombieGhost>();
@@ -230,6 +233,13 @@ namespace Game.Zombies
                     Listener?.Entered(ghost);
                 }
 
+                if (SkipOld(ghost, shown))
+                {
+                    Listener?.Left(ghost);
+                    Place(ghost, view, shown);
+                    Listener?.Entered(ghost); // as it is now, without effects
+                }
+
                 Play(ghost, shown);
                 Place(ghost, view, shown);
                 ghost.Hittable = !ghost.Dead && !DiesBy(ghost, latest);
@@ -311,19 +321,45 @@ namespace Game.Zombies
             while (done < pending.Count && pending[done].Tick <= shown)
             {
                 var e = pending[done++];
-                if (e.Kind == ZombieEventKind.Sever)
-                {
-                    ghost.Loss = ZombieAnatomy.Sever(ghost.Loss, e.Part);
-                }
-                else if (e.Kind == ZombieEventKind.Death)
-                {
-                    ghost.Dead = true;
-                }
-
+                ApplyTo(ghost, e);
                 Listener?.Happened(ghost, e);
             }
 
             pending.RemoveRange(0, done);
+        }
+
+        /// <summary>Takes over what old events changed, without playing them. True when the zombie looks different now.</summary>
+        private static bool SkipOld(ZombieGhost ghost, uint shown)
+        {
+            var pending = ghost.Pending;
+            var done = 0;
+            var changed = false;
+            while (done < pending.Count && pending[done].Tick + MaxCatchUpTicks < shown)
+            {
+                changed |= ApplyTo(ghost, pending[done++]);
+            }
+
+            if (done > 0)
+            {
+                pending.RemoveRange(0, done);
+            }
+
+            return changed;
+        }
+
+        private static bool ApplyTo(ZombieGhost ghost, in ZombieEvent e)
+        {
+            switch (e.Kind)
+            {
+                case ZombieEventKind.Sever:
+                    ghost.Loss = ZombieAnatomy.Sever(ghost.Loss, e.Part);
+                    return true;
+                case ZombieEventKind.Death:
+                    ghost.Dead = true;
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         private static bool DiesBy(ZombieGhost ghost, uint tick)

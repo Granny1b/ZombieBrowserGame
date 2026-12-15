@@ -288,7 +288,12 @@ namespace Game.Net
         /// the caller can check the level between the eye and the body (<c>HitboxHistory.Sweep</c>).
         /// </summary>
         public bool Sweep(Posture posture, Vector3 feet, Vector3 origin, Vector3 direction, float length, float radius,
-            out HitboxRegion region, out float distance, out Vector3 point)
+            out HitboxRegion region, out float distance, out Vector3 point) =>
+            Sweep(posture, feet, origin, direction, length, radius, out region, out distance, out point, out _);
+
+        /// <summary>The same, with <see cref="HitboxHit.InsideGap"/>.</summary>
+        public bool Sweep(Posture posture, Vector3 feet, Vector3 origin, Vector3 direction, float length, float radius,
+            out HitboxRegion region, out float distance, out Vector3 point, out float insideGap)
         {
             region = HitboxRegion.None;
             var sweep = new CapsuleSweep(origin, direction, length, radius);
@@ -305,6 +310,7 @@ namespace Game.Net
 
             distance = sweep.Distance;
             point = sweep.Point;
+            insideGap = sweep.InsideGap;
             return region != HitboxRegion.None;
         }
 
