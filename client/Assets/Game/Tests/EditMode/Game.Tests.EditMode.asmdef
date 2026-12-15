@@ -11,7 +11,8 @@
         "Game.DevTools.Editor",
         "Game.Weapons",
         "Game.UI",
-        "Game.Contracts"
+        "Game.Contracts",
+        "Game.Zombies"
     ],
     "includePlatforms": [
         "Editor"
