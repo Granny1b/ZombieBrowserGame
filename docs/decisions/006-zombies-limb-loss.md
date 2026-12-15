@@ -8,7 +8,7 @@
 | **Roadmap item** | Phase 6, brought forward in part: a first server zombie with a small state machine, compressed relevancy-filtered zombie state, and the first `ZombieDefinition`. NavMesh AI, noise, variants, hordes and the Spawn Editor stay in Phase 6. |
 | **Supersedes / superseded by** | none. Builds on [ADR 001](001-netcode-library.md) (FishNet, interest, rewind), [ADR 003](003-third-person-character.md) (layers, view time, pose interpolation), [ADR 004](004-player-collision.md) (soft push) and [ADR 005](005-weapons-and-combat.md) (shots, damage, kill feed). |
 
-**How to read this document.** Statements about our code refer to commit `5abfe7b` plus the zombie files on this branch, read on 2026-12-15. "Measured" means measured for this ADR on that date. Statements marked **Judgement:** are opinion; unmarked numbers under "Budgets" and "Starting values" are targets, not results. Byte counts are payload bytes (no WebSocket/TLS/TCP headers).
+**How to read this document.** Statements about our code refer to commit `b23f8f3` plus the zombie files on this branch, read on 2026-12-15. "Measured" means measured for this ADR on that date. Statements marked **Judgement:** are opinion; unmarked numbers under "Budgets" and "Starting values" are targets, not results. Byte counts are payload bytes (no WebSocket/TLS/TCP headers).
 
 ## Context
 
@@ -358,31 +358,7 @@ Unity 6000.3.13f1 in batch mode on this branch, 2026-12-15. No failures.
 
 The remaining skips need the sound bank (Z-Q9), so the two sound bank tests and the audio play test have not run on this branch. `AssetRulesTests` passes against the zombie prefabs' GUIDs; a separate check of the copied files against 9,520 paid GUIDs, Synty included, also found nothing. No player build has been made and nothing has run over a network.
 
-## Doc updates at merge
-
-`client/CLAUDE.md`, the roadmap and ADR 005 are being edited on another branch, so their text waits here.
-
-**`client/CLAUDE.md`**, in "Assets by ID", extend the list of IDs: "`zombie.infected` (a prefab with `ModularZombie`, local override only; the committed fallback is the grey-box capsule zombie)".
-
-**`client/CLAUDE.md`**, new section "Zombies (ADR 006)", after "Weapons":
-
-> `Game.Zombies`: `ZombieAnatomy` (pure: parts, `LimbLoss` mask, what a loss removes, crawl and travel rules; the numeric values are wire and prefab data, append only), `ModularZombie` (presentation only: `Restore` for spawn, late join and pooling, without effects; `Sever`/`Die`/`TryAttack` for live, server-confirmed events), `ZombieAudio`/`ZombieSoundBank`, `ZombiePerformance`. `ZombieHitRegion` is a client-only query helper and never decides a hit. Blood art: `Assets/Game/Art/Infected/Blood` (original, committed). Zombie prefabs, meshes and animations derive from paid packs and exist only in `Assets/ThirdParty/GrandZ/` on the owner's PC. Tests that need them skip on a clean clone.
->
-> **Server** (`Game.Zombies.Server`, only in server builds and the editor, created by type name through `ZombieServerFactory`): `ZombieServer` owns the crowd: movement and AI (`ZombieBrain`), limb damage (`ZombieDamage`), who is sent what (`ZombieInterest`). Not NetworkObjects. Entity ids start at 65536 (`CrowdIds`), so they never meet a player's. Each tick the session runs hit validation, the crowd, the player damage flush, then the player states. Zombies are recorded in the same `HitboxHistory` as players with capsules per stance (`HitBodies`), minus the missing parts. A zombie attack goes through the normal `DamageService`; its killer id is -2 (`KillFeed.ZombieClientId`).
->
-> **Network** (`Game.Net.FishNet.Zombies`): `FishNetZombies` installs itself next to `FishNetSession` at start, so no scene or prefab mentions it. One reliable `ZombieBroadcast` per tick per client that has zombies, with our own codec (`ZombieCodec`): enter, leave, move (7 B), event, confirm. "Not mentioned" means "unchanged". `ZombieCrowd` is the client's copy and draws at the same view time as remote players; its poses must stay bit-identical to the server's rewind (`ZombieCrowdTests`).
->
-> **Look**: `ZombieViews` gives each drawn zombie a pooled body: the registry prefab of the definition's asset id when it has a `ModularZombie`, else one box per hit capsule. `Tools > Setup > Map Local Zombie Look` maps `zombie.infected` in the local override (batch: `ZombieLocalLook.CreateFromCommandLine`). `BloodFx` draws from `fx.blood.*` and `decal.blood.*` in the committed registry: at most 16 bursts and 64 stains; at most 12 pieces of debris. WebGL skins on the CPU, so only the `ZombieViews.FullMotionCount` (10) nearest living zombies are skinned every frame; the rest and settled corpses are baked meshes (`ModularZombie.SetFrozen`/`Rebake`). The shooter sees a small puff at once; a limb only comes off on the server's word.
->
-> **Data**: `Content/Zombies/zombie.infected.asset` (shared: compare the `[Zombies] ... definitions <hash>` lines of server and client) and `ZombieCatalog` in `Content/Zombies/Resources`. Created when missing by `Tools > Setup > Create Zombie Content` (batch: `ZombieContentGenerator.CreateFromCommandLine`).
->
-> **Try it**: server options `-zombies N` (env `GAMESERVER_ZOMBIES`), `-zombieArea M` (default 40), `-zombieRespawn S` (default 2, 0 = never); in the editor Tools > Zombies, then Host. Server stats line: `zombies` (`alive`, `severed`, `deaths`, `attacksLanded`, `tickMsMean`, ...). Bots shoot the nearest zombie and change the part they aim at every 2 s. Run the PlayMode tests with `-buildTarget Win64 -standaloneBuildSubtarget Player`: after a server build the editor counts as a dedicated server, which draws no zombies.
-
-**`docs/roadmap.md`**, Phase 6: add "(first server zombie, limb loss and crowd replication: ADR 006, brought forward)" to the state-machine and compressed-state items. Tick them only when Phase 6's own scope is met.
-
-**Merge order and the main checkout.** This branch stacks on `feat/weapons-combat`, which stacks on `feat/player-third-person`. The main checkout still holds untracked copies of these files at the same paths, and git refuses to overwrite untracked files: before this branch is checked out or merged there, move those copies aside with the owner's approval. Three test files differ from the copies (see "Changed").
-
 ## Sources
 
-- Our code at `5abfe7b`, and ADR [001](001-netcode-library.md), [003](003-third-person-character.md), [004](004-player-collision.md), [005](005-weapons-and-combat.md), read 2026-12-15.
+- Our code at `b23f8f3`, and ADR [001](001-netcode-library.md), [003](003-third-person-character.md), [004](004-player-collision.md), [005](005-weapons-and-combat.md), read 2026-12-15.
 - Local zombie production notes, joint traces and prefabs on the owner's PC (not in git, derived from paid packs), read 2026-12-15. The table in Z4 was calculated from the joint traces: 14 idle, 8 walk, 4 run, 28 standing attack and 5 crawl clips.
