@@ -1,0 +1,132 @@
+using Game.Api.Data;
+using Game.Contracts.Items;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Game.Api.GameServers;
+
+/// <summary>When this API process started: a server can only have been silent as long as somebody was listening.</summary>
+internal sealed class ApiStart(TimeProvider time)
+{
+    public DateTimeOffset At { get; } = time.GetUtcNow();
+}
+
+/// <summary>
+/// Starts and ends the runs of game servers (ADR 010 P4).
+/// <para>
+/// Lock order, for everything that writes characters and items: server row, run row, ticket, account row. Nothing locks two
+/// runs at once.
+/// </para>
+/// </summary>
+internal sealed partial class RunService(
+    AppDbContext db, TimeProvider time, ApiStart start, IOptionsMonitor<PersistenceOptions> options, ILogger<RunService> logger)
+{
+    /// <summary>Starts a run; the server's previous one, if it is still open, ends in the same transaction.</summary>
+    public async Task<Guid> StartAsync(string serverId, string mapId, string build, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var now = time.GetUtcNow();
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO game_servers (id, created_at) VALUES ({serverId}, {now}) ON CONFLICT (id) DO NOTHING", cancellationToken);
+
+        // Two processes that start with the same id at once: one after the other, and the last one stays.
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM game_servers WHERE id = {serverId} FOR UPDATE", cancellationToken);
+        var current = await db.GameServerRuns
+            .FromSql($"SELECT * FROM game_server_runs WHERE server_id = {serverId} AND ended_at IS NULL FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        foreach (var run in current)
+        {
+            await EndAsync(run, EndReasons.Replaced, cancellationToken);
+        }
+
+        var next = new GameServerRun
+        {
+            Id = Guid.NewGuid(),
+            ServerId = serverId,
+            MapId = mapId,
+            Build = build,
+            StartedAt = now,
+            LastSeenAt = now,
+        };
+        db.GameServerRuns.Add(next);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        LogStarted(logger, serverId, next.Id, mapId, build);
+        return next.Id;
+    }
+
+    /// <summary>The run with its row locked until the end of the transaction; null when there is none.</summary>
+    public async Task<GameServerRun?> LockAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        var runs = await db.GameServerRuns
+            .FromSql($"SELECT * FROM game_server_runs WHERE id = {runId} FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        return runs.SingleOrDefault();
+    }
+
+    /// <summary>Silent for so long that its players may take their characters elsewhere?</summary>
+    public bool IsLost(GameServerRun run)
+    {
+        var heard = run.LastSeenAt > start.At ? run.LastSeenAt : start.At;
+        return time.GetUtcNow() - heard > TimeSpan.FromSeconds(options.CurrentValue.ServerLostAfterSeconds);
+    }
+
+    /// <summary>
+    /// Ends the run that has a character of this account in the world, when that run is lost. A transaction of its own, so
+    /// call it before starting one.
+    /// </summary>
+    public async Task EndLostRunOfAsync(Guid accountId, CancellationToken cancellationToken)
+    {
+        var open = await (
+            from session in db.WorldSessions
+            join run in db.GameServerRuns on session.RunId equals run.Id
+            where session.AccountId == accountId && session.EndedAt == null
+            select run).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (open is null || !IsLost(open))
+        {
+            return;
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (await LockAsync(open.Id, cancellationToken) is { EndedAt: null } locked && IsLost(locked))
+        {
+            await EndAsync(locked, EndReasons.Lost, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            LogLost(logger, locked.ServerId, locked.Id, locked.LastSeenAt);
+        }
+
+        db.ChangeTracker.Clear();
+    }
+
+    /// <summary>
+    /// Closes everything of a run whose row is locked: its sessions, and what lies in its world, which is gone. Characters
+    /// and stashes keep what the journal stored last.
+    /// </summary>
+    private async Task EndAsync(GameServerRun run, string reason, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        run.EndedAt = now;
+        run.EndReason = reason;
+
+        // Written now: a new run of the same server may only be inserted after this one is closed.
+        await db.SaveChangesAsync(cancellationToken);
+        await db.WorldSessions.Where(s => s.RunId == run.Id && s.EndedAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.EndedAt, now).SetProperty(s => s.EndReason, reason), cancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             WITH gone AS (DELETE FROM item_instances WHERE world_run_id = {run.Id} RETURNING *)
+             INSERT INTO item_audit (item_id, definition_id, reason, from_owner, from_id, to_owner,
+                 quantity_before, quantity_after, durability_before, durability_after,
+                 loaded_ammo_before, loaded_rounds_before, loaded_rounds_after, first, run_id, at)
+             SELECT id, definition_id, {ItemReasons.ServerStopped}, {ItemOwners.World}, {run.Id}, {ItemOwners.None},
+                 quantity, 0, durability, 0, loaded_ammo_id, loaded_rounds, 0, false, {run.Id}, {now}
+             FROM gone
+             """, cancellationToken);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Game server {ServerId} started run {RunId} (map {MapId}, build {Build})")]
+    private static partial void LogStarted(ILogger logger, string serverId, Guid runId, string mapId, string build);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Game server {ServerId}: run {RunId} counts as lost, last heard from {LastSeen}")]
+    private static partial void LogLost(ILogger logger, string serverId, Guid runId, DateTimeOffset lastSeen);
+}

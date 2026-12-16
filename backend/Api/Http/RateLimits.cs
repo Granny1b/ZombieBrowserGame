@@ -1,0 +1,74 @@
+using System.Threading.RateLimiting;
+using Microsoft.Extensions.Options;
+
+namespace Game.Api.Http;
+
+/// <summary>Settings from the "RateLimits" section: how often one caller may do something.</summary>
+public sealed class RateLimitOptions
+{
+    public const string SectionName = "RateLimits";
+
+    /// <summary>New accounts per address per hour.</summary>
+    public int RegisterPerHour { get; set; } = 10;
+
+    /// <summary>Log-in attempts per address per minute.</summary>
+    public int LoginPerMinute { get; set; } = 20;
+
+    /// <summary>Log-in attempts per account name per quarter of an hour, from everywhere together.</summary>
+    public int LoginPerNamePerQuarter { get; set; } = 30;
+
+    /// <summary>Token refreshes per address per minute.</summary>
+    public int RefreshPerMinute { get; set; } = 60;
+
+    /// <summary>All other player requests, per account per minute.</summary>
+    public int PlayerPerMinute { get; set; } = 240;
+}
+
+/// <summary>The counters, in memory: one API process, and they start at zero with it (ADR 010 P2).</summary>
+internal sealed class RateLimits : IDisposable
+{
+    public RateLimits(IOptions<RateLimitOptions> options)
+    {
+        var limits = options.Value;
+        Register = PerKey(limits.RegisterPerHour, TimeSpan.FromHours(1));
+        Login = PerKey(limits.LoginPerMinute, TimeSpan.FromMinutes(1));
+        LoginName = PerKey(limits.LoginPerNamePerQuarter, TimeSpan.FromMinutes(15));
+        Refresh = PerKey(limits.RefreshPerMinute, TimeSpan.FromMinutes(1));
+        Player = PerKey(limits.PlayerPerMinute, TimeSpan.FromMinutes(1));
+    }
+
+    public PartitionedRateLimiter<string> Register { get; }
+
+    public PartitionedRateLimiter<string> Login { get; }
+
+    public PartitionedRateLimiter<string> LoginName { get; }
+
+    public PartitionedRateLimiter<string> Refresh { get; }
+
+    public PartitionedRateLimiter<string> Player { get; }
+
+    /// <summary>Counts one request. Null = go on, else the 429 to answer with.</summary>
+    public static IResult? Check(PartitionedRateLimiter<string> limiter, string key, HttpContext http)
+    {
+        using var lease = limiter.AttemptAcquire(key);
+        if (lease.IsAcquired)
+        {
+            return null;
+        }
+
+        return ApiErrors.TooMany(http, lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : TimeSpan.FromMinutes(1));
+    }
+
+    public void Dispose()
+    {
+        Register.Dispose();
+        Login.Dispose();
+        LoginName.Dispose();
+        Refresh.Dispose();
+        Player.Dispose();
+    }
+
+    private static PartitionedRateLimiter<string> PerKey(int permits, TimeSpan window) =>
+        PartitionedRateLimiter.Create<string, string>(key => RateLimitPartition.GetFixedWindowLimiter(
+            key, _ => new FixedWindowRateLimiterOptions { PermitLimit = Math.Max(1, permits), Window = window }));
+}

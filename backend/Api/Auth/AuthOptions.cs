@@ -5,23 +5,43 @@ public sealed class AuthOptions
 {
     public const string SectionName = "Auth";
 
-    /// <summary>Shortest admin token that is accepted.</summary>
+    /// <summary>Shortest secret that is accepted.</summary>
     public const int MinTokenLength = 32;
 
     /// <summary>Start of every placeholder in infra/.env.example. The repo is public, so such a token is no secret.</summary>
     public const string PlaceholderPrefix = "change-me";
 
     /// <summary>
-    /// Interim static token for <c>/api/admin/*</c> until the admin JWT of Phase 5 (ADR 005 W15). Environment
-    /// variable <c>Auth__ContentAdminToken</c>, from <c>CONTENT_ADMIN_TOKEN</c> in infra/.env.
+    /// Static token for <c>/api/admin/*</c> (ADR 005 W15). Environment variable <c>Auth__ContentAdminToken</c>, from
+    /// <c>CONTENT_ADMIN_TOKEN</c> in infra/.env.
     /// </summary>
     public string? ContentAdminToken { get; set; }
 
+    /// <summary>Signs the players' access tokens (ADR 010 P2). <c>Auth__JwtSecret</c>, from <c>JWT_SECRET</c>.</summary>
+    public string? JwtSecret { get; set; }
+
     /// <summary>
-    /// False when the token is missing, too short or still the public placeholder. The admin endpoints are then
-    /// switched off (503), whatever the caller sends.
+    /// The token of our game servers for <c>/api/gameserver/*</c> (ADR 010 P1). <c>Auth__GameServerServiceToken</c>, from
+    /// <c>GAMESERVER_SERVICE_TOKEN</c>.
     /// </summary>
-    public bool ContentAdminEnabled =>
-        ContentAdminToken is { Length: >= MinTokenLength } token
-        && !token.StartsWith(PlaceholderPrefix, StringComparison.OrdinalIgnoreCase);
+    public string? GameServerServiceToken { get; set; }
+
+    /// <summary>May anyone make an account? <c>REGISTRATION_OPEN</c>.</summary>
+    public bool RegistrationOpen { get; set; } = true;
+
+    /// <summary>
+    /// False when the token is missing, too short, still the public placeholder, or the same as another secret. The admin
+    /// endpoints are then switched off (503), whatever the caller sends. The two below work the same way.
+    /// </summary>
+    public bool ContentAdminEnabled => IsUsable(ContentAdminToken, JwtSecret, GameServerServiceToken);
+
+    public bool PlayersEnabled => IsUsable(JwtSecret, ContentAdminToken, GameServerServiceToken);
+
+    public bool GameServersEnabled => IsUsable(GameServerServiceToken, ContentAdminToken, JwtSecret);
+
+    private static bool IsUsable(string? secret, string? other1, string? other2) =>
+        secret is { Length: >= MinTokenLength }
+        && !secret.StartsWith(PlaceholderPrefix, StringComparison.OrdinalIgnoreCase)
+        && secret != other1
+        && secret != other2;
 }

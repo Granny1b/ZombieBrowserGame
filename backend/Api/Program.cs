@@ -1,7 +1,14 @@
+using Game.Api.Accounts;
 using Game.Api.Auth;
+using Game.Api.Characters;
 using Game.Api.Content;
 using Game.Api.Data;
+using Game.Api.GameServers;
 using Game.Api.Health;
+using Game.Api.Http;
+using Game.Api.Stash;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,12 +21,38 @@ builder.Services.AddDatabase(builder.Configuration);
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
 builder.Services.AddScoped<ContentService>();
 
+// Accounts, characters, stash and game servers (ADR 010).
+builder.Services.Configure<PersistenceOptions>(builder.Configuration.GetSection(PersistenceOptions.SectionName));
+builder.Services.Configure<RateLimitOptions>(builder.Configuration.GetSection(RateLimitOptions.SectionName));
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ApiStart>();
+builder.Services.AddSingleton<RateLimits>();
+builder.Services.AddSingleton<PasswordHasher>();
+builder.Services.AddSingleton<PlayerTokens>();
+builder.Services.AddScoped<AccountService>();
+builder.Services.AddScoped<CharacterService>();
+builder.Services.AddScoped<StashService>();
+builder.Services.AddScoped<RunService>();
+builder.Services.AddScoped<JoinService>();
+builder.Services.AddScoped<JournalService>();
+
 var app = builder.Build();
 
 // Every route lives under /api: the reverse proxy forwards /api/* to this service unchanged.
 var api = app.MapGroup(Game.Contracts.Api.ApiRoutes.Prefix);
 api.MapHealthEndpoints();
 api.MapContentEndpoints();
+
+// Every player route goes on one of these two groups and every game-server route on the third, so none can be mapped
+// without its checks.
+var open = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayersEnabledFilter>()
+    .WithMetadata(new RequestSizeLimitAttribute(JsonBody.SmallBytes));
+var player = open.MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayerFilter>();
+open.MapAccountEndpoints(player);
+player.MapCharacterEndpoints();
+player.MapStashEndpoints();
+api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>().MapGameServerEndpoints();
+app.Services.GetRequiredService<ApiStart>(); // starts its clock now, not at the first question
 
 await app.MigrateDatabaseIfEnabledAsync();
 
