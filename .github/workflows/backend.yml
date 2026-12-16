@@ -9,6 +9,9 @@ on:
       - "infra/**"
       - ".config/dotnet-tools.json"
       - ".dockerignore"
+      # The game's item rules are compiled into backend/Api.Tests (backend/GameRules).
+      - "client/Assets/Game/Scripts/Inventory/Core/**"
+      - "client/Assets/Game/Scripts/Inventory/Server/**"
       - ".github/workflows/backend.yml"
   pull_request:
     paths:
@@ -17,6 +20,9 @@ on:
       - "infra/**"
       - ".config/dotnet-tools.json"
       - ".dockerignore"
+      # The game's item rules are compiled into backend/Api.Tests (backend/GameRules).
+      - "client/Assets/Game/Scripts/Inventory/Core/**"
+      - "client/Assets/Game/Scripts/Inventory/Server/**"
       - ".github/workflows/backend.yml"
   workflow_dispatch:
 

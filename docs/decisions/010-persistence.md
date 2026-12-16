@@ -62,7 +62,7 @@ One service token is shared by our game servers. A server names itself; the toke
 - **Password:** Argon2id with 19 MiB, 2 passes, 1 lane, the minimum that [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) lists. The stored text names its own parameters, so they can be raised later and old hashes are renewed at the next login. .NET has no Argon2 of its own; the package is `Konscious.Security.Cryptography.Argon2` (MIT), and a test checks it against the published RFC 9106 value. At least 10 characters, at most 128; no rules about digits and symbols.
 - **Access token:** a JWT signed with `JWT_SECRET` (HS256), valid 15 minutes, holding the account id and the login id and nothing else. Every request also checks that the login still exists and the account is not banned. **Judgement:** one indexed read per request is nothing at our size, and it makes log out and a ban work at once instead of after 15 minutes.
 - **Refresh token:** random, valid 30 days, replaced at every use. The database stores only its SHA-256. Using an old one ends that login: either a thief or the player has a copy, and we cannot tell which. The price is that a lost answer can cost a log-in.
-- **Rate limits,** in memory: per address for register, log in and refresh; per name for log in, so that many addresses cannot guess at one account; and at most 4 password hashes at a time, so that log-ins cannot use up the memory. The address comes from the last `X-Forwarded-For` entry, and only when the request came from a private network (our proxy).
+- **Rate limits,** in memory: per address for register, log in and refresh; per name for log in, so that many addresses cannot guess at one account; and at most 4 password hashes at a time, so that log-ins cannot use up the memory. The address comes from the last `X-Forwarded-For` entry, and only when the request came from a private network (our proxy). The limit per name has a price: somebody who keeps trying wrong passwords can keep a player from logging in for a quarter of an hour. Players who are logged in do not notice.
 - An unknown name costs as much time as a wrong password and gets the same answer. Registration does tell that a name is taken; that cannot be avoided.
 
 ### P3. Tables
@@ -193,7 +193,7 @@ Results are added at the end of this file.
 
 ## Other side (not in this change)
 
-**Game server (Unity):** register a run at start; redeem the ticket in the connect handshake; build the character in `InventoryWorld` from the answer without journaling it, give the kit only when `kitDue`; turn `ItemChange` into `item` entries and send them about every second, at once for a death or a leaving; add `state`, `died` and `left`; the stash as a container; the rules of P7. On leaving, the items are taken out of `InventoryWorld` without destroying them: the API still has them.
+**Game server (Unity):** register a run at start; redeem the ticket in the connect handshake; build the character in `InventoryWorld` from the answer without journaling it, give the kit only when `kitDue`; loading must not be refused by carry limits (P8); turn `ItemChange` into `item` entries and send them about every second, at once for a death or a leaving; add `state`, `died` and `left` (JSON has no NaN: leave a checkpoint with one out); the stash as a container; the rules of P7. On leaving, the items are taken out of `InventoryWorld` without destroying them: the API still has them.
 
 **Client:** register, log in, refresh, character list, stash screen, ticket, then connect.
 
