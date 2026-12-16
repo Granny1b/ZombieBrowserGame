@@ -469,9 +469,9 @@ MonoBehaviour:
       Euler: {x: -30, y: -34, z: 38}
       TorsoYaw: 10
     OwnReload:
-      Position: {x: 0.112, y: -0.012, z: 0.545}
-      Euler: {x: -12, y: -6, z: -14}
-      TorsoYaw: 24
+      Position: {x: 0.113, y: -0.014, z: 0.555}
+      Euler: {x: -12.5, y: -6, z: -13}
+      TorsoYaw: 28
     OwnPassing:
       Position: {x: 0.115, y: 0.122, z: 0.206}
       Euler: {x: -77, y: -123, z: 126}
@@ -487,8 +487,8 @@ MonoBehaviour:
     ActionPosition: {x: 0.05, y: 0.03, z: 0.05}
     ActionTravel: 0.09
     ReloadMotion: 2
-    MagazinePosition: {x: -0.02, y: 0.07, z: 0.16}
-    MagazineHandEuler: {x: -35, y: 35, z: 100}
+    MagazinePosition: {x: -0.035, y: 0.04, z: 0.14}
+    MagazineHandEuler: {x: -20, y: 25, z: 115}
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.melee_fireaxe
     PrefabName: SM_Wep_FireAxe_01

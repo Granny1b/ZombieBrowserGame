@@ -220,13 +220,14 @@ namespace Game.DevTools.Editor
             e.OwnPassElbow = V(-0.35f, -1f, 0.6f);
             e.OwnSprintExit = V(0.03f, 0.64f, 0.39f);
             e.OwnSprint = P(V(-0.099f, -0.172f, 0.362f), V(-30f, -34f, 38f), 10f);
-            e.OwnReload = P(V(0.112f, -0.012f, 0.545f), V(-12f, -6f, -14f), 24f);
+            e.OwnReload = P(V(0.113f, -0.014f, 0.555f), V(-12.5f, -6f, -13f), 28f);
             e.Cycle = WeaponCycle.Bolt;
             e.BoltChild = "SM_Wep_HuntingRifle_01_Bolt_01";
             e.ActionPosition = V(0.05f, 0.03f, 0.05f);
             e.ActionTravel = 0.09f;
             e.ReloadMotion = WeaponReloadMotion.Rounds;
-            e.MagazinePosition = V(-0.02f, 0.07f, 0.16f);
+            e.MagazinePosition = V(-0.035f, 0.04f, 0.14f); // from the side, under the scope
+            e.MagazineHandEuler = V(-20f, 25f, 115f);
             entries.Add(e);
 
             entries.Add(Axe("SM_Wep_FireAxe_01"));
