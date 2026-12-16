@@ -1,0 +1,359 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Game.Inventory;
+using Game.Net;
+using Game.Net.FishNet.Editor;
+using Game.Player;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+using UnityEngine.Video;
+using Object = UnityEngine.Object;
+
+namespace Game.DevTools.Editor
+{
+    /// <summary>
+    /// Makes the playable copy of a map built from paid packs (ADR 008). The map itself and the copy are git-ignored and
+    /// exist on the owner's PC only; this code knows the map by path and by the names of its markers, never by reference.
+    /// The source scene is never saved. Run it again after the map changed.
+    /// <para>The copy loses the survey tools and the markers, and gets what the grey box has: player starts, loot spots,
+    /// a camera and the NetworkManager, plus <see cref="MapInfo"/> with checked places for zombies. <c>-map aldervale</c>
+    /// builds it (<see cref="BuildTools.MapFlag"/>); <see cref="MapSceneProcessor"/> then makes the server's and the client's version.</para>
+    /// Batch: <c>-executeMethod Game.DevTools.Editor.LocalMapGenerator.CreateFromCommandLine</c>
+    /// </summary>
+    public static class LocalMapGenerator
+    {
+        public const string AlderVale = "aldervale";
+        public const string MapFolder = LocalAssetRegistrySetup.LocalFolder + "/Maps";
+
+        private const string Source = "Assets/ThirdParty/GrandZ/FieldArt/AlderVale/AlderValeIsland.unity";
+        private const string LightPipeline = "Assets/ThirdParty/GrandZ/FieldArt/AlderVale/IslandBuilt/Alder survey.asset";
+        private const string MarkerType = "AlderVale.ValeMarker";
+        private const int Arrivals = 22, Searches = 101, Zones = 31;
+        private const float SeaLevel = 12f;
+
+        /// <summary>Feet this deep is a player with its head under water.</summary>
+        private const float DrownHeight = SeaLevel - 1.7f;
+
+        private const int ZombiePoints = 900;
+        private const float ZombiesFromArrivals = 45f;
+
+        /// <summary>The generated scene of a map.</summary>
+        public static string ScenePath(string mapId) => $"{MapFolder}/{mapId}.unity";
+
+        /// <summary>The terrain's shape without its looks, for the server.</summary>
+        public static string ServerTerrainPath(string mapId) => $"{MapFolder}/{mapId}_terrain.asset";
+
+        [MenuItem("Tools/Setup/Create Alder Vale Map", priority = 3)]
+        public static void CreateFromMenu() => EditorTaskRunner.Run("Create Alder Vale Map", () =>
+        {
+            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                Generate();
+            }
+        });
+
+        public static void CreateFromCommandLine() => EditorTaskRunner.Run("Create Alder Vale Map", Generate);
+
+        /// <summary>What a search marker of the map becomes. <paramref name="goods"/> is the marker's kind of goods by name.</summary>
+        public static (string Table, int Tier, int CrateSlots) LootFor(string goods, int risk)
+        {
+            var rare = goods == "Military" || goods == "Rare";
+            var crate = rare ? 8 : risk >= 4 && (goods == "Medical" || goods == "Industrial") ? 6 : 0;
+            return (rare ? "loot.military" : "loot.house", Mathf.Clamp(risk - 1, 1, rare ? 4 : 3), crate);
+        }
+
+        private static void Generate()
+        {
+            if (!File.Exists(Source))
+            {
+                throw new FileNotFoundException($"{Source} is not here. The map is made of paid packs and exists on the owner's PC only.");
+            }
+
+            NetSceneSetup.CheckLayers();
+            Directory.CreateDirectory(MapFolder);
+            var path = ScenePath(AlderVale);
+            File.Copy(Source, path, overwrite: true);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            var world = scene.GetRootGameObjects().Single(o => o.name == "World").transform;
+
+            RemoveSurveyTools(world);
+            AddRoadColliders(world);
+            Physics.SyncTransforms();
+
+            var markers = ReadMarkers(world);
+            var arrivals = markers.Where(m => m.Kind == "Arrival").ToList();
+            var searches = markers.Where(m => m.Kind == "Search").ToList();
+            var zones = markers.Where(m => m.Kind == "Population").ToList();
+            if (arrivals.Count != Arrivals || searches.Count != Searches || zones.Count != Zones)
+            {
+                throw new InvalidOperationException($"Expected {Arrivals} arrivals, {Searches} searches and {Zones} zones, found " +
+                                                    $"{arrivals.Count}, {searches.Count} and {zones.Count}. The map changed: check the rules here first.");
+            }
+
+            var spawnPoints = AddPlayerStarts(arrivals);
+            AddLoot(searches);
+            var info = new GameObject("Map").AddComponent<MapInfo>();
+            info.MapId = AlderVale;
+            info.DrownHeight = DrownHeight;
+            info.GroundPoints = FindZombiePoints(world, zones, arrivals);
+            var pipeline = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(LightPipeline);
+            if (pipeline == null)
+            {
+                throw new FileNotFoundException($"{LightPipeline}: the map's render settings for the browser are missing.");
+            }
+
+            info.gameObject.AddComponent<ScenePipelineOverride>().Pipeline = pipeline;
+
+            Object.DestroyImmediate(Find(world, "Gameplay").gameObject);
+            Object.DestroyImmediate(Find(world, "Navigation").gameObject);
+            SaveServerTerrain(world);
+            AddCamera();
+            NetSceneSetup.AddNetworkManager(spawnPoints);
+
+            var low = spawnPoints.Select(p => p.position).Concat(info.GroundPoints).Min(p => p.y);
+            if (low < SeaLevel)
+            {
+                throw new InvalidOperationException($"A player start or zombie place is under water (height {low:0.0}).");
+            }
+
+            if (!EditorSceneManager.SaveScene(scene, path))
+            {
+                throw new InvalidOperationException($"Could not save {path}.");
+            }
+
+            AssetDatabase.SaveAssets();
+            var colliders = Object.FindObjectsByType<Collider>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length;
+            Debug.Log($"[Create Map] saved {path}: {colliders} active colliders, {spawnPoints.Length} player starts, " +
+                      $"{searches.Count} loot spots, {info.GroundPoints.Length} zombie places in {zones.Count} zones");
+        }
+
+        private static Transform Find(Transform world, string name)
+        {
+            var found = world.Find(name);
+            return found != null ? found : throw new InvalidOperationException($"The map has no '{name}' group any more.");
+        }
+
+        private static void RemoveSurveyTools(Transform world)
+        {
+            Object.DestroyImmediate(Find(world, "Survey rig").gameObject);
+            foreach (var video in world.GetComponentsInChildren<VideoPlayer>(true))
+            {
+                Object.DestroyImmediate(video); // browsers cannot play them, and they are big
+            }
+        }
+
+        /// <summary>The roads lie a few centimetres above the terrain without a collider: feet and dropped things would sink in.</summary>
+        private static void AddRoadColliders(Transform world)
+        {
+            var added = 0;
+            foreach (var filter in Find(world, "Roads").GetComponentsInChildren<MeshFilter>())
+            {
+                if (filter.sharedMesh != null && filter.GetComponent<Collider>() == null)
+                {
+                    filter.gameObject.AddComponent<MeshCollider>().sharedMesh = filter.sharedMesh;
+                    added++;
+                }
+            }
+
+            Debug.Log($"[Create Map] {added} road colliders");
+        }
+
+        // ---------------------------------------------------------------- markers
+
+        private struct Marker
+        {
+            public string Name, Kind, Goods;
+            public Vector3 Position;
+            public float Yaw, Radius;
+            public int Risk, Density;
+        }
+
+        /// <summary>The map's own marker script is not in git, so it is read by name.</summary>
+        private static List<Marker> ReadMarkers(Transform world)
+        {
+            var markers = new List<Marker>();
+            foreach (var behaviour in world.GetComponentsInChildren<MonoBehaviour>())
+            {
+                if (behaviour == null || behaviour.GetType().FullName != MarkerType)
+                {
+                    continue;
+                }
+
+                var so = new SerializedObject(behaviour);
+                string Name(string property)
+                {
+                    var p = so.FindProperty(property);
+                    return p.enumNames[p.enumValueIndex];
+                }
+
+                markers.Add(new Marker
+                {
+                    Name = behaviour.name,
+                    Kind = Name("kind"),
+                    Goods = Name("goods"),
+                    Position = behaviour.transform.position,
+                    Yaw = behaviour.transform.eulerAngles.y,
+                    Radius = so.FindProperty("radius").floatValue,
+                    Risk = so.FindProperty("risk").intValue,
+                    Density = so.FindProperty("density").intValue,
+                });
+            }
+
+            return markers;
+        }
+
+        private static bool Ground(Vector3 near, out Vector3 ground)
+        {
+            var hit = Physics.Raycast(near + Vector3.up, Vector3.down, out var found, 4f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore);
+            ground = hit ? found.point : near;
+            return hit;
+        }
+
+        private static Vector3 Snap(Marker marker) => Ground(marker.Position, out var ground)
+            ? ground
+            : throw new InvalidOperationException($"There is no ground under the marker '{marker.Name}' at {marker.Position}.");
+
+        private static Transform[] AddPlayerStarts(List<Marker> arrivals)
+        {
+            var root = new GameObject("SpawnPoints").transform;
+            return arrivals.Select(marker =>
+            {
+                var start = new GameObject(marker.Name).transform;
+                start.SetParent(root, false);
+                start.SetPositionAndRotation(Snap(marker), Quaternion.Euler(0f, marker.Yaw, 0f));
+                return start;
+            }).ToArray();
+        }
+
+        private static void AddLoot(List<Marker> searches)
+        {
+            var root = new GameObject("Loot").transform;
+            foreach (var marker in searches)
+            {
+                var spot = new GameObject(marker.Name).AddComponent<LootSpot>();
+                spot.transform.SetParent(root, false);
+                spot.transform.SetPositionAndRotation(Snap(marker), Quaternion.Euler(0f, marker.Yaw, 0f));
+                (spot.TableId, spot.Tier, spot.CrateSlots) = LootFor(marker.Goods, marker.Risk);
+                spot.SpreadM = Mathf.Max(0.1f, marker.Radius);
+            }
+        }
+
+        /// <summary>
+        /// Places in the zones where a zombie can stand and from where it can walk to the zone's centre (so never a roof or a
+        /// closed yard), not near a player start. A bigger and denser zone gets more of them, and so more zombies.
+        /// </summary>
+        private static Vector3[] FindZombiePoints(Transform world, List<Marker> zones, List<Marker> arrivals)
+        {
+            var surface = world.GetComponents<MonoBehaviour>().Single(b => b != null && b.GetType().Name == "NavMeshSurface");
+            var data = (NavMeshData)new SerializedObject(surface).FindProperty("m_NavMeshData").objectReferenceValue;
+            Object.DestroyImmediate(surface); // only used here: the game has no path-finding yet, and the data is 7 MB
+            var mesh = NavMesh.AddNavMeshData(data);
+            try
+            {
+                var random = new System.Random(1);
+                var weight = zones.Sum(z => z.Radius * z.Radius * z.Density);
+                var all = new List<Vector3>();
+                var path = new NavMeshPath();
+                foreach (var zone in zones)
+                {
+                    var wanted = Mathf.Max(5, Mathf.RoundToInt(ZombiePoints * zone.Radius * zone.Radius * zone.Density / weight));
+                    var mine = new List<Vector3>();
+                    if (!NavMesh.SamplePosition(zone.Position, out var centre, 8f, NavMesh.AllAreas))
+                    {
+                        throw new InvalidOperationException($"Nobody can walk at the centre of the zone '{zone.Name}'.");
+                    }
+
+                    for (var attempt = 0; attempt < wanted * 60 && mine.Count < wanted; attempt++)
+                    {
+                        var angle = (float)random.NextDouble() * Mathf.PI * 2f;
+                        var away = Mathf.Sqrt((float)random.NextDouble()) * zone.Radius;
+                        // From a height within the zone's hills; the walk to the centre sorts out the wrong floors.
+                        var at = zone.Position + new Vector3(Mathf.Cos(angle) * away, ((float)random.NextDouble() - 0.5f) * 12f, Mathf.Sin(angle) * away);
+                        if (!NavMesh.SamplePosition(at, out var hit, 6f, NavMesh.AllAreas) || !Ground(hit.position, out var feet) ||
+                            feet.y < SeaLevel + 0.3f ||
+                            Physics.CheckCapsule(feet + Vector3.up * 0.7f, feet + Vector3.up * 1.6f, 0.5f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore) ||
+                            mine.Any(p => (p - feet).sqrMagnitude < 9f) ||
+                            arrivals.Any(a => (a.Position - feet).sqrMagnitude < ZombiesFromArrivals * ZombiesFromArrivals) ||
+                            !NavMesh.CalculatePath(centre.position, hit.position, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete)
+                        {
+                            continue;
+                        }
+
+                        mine.Add(feet);
+                    }
+
+                    if (mine.Count < 5)
+                    {
+                        throw new InvalidOperationException($"Only {mine.Count} zombie places found in the zone '{zone.Name}'.");
+                    }
+
+                    Debug.Log($"[Create Map] zone '{zone.Name}': {mine.Count} of {wanted} zombie places");
+                    all.AddRange(mine);
+                }
+
+                return all.ToArray();
+            }
+            finally
+            {
+                mesh.Remove();
+            }
+        }
+
+        // ---------------------------------------------------------------- the rest
+
+        private static void SaveServerTerrain(Transform world)
+        {
+            var source = world.GetComponentsInChildren<TerrainCollider>().Single().terrainData;
+            if (source.treeInstanceCount > 0)
+            {
+                throw new InvalidOperationException("The terrain has trees of its own now; the server's copy would lose their colliders.");
+            }
+
+            var size = source.heightmapResolution;
+            var heights = source.GetHeights(0, 0, size, size);
+            var copy = new TerrainData { heightmapResolution = size, size = source.size };
+            copy.SetHeights(0, 0, heights);
+            var check = copy.GetHeights(0, 0, size, size);
+            for (var z = 0; z < size; z++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    if (check[z, x] != heights[z, x])
+                    {
+                        throw new InvalidOperationException($"The server's terrain differs from the map's at {x}, {z}.");
+                    }
+                }
+            }
+
+            var holes = source.GetHoles(0, 0, source.holesResolution, source.holesResolution);
+            if (holes.Cast<bool>().Any(solid => !solid))
+            {
+                copy.SetHoles(0, 0, holes);
+            }
+
+            AssetDatabase.DeleteAsset(ServerTerrainPath(AlderVale));
+            AssetDatabase.CreateAsset(copy, ServerTerrainPath(AlderVale));
+        }
+
+        private static void AddCamera()
+        {
+            var definition = NetSceneSetup.LoadOrCreateDefinition<ThirdPersonCameraDefinition>(GreyBoxSceneGenerator.CameraDefinitionPath);
+            var camera = GreyBoxSceneGenerator.BuildCamera(definition);
+            camera.farClipPlane = 450f; // the fog is closed at 392 m
+            // What the visitor sees before joining: Alder Crossing from above.
+            camera.transform.position = new Vector3(-95f, 75f, -215f);
+            camera.transform.LookAt(new Vector3(0f, 25f, -85f));
+            var data = camera.GetUniversalAdditionalCameraData();
+            data.renderPostProcessing = true; // the map's colours are a post-processing volume
+            data.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+        }
+    }
+}

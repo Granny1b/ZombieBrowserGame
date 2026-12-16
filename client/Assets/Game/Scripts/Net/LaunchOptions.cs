@@ -55,6 +55,7 @@ namespace Game.Net
     /// -inputSlack N  -inputWindowSeconds S (server: the catch-up step budget: N slack steps (default 4, once per player),
     ///                                      a stall's credit expires after S seconds (1-10, default 2); always on)
     /// -replicateCap N                     (server, measurements only: FishNet's server input queue cap, default the scene's 15)
+    /// -spawnNear x,z,radius               (server: players start here instead of at the map's spawn points, for tests)
     /// -fireLog off|rejected|all|N         (server: per-shot [Fire] lines; N = every rejection plus 1 in N shots; default off)
     /// -fireClaim on|off                   (client/bot: send the debug FireClaim with each shot; default on in the editor,
     ///                                      development builds and bots, off in release clients)
@@ -131,6 +132,12 @@ namespace Game.Net
         public bool ZeroSpread;
 
         /// <summary>
+        /// Server (<c>-spawnNear x,z,radius</c>, metres): players start and come back within this circle, or null for the
+        /// map's own spawn points. For tests and small evenings, so that people meet.
+        /// </summary>
+        public (float X, float Z, float Radius)? SpawnNear;
+
+        /// <summary>
         /// Client/bot: <c>-fireClaim on|off</c>, or null when not given (then <see cref="SendsFireClaims"/> decides by build
         /// type and mode).
         /// </summary>
@@ -195,6 +202,12 @@ namespace Game.Net
 
             ParseCatchUp(options, args);
 
+            var near = Value(args, "-spawnNear");
+            if (near != null && !TryParseCircle(near, out options.SpawnNear))
+            {
+                options.Warnings.Add($"-spawnNear: '{near}' is not x,z,radius in metres, using the map's spawn points");
+            }
+
             var fireLog = Value(args, "-fireLog");
             if (fireLog != null)
             {
@@ -252,6 +265,7 @@ namespace Game.Net
                            $"inputFallback={FallbackName(InputFallback)} fireLog={FireLog}" +
                            (ZeroSpread ? " zeroSpread" : string.Empty) +
                            (AllowDevLoadout ? " allowDevLoadout" : string.Empty) +
+                           (SpawnNear is { } n ? FormattableString.Invariant($" spawnNear={n.X},{n.Z},{n.Radius}") : string.Empty) +
                            " " + InputCatchUp.Describe() +
                            (ReplicateCap > 0 ? $" replicateCap={ReplicateCap}" : string.Empty);
                 case LaunchMode.Bot:
@@ -346,6 +360,34 @@ namespace Game.Net
                     options.Warnings.Add($"-replicateCap: '{cap}' is not a whole number 2-255, using the scene's cap");
                 }
             }
+        }
+
+        private static bool TryParseCircle(string text, out (float X, float Z, float Radius)? circle)
+        {
+            circle = null;
+            var parts = text.Split(',');
+            if (parts.Length != 3)
+            {
+                return false;
+            }
+
+            var numbers = new float[3];
+            for (var i = 0; i < 3; i++)
+            {
+                if (!float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[i]) ||
+                    float.IsNaN(numbers[i]) || float.IsInfinity(numbers[i]))
+                {
+                    return false;
+                }
+            }
+
+            if (numbers[2] <= 0f)
+            {
+                return false;
+            }
+
+            circle = (numbers[0], numbers[1], numbers[2]);
+            return true;
         }
 
         /// <summary>A weapon id as the catalog spells it: <c>weapon.</c> added when missing; null for null or blank.</summary>

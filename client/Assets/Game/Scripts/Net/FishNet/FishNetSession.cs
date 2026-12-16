@@ -8,6 +8,7 @@ using FishNet.Transporting;
 using FishNet.Transporting.Multipass;
 using FishNet.Transporting.Tugboat;
 using Game.Core;
+using Game.Net.Combat;
 using UnityEngine;
 using BayouTransport = FishNet.Transporting.Bayou.Bayou;
 
@@ -351,6 +352,7 @@ namespace Game.Net.FishNet
             var damage = NetServices.Damage;
             if (damage != null)
             {
+                Drown(tick, damage);
                 _combatOutput ??= new FishNetCombatOutput(_serverManager);
                 damage.Flush(tick, _combatOutput);
             }
@@ -359,6 +361,40 @@ namespace Game.Net.FishNet
         }
 
         private FishNetCombatOutput _combatOutput;
+        private readonly Drowning _drowning = new Drowning();
+
+        /// <summary>Maps with water (<see cref="MapInfo.DrownHeight"/>): a player that stays under it dies.</summary>
+        private void Drown(uint tick, IDamageService damage)
+        {
+            var map = MapInfo.Active;
+            if (map == null)
+            {
+                return;
+            }
+
+            var players = FishNetPredictedMotor.Spawned;
+            for (var i = 0; i < players.Count; i++)
+            {
+                var player = players[i];
+                if (!player.IsSpawned || player.Combat == null || player.Combat.ServerDead)
+                {
+                    _drowning.Forget(player.ObjectId);
+                }
+                else if (_drowning.Step(player.ObjectId, player.State.Position.y, map.DrownHeight))
+                {
+                    damage.OnHit(new ShotHit
+                    {
+                        AttackerId = -1, AttackerClientId = KillFeed.WaterClientId, VictimId = player.ObjectId,
+                        Region = HitboxRegion.Torso, Kind = ShotKind.Melee, InputTick = tick, ShotServerTick = tick,
+                        WeaponIndex = -1, AmmoKey = -1, Origin = player.State.Position, VictimFeet = player.State.Position,
+                    }, new WeaponSettings
+                    {
+                        DamageCentiHp = damage.Rules.MaxHealthCentiHp, HeadPermille = 1000, TorsoPermille = 1000,
+                        LegsPermille = 1000, AmmoDamagePermille = 1000, PelletCount = 1,
+                    });
+                }
+            }
+        }
 
         private void OnRemoteConnectionState(NetworkConnection connection, RemoteConnectionStateArgs args)
         {

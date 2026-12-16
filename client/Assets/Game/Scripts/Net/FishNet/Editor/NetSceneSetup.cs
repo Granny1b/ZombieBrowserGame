@@ -112,6 +112,24 @@ namespace Game.Net.FishNet.Editor
             return CreateNetworkManager(prefabs, player, dummy, spawnPoints, movement, hitboxes, weapons);
         }
 
+        /// <summary>
+        /// A configured NetworkManager in the open scene, from the prefabs and definitions as they are (a map, ADR 008).
+        /// Changes no asset, so a map uses exactly what the grey box uses.
+        /// </summary>
+        public static GameObject AddNetworkManager(Transform[] spawnPoints)
+        {
+            T Load<T>(string path) where T : Object
+            {
+                var asset = AssetDatabase.LoadAssetAtPath<T>(path);
+                return asset != null ? asset : throw new InvalidOperationException($"{path} is missing. Run Tools > Setup > Create Grey-Box Scene first.");
+            }
+
+            return CreateNetworkManager(Load<SinglePrefabObjects>(PrefabObjectsPath),
+                Load<GameObject>(PlayerPrefabPath).GetComponent<NetworkObject>(), Load<GameObject>(DummyPrefabPath).GetComponent<NetworkObject>(),
+                spawnPoints, Load<CharacterMovementDefinition>(MovementDefinitionPath),
+                Load<HitboxLayoutDefinition>(HitboxDefinitionPath), Load<WeaponCatalog>(WeaponCatalogPath));
+        }
+
         /// <summary>The definition at <paramref name="path"/>; created with the code defaults when missing.</summary>
         public static T LoadOrCreateDefinition<T>(string path) where T : ScriptableObject
         {

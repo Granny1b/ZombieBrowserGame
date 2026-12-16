@@ -298,12 +298,14 @@ namespace Game.Net.FishNet
                 }
             }
 
-            var index = RespawnPoints.Choose(rules.RespawnRule, _pointPositions, hasKiller, killerPosition,
-                rules.RespawnRule == RespawnRule.Random ? Random.Range(0, int.MaxValue) : _nextSpawnPoint++);
+            // On a big map the point farthest from the killer is nearly always the same one at the edge.
+            var rule = MapInfo.Active != null && MapInfo.Active.RandomRespawn ? RespawnRule.Random : rules.RespawnRule;
+            var index = RespawnPoints.Choose(rule, _pointPositions, hasKiller, killerPosition,
+                rule == RespawnRule.Random ? Random.Range(0, int.MaxValue) : _nextSpawnPoint++);
             GetSpawnPose(index, out var position, out var rotation);
             Respawns++;
             SpawnPlayer(connection, position, rotation,
-                $"respawned (was object {objectId}, {rules.RespawnRule}{(hasKiller ? string.Format(CultureInfo.InvariantCulture, ", killer at ({0:0.0}, {1:0.0})", killerPosition.x, killerPosition.z) : string.Empty)})");
+                $"respawned (was object {objectId}, {rule}{(hasKiller ? string.Format(CultureInfo.InvariantCulture, ", killer at ({0:0.0}, {1:0.0})", killerPosition.x, killerPosition.z) : string.Empty)})");
         }
 
         private void OnSpawnedRemove(int objectId, NetworkObject networkObject)
@@ -323,6 +325,12 @@ namespace Game.Net.FishNet
         /// <summary>The pose at spawn point <paramref name="pointIndex"/> among the live points (-1 = the next in turn), plus the spread.</summary>
         private void GetSpawnPose(int pointIndex, out Vector3 position, out Quaternion rotation)
         {
+            if (TryGetSpawnNear(out position))
+            {
+                rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+                return;
+            }
+
             position = Vector3.zero;
             rotation = Quaternion.identity;
             if (_spawnPoints != null && _spawnPoints.Length > 0)
@@ -353,8 +361,65 @@ namespace Game.Net.FishNet
                 }
             }
 
-            var offset = Random.insideUnitCircle * _spawnSpread;
-            position += new Vector3(offset.x, 0.05f, offset.y);
+            var centre = position;
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                var offset = Random.insideUnitCircle * _spawnSpread;
+                if (TryStand(centre + new Vector3(offset.x, 0f, offset.y), out position))
+                {
+                    return;
+                }
+            }
+
+            position = centre + Vector3.up * SpawnLift;
+        }
+
+        private const float SpawnLift = 0.05f;
+
+        /// <summary>The ground at most 2 m above or below a place, when a standing player fits there.</summary>
+        private bool TryStand(Vector3 at, out Vector3 feet)
+        {
+            feet = at;
+            if (!Physics.Raycast(at + Vector3.up * 2f, Vector3.down, out var hit, 4f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+
+            feet = hit.point + Vector3.up * SpawnLift;
+            var body = _playerPrefab != null ? _playerPrefab.GetComponent<CharacterController>() : null;
+            return body == null || new Game.Player.CharacterControllerBody(body).CanOccupy(feet, body.height, body.radius);
+        }
+
+        private List<Vector3> _near;
+
+        /// <summary><c>-spawnNear</c>: one of the map's ground points in the circle, without a zombie next to it if possible.</summary>
+        private bool TryGetSpawnNear(out Vector3 position)
+        {
+            position = default;
+            if (!(NetServices.Launch?.SpawnNear is { } circle))
+            {
+                return false;
+            }
+
+            if (_near == null)
+            {
+                _near = MapInfo.Active != null ? MapInfo.Active.PointsNear(circle.X, circle.Z, circle.Radius) : new List<Vector3>();
+                if (_near.Count == 0)
+                {
+                    Debug.LogWarning("[Net] -spawnNear: no ground points there; using the map's spawn points");
+                }
+            }
+
+            for (var attempt = 0; attempt < 30 && _near.Count > 0; attempt++)
+            {
+                if (TryStand(_near[Random.Range(0, _near.Count)], out position) &&
+                    (attempt >= 20 || CrowdServices.Server?.AnyNear(position, 20f) != true))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

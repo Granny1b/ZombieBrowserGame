@@ -34,6 +34,14 @@ namespace Game.DevTools.Editor
             }
         }
 
+        /// <summary>The argument after <paramref name="flag"/> on the editor command line, or null.</summary>
+        public static string CommandLineValue(string flag)
+        {
+            var args = Environment.GetCommandLineArgs();
+            var at = Array.FindIndex(args, a => string.Equals(a, flag, StringComparison.OrdinalIgnoreCase));
+            return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        }
+
         /// <summary>True when <paramref name="flag"/> (e.g. "-devBuild") is on the editor command line.</summary>
         public static bool HasCommandLineFlag(string flag)
         {

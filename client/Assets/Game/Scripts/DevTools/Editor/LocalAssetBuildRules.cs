@@ -124,6 +124,13 @@ namespace Game.DevTools.Editor
             return StartsWithAny(assetPath, ServerForbiddenFolders);
         }
 
+        /// <summary>
+        /// What a server build of a local map may contain of it (ADR 008, owner's decision): shapes to collide with. Never
+        /// a texture, material, prefab or sound.
+        /// </summary>
+        public static bool IsMapCollision(string assetPath, Type type, string mapScene) =>
+            mapScene != null && (assetPath == mapScene || type == typeof(Mesh) || type == typeof(TerrainData) || type == typeof(PhysicsMaterial));
+
         private static bool StartsWithAny(string assetPath, string[] prefixes)
         {
             if (string.IsNullOrEmpty(assetPath))
@@ -196,14 +203,22 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>Server builds: throws when the report packed anything local-only. Clients: logs what was packed.</summary>
-        public static void CheckReport(BuildReport report, bool server, string tag)
+        /// <param name="mapScene">The generated local map that was built, or null.</param>
+        public static void CheckReport(BuildReport report, bool server, string tag, string mapScene = null)
         {
             var paths = new List<string>();
             ulong localBytes = 0;
+            var mapShapes = 0;
             foreach (var file in report.packedAssets)
             {
                 foreach (var content in file.contents)
                 {
+                    if (server && IsLocalOnly(content.sourceAssetPath) && IsMapCollision(content.sourceAssetPath, content.type, mapScene))
+                    {
+                        mapShapes++;
+                        continue;
+                    }
+
                     paths.Add(content.sourceAssetPath);
                     if (IsLocalOnly(content.sourceAssetPath))
                     {
@@ -238,7 +253,8 @@ namespace Game.DevTools.Editor
                         "Server builds must not contain paid assets.");
                 }
 
-                Debug.Log($"{tag} no local-only (paid) assets packed ({paths.Count} packed asset entries checked)");
+                Debug.Log($"{tag} no local-only (paid) assets packed ({paths.Count} packed asset entries checked" +
+                          (mapScene != null ? $"; {mapShapes} collision shapes of {mapScene}, which is allowed)" : ")"));
             }
             else
             {

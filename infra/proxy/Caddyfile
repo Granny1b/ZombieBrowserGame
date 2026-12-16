@@ -56,6 +56,10 @@
 	handle {
 		root * /srv/webgl
 
+		# The file names stay the same in every build: browsers must ask whether their copy is still current
+		# (a 304 without a body if it is), or a new server meets an old game.
+		header Cache-Control no-cache
+
 		# "file" = only when the file exists, so a 404 is not labelled as Brotli.
 		@br {
 			path *.br

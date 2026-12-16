@@ -28,6 +28,9 @@ namespace Game.Net
         /// </summary>
         void Tick(uint serverTick);
 
+        /// <summary>Whether a living crowd member is within <paramref name="metres"/> of a place.</summary>
+        bool AnyNear(Vector3 place, float metres);
+
         /// <summary>Whether <paramref name="clientId"/> was sent this crowd member for <paramref name="view"/> (and it lived).</summary>
         bool CanHit(int clientId, int entityId, ViewTime view);
 

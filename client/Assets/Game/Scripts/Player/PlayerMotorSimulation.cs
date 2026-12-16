@@ -470,7 +470,10 @@ namespace Game.Player
             float verticalVelocity;
             if (state.Grounded)
             {
-                verticalVelocity = jumping ? settings.JumpSpeed : -settings.GroundStickSpeed;
+                // Down as fast as forward: the feet follow slopes up to 45 degrees (the controller's limit) downhill too.
+                verticalVelocity = jumping
+                    ? settings.JumpSpeed
+                    : -Mathf.Max(settings.GroundStickSpeed, new Vector2(horizontal.x, horizontal.z).magnitude);
             }
             else
             {
@@ -479,6 +482,13 @@ namespace Game.Player
 
             var displacement = (horizontal + Vector3.up * verticalVelocity) * dt;
             var position = body.Move(state.Position, displacement, out var grounded);
+            if (state.Grounded && !jumping && !grounded)
+            {
+                // Over an edge: that push was only to find the ground. The fall starts here, from rest.
+                position.y = Mathf.Max(position.y, Mathf.Min(state.Position.y, position.y - verticalVelocity * dt));
+                body.Teleport(position);
+                verticalVelocity = 0f;
+            }
 
             // Stamina, integers only: sprint ticks drain, a jump costs a flat amount, and either restarts the regen
             // delay; otherwise the delay counts down, then stamina regenerates every tick.

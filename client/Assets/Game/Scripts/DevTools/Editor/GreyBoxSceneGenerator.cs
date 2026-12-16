@@ -186,7 +186,7 @@ namespace Game.DevTools.Editor
             RenderSettings.ambientMode = AmbientMode.Skybox;
         }
 
-        private static void BuildCamera(ThirdPersonCameraDefinition definition)
+        internal static Camera BuildCamera(ThirdPersonCameraDefinition definition)
         {
             var cameraGo = new GameObject("Main Camera") { tag = "MainCamera" };
             cameraGo.transform.position = new Vector3(0f, 14f, -34f);
@@ -200,6 +200,7 @@ namespace Game.DevTools.Editor
             var so = new SerializedObject(rig);
             so.FindProperty("_definition").objectReferenceValue = definition;
             so.ApplyModifiedPropertiesWithoutUndo();
+            return camera;
         }
 
         private static void BuildLevel(Material groundMaterial, Material blockMaterial)
