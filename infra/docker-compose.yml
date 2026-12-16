@@ -84,10 +84,13 @@ services:
       # Admin token for POST /api/admin/* (content publish, ADR 005 W15). Deliberately not required (":?"): with an
       # empty, short or "change-me" value the API still starts and answers 503 on the admin endpoints.
       Auth__ContentAdminToken: ${CONTENT_ADMIN_TOKEN:-}
-      # Not used by the API yet (accounts/JWT and game-server endpoints come in Phase 5);
-      # passed through now so the env contract is in place.
+      # Player tokens and game-server token (ADR 010). With a placeholder or short value the API still starts and answers
+      # 503 on the routes that need it.
       Auth__JwtSecret: ${JWT_SECRET:?set JWT_SECRET in infra/.env}
       Auth__GameServerServiceToken: ${GAMESERVER_SERVICE_TOKEN:?set GAMESERVER_SERVICE_TOKEN in infra/.env}
+      Auth__RegistrationOpen: ${REGISTRATION_OPEN:-true}
+      Persistence__CharactersPerAccount: ${CHARACTERS_PER_ACCOUNT:-3}
+      Persistence__StashSlots: ${STASH_SLOTS:-200}
     healthcheck:
       # Liveness only (never touches the DB). The aspnet image has no curl/wget, so use bash's /dev/tcp.
       # The path is ApiRoutes.HealthLive in shared/Contracts/Api/ApiRoutes.cs; keep the two in sync.
