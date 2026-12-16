@@ -45,6 +45,9 @@ namespace Game.Core
             [Tooltip("Optional: Avatar for the instance's Animator (a Humanoid character model).")]
             public Avatar Avatar;
 
+            [Tooltip("Optional: data instead of a prefab (a recorded body motion, motion.*).")]
+            public ScriptableObject Data;
+
             [Tooltip("Local position of the instance under its parent, metres (feet at the parent's origin = 0).")]
             public Vector3 Offset;
 

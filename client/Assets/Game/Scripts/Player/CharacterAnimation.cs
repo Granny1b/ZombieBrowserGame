@@ -31,6 +31,9 @@ namespace Game.Player
         /// <summary>Int: <see cref="Game.Net.Posture"/> (0 Stand, 1 Crouch); switches the generated controller's crouch state.</summary>
         public const string Posture = "Posture";
 
+        /// <summary>Float 0..1: how far the body is down in a crouch, eased by the driver; blends the standing and the crouched locomotion.</summary>
+        public const string CrouchBlend = "CrouchBlend";
+
         /// <summary>Float, reserved: aim pitch in degrees (positive up) for the procedural upper-body pitch (ADR 003 D6).</summary>
         public const string AimPitch = "AimPitch";
 
@@ -45,7 +48,7 @@ namespace Game.Player
         public const string Vaulting = "Vaulting";
 
         /// <summary>Every name above, for generators and tests.</summary>
-        public static readonly string[] All = { MoveX, MoveZ, Speed, Grounded, Jump, Land, Posture, AimPitch, Aiming, Vaulting };
+        public static readonly string[] All = { MoveX, MoveZ, Speed, Grounded, Jump, Land, Posture, CrouchBlend, AimPitch, Aiming, Vaulting };
     }
 
     /// <summary>

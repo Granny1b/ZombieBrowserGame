@@ -16,9 +16,10 @@ namespace Game.DevTools.Editor
     /// 0, the walk ring at the movement definition's WalkSpeed, the run ring at RunSpeed, sprint forward at
     /// SprintSpeed (<see cref="LocomotionPoints"/>). With <see cref="CharacterAnimationClipSet.MatchClipSpeed"/> each
     /// clip plays at placement speed / natural speed.</item>
-    /// <item><b>Crouch</b> (Posture = 1, ADR 003 step S8; back to Locomotion when it is not): the same kind of tree with
-    /// the crouch idle at 0 and the crouch ring at the movement definition's CrouchSpeed (<see cref="CrouchPoints"/>).</item>
-    /// <item><b>Jump</b> (Jump trigger), <b>Fall</b> (Grounded false, or the jump clip ends; also from Crouch),
+    /// <item><b>Crouching</b> is part of Locomotion (ADR 003 step S8, since round 4 of ADR 005 a blend instead of a state):
+    /// the crouch idle at 0 and the crouch ring at the movement definition's CrouchSpeed (<see cref="CrouchPoints"/>), mixed
+    /// in by the driver's CrouchBlend.</item>
+    /// <item><b>Jump</b> (Jump trigger), <b>Fall</b> (Grounded false, or the jump clip ends),
     /// <b>Land</b> (Land trigger; back to Locomotion at its end, or at once when moving faster than 1.5 m/s; Locomotion
     /// goes on to Crouch when the posture says so).</item>
     /// <item><b>Vault</b> (ADR 003 step S12): from any state while Vaulting is true, back to Locomotion when it is not;
@@ -34,7 +35,6 @@ namespace Game.DevTools.Editor
     public static class CharacterAnimatorGenerator
     {
         public const string LocomotionState = "Locomotion";
-        public const string CrouchState = "Crouch";
         public const string JumpState = "Jump";
         public const string FallState = "Fall";
         public const string LandState = "Land";
@@ -102,7 +102,8 @@ namespace Game.DevTools.Editor
 
             var machine = controller.layers[0].stateMachine;
             var locomotion = machine.AddState(LocomotionState, new Vector3(300f, 100f, 0f));
-            locomotion.motion = BuildTree(controller, "Locomotion", LocomotionPoints(clips, motor));
+            locomotion.motion = BuildPostures(controller, BuildTree(controller, "Standing", LocomotionPoints(clips, motor)),
+                BuildTree(controller, "Crouched", CrouchPoints(clips, motor)));
             machine.defaultState = locomotion;
 
             var jumpClip = clips != null ? (clips.JumpStart != null ? clips.JumpStart : clips.Fall) : null;
@@ -126,18 +127,9 @@ namespace Game.DevTools.Editor
             Transition(land, locomotion, 0.15f, null, (AnimatorConditionMode.Greater, 1.5f, CharacterAnimatorParameters.Speed));
             Transition(land, locomotion, 0.25f, 0.7f);
 
-            // Crouch (step S8): its own tree, entered and left on the Posture parameter (Stand 0, Crouch 1). The
-            // simulation never jumps while crouched (a jump stands the player up), but a crouched player can walk off
-            // a ledge: Fall, then back through Locomotion.
-            var crouch = machine.AddState(CrouchState, new Vector3(300f, 260f, 0f));
-            crouch.motion = BuildTree(controller, "Crouch", CrouchPoints(clips, motor));
-            Transition(locomotion, crouch, 0.2f, null, (AnimatorConditionMode.Equals, 1f, CharacterAnimatorParameters.Posture));
-            Transition(crouch, fall, 0.2f, null, (AnimatorConditionMode.IfNot, 0f, CharacterAnimatorParameters.Grounded));
-            Transition(crouch, locomotion, 0.2f, null, (AnimatorConditionMode.NotEqual, 1f, CharacterAnimatorParameters.Posture));
-
             // Vault (step S12): any state while Vaulting is set (the driver keeps Grounded true and fires no Jump/Land
             // then), the clip played once over the vault's duration; back to Locomotion when it ends (Locomotion goes on
-            // to Fall or Crouch by its own transitions).
+            // to Fall by its own transitions).
             var vault = machine.AddState(VaultState, new Vector3(800f, 260f, 0f));
             var vaultClip = clips != null ? (clips.Vault != null ? clips.Vault : clips.JumpStart) : null;
             vault.motion = vaultClip;
@@ -266,6 +258,7 @@ namespace Game.DevTools.Editor
             Add(controller, CharacterAnimatorParameters.Jump, AnimatorControllerParameterType.Trigger);
             Add(controller, CharacterAnimatorParameters.Land, AnimatorControllerParameterType.Trigger);
             Add(controller, CharacterAnimatorParameters.Posture, AnimatorControllerParameterType.Int);
+            Add(controller, CharacterAnimatorParameters.CrouchBlend, AnimatorControllerParameterType.Float);
             Add(controller, CharacterAnimatorParameters.AimPitch, AnimatorControllerParameterType.Float);
             Add(controller, CharacterAnimatorParameters.Aiming, AnimatorControllerParameterType.Bool);
             Add(controller, CharacterAnimatorParameters.Vaulting, AnimatorControllerParameterType.Bool);
@@ -283,6 +276,30 @@ namespace Game.DevTools.Editor
             }
 
             controller.AddParameter(new AnimatorControllerParameter { name = name, type = type, defaultBool = defaultBool });
+        }
+
+        /// <summary>
+        /// Standing and crouched locomotion in one state, blended by the driver's eased CrouchBlend: a state transition blends
+        /// at an even rate, so the body started down and stopped dead within a frame.
+        /// </summary>
+        private static BlendTree BuildPostures(AnimatorController controller, BlendTree standing, BlendTree crouched)
+        {
+            var tree = new BlendTree
+            {
+                name = "Locomotion", blendType = BlendTreeType.Simple1D, blendParameter = CharacterAnimatorParameters.CrouchBlend,
+                useAutomaticThresholds = false, hideFlags = HideFlags.HideInHierarchy,
+            };
+            if (!string.IsNullOrEmpty(AssetDatabase.GetAssetPath(controller)))
+            {
+                AssetDatabase.AddObjectToAsset(tree, controller);
+            }
+
+            tree.children = new[]
+            {
+                new ChildMotion { motion = standing, threshold = 0f, timeScale = 1f, directBlendParameter = CharacterAnimatorParameters.MoveX },
+                new ChildMotion { motion = crouched, threshold = 1f, timeScale = 1f, directBlendParameter = CharacterAnimatorParameters.MoveX },
+            };
+            return tree;
         }
 
         private static BlendTree BuildTree(AnimatorController controller, string name, List<Point> points)

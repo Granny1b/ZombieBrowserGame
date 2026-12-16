@@ -8,6 +8,7 @@ client/[Ll]ogs/
 client/[Uu]ser[Ss]ettings/
 client/[Mm]emoryCaptures/
 client/[Rr]ecordings/
+client/AnimationReview/
 client/.vs/
 client/.vscode/
 client/.idea/

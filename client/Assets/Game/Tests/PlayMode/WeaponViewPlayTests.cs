@@ -1,0 +1,178 @@
+#if UNITY_EDITOR
+using System.Collections;
+using Game.Core;
+using Game.Net;
+using Game.Net.Combat;
+using Game.Player;
+using Game.Weapons;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace Game.Tests.PlayMode
+{
+    /// <summary>
+    /// The weapon in the hands on a real body (ADR 005 round 4). With the owner's local art: both palms on every weapon.
+    /// Without it, as in a clean clone: the placeholder guns on the capsule, and no warning.
+    /// </summary>
+    public sealed class WeaponViewPlayTests
+    {
+        private const string Content = "Assets/Game/Content/";
+
+        private sealed class AfterAnimation : MonoBehaviour
+        {
+            public System.Action Do;
+
+            private void LateUpdate() => Do?.Invoke();
+        }
+
+        private GameObject _player;
+        private GameObject _camera;
+        private RenderTexture _screen;
+        private WeaponCatalog _catalog;
+        private WeaponCatalog _catalogBefore;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _catalogBefore = WeaponCatalog.Active;
+            _catalog = AssetDatabase.LoadAssetAtPath<WeaponCatalog>(Content + "Weapons/WeaponCatalog.asset");
+            WeaponCatalog.SetActive(_catalog);
+            _camera = new GameObject("Camera", typeof(Camera));
+            _camera.transform.SetPositionAndRotation(new Vector3(0f, 1.2f, 4f), Quaternion.Euler(0f, 180f, 0f));
+            _screen = new RenderTexture(64, 64, 16); // batch mode has no screen, and unseen arms are not posed
+            _camera.GetComponent<Camera>().targetTexture = _screen;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            AssetRegistry.ResetLocalOverrideCache();
+            WeaponCatalog.SetActive(_catalogBefore);
+            Object.Destroy(_player);
+            Object.Destroy(_camera);
+            Object.Destroy(_screen);
+        }
+
+        private PlayerWeaponView Create(AssetRegistry registry, out PlayerAnimationDriver driver)
+        {
+            _player = new GameObject("Player") { layer = GameLayers.Player };
+            _player.SetActive(false);
+            driver = _player.AddComponent<PlayerAnimationDriver>();
+            var visual = _player.AddComponent<CharacterVisual>();
+            var view = _player.AddComponent<PlayerWeaponView>();
+            Set(driver, "_definition", AssetDatabase.LoadAssetAtPath<CharacterAnimationDefinition>(Content + "Characters/PlayerAnimation.asset"));
+            Set(visual, "_registry", registry);
+            Set(visual, "_driver", driver);
+            Set(view, "_registry", registry);
+            Set(view, "_visuals", AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>(Content + "Weapons/WeaponVisuals.asset"));
+            Set(view, "_visual", visual);
+            Set(view, "_driver", driver);
+            _player.SetActive(true);
+            return view;
+        }
+
+        private static void Set(Object target, string field, Object value)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(field).objectReferenceValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void IgnoreOnTheServer()
+        {
+            if (GameInfo.IsDedicatedServer)
+            {
+                Assert.Ignore("The active build target is the dedicated server, which draws no weapons.");
+            }
+        }
+
+        private static WeaponAnimInput Ready(bool aiming) => new WeaponAnimInput { Phase = WeaponPhase.Ready, Aiming = aiming };
+
+        [UnityTest]
+        public IEnumerator BothPalms_AreOnEveryWeapon_StandingAimingAndLookingAround()
+        {
+            IgnoreOnTheServer();
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset");
+            var body = AssetRegistry.Resolve(AssetRegistry.PlayerCharacterId, registry);
+            if (body == null || body.Prefab == null)
+            {
+                Assert.Ignore("no local character model on this machine");
+            }
+
+            var view = Create(registry, out var driver);
+            var visuals = AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>(Content + "Weapons/WeaponVisuals.asset");
+            var late = _player.AddComponent<AfterAnimation>();
+            Assert.IsNotNull(view.RightArm, "the character is not a humanoid");
+            for (var index = 0; index < _catalog.Weapons.Length; index++)
+            {
+                foreach (var pitch in new[] { 0f, 40f, -40f })
+                {
+                    foreach (var aiming in new[] { false, true })
+                    {
+                        var weapon = index;
+                        Vector3 right = default, left = default;
+                        late.Do = () =>
+                        {
+                            driver.Drive(new CharacterAnimInput { Grounded = true, AimPitch = pitch }, 0.1f);
+                            view.Show(new WeaponViewInput { WeaponIndex = weapon, Anim = Ready(aiming), AimPitch = pitch }, 0.1f);
+                            right = view.RightArm.PalmPosition; // the Animator writes the arms again next frame
+                            left = view.LeftArm.PalmPosition;
+                        };
+                        for (var i = 0; i < 20; i++)
+                        {
+                            yield return null;
+                        }
+
+                        var id = _catalog.Weapons[index].ModelId;
+                        var asset = AssetRegistry.Resolve(id, registry);
+                        Assert.IsTrue(visuals.TryFind(id, asset != null && asset.Prefab != null ? asset.Prefab.name : string.Empty, out var entry));
+                        var at = $"{id}, pitch {pitch}, aiming {aiming}";
+                        Assert.Less(Vector3.Distance(right, view.Weapon.TransformPoint(entry.GripPosition)), 0.01f, "right, " + at);
+                        Assert.Less(Vector3.Distance(left, view.Weapon.TransformPoint(entry.SupportHandPosition)), 0.03f, "left, " + at);
+                        Assert.AreEqual(entry.Hold != WeaponHold.TwoHandedMelee, view.TryGetMuzzle(out _), at);
+                    }
+                }
+
+                Assert.That(() =>
+                    {
+                        view.Shot();
+                        view.Show(new WeaponViewInput { WeaponIndex = view.WeaponIndex, Anim = Ready(false) }, 0.02f);
+                    },
+                    UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator WithoutLocalArt_EveryWeaponIsAPlaceholder_AndNothingIsLogged()
+        {
+            IgnoreOnTheServer();
+            var registry = ScriptableObject.CreateInstance<AssetRegistry>();
+            var field = typeof(AssetRegistry).GetField("_localOverride", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            _ = AssetRegistry.LocalOverride;
+            field.SetValue(null, null); // as in a clean clone
+            var view = Create(registry, out _);
+            for (var index = 0; index < _catalog.Weapons.Length; index++)
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    view.Show(new WeaponViewInput { WeaponIndex = index, Anim = Ready(false) }, 0.05f);
+                    yield return null;
+                }
+
+                Assert.IsNotNull(view.Weapon, _catalog.Weapons[index].Id);
+                Assert.Greater(view.Weapon.GetComponentsInChildren<MeshRenderer>().Length, 1);
+                Assert.IsNull(view.Weapon.GetComponentInChildren<Collider>());
+                view.Shot();
+                view.Swing();
+            }
+
+            view.Show(new WeaponViewInput { WeaponIndex = -1, Anim = Ready(false) }, 0.05f);
+            Assert.IsNull(view.Weapon, "unarmed");
+            LogAssert.NoUnexpectedReceived();
+            Object.Destroy(registry);
+        }
+    }
+}
+#endif

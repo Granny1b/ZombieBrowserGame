@@ -229,29 +229,88 @@ namespace Game.Net.FishNet
         private static float LevelRange(Vector3 eye, Vector3 direction, float maxRange) =>
             PhysicsLevelRaycaster.Instance.Raycast(eye, direction, maxRange, out var level) ? level : maxRange;
 
+        /// <summary>A shot to draw at the end of the frame.</summary>
+        private struct ShownShot
+        {
+            public Vector3 Eye, Direction;
+            public float Yaw, Distance;
+            public bool LevelEnd, Armed;
+            public WeaponSettings Weapon;
+        }
+
+        private readonly ShownShot[] _shown = new ShownShot[8];
+        private int _shownCount;
+
         /// <summary>
-        /// Client only: the owner's own shot, at once (prediction): a muzzle flash, then a tracer from the visual muzzle to
+        /// Client only: the owner's own shot, in the frame it was fired (prediction): a muzzle flash, then a tracer from the visual muzzle to
         /// where the shot ends with an impact on the level (<paramref name="levelEnd"/>), or for a projectile weapon a
         /// visual bullet along the shot (it shows its own impact). Visual only.
         /// </summary>
         private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd, int target)
         {
-            var rig = _motor.Rig;
-            if (rig == null)
+            if (_motor.Rig == null)
             {
                 return; // bots and the dedicated server draw nothing
             }
 
-            var settings = rig.Settings;
-            var muzzle = TracerPool.MuzzlePoint(_visual != null ? _visual.Animator : null, eye, yaw, rig.ShoulderLeft,
-                settings.MuzzleFallbackOffset);
-            var end = eye + direction * distance;
+            _motor.WeaponView?.Shot();
+            if (CrowdIds.IsCrowd(target))
+            {
+                CrowdServices.View?.OwnShot(target, eye + direction * distance, direction);
+            }
+
+            if (_shownCount == _shown.Length)
+            {
+                return; // a very long frame: these shots would lie on top of each other
+            }
+
             var state = _motor.State;
-            var weapon = state.Armed ? _motor.Loadout.Get(state.Weapon.Slot).Settings : default;
+            _shown[_shownCount++] = new ShownShot
+            {
+                Eye = eye, Yaw = yaw, Direction = direction, Distance = distance, LevelEnd = levelEnd, Armed = state.Armed,
+                Weapon = state.Armed ? _motor.Loadout.Get(state.Weapon.Slot).Settings : default,
+            };
+        }
+
+        /// <summary>
+        /// Draws the shots of this frame's ticks. The motor calls it in LateUpdate once the weapon is in its pose, so the
+        /// flash and the tracer start at the muzzle the player sees.
+        /// </summary>
+        internal void DrawShots()
+        {
+            for (var i = 0; i < _shownCount; i++)
+            {
+                DrawShot(_shown[i]);
+            }
+
+            _shownCount = 0;
+        }
+
+        private void DrawShot(in ShownShot shot)
+        {
+            var rig = _motor.Rig;
+            if (rig == null)
+            {
+                return;
+            }
+
+            var eye = shot.Eye;
+            var direction = shot.Direction;
+            var weapon = shot.Weapon;
+            var settings = rig.Settings;
+            var weaponView = _motor.WeaponView;
+            if (weaponView == null || !weaponView.TryGetMuzzle(out var muzzle))
+            {
+                muzzle = TracerPool.MuzzlePoint(_visual != null ? _visual.Animator : null, eye, shot.Yaw, rig.ShoulderLeft,
+                    settings.MuzzleFallbackOffset);
+            }
+
+            var end = eye + direction * shot.Distance;
+            muzzle = TracerPool.ClearMuzzle(PhysicsLevelRaycaster.Instance, muzzle, eye, direction, shot.Distance);
             if (_shotFx != null)
             {
                 _shotFx.Flash(muzzle, direction);
-                if (state.Armed && weapon.Projectile)
+                if (shot.Armed && weapon.Projectile)
                 {
                     var range = weapon.MaxRangeCm > 0 ? weapon.MaxRangeCm / 100f : Rules.MaxRange;
                     _shotFx.Projectile(muzzle, (end - muzzle).normalized, weapon.MuzzleVelocityCmPerS / 100f,
@@ -260,15 +319,10 @@ namespace Game.Net.FishNet
                     return;
                 }
 
-                if (levelEnd)
+                if (shot.LevelEnd)
                 {
                     _shotFx.Impact(end, -direction);
                 }
-            }
-
-            if (CrowdIds.IsCrowd(target))
-            {
-                CrowdServices.View?.OwnShot(target, end, direction);
             }
 
             if (_tracers != null)

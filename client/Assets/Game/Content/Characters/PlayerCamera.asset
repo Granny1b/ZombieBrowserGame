@@ -18,7 +18,7 @@ MonoBehaviour:
     FieldOfView: 60
     EyeHeightSmoothTime: 0.2
     ShoulderSwapTime: 0.15
-    AimShoulderOffset: {x: 0.45, y: 0.3}
+    AimShoulderOffset: {x: 0.58, y: 0.3}
     AimDistance: 1.6
     AimFieldOfView: 45
     AimBlendTime: 0.15

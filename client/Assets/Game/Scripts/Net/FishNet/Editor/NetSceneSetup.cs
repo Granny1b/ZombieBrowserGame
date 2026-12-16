@@ -72,6 +72,7 @@ namespace Game.Net.FishNet.Editor
         /// <summary>The weapon content (ADR 005), created by <c>StarterWeaponsGenerator</c> (Game.DevTools.Editor).</summary>
         public const string WeaponContentFolder = "Assets/Game/Content/Weapons";
 
+        public const string WeaponVisualsPath = WeaponContentFolder + "/WeaponVisuals.asset";
         public const string WeaponCatalogPath = WeaponContentFolder + "/WeaponCatalog.asset";
 
         /// <summary>The committed asset registry (IDs to placeholders; see <see cref="AssetRegistry"/>).</summary>
@@ -272,6 +273,18 @@ namespace Game.Net.FishNet.Editor
                     so.FindProperty("_projectileMaterial").objectReferenceValue = tracerMaterial;
                 });
 
+                // Client-only: the weapon in the hands (ADR 005 round 4). The starter-weapons generator creates the visuals.
+                var weaponView = graphics.gameObject.AddComponent<PlayerWeaponView>();
+                Set(weaponView, so =>
+                {
+                    so.FindProperty("_registry").objectReferenceValue = registry;
+                    so.FindProperty("_visuals").objectReferenceValue =
+                        AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>(WeaponVisualsPath);
+                    so.FindProperty("_placeholderMaterial").objectReferenceValue = material;
+                    so.FindProperty("_visual").objectReferenceValue = visual;
+                    so.FindProperty("_driver").objectReferenceValue = driver;
+                });
+
                 // Only the owner uses it: other clients place the root at the interpolated server state every frame
                 // and stop this smoother (FishNetPredictedMotor.StopSpectatorSmoothing), so its spectator settings
                 // are unused.
@@ -290,6 +303,7 @@ namespace Game.Net.FishNet.Editor
                     so.FindProperty("_movement").objectReferenceValue = movement;
                     so.FindProperty("_visual").objectReferenceValue = visual;
                     so.FindProperty("_animation").objectReferenceValue = driver;
+                    so.FindProperty("_weaponView").objectReferenceValue = weaponView;
                 });
                 // Debug hitscan (ADR 001 M6, ADR 003 D5), split in ADR 005 round 1: the server-measured round trip and
                 // view time, the bots' aim, and the fire request sender.

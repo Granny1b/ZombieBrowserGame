@@ -195,7 +195,7 @@ namespace Game.Tests.EditMode
         {
             Assert.That(CameraRigMath.Distance(S, 1f), Is.EqualTo(1.6f).Within(1e-6f));
             Assert.That(CameraRigMath.FieldOfView(S, 1f), Is.EqualTo(45f).Within(1e-6f));
-            Assert.That(CameraRigMath.ShoulderOffset(S, 1f, 1f).x, Is.EqualTo(0.45f).Within(1e-6f));
+            Assert.That(CameraRigMath.ShoulderOffset(S, 1f, 1f).x, Is.EqualTo(0.58f).Within(1e-6f));
             Assert.That(CameraRigMath.Distance(S, 0.5f), Is.EqualTo(2.8f).Within(1e-5f));
 
             var state = default(CameraRigState);
@@ -206,7 +206,7 @@ namespace Game.Tests.EditMode
             var aimed = Run(ref state, Input(aiming: true), Nothing, S.AimBlendTime + 2 * Dt);
             Assert.That(BackDistance(aimed), Is.EqualTo(1.6f).Within(1e-4f));
             Assert.That(aimed.FieldOfView, Is.EqualTo(45f).Within(1e-4f));
-            Assert.That(aimed.Shoulder.x, Is.EqualTo(0.45f).Within(1e-4f));
+            Assert.That(aimed.Shoulder.x, Is.EqualTo(0.58f).Within(1e-4f));
             Assert.That(aimed.SensitivityScale,
                 Is.EqualTo(Mathf.Tan(22.5f * Mathf.Deg2Rad) / Mathf.Tan(30f * Mathf.Deg2Rad)).Within(1e-5f));
 
