@@ -22,6 +22,11 @@ is the worst single animation of the run.
 | 21 | 204 of 204 | 10 mm | 100% | 0 | 4.6 mm | the same, on everything |
 | 22 | 204 of 204 | 10 mm | 100% | 0 | 4.6 mm | pictures corrected, no change to the game |
 
+| 23 | 196 of 204 | 39 mm | 98% | 0 | 0.7 mm | drawn from and put away on the body; first independent look at the pictures |
+| 24 | 201 of 204 | 39 mm | 100% | 0 | 0.7 mm | sniper loads from the side, last small clearances |
+| 25 | 10 of 15 | 39 mm | 100% | 2 | 0 mm | everything carried hangs on the body; only draw, put-away and switch measured |
+| @26@
+
 ## What was learnt
 - **Numbers first hid a wrong picture, then a picture hid a right number.** The fitter measured too few points until the pictures showed
   floating hands; later the pictures showed a hand off the axe that the numbers said was on it, and the pictures were wrong (standard, section 2).
@@ -38,6 +43,19 @@ Each one changes what a number means, so runs before and after are not compared 
 - **A switch goes to a weapon of another slot**, with that weapon's own draw time. The tool had used the old weapon's time, so it measured a
   motion the game never plays.
 - One frame at the start of a draw belonged to the wrong weapon, by rounding. Fixed.
+
+- **Putting away** was measured from a start the game never used (a weapon that had just come into the hands) until iteration 25. Those runs
+  were kinder than the game.
+
+## Iteration 26: a bought clip under our own hands
+Three looks in a row called the axe swing stiff, and more hand tuning did not change that. So the approach changed: the body follows a
+bought clip, our code keeps the hands, the aim and the timing.
+- A clip cannot be used as it is. Its actor holds another shaft with the hands close together; with our grip, 33 cm apart, the left forearm
+  was 53 degrees past its limit and the right hand 37 mm off the axe.
+- `MotionFitter` moves the axe and the elbows as little as it takes until both arms are inside the limits, once, while the clip is recorded.
+  Result: 0.8 degrees past the limit in one recorded frame, none in the game.
+- Asking for everything at once ended in bad poses (forearm at 173 degrees). Coarse corrections first, finer ones later, smooth elbows last: that worked.
+- The actor's hands go at about 30 m/s. At 60 frames a second the blow was two pictures, so it passes slower in the game.
 
 ## Tried and dropped in iteration 23
 - Turning the free right hand in space between the grip and the hip sent the wrist through impossible angles. It is mixed joint by joint now.

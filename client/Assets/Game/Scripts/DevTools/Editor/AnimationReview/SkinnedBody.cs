@@ -192,6 +192,31 @@ namespace Game.DevTools.AnimationReview
             return depth;
         }
 
+        /// <summary>The same, with the right upper arm and forearm apart from the rest of the body.</summary>
+        public float WeaponInBody(out string where, out float inRightArm)
+        {
+            var depths = _body.Depths(_weaponPoints);
+            var parts = new string[depths.Length];
+            Parallel.For(0, depths.Length, i => parts[i] = depths[i] > 0f ? _bodyPart[_body.Nearest(_weaponPoints[i])] : null);
+            where = string.Empty;
+            inRightArm = 0f;
+            var deepest = 0f;
+            for (var i = 0; i < depths.Length; i++)
+            {
+                if (parts[i] == "Shoulder_R" || parts[i] == "Elbow_R")
+                {
+                    inRightArm = Mathf.Max(inRightArm, depths[i]);
+                }
+                else if (depths[i] > deepest)
+                {
+                    deepest = depths[i];
+                    where = parts[i];
+                }
+            }
+
+            return deepest;
+        }
+
         /// <summary>The share of the weapon's points the gameplay camera sees past the body.</summary>
         public float VisibleShare()
         {

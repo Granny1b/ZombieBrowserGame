@@ -24,6 +24,8 @@ namespace Game.DevTools.AnimationReview
         public string HandPenetrationAt;
         public float BodyPenetrationMm;
         public string BodyPenetrationAt;
+        public float StockInArmMm; // only for a weapon whose stock may touch the arm (AnimationLimits.StockMayTouchArm)
+        public string StockInArmAt;
         public float JointOkPercent = 100f;
         public string JointWorst;
         public int ElbowFlips;
@@ -123,7 +125,7 @@ namespace Game.DevTools.AnimationReview
             _result = new AnimationResult { Weapon = weapon.Id, Category = weapon.Class.ToString(), Animation = animation };
         }
 
-        /// <summary>One frame. <paramref name="deep"/> also measures the meshes.</summary>
+        /// <summary>One frame. The weapon against the body is measured in each; <paramref name="deep"/> also the fingers and the view.</summary>
         public void Add(in ReviewMoment m, float t, float dt, bool deep)
         {
             var view = _stage.View;
@@ -174,12 +176,34 @@ namespace Game.DevTools.AnimationReview
                 _leftSwivel = Vector3.zero; // the body's clip moves it
             }
 
+            _body.Read(view.Weapon.gameObject, _stage.GameplayEye);
+            float depth;
+            string where;
+            if (AnimationLimits.StockMayTouchArm(_result.Weapon))
+            {
+                depth = _body.WeaponInBody(out where, out var inArm) * _mm;
+                if (inArm * _mm > _result.StockInArmMm)
+                {
+                    _result.StockInArmMm = inArm * _mm;
+                    _result.StockInArmAt = $"{t:0.00} s";
+                }
+            }
+            else
+            {
+                depth = _body.WeaponInBody(out where) * _mm;
+            }
+
+            if (depth > _result.BodyPenetrationMm)
+            {
+                _result.BodyPenetrationMm = depth;
+                _result.BodyPenetrationAt = $"{where} at {t:0.00} s";
+            }
+
             if (!deep)
             {
                 return;
             }
 
-            _body.Read(view.Weapon.gameObject, _stage.GameplayEye);
             for (var part = 0; part < Parts.Length; part++)
             {
                 if (rightHolds)
@@ -191,13 +215,6 @@ namespace Game.DevTools.AnimationReview
                 {
                     Finger(_left, part, _body.HandDistance(true, part) * _mm, t);
                 }
-            }
-
-            var depth = _body.WeaponInBody(out var where) * _mm;
-            if (depth > _result.BodyPenetrationMm)
-            {
-                _result.BodyPenetrationMm = depth;
-                _result.BodyPenetrationAt = $"{where} at {t:0.00} s";
             }
 
             _visible += _body.VisibleShare();
@@ -506,6 +523,7 @@ namespace Game.DevTools.AnimationReview
             Check(r.LeftFingerPercent < AnimationLimits.FingerContactPercent, $"left fingers {r.LeftFingerPercent:0}% ({r.LeftFingerGaps})");
             Check(r.HandPenetrationMm > AnimationLimits.HandPenetrationMm, $"hand in weapon {r.HandPenetrationMm:0} mm ({r.HandPenetrationAt})");
             Check(r.BodyPenetrationMm > AnimationLimits.BodyPenetrationMm, $"weapon in body {r.BodyPenetrationMm:0} mm ({r.BodyPenetrationAt})");
+            Check(r.StockInArmMm > AnimationLimits.StockInArmMm, $"stock in arm {r.StockInArmMm:0} mm ({r.StockInArmAt})");
             Check(r.JointOkPercent < 100f, $"joints {r.JointOkPercent:0}% in range ({r.JointWorst})");
             Check(r.ElbowFlips > 0, $"elbow flips {r.ElbowFlips} ({r.ElbowFlipAt})");
             Check(r.FootSlideMm > AnimationLimits.FootSlideMm, $"foot slides {r.FootSlideMm:0} mm ({r.FootSlideAt})");

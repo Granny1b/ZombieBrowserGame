@@ -204,7 +204,7 @@ namespace Game.Player
     public sealed class WeaponPoseModel
     {
         /// <summary>Seconds the blends take to come most of the way; they start and end softly.</summary>
-        private const float AimTime = 0.085f, SprintTime = 0.13f, CrouchTime = 0.12f, ArmTime = 0.18f, ReleaseTime = 0.2f;
+        private const float AimTime = 0.085f, SprintTime = 0.135f, CrouchTime = 0.12f, ArmTime = 0.18f, ReleaseTime = 0.2f;
 
         /// <summary>The same for a weapon that comes out of a sprint because it fires.</summary>
         private const float QuickTime = 0.055f;
@@ -220,7 +220,7 @@ namespace Game.Player
         private const float MaxClockLead = 2f / 30f; // two ticks: ordinary frame and tick jitter
 
         /// <summary>Seconds a change of phase is eased over.</summary>
-        private const float SettleSeconds = 0.2f;
+        private const float SettleSeconds = 0.23f;
 
         /// <summary>Degrees the back goes with an axe swing: up with it, then down behind it.</summary>
         private const float SwingBack = 8f, SwingLean = -24f;
@@ -495,6 +495,11 @@ namespace Game.Player
             // Bent down: the stock a little further out of the shoulder; aimed, the left shoulder comes round with the arm.
             var standing = 1f - _sprint;
             hold.Position += Vector3.forward * (_crouch * standing * Mathf.Lerp(_entry.Hold == WeaponHold.TwoHandedMelee ? 0f : 0.045f, -0.02f, _aim));
+            if (_entry.Hold == WeaponHold.Rifle || _entry.Hold == WeaponHold.Stockless)
+            {
+                hold.Position.y -= 0.085f * _crouch * standing * (1f - _aim); // the bent head comes down to the shoulder: the gun out of the face
+            }
+
             if (_hold.LeanOut != 0f)
             {
                 hold.Euler = (Quaternion.AngleAxis(-_hold.LeanOut * Mathf.Max(_crouch * standing, _sprint) * (1f - _aim), Vector3.forward) * Quaternion.Euler(hold.Euler)).eulerAngles;
@@ -700,8 +705,8 @@ namespace Game.Player
             float away; // 0 = held, 1 = in its place
             if (_stage == WeaponState.StageHolster)
             {
-                var letGo = _hold.StowOnHip ? 0f : Mathf.Min(LetGoSeconds / _duration, 0.5f); // at the hip the hand is where it has to be
-                var halfWay = Mathf.Clamp01((0.52f - _duration) * 5f); // in a short one the hand only gets to the front of the shoulder
+                var letGo = _hold.StowOnHip ? 0f : Mathf.Min(LetGoSeconds / _duration, 0.46f); // at the hip the hand is where it has to be
+                var halfWay = Mathf.Clamp01((0.535f - _duration) * 5f); // in a short one the hand only gets to the front of the shoulder
                 away = Mathf.Clamp01(t / (1f - letGo));
                 pose.RightLeaves = letGo > 0f && away >= 1f;
                 pose.RightGrip = pose.RightLeaves ? 1f - (1f - halfWay) * Quick((t - 1f + letGo) / letGo) : 1f;
@@ -857,9 +862,9 @@ namespace Game.Player
             }
 
             var up = _hold.Aim;
-            up.Position += _entry.HoldOffset + _entry.AdsOffset;
-            var raised = Mix(hold, up, 0.75f * right * (1f - _aim));
-            raised.Position += Vector3.forward * (0.42f * right * right * (1f - right) * (1f - _aim)); // clear of the chest on the way
+            up.Position += _entry.HoldOffset + _entry.AdsOffset + new Vector3(0.018f, 0f, 0f);
+            var raised = Mix(hold, up, 0.6f * right * (1f - _aim));
+            raised.Position += Vector3.forward * (0.025f * right * (1f - _aim) + 0.5f * right * right * (1f - right) * (1f - _aim)); // clear of the chest on the way
             raised.Position.x = Mathf.Lerp(hold.Position.x, raised.Position.x, right); // out first, then in
             return raised;
         }

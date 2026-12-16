@@ -93,6 +93,14 @@ namespace Game.DevTools.AnimationReview
             return deepest;
         }
 
+        /// <summary>How deep each point is inside (metres, 0 = outside).</summary>
+        public float[] Depths(IReadOnlyList<Vector3> points)
+        {
+            var depths = new float[points.Count];
+            Parallel.For(0, points.Count, i => depths[i] = _bounds.Contains(points[i]) ? Mathf.Max(0f, -Distance(points[i])) : 0f);
+            return depths;
+        }
+
         /// <summary>The triangle nearest to <paramref name="p"/>.</summary>
         public int Nearest(Vector3 p)
         {

@@ -1,16 +1,18 @@
 # Animation reference library
 
-What the work leans on, and how far. Nothing was copied from another game, and no animation was bought, downloaded or extracted.
+What the work leans on, and how far. Nothing was copied from another game.
 
 ## Clips in use
 
 | Source | Used for | Licence |
 |---|---|---|
 | Synty ANIMATION Base Locomotion (Polygon, masculine) | walking, running, sprinting, crouching, jumping, landing | owned by the project owner; stays on the owner's PC, never in git |
-| Our own code (`WeaponPoseModel`, `ArmIk`, `FootPlanter`) | every weapon motion: hold, aim, recoil, reload, draw, swing | ours |
+| Human Melee Animations (Kevin Iglesias, Unity Asset Store), one clip | the body and the way of the axe in the swing | bought by the project owner; the clip and the recording made from it stay on the owner's PC, never in git |
+| Our own code (`WeaponPoseModel`, `ArmIk`, `FootPlanter`) | every other weapon motion: hold, aim, recoil, reload, draw; the grip, the arms and the timing of the swing; the whole swing where the clip is missing | ours |
 
-Mixamo was not used: the weapon motion is made by code that follows the server's own weapon timings, so a fixed clip would have to be
-cut and stretched for every weapon.
+Looked at on our own character and not used: the rifle, sniper, pistol and shotgun reloads and put-aways of Opsive's Third Person Controller
+(only the left hand moves, the body stays stiff: no better than ours), three other two-handed swings of the melee pack (a jump, a spin and a
+blow into the ground) and its pole-arm swings (the left hand leaves the shaft). Mixamo was not used.
 
 ## Human joint ranges
 

@@ -18,7 +18,11 @@ How a player holds, aims, fires and reloads, and where to change it. Decisions: 
 3. **Weapon pose.** `WeaponPoseModel` (pure code, no Unity scene) decides where the weapon is and what each hand does, from what the player
    is doing: phase, aim, sprint, crouch, speed, shots. The owner follows the simulated weapon exactly; other players' weapons run on their
    own clock from the three things the network already sends (weapon, fired, reloading). **No bones or poses are sent.**
-4. **Hands.** `ArmIk` puts both palms on the weapon after the Animator, so a hand is never a frame late. Finger shapes come with the hold.
+4. **Recorded swing** (`BodyMotion`, only where the owner's clip was recorded). During an axe swing the back, the head, the hips and the way
+   of the axe follow a recording of a bought clip, and the left foot steps into the blow when the player stands. The timing is still the
+   server's: wind-up, blow and recovery are stretched to the weapon's own values. Without the recording the swing goes through three poses
+   in `WeaponVisualsGenerator.cs`.
+5. **Hands.** `ArmIk` puts both palms on the weapon after the Animator, so a hand is never a frame late. Finger shapes come with the hold.
 
 None of it changes a shot: the server never runs it, and the fire request starts at the eye.
 
@@ -29,6 +33,7 @@ None of it changes a shot: the server never runs it, and the fire request starts
 | One weapon only (longer stock, other reload) | its entry there: `HoldOffset`, `AdsOffset`, `SprintPath`, `OwnPoses` |
 | How hands sit on a model | run the fitter: `Tools > Animation > Fit Hands`, it writes `WeaponHandFits.cs` |
 | Timing of a reload, the path of a hand | the key tables in `WeaponPoseModel.cs` |
+| The axe swing | the times and shares in `LocalMotionSetup.cs`, then `Tools > Setup > Add Weapon Models To Local Registry` (records again) |
 | Human joint limits | `JointRanges.cs` (review and fitter share them) |
 | Feet that slide | `FootPlanter` |
 

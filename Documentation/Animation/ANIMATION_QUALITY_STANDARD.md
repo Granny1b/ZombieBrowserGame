@@ -1,7 +1,7 @@
 # Animation quality standard (weapons, third person)
 
 What an animation must reach before its status is PASSED. The limits live in code once, `AnimationLimits.cs`
-(`client/Assets/Game/Scripts/DevTools/Editor/AnimationReview/`); change this document, with the reason, before a limit.
+(`client/Assets/Game/Scripts/DevTools/Editor/`); change this document, with the reason, before a limit.
 Lengths are for a 1.8 m character, samples are taken at 60 Hz.
 
 ## 1. The owner's limits (mandatory)
@@ -44,6 +44,11 @@ The owner's text leaves these to the rig. They were set before tuning and have n
 - *Hands during a reload*: contact is only demanded in the moments the hand is meant to hold something.
 - *Recoil and strikes*: the fast part is excluded from "snap" only. Clipping, contact and joints are still measured in it.
 
+**Exception, decided by the owner (2026-12-16): the sniper's stock may touch the arm.** Its stock is longer than the room between forearm and
+upper arm, so on the way to the back and from it the stock has to cross the arm, whichever way the elbow goes (36 to 41 mm in twelve
+different tries). The number is still measured and shown; for `equip`, `unequip` and `switch_weapon` of `sniper_bolt` it does not fail the
+animation by itself. Every other limit counts for them as usual.
+
 **Changes to the way of measuring** (none widens a limit; each is here because it changed a result)
 - *Iteration 7:* `equip` starts with the weapon in its holster. It used to start from a raised weapon, which the game never does.
 - *Iteration 7:* below 5% of our own pose the left arm counts as the clip's (it was 0.1%). It was 10% in iterations 10 to 17 and went back to
@@ -53,6 +58,12 @@ The owner's text leaves these to the rig. They were set before tuning and have n
 - *Iteration 22:* the pictures of iterations 1 to 21 drew the **body one frame behind its weapon** (Unity skins once per frame, the tool
   rendered before that), so fast moves looked like a hand leaving the weapon. Only the pictures were wrong: the measurements skin the
   mesh themselves.
+
+- *Iteration 23:* the right hand's error counts only while it holds; a shot's own frame is not a snap (iteration log).
+- *Iteration 26:* the elbow's turn is now taken round the shoulder-wrist line, as the table above always said. It used to include the turn of
+  the line itself, so a fast swing of a whole arm counted as a flip. The limit is unchanged.
+- *Iteration 26:* the weapon and the body are compared in every frame (60 Hz), before in every fifth. This is stricter: it found short
+  touches the earlier runs had missed.
 
 ## 3. Score
 
@@ -72,6 +83,7 @@ Other states: NOT STARTED, ANALYZING, IMPROVING (looked at, not accepted), VALID
 Unity.exe -batchmode -projectPath client -buildTarget Win64 -standaloneBuildSubtarget Player
   -executeMethod Game.DevTools.AnimationReview.AnimationReview.RunFromCommandLine
   -reviewOut AnimationReview/<name> [-reviewWeapons a,b] [-reviewStates a,b] [-reviewPictures on|off]
+  [-reviewKeys 0.1,0.2,...]   (pictures at these seconds instead of the six moments)
 ```
 
 It writes `measurements.json`, one CSV trace per animation and two contact sheets: `__body.jpg` (front, rear, left, right, gameplay

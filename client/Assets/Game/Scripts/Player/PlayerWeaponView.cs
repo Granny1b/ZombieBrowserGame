@@ -323,7 +323,7 @@ namespace Game.Player
                     _sunk = (stowed - held) * pose.Stow;
                 }
 
-                place = Vector3.Lerp(place, stowed, pose.Stow) + body * _current.Hold.StowArc * (pose.Stow * (1f - pose.Stow));
+                place = Vector3.Lerp(place, stowed, pose.Stow) + body * (_current.Entry.OwnPoses ? _current.Entry.OwnStowArc : _current.Hold.StowArc) * (pose.Stow * (1f - pose.Stow));
                 // Nearly half a turn: always the same way round, also while the weapon is not quite in the passing pose yet.
                 turn *= Quaternion.Slerp(Quaternion.identity, Quaternion.Inverse(body * pose.PassingRotation) * stowedTurn, pose.Stow);
             }
@@ -405,6 +405,8 @@ namespace Game.Player
             var most = _left.Reach * 0.985f;
             var room = most * most - (wrist - along * forward).sqrMagnitude;
             var back = forward - Mathf.Sqrt(Mathf.Max(0f, room));
+            const float soft = 0.03f; // it starts to come a little before the arm is at its end, not with a jerk there
+            back = back > soft ? back : back > -soft ? (back + soft) * (back + soft) / (4f * soft) : 0f;
             var held = 1f - pose.Passing; // on its way to the body the left hand has let go
             held *= 1f - pose.Recorded; // a recorded motion is within reach as it is
             return back > 0f ? place - along * (Mathf.Min(back, 0.2f) * pose.LeftArm * held * held * held) : place;
@@ -522,6 +524,11 @@ namespace Game.Player
             var contact = weapon.TransformPoint(position) - _sunk; // the hand lets go, and takes hold, up where it can reach
             var palm = weapon.rotation * rotation;
             var pole = look * new Vector3(1f, Mathf.Lerp(-1f, -0.45f, working), -0.1f); // the elbow off the stock
+            if (_current.Hold.Hold == WeaponHold.Rifle && !e.OwnPoses)
+            {
+                pole += look * new Vector3(-2.5f, -3f, 0f) * (pose.Carry * (1f - pose.Carry)); // the stock swings past it on the way into the carry
+            }
+
             if (pose.Passing > 0f && !_current.Hold.StowOnHip)
             {
                 // Over the shoulder the elbow goes in front of the chest, then straight up.
@@ -530,7 +537,7 @@ namespace Game.Player
             }
             else if (pose.Passing > 0f)
             {
-                pole = Vector3.Slerp(pole, body * new Vector3(0.45f, -0.45f, -1f), pose.Passing); // at the hip the elbow goes back, not out
+                pole = Vector3.Slerp(pole, body * new Vector3(0.7f, -0.6f, -0.75f), pose.Passing); // at the hip the elbow goes back, not out
             }
 
             if (pose.Recorded > 0f)
@@ -606,6 +613,11 @@ namespace Game.Player
                     // Straight out of the magazine well and straight in again, not across the other hand.
                     var b = pose.Left.Blend;
                     position -= _current.Transform.up * (0.28f * b * (1f - b));
+                }
+                else if (pose.Left.From == HandAnchor.Hold && pose.Left.To == HandAnchor.Magazine)
+                {
+                    var b = pose.Left.Blend;
+                    position -= _current.Transform.right * (0.12f * b * (1f - b)); // the forearm goes round the magazine, not through it
                 }
             }
 
@@ -691,7 +703,7 @@ namespace Game.Player
         /// <summary>Where the left elbow goes: down and out, and back while the hand is at the pouch.</summary>
         private Vector3 LeftPole(HandAnchor anchor) => anchor == HandAnchor.Pouch ? new Vector3(-1f, -0.1f, -0.9f)
             : anchor == HandAnchor.Hold && _current.Hold.Hold == WeaponHold.Pistol ? new Vector3(-1f, -0.8f, 0.1f) // out, not through the jacket
-            : anchor == HandAnchor.Hold ? new Vector3(-0.7f, -1f, -0.1f) : new Vector3(-1f, -0.8f, -0.35f);
+            : anchor == HandAnchor.Hold ? new Vector3(-0.85f, -1f, -0.1f) : new Vector3(-1f, -0.8f, -0.35f);
 
         private HandShape LeftShape(HandAnchor anchor) => anchor == HandAnchor.Hold ? _current.Entry.SupportShape
             : anchor == HandAnchor.Pouch ? HandShape.Relaxed : HandShape.Pinch;

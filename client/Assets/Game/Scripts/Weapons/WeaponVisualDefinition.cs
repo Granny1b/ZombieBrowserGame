@@ -198,6 +198,7 @@ namespace Game.Weapons
             public Vector3 OwnSprintExit;
             public Vector3 OwnPassArc;
             public Vector3 OwnPassElbow;
+            public Vector3 OwnStowArc;
 
             [Header("Moving parts (child names, empty = none)")]
             [Tooltip("Jumps back with every shot and when the action is worked.")]

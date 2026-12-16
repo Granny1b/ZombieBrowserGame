@@ -19,6 +19,14 @@ namespace Game.DevTools.Editor
         /// <summary>The weapon this deep in the body (hands excluded) is a significant intersection.</summary>
         public const float BodyPenetrationMm = 10f;
 
+        /// <summary>
+        /// Decided by the owner (2026-12-16): the sniper's stock may touch the right arm. It is longer than the room between forearm
+        /// and upper arm. Still measured and reported, and past <see cref="StockInArmMm"/> it fails; the rest of the body counts as usual.
+        /// </summary>
+        public static bool StockMayTouchArm(string weapon) => weapon == "weapon.sniper_bolt";
+
+        public const float StockInArmMm = 45f;
+
         /// <summary>A palm or finger this deep in the weapon is one (a finger of the rig is about 25 mm thick).</summary>
         public const float HandPenetrationMm = 8f;
 

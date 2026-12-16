@@ -25,7 +25,7 @@ namespace Game.DevTools.AnimationReview
         private const string Key = "Game.AnimationReview";
         private const float Dt = 1f / 60f;
         private const float Settle = 1.5f;
-        private const int DeepEvery = 5;
+        private const int DeepEvery = 5; // fingers and visibility; the weapon in the body is measured in every frame
 
         [Serializable]
         private sealed class Options
