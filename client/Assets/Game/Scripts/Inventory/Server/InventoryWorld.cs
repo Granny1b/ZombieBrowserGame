@@ -24,6 +24,7 @@ namespace Game.Inventory.Server
         private readonly Dictionary<int, long> _used = new Dictionary<int, long>();
         private int _lastContainer;
         private bool _busy;
+        private bool _preview;
 
         public InventoryWorld(ItemCatalog catalog, CarrySettings carry, IItemJournal journal, IItemIdSource ids = null)
         {
@@ -112,6 +113,7 @@ namespace Game.Inventory.Server
                 return Refuse(InventoryError.UnknownContainer);
             }
 
+            RefuseInPreview();
             var result = Run(ItemChangeReason.Expired, tx =>
             {
                 for (var slot = 0; slot < container.SlotCount; slot++)
@@ -153,8 +155,17 @@ namespace Game.Inventory.Server
         internal CharacterInventory CharacterOf(ItemOwner owner) =>
             owner.Kind == OwnerKind.Character ? FindCharacter(owner.Id) : null;
 
+        private void RefuseInPreview()
+        {
+            if (_preview)
+            {
+                throw new InvalidOperationException("This operation changes the containers and cannot be previewed.");
+            }
+        }
+
         private ItemContainer AddContainer(ContainerKind kind, ItemOwner owner, int slots)
         {
+            RefuseInPreview();
             var container = new ItemContainer(++_lastContainer, kind, owner, slots);
             _containers.Add(container.Id, container);
             return container;
@@ -175,6 +186,28 @@ namespace Game.Inventory.Server
 
         private static InventoryResult Refuse(InventoryError error) =>
             new InventoryResult(error, 0, Guid.Empty, null);
+
+        /// <summary>
+        /// What <paramref name="operation"/> would do now: the same result and changes, but nothing happens and nothing is
+        /// recorded. New items in it have ids that are never used again. Not for operations that add or remove a container.
+        /// </summary>
+        public InventoryResult Preview(Func<InventoryWorld, InventoryResult> operation)
+        {
+            if (_preview)
+            {
+                throw new InvalidOperationException("A preview is already running.");
+            }
+
+            _preview = true;
+            try
+            {
+                return operation(this);
+            }
+            finally
+            {
+                _preview = false;
+            }
+        }
 
         /// <summary>Runs an operation: all of it, or none of it.</summary>
         internal InventoryResult Run(ItemChangeReason reason, Func<InventoryTransaction, InventoryError> operation)
@@ -206,6 +239,12 @@ namespace Game.Inventory.Server
                 }
 
                 var changes = tx.BuildChanges(reason, Sequence + 1);
+                if (_preview)
+                {
+                    tx.Rollback();
+                    return new InventoryResult(InventoryError.None, tx.Amount, tx.ResultItem, changes);
+                }
+
                 if (changes.Count > 0)
                 {
                     _journal.Append(changes);

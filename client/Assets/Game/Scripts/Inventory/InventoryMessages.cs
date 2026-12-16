@@ -1,0 +1,110 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Game.Inventory
+{
+    /// <summary>One request of a client. Items and containers are named by their handle, never by UUID or slot.</summary>
+    public struct InventoryRequest
+    {
+        /// <summary>Comes back in the answer.</summary>
+        public byte Id;
+
+        public InventoryRequestKind Kind;
+        public uint Handle;
+
+        /// <summary>Units; 0 = all of it.</summary>
+        public int Amount;
+
+        /// <summary>Move only.</summary>
+        public InventoryPlace Place;
+
+        public byte Slot;
+    }
+
+    /// <summary>An item as a client knows it. The handle is valid for this server run only.</summary>
+    public struct ItemView
+    {
+        public uint Handle;
+        public int Item;
+        public int Quantity;
+        public int Durability;
+        public int LoadedRounds;
+
+        public bool IsEmpty => Handle == 0u;
+    }
+
+    public enum GroundKind : byte
+    {
+        Item = 0,
+        Body = 1,
+        Crate = 2,
+    }
+
+    /// <summary>Something lying in the world.</summary>
+    public struct GroundView
+    {
+        public uint Handle;
+        public GroundKind Kind;
+
+        /// <summary>Items only; what a body or crate holds is secret until it is opened.</summary>
+        public int Item;
+
+        public int Quantity;
+        public Vector3 Position;
+    }
+
+    /// <summary>Everything one client has to know about items after one server tick. Reused, so use it at once.</summary>
+    public sealed class InventoryMessage
+    {
+        public struct OwnSlot
+        {
+            public InventoryPlace Place;
+            public byte Slot;
+            public ItemView Item;
+        }
+
+        public struct Reply
+        {
+            public byte Id;
+            public InventoryReply Result;
+            public int Amount;
+        }
+
+        /// <summary>The own inventory starts again from empty (a spawn).</summary>
+        public bool Reset;
+
+        public readonly List<OwnSlot> Own = new List<OwnSlot>();
+
+        /// <summary>The grid cell in the middle of what this client is shown; it forgets what lies more than a cell away.</summary>
+        public bool HasWorld;
+
+        public int CellX, CellZ;
+        public readonly List<GroundView> Enters = new List<GroundView>();
+        public readonly List<uint> Leaves = new List<uint>();
+
+        /// <summary>The open container changed: another one (<see cref="OpenReset"/>), closed (handle 0) or some slots.</summary>
+        public bool HasOpen;
+
+        public bool OpenReset;
+        public uint OpenHandle;
+        public byte OpenSlots;
+        public readonly List<OwnSlot> Open = new List<OwnSlot>();
+
+        public readonly List<Reply> Replies = new List<Reply>();
+
+        public bool IsEmpty => !Reset && Own.Count == 0 && !HasWorld && !HasOpen && Replies.Count == 0;
+
+        public void Clear()
+        {
+            Reset = HasWorld = HasOpen = OpenReset = false;
+            OpenHandle = 0u;
+            OpenSlots = 0;
+            CellX = CellZ = 0;
+            Own.Clear();
+            Enters.Clear();
+            Leaves.Clear();
+            Open.Clear();
+            Replies.Clear();
+        }
+    }
+}

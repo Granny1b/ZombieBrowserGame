@@ -5,7 +5,12 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "Game.Inventory.Core",
-        "Game.Inventory.Server"
+        "Game.Inventory.Server",
+        "Game.Core",
+        "Game.Net",
+        "Game.Weapons",
+        "Game.Inventory",
+        "Game.Inventory.Match"
     ],
     "includePlatforms": [
         "Editor"

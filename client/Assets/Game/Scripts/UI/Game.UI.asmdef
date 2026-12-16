@@ -8,6 +8,7 @@
         "Game.Player",
         "Game.Weapons",
         "Game.Inventory",
+        "Game.Inventory.Core",
         "Unity.InputSystem",
         "UnityEngine.UI"
     ],

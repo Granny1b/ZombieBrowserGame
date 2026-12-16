@@ -176,6 +176,11 @@ namespace Game.Player
                 _slot = _forcedSlot >= 0 && loadout.Has(_forcedSlot) ? (byte)_forcedSlot : weapon.Slot;
             }
 
+            if (!loadout.Has(_slot))
+            {
+                TakeAnyWeapon(loadout, weapon.Slot); // it was dropped or moved away (ADR 007)
+            }
+
             var meleeSlot = MeleeSlot(loadout);
             PlanMelee(loadout, target, meleeSlot);
 
@@ -311,6 +316,21 @@ namespace Game.Player
                 }
 
                 _returnSlot = -1;
+            }
+        }
+
+        private void TakeAnyWeapon(in WeaponLoadout loadout, int activeSlot)
+        {
+            _returnSlot = -1;
+            for (var slot = 0; slot < 4; slot++)
+            {
+                // In slot order, so the melee weapon only without a gun that can fire.
+                if (HasAmmo(loadout, slot, activeSlot, 0))
+                {
+                    _slot = (byte)slot;
+                    _stats.Switches++;
+                    return;
+                }
             }
         }
 

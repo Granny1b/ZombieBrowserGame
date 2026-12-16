@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed. The eight [owner decisions](#owner-decisions) were made on 2026-12-15. Nothing is networked and there is no UI yet. The project owner sets `Accepted` (see [README.md](README.md)). |
+| **Status** | Proposed. The eight [owner decisions](#owner-decisions) were made on 2026-12-15. Rounds 1 and 2 (rules, netcode) are implemented; the inventory screen and the editors are not. The project owner sets `Accepted` (see [README.md](README.md)). |
 | **Date** | 2026-12-15 |
 | **Deciders** | Project owner. Research and draft by Claude Code. |
 | **Roadmap item** | Phase 4, "Inventory & loot (+ Item & Loot editors)": all items. Prepares Phase 5 "Anti-dupe", "Save strategy" and "Crash safety". |
@@ -138,6 +138,7 @@ The game server handles one request at a time on its main thread. Two players gr
 
 - A changed reserve uses the existing `WeaponInventory` message, stamped with the last input tick the server has run. `OwnerLoadoutHistory` already replaces values by tick. If the owner starts a reload in the moment before the message arrives, the reconcile corrects it, as it does today.
 - A changed weapon in a slot needs a new message: slot, weapon index, magazine, ammo, reserve and input tick.
+- **As built (round 2):** both cases use one message, `LoadoutChange`, sent a moment *before* the input tick it applies to. Both sides apply it right after their weapon step of that tick, so nothing has to be corrected. See the round 2 results.
 - A change to the weapon in hand always goes through the switch phase (holster or equip time) on the server. Equip times are longer than a normal round trip, so the owner knows the weapon before it can fire.
 - A weapon in the middle of a reload or swing can be dropped; the reload is cancelled and rounds that were not loaded never left the stacks.
 
@@ -187,7 +188,7 @@ Each request gets an answer: done, or the reason. The client does not predict th
 | Ground item, crate or body enters | players nearby | once, when it enters their area | about 12 B |
 | Leaves or is taken | players who had it | once | 4 B |
 | Container contents | only players who have it open | at open and on change | about 12 B per item |
-| What others wear (armor, helmet, backpack) | observers | on change | 3 B; the weapon in hand exists already |
+| What others wear (armor, helmet, backpack) | observers | on change | 3 B; the weapon in hand exists already. *Round 2 sends the four carried weapons (4 B); armor, helmet and backpack wait until there is something to draw* |
 
 **Ground items are not network objects.** A plain server array with the 40 m grid of `NetInterest` sends batched enter and leave messages, the same decision and reasons as ADR 006 Z1. Nothing is sent while nothing changes.
 
@@ -281,8 +282,45 @@ A review of round 1 found no way to duplicate or lose an item. It found three sm
 - **A character above a lowered slot limit could not swap weapons** with an item in an overflow slot. One-for-one swaps now work (I3).
 - **Tests:** the whole EditMode suite gives 621 passed, 0 failed. The random test also runs `Refill`. A separate random test with its own bookkeeping (1.6 million operations) found no lost or duplicated item.
 
+### Results: round 2, netcode (2026-12-16)
+
+- **Built.** Server: `Game.Inventory.Match` (requests, handles, ground grid, bodies, loot spots, kit, journal), which changes items only through `InventoryWorld`. Network: `FishNetInventory` (one message per tick per client that has news, our own byte format) and `FishNetPredictedMotor.Items`. Client: `ClientInventory`, simple ground drawing, and F / G to pick up and drop. Data: 19 items and 3 loot tables, and 8 test loot spots on the grey-box map. Bots loot, empty bodies, drop, move, split and swap.
+- **Weapon prediction.** The plan in I5 would have let a reconcile repair a changed reserve. Instead the server announces every change for an input tick a moment ahead (round trip + 4 ticks), and both sides apply it after their step of that tick. What you gain is in the inventory at once. What you give away stays in the hands until that tick, and later requests wait behind it.
+- **Tests.** EditMode 784: 780 passed, 0 failed, 4 skipped. PlayMode 7: 2 passed, 0 failed, 5 skipped (they need the paid art, which this worktree does not have). New: 4 players loot and shoot at random, 6 seeds at 3 delays, with no misprediction, no late change and balanced books.
+- **Builds.** Linux server and WebGL (14.8 MB) succeed. The WebGL player contains `Game.Inventory` and `Game.Inventory.Core` only: no server code and no loot tables.
+
+**V5 passes.** Server, bots and a TCP delay proxy on one PC (WSL), 60 ms each way, 130 s per run, loot refilled after 20 s instead of 15 minutes, all items counted again every 5 s, no zombies:
+
+| Run | Balance errors | Weapon corrections, alive | Ammo corrections | Changes (late) | Deaths |
+|---|---|---|---|---|---|
+| 8 bots | 0 | 0 of 29,866 | 0 of 63 | 216 (0) | 51 |
+| 8 bots, 20 ms jitter | 0 | 0 of 30,268 | 0 of 89 | 184 (0) | 37 |
+| 8 bots, 2 leave halfway | 0 | 0 of 15,870 | 0 of 41 | 87 (0) | 17 |
+| 20 bots | 0 | 0 of 73,703 | 0 of 92 | 1,046 (0) | 318 |
+
+"Alive" matters: a player predicts about one round trip of living ticks before it hears of its own death, and those are corrected (143 in the first run, about 3 per death). That is ADR 005 W10 and happens without loot too (103 in the same run with loot off). The `[Bot]` line now counts them apart.
+
+**Bandwidth**, payload per client, server to client:
+
+| | Loot on | Loot off | Inventory messages alone (on / off) |
+|---|---|---|---|
+| 8 bots | 34.0 kbit/s | 33.1 | 0.26 / 0.06 |
+| 20 bots | 54.3 kbit/s | 53.7 | 0.81 / 0.16 |
+
+- The total moves more between runs (20 bots with loot: 52.6 to 57.1 in four runs) than loot adds, so the last column is the number to trust. It leaves out the loadout changes and the carried weapons, which are small and go through other messages. "Off" is not zero, because the spawn kit and bodies are items too.
+- **The total is not solved.** The budget is 64 kbit/s per client. These runs stay below it because the players are spread out; 20 players in sight of each other were estimated at 66-68 before loot (ADR 005), and loot comes on top. The open 15 Hz reconcile option (ADR 005 W26) is still the way to make room.
+- **R3 and V6 are not settled.** 0.81 kbit/s is below the 2 kbit/s of R3, but on a map with 8 loot spots, not in a town with 30 items per cell. Measure again when Phase 6 has a town.
+- Server cost: 0.04 ms per tick on average with 20 bots.
+
+**Found on the way.** The first runs showed up to 2 "ammo corrections" per 100 messages. The owner had the right numbers: when a pickup fell on the same tick as a reload or a holster, it compared the server's value from before the pickup with its own from after it. The random test had not looked at that counter. It does now, failed in 8 of 18 games, and passes with the fix.
+
+**Limits and differences from the design:**
+
+- A character that leaves is gone after its 15 s, with everything it carried (recorded). Coming back, also within the 15 s, gives a new character. Phase 5 has to store it and give it back.
+- A player who leaves while dead gets no 15 s: the body already holds everything.
+- Armor, helmet and backpack of other players are not shown yet, and armor does not reduce damage yet (round 4).
+- Not tried by a person yet, only by bots, and not on the VM.
+
 ## Doc updates at merge
 
-The roadmap, `README.md` and `client/CLAUDE.md` texts are applied. Left for the netcode round:
-
-- **ADR 005**, W1 and the starter kit: "Superseded in part by ADR 007 I5: the reserve is the sum of ammo stacks and the kit is a list of items" (when the netcode round lands, not before).
+All applied: the roadmap, `README.md`, `client/CLAUDE.md`, and the note in ADR 005 (W1).

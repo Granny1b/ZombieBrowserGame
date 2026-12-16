@@ -34,9 +34,17 @@ namespace Game.Net.Combat
             var result = default(WeaponStepResult);
             if (!loadout.Has(state.Slot))
             {
-                // Unarmed (no weapon in the active slot): presses are consumed, nothing else happens.
+                // Empty hands (the weapon was dropped or never there): presses are consumed, and asking for a slot that holds
+                // a weapon takes it out. There is nothing to put away first.
                 state.SeenTriggerSeq = (byte)(input.TriggerSeq & 3);
                 state.SeenReloadSeq = (byte)(input.ReloadSeq & 3);
+                var wanted = input.RequestedSlot & 3;
+                if (wanted != state.Slot && loadout.Has(wanted))
+                {
+                    TakeOut(ref state, wanted, loadout);
+                    state.Mode = loadout.Get(wanted).Settings.ModeOrDefault(input.RequestedFireMode);
+                }
+
                 return result;
             }
 
@@ -112,6 +120,28 @@ namespace Game.Net.Combat
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Whatever <paramref name="slot"/> holds now comes into the hands: the equip time and a weapon at rest, or empty
+        /// hands. The press counters go on.
+        /// </summary>
+        public static void TakeOut(ref WeaponState state, int slot, in WeaponLoadout loadout)
+        {
+            var entry = loadout.Get(slot);
+            var next = WeaponState.Empty(slot);
+            next.SeenTriggerSeq = state.SeenTriggerSeq;
+            next.SeenReloadSeq = state.SeenReloadSeq;
+            if (entry.HasWeapon)
+            {
+                next.Magazine = entry.Magazine;
+                next.Mode = entry.Settings.DefaultFireMode;
+                next.Phase = WeaponPhase.Switching;
+                next.Stage = WeaponState.StageEquip;
+                next.PhaseTicks = PhaseTicks(entry.Settings.EquipTicks);
+            }
+
+            state = next;
         }
 
         private static bool Shoot(ref WeaponState state, ref WeaponStepResult result, in WeaponInput input,

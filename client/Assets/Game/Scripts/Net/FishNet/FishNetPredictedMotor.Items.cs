@@ -1,0 +1,201 @@
+using FishNet.Connection;
+using FishNet.Object;
+using FishNet.Object.Synchronizing;
+using Game.Inventory;
+using Game.Net.Combat;
+using Game.Player;
+using UnityEngine;
+
+namespace Game.Net.FishNet
+{
+    /// <summary>
+    /// The player's weapons come from its items (ADR 007 I5). The server's inventory (<see cref="FishNetInventory.Server"/>)
+    /// sees the player through <see cref="IInventoryPlayer"/>, is called around every weapon step, and its changes reach the
+    /// owner as <see cref="LoadoutChange"/> messages for an input tick that the owner has not predicted yet.
+    /// </summary>
+    public sealed partial class FishNetPredictedMotor : IInventoryPlayer
+    {
+        /// <summary>
+        /// Ticks on top of the round trip and the waiting inputs before a loadout change applies: jitter, and the tick in
+        /// which the message is read.
+        /// </summary>
+        private const int ChangeMarginTicks = 4;
+
+        /// <summary>Before the round trip is measured: that of a slow client.</summary>
+        private const int UnmeasuredRoundTripTicks = 14;
+
+        private const uint NothingCarried = uint.MaxValue;
+
+        // Server -> owner, with the spawn message: the first loadout (LoadoutChangeCodec.TryReadSpawn). Null = no items in
+        // this build, then both sides build the starter kit themselves.
+        private readonly SyncVar<byte[]> _spawnLoadout =
+            new SyncVar<byte[]>(null, new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.OwnerOnly));
+
+        // Server -> everyone: the weapons that hang on the body (IInventoryPlayer.SetCarried). 4 B, only on a change.
+        private readonly SyncVar<uint> _carried =
+            new SyncVar<uint>(NothingCarried, new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.Observers));
+
+        private IInventoryServer _inventory; // server: the one this player was added to
+        private IPlayerItems _items;
+        private int _clientId = -1;
+        private uint _lastInputTick; // server: the newest input tick it simulated
+        private NetRoundTrip _netRoundTrip;
+
+        // Owner: the state and weapons right after the step that fired, before a loadout change of the same tick.
+        private MotorState _firedState;
+        private WeaponLoadout _firedLoadout;
+
+        /// <summary>Server: loadout changes sent to owners since start (server stats).</summary>
+        public static long ServerLoadoutChanges { get; private set; }
+
+        /// <summary>Server: the client this player belongs to, also after it left (ADR 007 Q7).</summary>
+        public int ClientId => _clientId;
+
+        // ------------------------------------------------------------------ IInventoryPlayer
+
+        bool IInventoryPlayer.IsAlive => !IsDeadView;
+        Vector3 IInventoryPlayer.Feet => _state.Position;
+        Vector3 IInventoryPlayer.Eye => HitboxLayout.Eye(_state.Position, _state.Posture);
+        float IInventoryPlayer.Yaw => _state.Yaw;
+
+        void IInventoryPlayer.ReadWeapons(out WeaponState weapon, out WeaponLoadout loadout)
+        {
+            weapon = _state.Weapon;
+            loadout = _loadout;
+        }
+
+        bool IInventoryPlayer.TryGetChangeTick(out uint tick)
+        {
+            tick = _lastInputTick + 1u;
+            if (_lastInputTick == 0u || !Owner.IsValid)
+            {
+                return false;
+            }
+
+            if (!Owner.IsLocalClient) // a host's own player is the server's
+            {
+                _netRoundTrip = _netRoundTrip != null ? _netRoundTrip : GetComponent<NetRoundTrip>();
+                var roundTrip = _netRoundTrip != null ? _netRoundTrip.RoundTripTicks : RoundTripEstimate.NotMeasured;
+                var waiting = _replicateQueue != null ? _replicateQueueCount(_replicateQueue) : 0;
+                tick = _lastInputTick + (uint)(waiting + ChangeMarginTicks +
+                                               (double.IsNaN(roundTrip) ? UnmeasuredRoundTripTicks : Mathf.CeilToInt((float)roundTrip)));
+            }
+
+            return true;
+        }
+
+        void IInventoryPlayer.SendLoadoutChange(byte[] change)
+        {
+            if (Owner.IsValid && !Owner.IsLocalClient)
+            {
+                ServerLoadoutChanges++;
+                LoadoutChangeTargetRpc(Owner, change);
+            }
+        }
+
+        void IInventoryPlayer.SendMagazine(uint tick, int slot, in WeaponSlotLoadout entry)
+        {
+            if (Owner.IsValid && !Owner.IsLocalClient)
+            {
+                ServerInventoryMessages++;
+                WeaponInventoryTargetRpc(Owner, tick, (byte)slot, entry.Magazine,
+                    (ushort)Mathf.Clamp(entry.Reserve, 0, ushort.MaxValue), true, true);
+            }
+        }
+
+        void IInventoryPlayer.SetCarried(uint weapons)
+        {
+            if (_carried.Value != weapons)
+            {
+                _carried.Value = weapons;
+            }
+        }
+
+        [TargetRpc]
+        private void LoadoutChangeTargetRpc(NetworkConnection target, byte[] bytes)
+        {
+            if (IsServerStarted)
+            {
+                return;
+            }
+
+            if (!LoadoutChangeCodec.TryRead(bytes, ItemContent.Active, out var change))
+            {
+                Debug.LogError("[Inventory] a loadout change did not decode; are server and client the same build?");
+                return;
+            }
+
+            // Late = the owner already predicted that tick without it; the replays of the next reconcile put it right.
+            _predictionStats?.Weapon.ReportLoadoutChange(_ammoHistory.OnChange(change));
+        }
+
+        // ------------------------------------------------------------------ spawn
+
+        /// <summary>Server, before the spawn message is written: the character with its items.</summary>
+        private void AddToInventory()
+        {
+            _lastInputTick = 0u;
+            _clientId = Owner.IsValid ? Owner.ClientId : -1;
+            _carried.Value = NothingCarried;
+            _spawnLoadout.Value = null;
+            _items = null;
+            _inventory = FishNetInventory.Server;
+            if (_inventory != null)
+            {
+                _items = _inventory.AddPlayer(this, _kitOverride, out var spawn);
+                _spawnLoadout.Value = spawn;
+            }
+        }
+
+        private void RemoveFromInventory()
+        {
+            _inventory?.RemovePlayer(this);
+            _inventory = null;
+            _items = null;
+        }
+
+        /// <summary>The loadout the server's items gave. False when there is none: the starter kit is used as it is.</summary>
+        private bool TryReadSpawnLoadout(out WeaponLoadout loadout, out WeaponState weapon)
+        {
+            loadout = default;
+            weapon = default;
+            var bytes = _spawnLoadout.Value;
+            if (bytes == null || bytes.Length == 0)
+            {
+                return false;
+            }
+
+            if (LoadoutChangeCodec.TryReadSpawn(bytes, ItemContent.Active, out weapon, out loadout))
+            {
+                return true;
+            }
+
+            Debug.LogError("[Inventory] the spawn loadout did not decode; are server and client the same build?");
+            return false;
+        }
+
+        // ------------------------------------------------------------------ leaving (ADR 007 Q7)
+
+        /// <summary>Server: its client left and it stands in the world a little longer.</summary>
+        private bool IsAbandoned => IsServerStarted && !Owner.IsValid;
+
+        private void StandAbandoned()
+        {
+            var input = PlayerMotorSimulation.FallbackInput(_lastKnownInput, _state, LostInputFallback.Stand, int.MaxValue, _settings);
+            _state = PlayerMotorSimulation.Step(_state, input, (float)TimeManager.TickDelta, _settings, _body, ServerSeparationPush(),
+                _loadout, inputReceived: false, alive: !IsDeadView, out _);
+        }
+
+        /// <summary>What hangs on the body, by slot: a remote player's from the server, else from its loadout.</summary>
+        private int CarriedAt(int slot)
+        {
+            if (!_isRemoteView)
+            {
+                return IsDeadView ? -1 : _loadout.WeaponIndexAt(slot);
+            }
+
+            var weapon = (int)(_carried.Value >> (8 * slot) & 255u);
+            return weapon == 255 ? -1 : weapon;
+        }
+    }
+}

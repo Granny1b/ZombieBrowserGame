@@ -4,7 +4,10 @@
     "references": [
         "Game.Contracts",
         "Game.Core",
-        "Game.Net"
+        "Game.Net",
+        "Game.Inventory.Core",
+        "Game.Player",
+        "Game.Weapons"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

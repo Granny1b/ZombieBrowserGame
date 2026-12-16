@@ -405,6 +405,7 @@ namespace Game.Net.FishNet
             }
 
             CrowdServices.Server?.AppendJson(j.Append(",\"zombies\":"));
+            FishNetInventory.AppendJson(j);
             return j.Append('}').ToString();
         }
 

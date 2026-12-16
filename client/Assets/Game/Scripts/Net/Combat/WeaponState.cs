@@ -83,6 +83,9 @@ namespace Game.Net.Combat
             Credit = RestCredit,
         };
 
+        /// <summary>Empty hands at <paramref name="slot"/>: no weapon there, every timer at rest.</summary>
+        public static WeaponState Empty(int slot) => new WeaponState { Slot = (byte)(slot & 3), Credit = RestCredit };
+
         public bool Equals(WeaponState o) =>
             Slot == o.Slot && Mode == o.Mode && Phase == o.Phase && Magazine == o.Magazine &&
             SeenTriggerSeq == o.SeenTriggerSeq && SeenReloadSeq == o.SeenReloadSeq && PhaseTicks == o.PhaseTicks &&
@@ -196,6 +199,28 @@ namespace Game.Net.Combat
         }
 
         public bool Has(int slot) => Get(slot).HasWeapon;
+
+        /// <summary>The catalog index of the weapon in <paramref name="slot"/>, -1 when there is none.</summary>
+        public int WeaponIndexAt(int slot)
+        {
+            var entry = Get(slot);
+            return entry.HasWeapon ? entry.WeaponIndex : -1;
+        }
+
+        /// <summary>Spare rounds of an ammo key; 0 when no slot loads it.</summary>
+        public int ReserveOf(int ammoKey)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var entry = Get(i);
+                if (entry.HasWeapon && entry.AmmoKey == ammoKey)
+                {
+                    return entry.Reserve;
+                }
+            }
+
+            return 0;
+        }
 
         /// <summary>
         /// Applies a step's inventory changes (the caller's bookkeeping: tests, the server, the owner's last-known values):

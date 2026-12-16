@@ -446,15 +446,18 @@ namespace Game.UI
 
         private void SetEquipped(in WeaponState state, in WeaponSlotLoadout slot)
         {
-            var weaponChanged = slot.WeaponIndex != _shownWeaponIndex;
+            var weapon = slot.HasWeapon ? slot.WeaponIndex : -1; // -1: empty hands (ADR 007)
+            var weaponChanged = weapon != _shownWeaponIndex;
             if (weaponChanged)
             {
-                _shownWeaponIndex = slot.WeaponIndex;
-                _name.text = (_weaponName?.Invoke(slot.WeaponIndex) ?? slot.Settings.Class.ToString()).ToUpperInvariant();
-                SetIcon(_icon, _weaponIcon?.Invoke(slot.WeaponIndex));
+                _shownWeaponIndex = weapon;
+                _name.text = slot.HasWeapon
+                    ? (_weaponName?.Invoke(slot.WeaponIndex) ?? slot.Settings.Class.ToString()).ToUpperInvariant()
+                    : string.Empty;
+                SetIcon(_icon, slot.HasWeapon ? _weaponIcon?.Invoke(slot.WeaponIndex) : null);
             }
 
-            var melee = slot.Settings.IsMelee;
+            var melee = slot.Settings.IsMelee || !slot.HasWeapon;
             var capacity = slot.Settings.MagazineSize;
             if (weaponChanged || state.Magazine != _shownMagazine || slot.Reserve != _shownReserve || capacity != _shownCapacity ||
                 melee != _shownMelee)
@@ -480,7 +483,7 @@ namespace Game.UI
                 _shownPhase = state.Phase;
                 var phase = HudText.PhaseLabel(state.Phase);
                 var busy = phase.Length > 0;
-                _hint.text = busy ? phase : HudText.ModeLabel(slot.Settings, state.Mode);
+                _hint.text = busy ? phase : slot.HasWeapon ? HudText.ModeLabel(slot.Settings, state.Mode) : string.Empty;
                 _hint.color = busy ? _accent : _hintColour;
             }
         }

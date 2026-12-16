@@ -152,11 +152,11 @@ namespace Game.Tests.EditMode
         [TestCase("weapon.sniper_bolt", 0)]
         [TestCase("weapon.ar_battle", 0)]
         [TestCase("weapon.ar_carbine", 0)]
-        [TestCase("weapon.shotgun_pump", 1)]
+        [TestCase("weapon.shotgun_pump", 0)]
         [TestCase("weapon.pistol_heavy", 2)]
         [TestCase("weapon.pistol_light", 2)]
         [TestCase("weapon.melee_fireaxe", 3)]
-        public void KitOverride_PutsTheWeaponInItsSlot_Full_WithReserve_AndStartsThere(string id, int slot)
+        public void KitOverride_PutsTheWeaponInItsSlot_Full_AndStartsThere(string id, int slot)
         {
             var catalog = Catalog();
             var index = catalog.IndexOf(id);
@@ -171,13 +171,9 @@ namespace Game.Tests.EditMode
             if (!entry.Settings.IsMelee)
             {
                 Assert.That(weapon.Magazine, Is.EqualTo((byte)entry.Settings.MagazineSize), "full magazine");
-                Assert.That(entry.Reserve, Is.GreaterThan(0), "the kit carries reserve ammo for every starter gun");
             }
 
-            for (var other = 0; other < 4; other++)
-            {
-                Assert.That(loadout.Has(other), Is.True, "the other slots keep the kit's weapons");
-            }
+            Assert.That(loadout.Has((int)WeaponSlot.Sidearm) && loadout.Has((int)WeaponSlot.Melee), "the rest of the kit stays");
         }
 
         [Test]
@@ -424,7 +420,7 @@ namespace Game.Tests.EditMode
         public void Bot_ChangesSlotVoluntarily_EveryFewSpells_WithoutAForcedSlot()
         {
             var catalog = Catalog();
-            var state = ArmedSpawn(catalog, StarterKitDefinition.NoOverride, out var loadout);
+            var state = ArmedSpawn(catalog, catalog.IndexOf("weapon.ar_carbine"), out var loadout);
             var stats = new BotCombatStats();
             var bot = new BotCombat(8, -1, stats);
             var start = state.Weapon.Slot;

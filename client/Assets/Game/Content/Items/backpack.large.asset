@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cf9f3f16c98e26d4d8e19572a5bc22c8, type: 3}
+  m_Name: backpack.large
+  m_EditorClassIdentifier: Game.Inventory::Game.Inventory.ItemDefinition
+  Id: backpack.large
+  DisplayName: Large backpack
+  Category: 5
+  MaxStack: 1
+  WeightGrams: 2000
+  EquipSlots: 64
+  MaxDurability: 0
+  ArmorPermille: 0
+  ExtraSlots: 24
+  ExtraCarryGrams: 20000
+  Usable: 0
+  ModelId: 
+  IconId: 

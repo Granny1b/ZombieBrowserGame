@@ -219,6 +219,8 @@ namespace Game.Net.FishNet.Editor
             {
                 // NetworkObject first: adding a NetworkBehaviour would otherwise add one by itself.
                 var networkObject = root.AddComponent<NetworkObject>();
+                // A player that leaves stands in the world for a moment (ADR 007 Q7, FishNetInventory).
+                Set(networkObject, so => so.FindProperty("_preventDespawnOnDisconnect").boolValue = true);
                 Set(networkObject, so =>
                 {
                     so.FindProperty("_enablePrediction").boolValue = true;

@@ -4,6 +4,7 @@ using FishNet.Managing.Client;
 using FishNet.Managing.Predicting;
 using FishNet.Managing.Server;
 using FishNet.Transporting;
+using Game.Inventory;
 using Game.Net.Combat;
 using Game.Core;
 using Game.Player;
@@ -347,6 +348,22 @@ namespace Game.Net.FishNet
         /// One line per stats interval, so load tests can see that bots are connected and moving, and what the
         /// network looks like from the client side: RTT, reconcile corrections, traffic and debug-fire shots.
         /// </summary>
+        private static int CountCarried(ClientInventory items)
+        {
+            var count = 0;
+            foreach (var item in items.Equipment)
+            {
+                count += item.IsEmpty ? 0 : 1;
+            }
+
+            foreach (var item in items.Backpack)
+            {
+                count += item.IsEmpty ? 0 : 1;
+            }
+
+            return count;
+        }
+
         private void LogBotStatus()
         {
             var interval = _launch.Server.StatsIntervalSeconds;
@@ -369,12 +386,14 @@ namespace Game.Net.FishNet
             var weaponId = motor != null && motor.State.Armed
                 ? WeaponIdAt(motor.Loadout.Get(motor.State.Weapon.Slot).WeaponIndex) ?? "?"
                 : "none";
+            var items = ClientInventory.Local;
             // Counters are totals of this bot process (they survive respawns, which are new player objects).
             Debug.Log(string.Format(c,
                 "[Bot] {0} tick {1} rtt {2} ms player {3} | reconciles {4}, corrections {5} (last {6:0.000} m, mean {7:0.000} m, max {8:0.000} m) " +
                 "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}, unaimed {16}) | vaults {17} | view {14:0.00} ticks behind newest (resyncs {15}) " +
-                "| weapon pred {18}/{19} reconciles off ({20}), inventory corrections {21}/{22}, reloads {23}, switches {24} (melee {26}), trigger drops {25}, spells {27}, presses {28}, engaged ticks {29} " +
-                "| weapon {30}{31} | hit confirms {32} (head {33}), kills {34}, damage taken {35}, deaths {36}, lives {37}",
+                "| weapon pred {18}/{19} reconciles off ({44} while dead; {20}), inventory corrections {21}/{22} ({45} while dead), reloads {23}, switches {24} (melee {26}), trigger drops {25}, spells {27}, presses {28}, engaged ticks {29} " +
+                "| weapon {30}{31} | hit confirms {32} (head {33}), kills {34}, damage taken {35}, deaths {36}, lives {37} " +
+                "| items: requests {38} (done {39}, refused {40}), carried {41}, loadout changes {42} (late {43})",
                 _session.ClientState, _session.Tick, _session.RoundTripMs, position,
                 prediction.Reconciles, prediction.Corrections, prediction.Last, prediction.MeanCorrection, prediction.Max,
                 traffic.BytesInPerSecond / 1024f, traffic.PacketsInPerSecond, traffic.BytesOutPerSecond / 1024f,
@@ -385,7 +404,10 @@ namespace Game.Net.FishNet
                 prediction.Weapon.InventoryCorrections, prediction.Weapon.InventoryMessages,
                 bot.Reloads, bot.Switches, bot.TriggerDrops, bot.MeleeSwitches, bot.Spells, bot.Presses, bot.EngagedTicks,
                 weaponId, motor != null && motor.IsDeadView ? " (dead)" : string.Empty,
-                BotAim.HitConfirms, BotAim.HeadHits, BotAim.Kills, BotAim.DamageTaken, BotAim.Deaths, BotAim.Spawns));
+                BotAim.HitConfirms, BotAim.HeadHits, BotAim.Kills, BotAim.DamageTaken, BotAim.Deaths, BotAim.Spawns,
+                items.Requests, items.Done, items.Refused, CountCarried(items),
+                prediction.Weapon.LoadoutChanges, prediction.Weapon.LateLoadoutChanges, prediction.Weapon.MismatchedDead,
+                prediction.Weapon.InventoryCorrectionsDead));
         }
     }
 }

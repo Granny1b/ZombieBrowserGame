@@ -1,0 +1,23 @@
+{
+    "name": "Game.Inventory.Match",
+    "rootNamespace": "Game.Inventory.Match",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Inventory.Server",
+        "Game.Weapons"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

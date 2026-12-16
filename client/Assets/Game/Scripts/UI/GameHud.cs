@@ -1,5 +1,6 @@
 using System.Globalization;
 using Game.Core;
+using Game.Inventory;
 using Game.Net;
 using Game.Net.Combat;
 using Game.Player;
@@ -123,6 +124,11 @@ namespace Game.UI
         private float _diedAt = -1f;
         private int _shownCountdownTenths = int.MinValue;
 
+        // Items in reach (ADR 007)
+        private LootPrompt _loot;
+        private Text _lootPrompt;
+        private Text _lootNotice;
+
         // Local player
         private Transform _motorOwner;
         private IPlayerMotorView _motor;
@@ -204,7 +210,7 @@ namespace Game.UI
             var state = alive ? _motor.State : default;
 
             var showHealth = (alive || dead) && ClientCombatEvents.LocalHealthCentiHp >= 0;
-            var showWeapon = alive && state.Armed;
+            var showWeapon = alive && state.Armed && (_kit != null || _motor.Loadout.Has(state.Weapon.Slot));
             if (_kit != null)
             {
                 UpdateKit(state, now, alive, showHealth, showWeapon);
@@ -228,6 +234,7 @@ namespace Game.UI
             UpdateHitMarker(now, alive);
             UpdateKillFeed(now);
             UpdateDamage(now, alive);
+            UpdateLoot(now, alive);
 
             SetActive(_deathRoot, dead);
             if (dead)
@@ -373,7 +380,7 @@ namespace Game.UI
 
         private void UpdateReticle(in MotorState state)
         {
-            var armed = state.Armed;
+            var armed = state.Armed && _motor.Loadout.Has(state.Weapon.Slot);
             var settings = armed ? _motor.Loadout.Get(state.Weapon.Slot).Settings : default;
             if (!_shapeValid || armed != _shapeArmed || (armed && settings.Class != _shapeClass))
             {
@@ -598,6 +605,7 @@ namespace Game.UI
             BuildHitMarker();
             BuildKillFeed();
             BuildDamage();
+            BuildLoot();
             BuildDeathScreen();
         }
 
@@ -769,6 +777,29 @@ namespace Game.UI
                 _damageRoots[i] = root;
                 root.gameObject.SetActive(false);
             }
+        }
+
+        private void UpdateLoot(float now, bool alive)
+        {
+            _loot.Update(alive ? _motor : null, _camera, now);
+            if (!ReferenceEquals(_lootPrompt.text, _loot.Prompt))
+            {
+                _lootPrompt.text = _loot.Prompt;
+            }
+
+            if (!ReferenceEquals(_lootNotice.text, _loot.Notice))
+            {
+                _lootNotice.text = _loot.Notice;
+            }
+        }
+
+        private void BuildLoot()
+        {
+            _loot = new LootPrompt(ClientInventory.Local);
+            _lootPrompt = Label("LootPrompt", _root, 24, TextAnchor.MiddleCenter, Color.white);
+            Band(_lootPrompt.rectTransform, -150f, 34f);
+            _lootNotice = Label("LootNotice", _root, 22, TextAnchor.MiddleCenter, new Color(1f, 0.75f, 0.35f, 1f));
+            Band(_lootNotice.rectTransform, -186f, 32f);
         }
 
         private void BuildDeathScreen()
