@@ -1,3 +1,4 @@
+using Game.Inventory;
 using Game.Net.Combat;
 using Game.Player;
 using UnityEngine;
@@ -39,6 +40,7 @@ namespace Game.Net.FishNet
         public static int Spawns { get; private set; }
 
         private static bool _subscribed;
+        private static BotLooter _looter;
 
         private FishNetPredictedMotor _motor;
         private BotCombat _combat;
@@ -61,6 +63,7 @@ namespace Game.Net.FishNet
             Totals.MeleeSwitches = Totals.TriggerDrops = Totals.EngagedTicks = 0;
             ShotsUnaimed = HitConfirms = HeadHits = Kills = DamageTaken = Deaths = Spawns = 0;
             _subscribed = false;
+            _looter = null;
         }
 
         private void Awake() => _motor = GetComponent<FishNetPredictedMotor>();
@@ -75,6 +78,13 @@ namespace Game.Net.FishNet
         public void OnOwnerSpawned(int seed, int forcedSlot)
         {
             _combat = new BotCombat(seed, forcedSlot, Totals, IsPassiveTarget);
+            // One per process, like the inventory it watches.
+            if (_looter == null && ItemContent.Active != null &&
+                !InventoryLaunchOptions.Parse(System.Environment.GetCommandLineArgs()).BotsIgnoreLoot)
+            {
+                _looter = new BotLooter(ClientInventory.Local, ItemContent.Active, seed);
+            }
+
             Spawns++;
             if (!_subscribed)
             {
@@ -106,6 +116,11 @@ namespace Game.Net.FishNet
             }
 
             var eye = HitboxLayout.Eye(state.Position, state.Posture);
+            if (_looter != null && !_motor.IsDeadView && state.VaultTicksLeft == 0)
+            {
+                input = _looter.Plan(input, state.Position, eye, state.Weapon.Slot, Time.time);
+            }
+
             var target = NearestOtherPlayer(eye);
             var info = default(BotTarget);
             var yaw = 0f;

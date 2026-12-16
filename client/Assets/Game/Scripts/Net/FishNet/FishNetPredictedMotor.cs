@@ -51,7 +51,7 @@ namespace Game.Net.FishNet
     /// <see cref="FishNetPlayerCombat.EquippedIndex"/>.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
-    public sealed class FishNetPredictedMotor : NetworkBehaviour, IPlayerMotorView, IServerReplicateCatchUp
+    public sealed partial class FishNetPredictedMotor : NetworkBehaviour, IPlayerMotorView, IServerReplicateCatchUp
     {
         /// <summary>Replicated input. Wraps the library-free <see cref="PlayerInput"/>.</summary>
         public struct ReplicateData : IReplicateData
@@ -448,6 +448,11 @@ namespace Game.Net.FishNet
         public override void OnStartNetwork()
         {
             CheckReconcileSerializer();
+            if (IsServerStarted)
+            {
+                AddToInventory();
+            }
+
             // Server and owner start from the same state (full stamina, at rest) and the same starter kit (ADR 005 W10),
             // with the server's weapon override for this player when it set one (-botWeapon; the SyncVar on clients).
             BuildSpawnState(IsServerStarted ? _kitOverride : KitWeaponFromSyncVar());
@@ -481,7 +486,12 @@ namespace Game.Net.FishNet
         {
             _state = PlayerMotorSimulation.Spawn(transform.position, transform.eulerAngles.y, _settings);
             var catalog = FishNetBootstrap.ActiveWeapons;
-            if (catalog != null && catalog.StarterKit != null &&
+            if (TryReadSpawnLoadout(out _loadout, out var first))
+            {
+                _state.Armed = true; // also with empty hands: a weapon can come into them
+                _state.Weapon = first;
+            }
+            else if (catalog != null && catalog.StarterKit != null &&
                 catalog.StarterKit.TryBuild(catalog, kitOverride, out var loadout, out var weapon))
             {
                 _loadout = loadout;
@@ -501,9 +511,11 @@ namespace Game.Net.FishNet
         {
             if (_combat != null)
             {
-                _combat.ServerSetEquipped(_state.Armed ? _loadout.Get(_state.Weapon.Slot).WeaponIndex : -1);
+                _combat.ServerSetEquipped(_state.Armed ? _loadout.WeaponIndexAt(_state.Weapon.Slot) : -1);
             }
         }
+
+        public override void OnStopServer() => RemoveFromInventory();
 
         public override void OnStopNetwork()
         {
@@ -561,7 +573,7 @@ namespace Game.Net.FishNet
             }
 
             NetServices.LocalPlayer = transform;
-            if (!IsServerStarted && KitWeaponFromSyncVar() != _kitBuiltWith)
+            if (!IsServerStarted && KitWeaponFromSyncVar() != _kitBuiltWith && _spawnLoadout.Value == null)
             {
                 // The override did not reach OnStartNetwork (it normally does: sync types come with the spawn). Nothing
                 // was predicted yet, so rebuild from the server's value.
@@ -693,7 +705,8 @@ namespace Game.Net.FishNet
             // the server sweeps its active ticks); the server's step must produce the same one (else RejectedNotFired).
             if (_ownerStepTicked && (_ownerStep.Fired || _ownerStep.SwingStarted) && _fire != null)
             {
-                _fire.Fire(TimeManager.LocalTick, ShotKindOf(_state.Weapon.Slot), _ownerStep);
+                _fire.Fire(TimeManager.LocalTick, _firedLoadout.Get(_firedState.Weapon.Slot).Settings.ShotKind, _ownerStep,
+                    _firedState, _firedLoadout);
             }
 
             // The crouch toggle follows a stand-up the simulation did for a Jump or Sprint (never a refused one); the
@@ -1108,12 +1121,9 @@ namespace Game.Net.FishNet
                 }
             }
 
-            // What hangs on the body: everybody spawns with the starter kit (until the inventory phase tells what others carry).
-            _weaponView.Carry(Carried(_loadout.Primary), Carried(_loadout.Secondary), Carried(_loadout.Sidearm), Carried(_loadout.Melee));
+            _weaponView.Carry(CarriedAt(0), CarriedAt(1), CarriedAt(2), CarriedAt(3));
             _weaponView.Show(input, Time.deltaTime);
         }
-
-        private static int Carried(in WeaponSlotLoadout slot) => slot.HasWeapon ? slot.WeaponIndex : -1;
 
         private void SetDrawn(bool drawn)
         {
@@ -1255,8 +1265,6 @@ namespace Game.Net.FishNet
             return nearest;
         }
 
-        private ShotKind ShotKindOf(int slot) => _loadout.Get(slot).Settings.ShotKind;
-
         /// <summary>
         /// Server -> owner, reliable (ADR 005 W1, "Other messages"): after the server's step of the owner's input
         /// <paramref name="inputTick"/> changed a server-owned value: the reserve of <paramref name="slot"/>'s ammo
@@ -1267,15 +1275,15 @@ namespace Game.Net.FishNet
         /// </summary>
         [TargetRpc]
         private void WeaponInventoryTargetRpc(NetworkConnection target, uint inputTick, byte slot, byte magazine,
-            ushort reserve, bool holstered)
+            ushort reserve, bool holstered, bool afterChange)
         {
             if (IsServerStarted)
             {
                 return; // a host's own player shares the server's loadout
             }
 
-            var corrected = _ammoHistory.OnInventory(inputTick, slot, magazine, reserve, holstered);
-            _predictionStats?.Weapon.ReportInventory(corrected);
+            var corrected = _ammoHistory.OnInventory(inputTick, slot, magazine, reserve, holstered, afterChange);
+            _predictionStats?.Weapon.ReportInventory(corrected, IsDeadView);
         }
 
         /// <summary>
@@ -1291,7 +1299,7 @@ namespace Game.Net.FishNet
 
         public override void CreateReconcile()
         {
-            if (WaitsForOwnerInput)
+            if (WaitsForOwnerInput || IsAbandoned)
             {
                 return;
             }
@@ -1352,19 +1360,26 @@ namespace Game.Net.FishNet
         [Replicate]
         private void Simulate(ReplicateData data, ReplicateState state = ReplicateState.Invalid, Channel channel = Channel.Unreliable)
         {
+            if (IsAbandoned)
+            {
+                StandAbandoned(); // FishNet gives an ownerless object an empty input every tick
+                return;
+            }
+
             SimulateStep(data, state);
             if (IsOwner && data.GetTick() != 0u)
             {
+                if (!IsServerStarted)
+                {
+                    // The server's values for this tick when its message arrived, and a loadout change for it; then recorded.
+                    _ammoHistory.AfterStep(data.GetTick(), ref _state.Weapon, ref _loadout);
+                }
+
                 // The predicted state after this tick (FishNet numbers the owner's replicates and reconciles by its local
                 // tick); a replay overwrites it with the corrected one, so it is always the current prediction.
                 var slot = (int)(data.GetTick() % PredictedStateCapacity);
                 _predictedTicks[slot] = data.GetTick();
                 _predictedStates[slot] = _state;
-                if (!IsServerStarted)
-                {
-                    // The server's values for this tick when its message arrived (a replay over it), then recorded.
-                    _ammoHistory.AfterStep(data.GetTick(), ref _loadout);
-                }
             }
         }
 
@@ -1421,6 +1436,12 @@ namespace Game.Net.FishNet
                 input = PlayerMotorSimulation.FallbackInput(_lastKnownInput, _state, mode, _missedInputTicks, _settings);
             }
 
+            if (known && _items != null)
+            {
+                _lastInputTick = data.GetTick();
+                _items.BeforeStep(_lastInputTick, ref _state.Weapon, ref _loadout);
+            }
+
             // Only the server pushes (ADR 004 step 1); the owner predicts without it and is corrected by the reconcile.
             // A vaulting player is not pushed (the vault teleports along its arc, no Move), but still pushes others.
             // The weapon step follows the motor (ADR 005 W1), frozen on a fallback tick (W3: !known) and while dead
@@ -1434,15 +1455,14 @@ namespace Game.Net.FishNet
             if (IsServerStarted)
             {
                 _firedThisTick |= weapon.Fired || weapon.SwingStarted; // the broadcast's fired flag (ADR 005 W11)
-                if (_combat != null)
-                {
-                    _combat.ServerSetEquipped(_state.Armed ? _loadout.Get(_state.Weapon.Slot).WeaponIndex : -1);
-                }
             }
+
             if (IsOwner && state.ContainsTicked() && !state.ContainsReplayed())
             {
                 _ownerStep = weapon; // first prediction of this tick: FX and the fire request (OnTick)
                 _ownerStepTicked = true;
+                _firedState = _state;
+                _firedLoadout = _loadout;
             }
 
             if (IsServerStarted && !IsOwner && Owner.IsValid && (weapon.RoundsLoaded > 0 || weapon.Holstered))
@@ -1452,7 +1472,7 @@ namespace Game.Net.FishNet
                 var entry = _loadout.Get(changed);
                 ServerInventoryMessages++;
                 WeaponInventoryTargetRpc(Owner, data.GetTick(), changed, entry.Magazine,
-                    (ushort)Mathf.Clamp(entry.Reserve, 0, ushort.MaxValue), weapon.Holstered);
+                    (ushort)Mathf.Clamp(entry.Reserve, 0, ushort.MaxValue), weapon.Holstered, false);
             }
 
             if (known && IsServerStarted && !IsOwner)
@@ -1480,6 +1500,14 @@ namespace Game.Net.FishNet
                 }
 
                 NetServices.HitValidation?.RecordShooterInput(ObjectId, snapshot);
+
+                // After everything that needs the weapon this input fired: rounds and weapons move between the items.
+                _items?.AfterStep(data.GetTick(), weapon, before.Weapon, ref _state.Weapon, ref _loadout);
+            }
+
+            if (IsServerStarted && _combat != null)
+            {
+                _combat.ServerSetEquipped(_state.Armed ? _loadout.WeaponIndexAt(_state.Weapon.Slot) : -1);
             }
         }
 
@@ -1580,7 +1608,8 @@ namespace Game.Net.FishNet
                 if (_predictedTicks[kept] == data.GetTick())
                 {
                     var predicted = _predictedStates[kept];
-                    _predictionStats.Weapon.Compare(predicted.Armed, predicted.Weapon, reconciled.Armed, reconciled.Weapon);
+                    _predictionStats.Weapon.Compare(predicted.Armed, predicted.Weapon, reconciled.Armed, reconciled.Weapon,
+                        IsDeadView);
                 }
             }
 

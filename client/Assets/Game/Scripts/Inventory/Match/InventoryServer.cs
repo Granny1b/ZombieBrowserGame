@@ -1,0 +1,638 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Game.Inventory.Server;
+using Game.Net;
+using Game.Net.Combat;
+using UnityEngine;
+
+namespace Game.Inventory.Match
+{
+    /// <summary>
+    /// The items of a running match (ADR 007 round 2): checks every request, runs it in the <see cref="InventoryWorld"/>,
+    /// keeps the weapon steps in agreement with the items and tells each client what it may know. All changes go through
+    /// <see cref="InventoryWorld"/>, and every commit comes past <see cref="OnCommitted"/>.
+    /// </summary>
+    public sealed partial class InventoryServer : IInventoryServer
+    {
+        // ADR 007 I6, I8, Q5.
+        public const float BodySeconds = 10f * 60f;
+        public const float DroppedSeconds = 10f * 60f;
+        public const int MaxDropped = 1500;
+        public const int RequestsPerSecond = 10;
+        public const int RequestBurst = 20;
+
+        private const int MaxQueued = 16;
+        private const int MaxRepliesPerTick = 32;
+        private const int AuditSeconds = 5;
+        private const string LogTag = "[Inventory]";
+
+        private sealed class Character
+        {
+            public Guid Id;
+            public IInventoryPlayer Player;
+            public CharacterInventory Items;
+            public CharacterWeapons Weapons;
+            public bool Dead;
+            public readonly Queue<InventoryRequest> Queue = new Queue<InventoryRequest>();
+            public readonly HashSet<SlotAddress> Dirty = new HashSet<SlotAddress>();
+        }
+
+        private sealed class Client
+        {
+            public Character Character;
+            public float Tokens = RequestBurst;
+            public bool Reset;
+
+            /// <summary>The body or crate it has open, null = none.</summary>
+            public GroundThing Open;
+
+            public bool OpenChanged;
+            public bool OpenReset;
+            public readonly HashSet<int> OpenDirty = new HashSet<int>();
+            public readonly List<InventoryMessage.Reply> Replies = new List<InventoryMessage.Reply>();
+        }
+
+        private readonly Dictionary<IInventoryPlayer, Character> _characters = new Dictionary<IInventoryPlayer, Character>();
+        private readonly Dictionary<Guid, Character> _byId = new Dictionary<Guid, Character>();
+        private readonly Dictionary<int, Client> _clients = new Dictionary<int, Client>();
+        private readonly MatchJournal _journal = new MatchJournal();
+        private readonly Dictionary<InventoryReply, int> _replies = new Dictionary<InventoryReply, int>();
+        private readonly List<string> _problems = new List<string>();
+
+        private ItemContent _content;
+        private InventoryWorld _world;
+        private LootSpots _spots;
+        private InventoryLaunchOptions _options;
+        private uint _tick;
+        private int _audits;
+        private int _problemCount;
+        private int _mismatches;
+        private int _announcements;
+        private int _deaths;
+
+        internal InventoryWorld World => _world;
+        internal MatchJournal Journal => _journal;
+        internal IReadOnlyDictionary<InventoryReply, int> Replies => _replies;
+
+        private static uint TickRate => NetworkTimings.ServerTickRate;
+
+        public void Begin(ItemContent content, InventoryLaunchOptions options)
+        {
+            _content = content;
+            _options = options;
+            _world = new InventoryWorld(content.Catalog, content.Carry, _journal);
+            _spots = new LootSpots(_world, content);
+            var secret = new byte[8];
+            using (var random = RandomNumberGenerator.Create())
+            {
+                random.GetBytes(secret);
+            }
+
+            _spots.Begin(options, BitConverter.ToUInt64(secret, 0), TickRate,
+                (container, position) => AddContainer(GroundKind.Crate, container, position));
+            Debug.Log($"{LogTag} server: {content.Describe()}, {_spots.Count} loot spots" +
+                      (options.TestRefillS > 0f ? $", TEST refill after {options.TestRefillS} s" : string.Empty) +
+                      (options.Audit ? ", item audit on" : string.Empty));
+        }
+
+        // ------------------------------------------------------------------ players
+
+        public IPlayerItems AddPlayer(IInventoryPlayer player, int kitWeapon, out byte[] spawn)
+        {
+            var id = Guid.NewGuid();
+            var items = _world.AddCharacter(id);
+            var character = new Character { Id = id, Player = player, Items = items };
+            character.Weapons = new CharacterWeapons(_world, _content, player, items) { Committed = OnCommitted };
+            _characters.Add(player, character);
+            _byId.Add(id, character);
+            var client = ClientOf(player.ClientId);
+            client.Character = character;
+            client.Reset = true;
+            CloseOpen(client);
+
+            var kit = _world.GiveKit(id, KitItems.Of(_content, kitWeapon, out var startItem));
+            if (!kit.Ok)
+            {
+                Debug.LogError($"{LogTag} the starter kit was refused: {kit.Error}");
+            }
+
+            OnCommitted(kit);
+            var start = 0;
+            for (var slot = 0; slot < 4; slot++)
+            {
+                if (!items.Equipment[slot].IsEmpty && items.Equipment[slot].Item == startItem)
+                {
+                    start = slot;
+                }
+            }
+
+            spawn = character.Weapons.Spawn(start);
+            return character.Weapons;
+        }
+
+        public void OnDied(IInventoryPlayer player)
+        {
+            if (!_characters.TryGetValue(player, out var character) || character.Dead)
+            {
+                return;
+            }
+
+            _deaths++;
+            Finish(character);
+            var result = _world.MoveToBody(character.Id, out var body);
+            if (body == null)
+            {
+                Debug.LogError($"{LogTag} no body for a dead player: {result.Error}");
+            }
+            else if (body.IsEmpty)
+            {
+                _world.RemoveContainer(body.Id);
+            }
+            else
+            {
+                var thing = AddContainer(GroundKind.Body, body.Id, OnFloor(player.Feet));
+                thing.Expires = _tick + (uint)(BodySeconds * TickRate);
+                _bodies.Enqueue(thing);
+            }
+
+            OnCommitted(result);
+        }
+
+        public void RemovePlayer(IInventoryPlayer player)
+        {
+            if (!_characters.TryGetValue(player, out var character))
+            {
+                return;
+            }
+
+            if (!character.Dead)
+            {
+                // Left the match. Until Phase 5 stores characters, what it carries goes with it, on record (ADR 007 Q7).
+                Finish(character);
+                OnCommitted(_world.MoveToBody(character.Id, out var body));
+                if (body != null)
+                {
+                    OnCommitted(_world.RemoveContainer(body.Id));
+                }
+            }
+
+            if (!_world.RemoveCharacter(character.Id))
+            {
+                Debug.LogError($"{LogTag} character {character.Id} still has items.");
+            }
+
+            _mismatches += character.Weapons.Mismatches;
+            _announcements += character.Weapons.Announcements;
+            _characters.Remove(player);
+            _byId.Remove(character.Id);
+            foreach (var client in _clients.Values)
+            {
+                if (client.Character == character)
+                {
+                    client.Character = null;
+                }
+            }
+        }
+
+        /// <summary>Nothing under way happens any more, and every fired round is on record.</summary>
+        private void Finish(Character character)
+        {
+            character.Dead = true;
+            character.Player.ReadWeapons(out var weapon, out var loadout);
+            character.Weapons.SyncRounds(weapon, loadout);
+            character.Weapons.Close();
+            foreach (var request in character.Queue)
+            {
+                Answer(character, request.Id, InventoryReply.Dead, 0);
+            }
+
+            character.Queue.Clear();
+            if (_clients.TryGetValue(character.Player.ClientId, out var client) && client.Character == character)
+            {
+                CloseOpen(client);
+            }
+        }
+
+        public void ForgetClient(int clientId)
+        {
+            _clients.Remove(clientId);
+            _ground.Forget(clientId);
+        }
+
+        private Client ClientOf(int clientId)
+        {
+            if (!_clients.TryGetValue(clientId, out var client))
+            {
+                _clients.Add(clientId, client = new Client());
+            }
+
+            return client;
+        }
+
+        // ------------------------------------------------------------------ requests
+
+        public void Receive(int clientId, in InventoryRequest request)
+        {
+            var client = ClientOf(clientId);
+            var character = client.Character;
+            if (client.Tokens < 1f)
+            {
+                Answer(client, request.Id, InventoryReply.TooFast, 0);
+                return;
+            }
+
+            client.Tokens -= 1f;
+            if (character == null || character.Dead || !character.Player.IsAlive)
+            {
+                Answer(client, request.Id, InventoryReply.Dead, 0);
+            }
+            else if (character.Queue.Count >= MaxQueued)
+            {
+                Answer(client, request.Id, InventoryReply.TooFast, 0);
+            }
+            else
+            {
+                character.Queue.Enqueue(request);
+                Pump(client, character);
+            }
+        }
+
+        // One after the other: a request that waits for its weapon change holds the next ones.
+        private void Pump(Client client, Character character)
+        {
+            while (character.Queue.Count > 0 && !character.Dead && !character.Weapons.HasDeferred &&
+                   character.Player.TryGetChangeTick(out _))
+            {
+                var request = character.Queue.Dequeue();
+                var answer = Prepare(client, character, request, out var operation);
+                if (operation == null)
+                {
+                    Answer(client, request.Id, answer, 0);
+                    continue;
+                }
+
+                // Rounds fired so far: the weight and a dropped weapon must be right.
+                character.Player.ReadWeapons(out var weapon, out var loadout);
+                character.Weapons.SyncRounds(weapon, loadout);
+                character.Weapons.Request(operation, result =>
+                {
+                    if (request.Kind == InventoryRequestKind.Drop)
+                    {
+                        _dropAt = InFrontOf(character.Player);
+                    }
+
+                    OnCommitted(result);
+                    Answer(character, request.Id, (InventoryReply)result.Error, result.Amount);
+                });
+            }
+        }
+
+        /// <summary>
+        /// Everything <see cref="InventoryWorld"/> cannot know: that the thing is close enough, or in the open container.
+        /// No operation = it ends here with the returned answer.
+        /// </summary>
+        private InventoryReply Prepare(Client client, Character character, InventoryRequest request,
+            out Func<InventoryWorld, InventoryResult> operation)
+        {
+            operation = null;
+            if (request.Kind == InventoryRequestKind.Open)
+            {
+                return Open(client, character, request.Handle);
+            }
+
+            if (request.Kind == InventoryRequestKind.Close)
+            {
+                CloseOpen(client);
+                return InventoryReply.Done;
+            }
+
+            if (!_items.TryGetValue(request.Handle, out var item) || !_world.TryFind(item, out var at, out _))
+            {
+                return (InventoryReply)InventoryError.ItemGone;
+            }
+
+            var container = _world.FindContainer(at.Container);
+            if (container == _world.Ground)
+            {
+                if (!InReach(character.Player, _onGround[item].Position))
+                {
+                    return InventoryReply.TooFar;
+                }
+            }
+            else if (!container.Owner.IsCharacter(character.Id))
+            {
+                // Another player's, or in a body or crate that is not open: the answer tells nothing about either.
+                if (client.Open == null || client.Open.Container != at.Container)
+                {
+                    return (InventoryReply)InventoryError.ItemGone;
+                }
+
+                if (!InReach(character.Player, client.Open.Position))
+                {
+                    return InventoryReply.TooFar;
+                }
+            }
+
+            var id = character.Id;
+            var amount = request.Amount == 0 ? InventoryWorld.All : request.Amount;
+            switch (request.Kind)
+            {
+                case InventoryRequestKind.Pickup:
+                    operation = w => w.Pickup(id, item, amount);
+                    break;
+                case InventoryRequestKind.Drop:
+                    operation = w => w.Drop(id, item, amount);
+                    break;
+                case InventoryRequestKind.Split:
+                    operation = w => w.Split(id, item, amount);
+                    break;
+                case InventoryRequestKind.Use:
+                    var units = Math.Max(1, request.Amount);
+                    operation = w => w.Use(id, item, units);
+                    break;
+                case InventoryRequestKind.Move:
+                    if (request.Place == InventoryPlace.Open && client.Open == null)
+                    {
+                        return InventoryReply.NotOpen;
+                    }
+
+                    if (request.Place == InventoryPlace.Open && !InReach(character.Player, client.Open.Position))
+                    {
+                        return InventoryReply.TooFar;
+                    }
+
+                    var target = request.Place switch
+                    {
+                        InventoryPlace.Equipment => character.Items.Equipment.Id,
+                        InventoryPlace.Backpack => character.Items.Backpack.Id,
+                        _ => client.Open.Container,
+                    };
+                    var to = new SlotAddress(target, request.Slot);
+
+                    // A move that takes a weapon from the weapon step runs a moment later: what was checked here must still
+                    // be so then. Tick closes a body or crate that is out of reach.
+                    var open = request.Place == InventoryPlace.Open ||
+                               container != _world.Ground && container.Owner.Kind == OwnerKind.World
+                        ? client.Open
+                        : null;
+                    operation = w => open != null && client.Open != open
+                        ? InventoryResult.Refused((InventoryError)InventoryReply.NotOpen)
+                        : !w.TryFind(item, out var now, out _) || now.Container != at.Container
+                            ? InventoryResult.Refused(InventoryError.ItemGone)
+                            : w.Move(id, item, to, amount);
+                    break;
+                default:
+                    return InventoryReply.BadRequest;
+            }
+
+            return InventoryReply.Done;
+        }
+
+        private InventoryReply Open(Client client, Character character, uint handle)
+        {
+            if (!_ground.TryGet(handle, out var thing) || thing.Kind == GroundKind.Item)
+            {
+                return (InventoryReply)InventoryError.UnknownContainer;
+            }
+
+            if (!InReach(character.Player, thing.Position))
+            {
+                return InventoryReply.TooFar;
+            }
+
+            client.Open = thing;
+            client.OpenChanged = client.OpenReset = true;
+            client.OpenDirty.Clear();
+            var container = _world.FindContainer(thing.Container);
+            for (var slot = 0; slot < container.SlotCount; slot++)
+            {
+                if (!container[slot].IsEmpty)
+                {
+                    client.OpenDirty.Add(slot);
+                }
+            }
+
+            return InventoryReply.Done;
+        }
+
+        private static void CloseOpen(Client client)
+        {
+            if (client.Open != null)
+            {
+                client.Open = null;
+                client.OpenChanged = client.OpenReset = true;
+                client.OpenDirty.Clear();
+            }
+        }
+
+        private static bool InReach(IInventoryPlayer player, Vector3 position) =>
+            InventoryReach.InReach(player.Feet, player.Eye, position, InventoryReach.Metres);
+
+        private void Answer(Character character, byte request, InventoryReply reply, int amount)
+        {
+            if (_clients.TryGetValue(character.Player.ClientId, out var client) && client.Character == character)
+            {
+                Answer(client, request, reply, amount);
+            }
+        }
+
+        private void Answer(Client client, byte request, InventoryReply reply, int amount)
+        {
+            _replies.TryGetValue(reply, out var count);
+            _replies[reply] = count + 1;
+            if (client.Replies.Count < MaxRepliesPerTick)
+            {
+                client.Replies.Add(new InventoryMessage.Reply { Id = request, Result = reply, Amount = amount });
+            }
+        }
+
+        // ------------------------------------------------------------------ every tick
+
+        public void Tick(uint tick)
+        {
+            _tick = tick;
+            foreach (var client in _clients.Values)
+            {
+                client.Tokens = Mathf.Min(RequestBurst, client.Tokens + (float)RequestsPerSecond / TickRate);
+                if (client.Character == null)
+                {
+                    continue;
+                }
+
+                if (client.Open != null &&
+                    (client.Open.Position - client.Character.Player.Feet).magnitude > InventoryReach.Metres + 0.3f)
+                {
+                    CloseOpen(client);
+                }
+
+                Pump(client, client.Character);
+            }
+
+            _spots.Tick(tick, TickRate, IsPlayerNear, PlaceLoot);
+            ExpireGround();
+            if (_options.Audit && tick % (AuditSeconds * TickRate) == 0u)
+            {
+                Audit();
+            }
+        }
+
+        private bool IsPlayerNear(Vector3 position, float metres)
+        {
+            foreach (var character in _characters.Values)
+            {
+                if (!character.Dead && (character.Player.Feet - position).sqrMagnitude < metres * metres)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public bool Compose(int clientId, InventoryMessage m)
+        {
+            m.Clear();
+            if (!_clients.TryGetValue(clientId, out var client))
+            {
+                return false;
+            }
+
+            m.Replies.AddRange(client.Replies);
+            client.Replies.Clear();
+            var character = client.Character;
+            if (character != null)
+            {
+                m.Reset = client.Reset;
+                client.Reset = false;
+                foreach (var at in character.Dirty)
+                {
+                    var equipment = at.Container == character.Items.Equipment.Id;
+                    var item = (equipment ? character.Items.Equipment : character.Items.Backpack)[at.Slot];
+                    m.Own.Add(SlotOf(equipment ? InventoryPlace.Equipment : InventoryPlace.Backpack, at.Slot, item));
+                }
+
+                character.Dirty.Clear();
+                _ground.Compose(clientId, character.Player.Feet, m);
+            }
+
+            if (client.OpenChanged)
+            {
+                m.HasOpen = true;
+                m.OpenReset = client.OpenReset;
+                if (client.Open != null)
+                {
+                    var container = _world.FindContainer(client.Open.Container);
+                    m.OpenHandle = client.Open.Handle;
+                    m.OpenSlots = (byte)container.SlotCount;
+                    foreach (var slot in client.OpenDirty)
+                    {
+                        m.Open.Add(SlotOf(InventoryPlace.Open, slot, container[slot]));
+                    }
+                }
+
+                client.OpenChanged = client.OpenReset = false;
+                client.OpenDirty.Clear();
+            }
+
+            return !m.IsEmpty;
+        }
+
+        public void EndTick() => _ground.EndTick();
+
+        private InventoryMessage.OwnSlot SlotOf(InventoryPlace place, int slot, in ItemInstance item)
+        {
+            var view = new InventoryMessage.OwnSlot { Place = place, Slot = (byte)slot };
+            if (!item.IsEmpty)
+            {
+                view.Item = new ItemView
+                {
+                    Handle = HandleOf(item.Id), Item = item.Item, Quantity = item.Quantity, Durability = item.Durability,
+                    LoadedRounds = item.LoadedRounds,
+                };
+            }
+
+            return view;
+        }
+
+        // ------------------------------------------------------------------ audit and stats
+
+        /// <summary>Counts every item of the match and compares it with the weapon steps. Returns this round's problems.</summary>
+        internal IReadOnlyList<string> Audit()
+        {
+            _audits++;
+            _problems.Clear();
+            _problems.AddRange(_world.FindProblems());
+            foreach (var character in _characters.Values)
+            {
+                if (!character.Dead)
+                {
+                    character.Player.ReadWeapons(out var weapon, out var loadout);
+                    character.Weapons.FindProblems(weapon, loadout, _problems);
+                }
+            }
+
+            var lying = 0;
+            for (var slot = 0; slot < _world.Ground.SlotCount; slot++)
+            {
+                lying += _world.Ground[slot].IsEmpty ? 0 : 1;
+            }
+
+            if (_onGround.Count != lying)
+            {
+                _problems.Add($"{_onGround.Count} things are shown on the ground, {lying} items lie there.");
+            }
+
+            _problemCount += _problems.Count;
+            foreach (var problem in _problems)
+            {
+                Debug.LogError($"{LogTag} {problem}");
+            }
+
+            return _problems;
+        }
+
+        internal int Mismatches
+        {
+            get
+            {
+                var mismatches = _mismatches;
+                foreach (var character in _characters.Values)
+                {
+                    mismatches += character.Weapons.Mismatches;
+                }
+
+                return mismatches;
+            }
+        }
+
+        public void AppendJson(StringBuilder json)
+        {
+            var announcements = _announcements;
+            foreach (var character in _characters.Values)
+            {
+                announcements += character.Weapons.Announcements;
+            }
+
+            json.AppendFormat(CultureInfo.InvariantCulture,
+                "\"audits\":{0},\"problems\":{1},\"internalErrors\":{2},\"mismatches\":{3},\"loadoutChanges\":{4},\"onGround\":{5}," +
+                "\"containers\":{6},\"deaths\":{7},\"refills\":{8},\"journal\":{9},\"replies\":{{",
+                _audits, _problemCount, _world.InternalErrors, Mismatches, announcements, _onGround.Count, _containers.Count, _deaths,
+                _spots.Refills, _journal.Total);
+            var first = true;
+            foreach (var pair in _replies)
+            {
+                // FirstMatchReply and TooFar are the same number.
+                var name = pair.Key == InventoryReply.TooFar ? "TooFar"
+                    : pair.Key == InventoryReply.Done || pair.Key > InventoryReply.TooFar ? pair.Key.ToString()
+                    : ((InventoryError)pair.Key).ToString();
+                json.Append(first ? "\"" : ",\"").Append(name).Append("\":").Append(pair.Value);
+                first = false;
+            }
+
+            json.Append('}');
+        }
+    }
+}

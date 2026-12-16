@@ -12,19 +12,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6f4b916372b47274f8990c6f5245f618, type: 3}
   m_Name: StarterKit
   m_EditorClassIdentifier: Game.Weapons::Game.Weapons.StarterKitDefinition
-  Primary: {fileID: 11400000, guid: 8de77293dec59bf43b434a53389cddf3, type: 2}
-  Secondary: {fileID: 11400000, guid: 51fe277ab606f71498b7528e445be721, type: 2}
+  Primary: {fileID: 0}
+  Secondary: {fileID: 0}
   Sidearm: {fileID: 11400000, guid: d304e768127d751468baf40105e6f9d8, type: 2}
   Melee: {fileID: 11400000, guid: 6c0a9c1c64c6d634ea50cfcf49f8b6e5, type: 2}
-  StartSlot: 0
+  StartSlot: 2
   Reserves:
-  - Ammo: {fileID: 11400000, guid: 22cebc429c4e26a4db04dd95efadae23, type: 2}
-    Rounds: 120
-  - Ammo: {fileID: 11400000, guid: 9bee61e212dcf9e4da5726d5ba3fe0fb, type: 2}
-    Rounds: 24
   - Ammo: {fileID: 11400000, guid: 7804ab351af36634eabc70f61700eaa3, type: 2}
-    Rounds: 60
-  - Ammo: {fileID: 11400000, guid: ee0484d6268484c44be6582d06912714, type: 2}
-    Rounds: 60
-  - Ammo: {fileID: 11400000, guid: 0c4d55689a6afa24aa2bfabb904b25df, type: 2}
-    Rounds: 28
+    Rounds: 15

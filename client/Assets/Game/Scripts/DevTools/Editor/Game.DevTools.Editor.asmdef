@@ -10,7 +10,8 @@
         "Game.UI",
         "UnityEngine.UI",
         "Game.Weapons",
-        "Game.Net.FishNet.Editor"
+        "Game.Net.FishNet.Editor",
+        "Game.Inventory"
     ],
     "includePlatforms": [
         "Editor"

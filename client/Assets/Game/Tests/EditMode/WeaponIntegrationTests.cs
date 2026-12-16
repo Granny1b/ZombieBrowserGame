@@ -527,13 +527,13 @@ namespace Game.Tests.EditMode
                     for (var i = r + 1; i < t; i++)
                     {
                         owner.Step(inputs[i], FlatGround.Instance);
-                        history.AfterStep((uint)(i + 1), ref owner.Loadout);
+                        history.AfterStep((uint)(i + 1), ref owner.State.Weapon, ref owner.Loadout);
                         predicted[i] = owner.State;
                     }
                 }
 
                 owner.Step(inputs[t], FlatGround.Instance);
-                history.AfterStep((uint)(t + 1), ref owner.Loadout);
+                history.AfterStep((uint)(t + 1), ref owner.State.Weapon, ref owner.Loadout);
                 predicted.Add(owner.State);
             }
 

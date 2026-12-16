@@ -173,6 +173,48 @@ namespace Game.Tests.PlayMode
             LogAssert.NoUnexpectedReceived();
             Object.Destroy(registry);
         }
+
+        /// <summary>A remote player swaps the gun in the hands with one in its backpack: the old one is not carried any more.</summary>
+        [UnityTest]
+        public IEnumerator AWeaponThatWentIntoTheBackpack_DoesNotStayOnTheBack()
+        {
+            IgnoreOnTheServer();
+            var view = Create(AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset"), out _);
+            var carbine = System.Array.FindIndex(_catalog.Weapons, w => w.Id == "weapon.ar_carbine");
+            var sniper = System.Array.FindIndex(_catalog.Weapons, w => w.Id == "weapon.sniper_bolt");
+            var pistol = System.Array.FindIndex(_catalog.Weapons, w => w.Id == "weapon.pistol_light");
+            var remote = Ready(false);
+            remote.StageSecondsLeft = -1f;
+
+            view.Carry(carbine, -1, pistol, -1);
+            for (var i = 0; i < 20; i++)
+            {
+                view.Show(new WeaponViewInput { WeaponIndex = carbine, Anim = remote }, 0.05f);
+                yield return null;
+            }
+
+            var old = view.Weapon.gameObject;
+            view.Carry(sniper, -1, pistol, -1);
+            for (var i = 0; i < 60; i++)
+            {
+                view.Show(new WeaponViewInput { WeaponIndex = sniper, Anim = remote }, 0.05f);
+                yield return null;
+            }
+
+            Assert.AreEqual(sniper, view.WeaponIndex);
+            Assert.IsFalse(old.activeSelf, "it is in the backpack now");
+
+            view.Carry(sniper, -1, pistol, -1);
+            var rifle = view.Weapon.gameObject;
+            for (var i = 0; i < 60; i++)
+            {
+                view.Show(new WeaponViewInput { WeaponIndex = pistol, Anim = remote }, 0.05f);
+                yield return null;
+            }
+
+            Assert.AreEqual(pistol, view.WeaponIndex);
+            Assert.IsTrue(rifle.activeSelf, "still carried: it hangs on the body");
+        }
     }
 }
 #endif

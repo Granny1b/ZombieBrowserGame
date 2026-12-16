@@ -44,7 +44,8 @@ namespace Game.Net.Combat
         // ------------------------------------------------------------------ timer block (rest: 1800, 0, 0, 0, 0)
 
         /// <summary>
-        /// Ticks left in the current stage of <see cref="Phase"/>; in <see cref="WeaponPhase.Ready"/> the burst cooldown.
+        /// Ticks left in the current stage of <see cref="Phase"/>; in <see cref="WeaponPhase.Ready"/> the burst cooldown, with
+        /// empty hands what is left of the last shot's interval.
         /// </summary>
         public byte PhaseTicks;
 
@@ -82,6 +83,9 @@ namespace Game.Net.Combat
             Magazine = (byte)Math.Max(0, Math.Min(magazine, byte.MaxValue)),
             Credit = RestCredit,
         };
+
+        /// <summary>Empty hands at <paramref name="slot"/>: no weapon there, every timer at rest.</summary>
+        public static WeaponState Empty(int slot) => new WeaponState { Slot = (byte)(slot & 3), Credit = RestCredit };
 
         public bool Equals(WeaponState o) =>
             Slot == o.Slot && Mode == o.Mode && Phase == o.Phase && Magazine == o.Magazine &&
@@ -196,6 +200,28 @@ namespace Game.Net.Combat
         }
 
         public bool Has(int slot) => Get(slot).HasWeapon;
+
+        /// <summary>The catalog index of the weapon in <paramref name="slot"/>, -1 when there is none.</summary>
+        public int WeaponIndexAt(int slot)
+        {
+            var entry = Get(slot);
+            return entry.HasWeapon ? entry.WeaponIndex : -1;
+        }
+
+        /// <summary>Spare rounds of an ammo key; 0 when no slot loads it.</summary>
+        public int ReserveOf(int ammoKey)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var entry = Get(i);
+                if (entry.HasWeapon && entry.AmmoKey == ammoKey)
+                {
+                    return entry.Reserve;
+                }
+            }
+
+            return 0;
+        }
 
         /// <summary>
         /// Applies a step's inventory changes (the caller's bookkeeping: tests, the server, the owner's last-known values):

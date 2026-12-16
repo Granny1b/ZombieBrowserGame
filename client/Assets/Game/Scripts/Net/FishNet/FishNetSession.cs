@@ -354,6 +354,8 @@ namespace Game.Net.FishNet
                 _combatOutput ??= new FishNetCombatOutput(_serverManager);
                 damage.Flush(tick, _combatOutput);
             }
+
+            FishNetInventory.ServerTick(tick); // after the deaths of this tick (ADR 007)
         }
 
         private FishNetCombatOutput _combatOutput;

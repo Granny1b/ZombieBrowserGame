@@ -322,7 +322,7 @@ namespace Game.Player
         }
 
         /// <summary>A unit cube (centred, 24 vertices for flat normals), built once in code.</summary>
-        internal static Mesh CubeMesh()
+        public static Mesh CubeMesh()
         {
             if (_cube != null)
             {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Game.Inventory;
 using Game.Net;
 using Game.Net.FishNet.Editor;
 using Game.Player;
@@ -103,6 +104,7 @@ namespace Game.DevTools.Editor
             BuildLighting();
             BuildCamera(cameraDefinition);
             BuildLevel(groundMaterial, blockMaterial);
+            BuildLoot();
             var spawnPoints = BuildSpawnPoints();
             StarterWeaponsGenerator.Ensure(); // the weapon catalog the bootstrap references (existing assets kept)
             NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, tracerMaterial, flashMaterial, impactMaterial, spawnPoints);
@@ -245,6 +247,34 @@ namespace Game.DevTools.Editor
 
             BuildCrouchArea(level, blockMaterial);
             BuildVaultLane(level, blockMaterial);
+        }
+
+        /// <summary>
+        /// Places with test loot (ADR 007): name, position, table, tier, crate slots (0 = on the ground). The zombie area and
+        /// the spawns lie around them, so players and bots meet there.
+        /// </summary>
+        private static readonly (string Name, Vector3 Position, string Table, int Tier, int CrateSlots)[] TestLoot =
+        {
+            ("Loot_Crates", new Vector3(-5.5f, 0f, 8.5f), "loot.house", 1, 0),
+            ("Loot_LowWall", new Vector3(0f, 0f, -8f), "loot.ammo", 2, 0),
+            ("Loot_East", new Vector3(17f, 0f, 2f), "loot.house", 2, 0),
+            ("Loot_Corner", new Vector3(-19f, 0f, 13f), "loot.military", 3, 0),
+            ("Loot_SouthEast", new Vector3(22f, 0f, -14f), "loot.ammo", 3, 0),
+            ("Loot_Platform", new Vector3(-24f, 2f, -6f), "loot.military", 4, 8),
+            ("Loot_Container", new Vector3(4f, 0f, 14.5f), "loot.military", 3, 8),
+            ("Loot_NorthEast", new Vector3(28f, 0f, 22f), "loot.house", 2, 6),
+        };
+
+        private static void BuildLoot()
+        {
+            var root = new GameObject("Loot").transform;
+            foreach (var (name, position, table, tier, crateSlots) in TestLoot)
+            {
+                var spot = new GameObject(name).AddComponent<LootSpot>();
+                spot.transform.SetParent(root, false);
+                spot.transform.position = position;
+                (spot.TableId, spot.Tier, spot.CrateSlots) = (table, tier, crateSlots);
+            }
         }
 
         /// <summary>The vault lane runs along +X at this z (feet level), from <see cref="VaultLaneStartX"/>.</summary>

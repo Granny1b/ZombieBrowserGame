@@ -34,9 +34,22 @@ namespace Game.Net.Combat
             var result = default(WeaponStepResult);
             if (!loadout.Has(state.Slot))
             {
-                // Unarmed (no weapon in the active slot): presses are consumed, nothing else happens.
+                // Empty hands (the weapon was dropped or never there): presses are consumed, and asking for a slot that holds
+                // a weapon takes it out. There is nothing to put away first, but the interval of the last shot still runs.
+                if (state.PhaseTicks > 0)
+                {
+                    state.PhaseTicks--;
+                }
+
                 state.SeenTriggerSeq = (byte)(input.TriggerSeq & 3);
                 state.SeenReloadSeq = (byte)(input.ReloadSeq & 3);
+                var wanted = input.RequestedSlot & 3;
+                if (wanted != state.Slot && loadout.Has(wanted))
+                {
+                    TakeOut(ref state, wanted, loadout, state.PhaseTicks);
+                    state.Mode = loadout.Get(wanted).Settings.ModeOrDefault(input.RequestedFireMode);
+                }
+
                 return result;
             }
 
@@ -112,6 +125,54 @@ namespace Game.Net.Combat
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Whatever <paramref name="slot"/> holds now comes into the hands: the equip time and a weapon at rest, or empty
+        /// hands. The press counters go on.
+        /// </summary>
+        /// <param name="busyTicks">
+        /// <see cref="BusyTicks"/> of what was in the hands before: the next weapon is not ready any sooner, so moving a weapon
+        /// to another slot (or dropping it and taking it back) never shortens the time between two shots.
+        /// </param>
+        public static void TakeOut(ref WeaponState state, int slot, in WeaponLoadout loadout, int busyTicks)
+        {
+            var entry = loadout.Get(slot);
+            var next = WeaponState.Empty(slot);
+            next.SeenTriggerSeq = state.SeenTriggerSeq;
+            next.SeenReloadSeq = state.SeenReloadSeq;
+            if (entry.HasWeapon)
+            {
+                next.Magazine = entry.Magazine;
+                next.Mode = entry.Settings.DefaultFireMode;
+                next.Phase = WeaponPhase.Switching;
+                next.Stage = WeaponState.StageEquip;
+                next.PhaseTicks = PhaseTicks(entry.Settings.EquipTicks > busyTicks ? entry.Settings.EquipTicks : busyTicks);
+            }
+            else if (busyTicks > 0)
+            {
+                next.PhaseTicks = PhaseTicks(busyTicks); // empty hands, counted down by Step
+            }
+
+            state = next;
+        }
+
+        /// <summary>
+        /// After a step: the ticks until the hands could shoot again at the earliest, when the weapon in them goes away now.
+        /// 0 for a weapon at rest; a reload that ends this way costs nothing more.
+        /// </summary>
+        public static int BusyTicks(in WeaponState state, in WeaponLoadout loadout)
+        {
+            var busy = state.Phase == WeaponPhase.Reloading ? 0 : state.PhaseTicks;
+            if (!loadout.Has(state.Slot) || FireTiming.CanShoot(state.Credit))
+            {
+                return busy;
+            }
+
+            // The credit grows at the end of every step and is read in the next one: + 1.
+            var rate = loadout.Get(state.Slot).Settings.RateFor(state.Mode);
+            var interval = rate > 0 ? (FireTiming.CreditPerShot - state.Credit + rate - 1) / rate + 1 : 0;
+            return interval > busy ? interval : busy;
         }
 
         private static bool Shoot(ref WeaponState state, ref WeaponStepResult result, in WeaponInput input,

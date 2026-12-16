@@ -226,22 +226,15 @@ namespace Game.DevTools.Editor
 
         private static void FillKit(StarterKitDefinition k, List<WeaponDefinition> weapons, List<AmmoDefinition> ammo)
         {
-            WeaponDefinition W(string id) => weapons.Find(w => w != null && w.Id == id);
-            AmmoDefinition A(string id) => ammo.Find(a => a != null && a.Id == id);
-            k.Primary = W("weapon.ar_carbine");
-            k.Secondary = W("weapon.shotgun_pump");
-            k.Sidearm = W("weapon.pistol_light");
-            k.Melee = W("weapon.melee_fireaxe");
-            k.StartSlot = WeaponSlot.Primary;
+            // What a character without items starts with (ADR 007 I5, Q5): everything else is loot.
+            k.Primary = null;
+            k.Secondary = null;
+            k.Sidearm = weapons.Find(w => w != null && w.Id == "weapon.pistol_light");
+            k.Melee = weapons.Find(w => w != null && w.Id == "weapon.melee_fireaxe");
+            k.StartSlot = WeaponSlot.Sidearm;
             k.Reserves = new[]
             {
-                new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.556"), Rounds = 120 },
-                new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.12g"), Rounds = 24 },
-                new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.9mm"), Rounds = 60 },
-                // ADR 005 round 2: reserves for the catalog weapons outside the kit's slots (battle rifle and sniper,
-                // heavy pistol), used when a bot's -botWeapon puts one of them in its slot.
-                new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.762"), Rounds = 60 },
-                new StarterKitDefinition.AmmoReserve { Ammo = A("ammo.45acp"), Rounds = 28 },
+                new StarterKitDefinition.AmmoReserve { Ammo = ammo.Find(a => a != null && a.Id == "ammo.9mm"), Rounds = 15 },
             };
         }
 

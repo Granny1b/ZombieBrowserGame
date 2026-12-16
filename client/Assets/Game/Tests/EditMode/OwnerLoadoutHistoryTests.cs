@@ -139,7 +139,7 @@ namespace Game.Tests.EditMode
             {
                 Now++;
                 Step(ref State, ref Loadout, _inputs[Now]);
-                History.AfterStep(Now, ref Loadout);
+                History.AfterStep(Now, ref State, ref Loadout);
             }
 
             public void Inventory(in Message m)
@@ -154,7 +154,7 @@ namespace Game.Tests.EditMode
                 for (var t = tick + 1; t <= Now; t++)
                 {
                     Step(ref State, ref Loadout, _inputs[t]);
-                    History.AfterStep(t, ref Loadout);
+                    History.AfterStep(t, ref State, ref Loadout);
                 }
             }
         }
@@ -273,6 +273,28 @@ namespace Game.Tests.EditMode
             Assert.That(history.OnInventory(31, 0, 7, 60, holstered: true), Is.False);
             Assert.That(history.Restore(40, ref loadout), Is.True);
             Assert.That(loadout.Get(0).Magazine, Is.EqualTo(7));
+        }
+
+        /// <summary>
+        /// A weapon is put away and rounds are picked up in the same tick: the message holds the values before the pickup
+        /// (ADR 007 I5), so the owner must compare it with its own values before the pickup too.
+        /// </summary>
+        [TestCase(0, false)]
+        [TestCase(1, true, Description = "a real difference is still seen")]
+        public void AMessageOfTheTickOfAPickup_IsComparedWithTheValuesBeforeThePickup(int wrongRounds, bool correction)
+        {
+            var loadout = SpawnLoadout();
+            var weapon = SpawnState();
+            var history = new OwnerLoadoutHistory();
+            history.Reset(loadout);
+            var entry = loadout.Get(0);
+            var change = new LoadoutChange { Tick = 10 };
+            change.Reserves.Add(new LoadoutChange.ReserveChange { AmmoKey = entry.AmmoKey, Delta = 15 });
+            Assert.That(history.OnChange(change), Is.False, "in time");
+            history.AfterStep(10, ref weapon, ref loadout);
+            Assert.That(loadout.Get(0).Reserve, Is.EqualTo(entry.Reserve + 15));
+            Assert.That(history.OnInventory(10, 0, entry.Magazine, entry.Reserve + wrongRounds, holstered: false),
+                Is.EqualTo(correction));
         }
 
         [Test]

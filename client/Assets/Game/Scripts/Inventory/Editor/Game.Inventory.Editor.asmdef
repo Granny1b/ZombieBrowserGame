@@ -1,0 +1,25 @@
+{
+    "name": "Game.Inventory.Editor",
+    "rootNamespace": "Game.Inventory.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Weapons",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Inventory.Server",
+        "Game.Inventory.Match",
+        "Game.DevTools.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

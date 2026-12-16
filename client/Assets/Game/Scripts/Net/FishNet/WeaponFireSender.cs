@@ -112,14 +112,15 @@ namespace Game.Net.FishNet
         /// server's un-spread ray. A swing (<see cref="ShotKind.Melee"/>) sends the look and the view time only: the server sweeps
         /// its active ticks from its own eye and look.
         /// </summary>
-        public void Fire(uint inputTick, ShotKind kind, in WeaponStepResult step)
+        /// <param name="state">The state right after the step, before a loadout change of the same tick.</param>
+        /// <param name="loadout">The weapons at that moment.</param>
+        public void Fire(uint inputTick, ShotKind kind, in WeaponStepResult step, in MotorState state, in WeaponLoadout loadout)
         {
             if (!IsOwner)
             {
                 return;
             }
 
-            var state = _motor.State;
             var eye = HitboxLayout.Eye(state.Position, state.Posture);
             var rules = Rules;
             Vector3 direction;
@@ -129,7 +130,6 @@ namespace Game.Net.FishNet
             // The shot's recoil offset from the state after the step, the active slot and the step's spray index:
             // ShotRecoil, the same function the server's snapshot uses (ShooterSnapshot.FromStep; cross-tested). A swing
             // has none (0/0, the plain look).
-            var loadout = _motor.Loadout;
             ShotRecoil.Offset(state, loadout, step, out var recoilPitch, out var recoilYaw);
             var look = AimMath.ShotLook(state.Yaw, state.Pitch, recoilPitch, recoilYaw);
 
@@ -212,7 +212,7 @@ namespace Game.Net.FishNet
             if (!melee)
             {
                 ShowShot(eye, state.Yaw, direction, claim.IsHit ? claim.Distance : range, !claim.IsHit && range < rules.MaxRange,
-                    claim.IsHit ? claim.TargetId : -1);
+                    claim.IsHit ? claim.TargetId : -1, state.Armed, state.Armed ? loadout.Get(state.Weapon.Slot).Settings : default);
             }
             var wire = FireRequestCodec.Pack(request);
             if (_sendClaims)
@@ -246,7 +246,8 @@ namespace Game.Net.FishNet
         /// where the shot ends with an impact on the level (<paramref name="levelEnd"/>), or for a projectile weapon a
         /// visual bullet along the shot (it shows its own impact). Visual only.
         /// </summary>
-        private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd, int target)
+        private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd, int target,
+            bool armed, in WeaponSettings weapon)
         {
             if (_motor.Rig == null)
             {
@@ -264,11 +265,10 @@ namespace Game.Net.FishNet
                 return; // a very long frame: these shots would lie on top of each other
             }
 
-            var state = _motor.State;
             _shown[_shownCount++] = new ShownShot
             {
-                Eye = eye, Yaw = yaw, Direction = direction, Distance = distance, LevelEnd = levelEnd, Armed = state.Armed,
-                Weapon = state.Armed ? _motor.Loadout.Get(state.Weapon.Slot).Settings : default,
+                Eye = eye, Yaw = yaw, Direction = direction, Distance = distance, LevelEnd = levelEnd, Armed = armed,
+                Weapon = weapon,
             };
         }
 

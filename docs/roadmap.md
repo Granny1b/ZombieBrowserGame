@@ -229,13 +229,13 @@ Status: in progress, plan in [ADR 005](decisions/005-weapons-and-combat.md) (Pro
 - **Milestone:** a 1v1 firefight in the browser, with a weapon tuned entirely through the Weapon Creator.
 
 ### Phase 4 — Inventory & loot (+ Item & Loot editors)
-Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Round 1 done: the engine-free rules (items, stacks, equipment, weight, transactions) and seeded loot-table rolls with EditMode tests. Not networked, no UI, no content assets yet.
-- [ ] Item model: `ItemDefinition` (static data) vs. `ItemInstance` (unique ID, durability, ammo count, stack size)
+Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Round 1 done: the engine-free rules and seeded loot rolls. Round 2 done (tested with bots only, not yet playtested by hand): requests, owner snapshot and changes, weapons and ammo from items, ground loot, crates and bodies, 15 s in the world after leaving, carried weapons on other players, first item and loot-table assets, test loot on the grey-box map, F/G as a first way to pick up and drop, looting bots. Next: round 3 (inventory screen), round 4 (editors).
+- [x] Item model: `ItemDefinition` (static data) vs. `ItemInstance` (unique ID, durability, ammo count, stack size)
 - [ ] Backpack (slots + weight), equipment slots (primary, secondary, sidearm, melee, armor, helmet, backpack), quickbar
-- [ ] Ground loot, containers, loot spawn points with respawn timers
-- [ ] Loot tables (weighted, tiered by map zone)
-- [ ] Pickup / drop / move / split / use, **all as server-validated requests**
-- [ ] Death → lootable body with backpack + equipment
+- [x] Ground loot, containers, loot spawn points with respawn timers
+- [x] Loot tables (weighted, tiered by map zone; the zone tier is set per loot spot until Phase 6 has a map)
+- [x] Pickup / drop / move / split / use, **all as server-validated requests** (what using an item does comes in Phase 7)
+- [x] Death → lootable body with backpack + equipment
 - [ ] **Item Editor** and **Loot Table Editor** (weights, simulated drop preview over N rolls)
 - **Milestone:** players loot, fight, and loot each other's bodies.
 

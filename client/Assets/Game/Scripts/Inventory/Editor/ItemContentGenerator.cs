@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Game.DevTools.Editor;
+using Game.Inventory.Match;
+using Game.Inventory.Server;
+using Game.Net;
+using Game.Weapons;
+using UnityEditor;
+using UnityEngine;
+
+namespace Game.Inventory.Editor
+{
+    /// <summary>
+    /// Creates the items and loot tables of ADR 007 ("Starting values") when they are missing. An asset that exists keeps
+    /// its values, and an existing catalog only gets the starter items it lacks, at the end. Batch:
+    /// <c>-executeMethod Game.Inventory.Editor.ItemContentGenerator.CreateFromCommandLine</c>.
+    /// </summary>
+    public static class ItemContentGenerator
+    {
+        public const string Folder = "Assets/Game/Content/Items";
+        public const string TableFolder = "Assets/Game/Content/LootTables";
+        public const string CatalogPath = Folder + "/Resources/" + ItemCatalogDefinition.ResourcePath + ".asset";
+
+        [MenuItem("Tools/Setup/Create Item Content", priority = 5)]
+        public static ItemCatalogDefinition Ensure()
+        {
+            Directory.CreateDirectory(Folder + "/Resources");
+            Directory.CreateDirectory(TableFolder);
+            AssetDatabase.Refresh();
+            var weapons = StarterWeaponsGenerator.Ensure();
+            var items = new List<ItemDefinition>();
+            foreach (var weapon in weapons.Weapons)
+            {
+                items.Add(Item(weapon.Id, d =>
+                {
+                    d.DisplayName = weapon.DisplayName;
+                    d.Category = ItemCategory.Weapon;
+                    d.WeightGrams = WeaponGrams(weapon.Id);
+                    d.EquipSlots = weapon.Slot switch
+                    {
+                        Game.Net.Combat.WeaponSlot.Sidearm => EquipSlotFlags.Sidearm,
+                        Game.Net.Combat.WeaponSlot.Melee => EquipSlotFlags.Melee,
+                        _ => EquipSlotFlags.LongGun,
+                    };
+                    d.ModelId = weapon.ModelId;
+                    d.IconId = weapon.IconId;
+                }));
+            }
+
+            foreach (var ammo in weapons.Ammo)
+            {
+                items.Add(Item(ammo.Id, d =>
+                {
+                    d.DisplayName = ammo.DisplayName;
+                    d.Category = ItemCategory.Ammo;
+                    (d.MaxStack, d.WeightGrams) = AmmoValues(ammo.Id);
+                    d.ModelId = ammo.ModelId;
+                }));
+            }
+
+            items.Add(Backpack("backpack.small", "Small backpack", 500, 8, 5000));
+            items.Add(Backpack("backpack.medium", "Medium backpack", 1200, 16, 12000));
+            items.Add(Backpack("backpack.large", "Large backpack", 2000, 24, 20000));
+            items.Add(Armor("armor.vest_light", "Light vest", ItemCategory.Armor, EquipSlotFlags.Armor, 4000, 100, 200));
+            items.Add(Armor("helmet.combat", "Combat helmet", ItemCategory.Helmet, EquipSlotFlags.Helmet, 1500, 60, 250));
+            items.Add(Item("med.bandage", d =>
+            {
+                d.DisplayName = "Bandage";
+                d.Category = ItemCategory.Medical;
+                d.MaxStack = 5;
+                d.WeightGrams = 50;
+                d.Usable = true;
+            }));
+            items.Add(Item("food.beans", d =>
+            {
+                d.DisplayName = "Canned beans";
+                d.Category = ItemCategory.Food;
+                d.MaxStack = 4;
+                d.WeightGrams = 400;
+                d.Usable = true;
+            }));
+
+            var catalog = AssetDatabase.LoadAssetAtPath<ItemCatalogDefinition>(CatalogPath);
+            if (catalog == null)
+            {
+                catalog = ScriptableObject.CreateInstance<ItemCatalogDefinition>();
+                AssetDatabase.CreateAsset(catalog, CatalogPath);
+            }
+
+            if (catalog.PlaceholderMaterial == null)
+            {
+                catalog.PlaceholderMaterial =
+                    AssetDatabase.LoadAssetAtPath<Material>("Assets/Game/Placeholders/Materials/GreyBox_Dummy.mat");
+                EditorUtility.SetDirty(catalog);
+            }
+
+            var missing = items.Where(i => !catalog.Items.Contains(i)).ToArray();
+            if (missing.Length > 0)
+            {
+                catalog.Items = catalog.Items.Concat(missing).ToArray();
+                EditorUtility.SetDirty(catalog);
+            }
+
+            EnsureTables();
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[Inventory] item content ready, hash {StableHash.Format(catalog.ComputeHash())}, {FindTables().Length} loot tables");
+            return catalog;
+        }
+
+        public static LootTableDefinition[] FindTables() =>
+            AssetDatabase.FindAssets("t:" + nameof(LootTableDefinition), new[] { TableFolder })
+                .Select(guid => AssetDatabase.LoadAssetAtPath<LootTableDefinition>(AssetDatabase.GUIDToAssetPath(guid)))
+                .Where(t => t != null)
+                .OrderBy(t => t.Id, StringComparer.Ordinal)
+                .ToArray();
+
+        public static void CreateFromCommandLine()
+        {
+            var catalog = Ensure();
+            var weapons = StarterWeaponsGenerator.Ensure();
+            var problems = catalog.Validate(weapons);
+            if (problems.Count == 0)
+            {
+                problems.AddRange(LootCatalog.Validate(new ItemCatalog(catalog.Bake(weapons)), LootTableDefinition.Bake(FindTables())));
+            }
+
+            foreach (var problem in problems)
+            {
+                Debug.LogError("[Inventory] " + problem);
+            }
+
+            if (problems.Count > 0 && Application.isBatchMode)
+            {
+                EditorApplication.Exit(1);
+            }
+        }
+
+        // ------------------------------------------------------------------ values
+
+        private static int WeaponGrams(string id) => id switch
+        {
+            "weapon.ar_carbine" => 3200,
+            "weapon.ar_battle" => 4300,
+            "weapon.sniper_bolt" => 5500,
+            "weapon.shotgun_pump" => 3400,
+            "weapon.pistol_light" => 900,
+            "weapon.pistol_heavy" => 1100,
+            "weapon.melee_fireaxe" => 2500,
+            _ => 3000,
+        };
+
+        private static (int Stack, int Grams) AmmoValues(string id) => id switch
+        {
+            "ammo.9mm" => (60, 8),
+            "ammo.45acp" => (60, 15),
+            "ammo.556" => (60, 12),
+            "ammo.762" => (60, 25),
+            "ammo.12g" => (20, 45),
+            _ => (60, 12),
+        };
+
+        private static ItemDefinition Backpack(string id, string name, int grams, int slots, int carryGrams) => Item(id, d =>
+        {
+            d.DisplayName = name;
+            d.Category = ItemCategory.Backpack;
+            d.WeightGrams = grams;
+            d.EquipSlots = EquipSlotFlags.Backpack;
+            d.ExtraSlots = slots;
+            d.ExtraCarryGrams = carryGrams;
+        });
+
+        private static ItemDefinition Armor(string id, string name, ItemCategory category, EquipSlotFlags slot, int grams,
+            int durability, int permille) => Item(id, d =>
+        {
+            d.DisplayName = name;
+            d.Category = category;
+            d.WeightGrams = grams;
+            d.EquipSlots = slot;
+            d.MaxDurability = durability;
+            d.ArmorPermille = permille;
+        });
+
+        private static void EnsureTables()
+        {
+            Table("loot.ammo", 1, 1, default,
+                Row("ammo.9mm", 40, 35, 25, 10, 10, 30), Row("ammo.45acp", 20, 20, 15, 10, 8, 20),
+                Row("ammo.12g", 25, 20, 15, 10, 4, 10), Row("ammo.556", 5, 15, 30, 40, 15, 45),
+                Row("ammo.762", 2, 8, 15, 30, 10, 30));
+            Table("loot.house", 1, 3, new LootTableDefinition.Vector4Int(40, 30, 20, 10),
+                Row("loot.ammo", 25, 30, 30, 30), Row("med.bandage", 15, 15, 15, 15, 1, 3), Row("food.beans", 20, 15, 10, 5, 1, 2),
+                Row("backpack.small", 8, 8, 6, 3), Row("weapon.melee_fireaxe", 5, 4, 2, 0),
+                Gun("weapon.pistol_light", 8, 8, 6, 4), Gun("weapon.pistol_heavy", 3, 5, 6, 4),
+                Gun("weapon.shotgun_pump", 2, 5, 6, 6));
+            Table("loot.military", 2, 4, new LootTableDefinition.Vector4Int(30, 25, 15, 10),
+                Row("loot.ammo", 30, 30, 30, 30), Gun("weapon.ar_carbine", 0, 4, 15, 20), Gun("weapon.ar_battle", 0, 1, 6, 12),
+                Gun("weapon.sniper_bolt", 0, 1, 4, 8), Gun("weapon.shotgun_pump", 5, 8, 8, 6),
+                Gun("weapon.pistol_heavy", 8, 8, 8, 6), Row("backpack.medium", 3, 5, 8, 10), Row("backpack.large", 0, 1, 3, 6),
+                Worn("armor.vest_light", 2, 4, 8, 12), Worn("helmet.combat", 2, 4, 8, 12), Row("med.bandage", 10, 10, 10, 10, 1, 5));
+        }
+
+        private static LootTableDefinition.Row Row(string id, int t1, int t2, int t3, int t4, int min = 1, int max = 1) =>
+            new LootTableDefinition.Row
+            {
+                Id = id, Weights = new LootTableDefinition.Vector4Int(t1, t2, t3, t4), MinAmount = min, MaxAmount = max,
+            };
+
+        private static LootTableDefinition.Row Gun(string id, int t1, int t2, int t3, int t4)
+        {
+            var row = Row(id, t1, t2, t3, t4);
+            row.MaxFillPermille = 1000;
+            return row;
+        }
+
+        private static LootTableDefinition.Row Worn(string id, int t1, int t2, int t3, int t4)
+        {
+            var row = Row(id, t1, t2, t3, t4);
+            row.MinConditionPermille = 300;
+            return row;
+        }
+
+        private static void Table(string id, int minRolls, int maxRolls, LootTableDefinition.Vector4Int empty,
+            params LootTableDefinition.Row[] rows) => Create<LootTableDefinition>($"{TableFolder}/{id}.asset", t =>
+        {
+            t.Id = id;
+            t.MinRolls = minRolls;
+            t.MaxRolls = maxRolls;
+            t.EmptyWeights = empty;
+            t.Rows = rows;
+        });
+
+        private static ItemDefinition Item(string id, Action<ItemDefinition> fill) =>
+            Create<ItemDefinition>($"{Folder}/{id}.asset", d =>
+            {
+                d.Id = id;
+                fill(d);
+            });
+
+        private static T Create<T>(string path, Action<T> fill) where T : ScriptableObject
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (asset == null)
+            {
+                asset = ScriptableObject.CreateInstance<T>();
+                fill(asset);
+                AssetDatabase.CreateAsset(asset, path);
+            }
+
+            return asset;
+        }
+    }
+}

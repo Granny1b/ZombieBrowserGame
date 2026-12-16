@@ -53,6 +53,8 @@ Each decision names the options, the choice, and why. The three design studies b
 
 ### W1. Where weapon state lives
 
+> Superseded in part by [ADR 007](007-inventory-and-loot.md) I5: the reserve is the sum of ammo stacks and the kit is a list of items.
+
 - **A. Server-only, owner sees results.** Adds a round trip to every trigger pull.
 - **B. Predicted in the replicate, reconciled like the motor.** The industry pattern: Source predicts `m_flNextPrimaryAttack` and `m_iClip1` in the shared weapon code ([basecombatweapon_shared.cpp](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/game/shared/basecombatweapon_shared.cpp)); Netcode for Entities and Photon Fusion run the weapon in the predicted simulation and play one-shot effects only on the first prediction ([N4E server rewind](https://docs.unity3d.com/Packages/com.unity.netcode@1.7/manual/server-rewind.html), [Fusion BR200 weapons](https://doc.photonengine.com/fusion/v2/game-samples/br200/weapons)).
 

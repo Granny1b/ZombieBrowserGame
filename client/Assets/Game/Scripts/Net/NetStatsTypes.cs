@@ -166,10 +166,34 @@ namespace Game.Net
         /// <summary>Reconciles in which at least one weapon field differed.</summary>
         public int Mismatched { get; private set; }
 
+        /// <summary>
+        /// Of those, the ones while the player is dead: it predicted living ticks until it heard of its death, about a round
+        /// trip per death (ADR 005 W10). The rest must be zero.
+        /// </summary>
+        public int MismatchedDead { get; private set; }
+
         /// <summary>WeaponInventory messages received, and how many corrected a predicted value.</summary>
         public int InventoryMessages { get; private set; }
 
         public int InventoryCorrections { get; private set; }
+
+        /// <summary>Of those, the ones that arrived while the player is dead (see <see cref="MismatchedDead"/>).</summary>
+        public int InventoryCorrectionsDead { get; private set; }
+
+        /// <summary>
+        /// Loadout changes received (ADR 007 I5), and how many came after their tick was predicted. <see cref="Compare"/> does
+        /// not see a late one: the reconcile before it replays the tick with the change. But the player saw the wrong weapon
+        /// for a moment, so the gate is zero here too.
+        /// </summary>
+        public int LoadoutChanges { get; private set; }
+
+        public int LateLoadoutChanges { get; private set; }
+
+        public void ReportLoadoutChange(bool late)
+        {
+            LoadoutChanges++;
+            LateLoadoutChanges += late ? 1 : 0;
+        }
 
         /// <summary>Mismatches of field <paramref name="index"/> (<see cref="FieldNames"/>).</summary>
         public int Field(int index) => index >= 0 && index < FieldCount ? _fields[index] : 0;
@@ -189,7 +213,8 @@ namespace Game.Net
             }
         }
 
-        public void Compare(bool predictedArmed, in WeaponState predicted, bool reconciledArmed, in WeaponState reconciled)
+        public void Compare(bool predictedArmed, in WeaponState predicted, bool reconciledArmed, in WeaponState reconciled,
+            bool dead = false)
         {
             Compared++;
             var before = FieldMismatches;
@@ -212,15 +237,17 @@ namespace Game.Net
             if (FieldMismatches != before)
             {
                 Mismatched++;
+                MismatchedDead += dead ? 1 : 0;
             }
         }
 
-        public void ReportInventory(bool corrected)
+        public void ReportInventory(bool corrected, bool dead = false)
         {
             InventoryMessages++;
             if (corrected)
             {
                 InventoryCorrections++;
+                InventoryCorrectionsDead += dead ? 1 : 0;
             }
         }
 
@@ -249,8 +276,12 @@ namespace Game.Net
             Array.Clear(_fields, 0, _fields.Length);
             Compared = 0;
             Mismatched = 0;
+            MismatchedDead = 0;
             InventoryMessages = 0;
             InventoryCorrections = 0;
+            InventoryCorrectionsDead = 0;
+            LoadoutChanges = 0;
+            LateLoadoutChanges = 0;
         }
 
         private void Count(int index, bool differs)

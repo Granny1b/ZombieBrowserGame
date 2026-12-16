@@ -1,0 +1,230 @@
+using System;
+using System.Collections.Generic;
+using Game.Inventory.Server;
+using Game.Net;
+using UnityEngine;
+
+namespace Game.Inventory.Match
+{
+    /// <summary>What every commit means for the world the clients see: handles, positions, and how long things lie there.</summary>
+    public sealed partial class InventoryServer
+    {
+        private readonly Dictionary<Guid, uint> _handles = new Dictionary<Guid, uint>();
+        private readonly Dictionary<uint, Guid> _items = new Dictionary<uint, Guid>();
+        private readonly Dictionary<Guid, GroundThing> _onGround = new Dictionary<Guid, GroundThing>();
+        private readonly Dictionary<int, GroundThing> _containers = new Dictionary<int, GroundThing>();
+        private readonly Queue<GroundThing> _dropped = new Queue<GroundThing>();
+        private readonly Queue<GroundThing> _bodies = new Queue<GroundThing>();
+        private readonly GroundLayer _ground = new GroundLayer();
+        private uint _lastHandle;
+        private int _droppedAlive;
+
+        // Where the items of the running operation land when they go to the ground.
+        private Vector3 _dropAt;
+        private float _dropSpread;
+        private int _dropSpot = -1;
+        private int _dropCount;
+
+        internal GroundLayer Ground => _ground;
+
+        private void OnCommitted(InventoryResult result)
+        {
+            if (result.Error == InventoryError.Internal)
+            {
+                Debug.LogError($"{LogTag} an operation would have lost or duplicated an item and was undone.");
+            }
+
+            foreach (var change in result.Changes)
+            {
+                Touch(change.From);
+                if (!change.To.Equals(change.From))
+                {
+                    Touch(change.To);
+                }
+
+                TrackGround(change);
+                if (change.Destroyed && _handles.Remove(change.ItemId, out var handle))
+                {
+                    _items.Remove(handle);
+                }
+            }
+        }
+
+        private void Touch(SlotAddress at)
+        {
+            var container = at.IsNowhere ? null : _world.FindContainer(at.Container);
+            if (container == null || container == _world.Ground)
+            {
+                return;
+            }
+
+            if (container.Owner.Kind == OwnerKind.Character)
+            {
+                if (_byId.TryGetValue(container.Owner.Id, out var character))
+                {
+                    character.Dirty.Add(at);
+                    if (container.Kind == ContainerKind.Equipment)
+                    {
+                        character.Player.SetCarried(character.Weapons.Carried());
+                    }
+                }
+
+                return;
+            }
+
+            foreach (var client in _clients.Values)
+            {
+                if (client.Open != null && client.Open.Container == container.Id)
+                {
+                    client.OpenChanged = true;
+                    client.OpenDirty.Add(at.Slot);
+                }
+            }
+
+            if (container.Kind == ContainerKind.Crate)
+            {
+                _spots.OnCrateChanged(container.Id, _tick);
+            }
+            else if (container.IsEmpty && _containers.TryGetValue(container.Id, out var body))
+            {
+                RemoveContainer(body); // nothing left on it
+            }
+        }
+
+        private void TrackGround(in ItemChange change)
+        {
+            var there = !change.Destroyed && change.To.Container == _world.Ground.Id;
+            if (_onGround.TryGetValue(change.ItemId, out var thing))
+            {
+                if (there)
+                {
+                    thing.Quantity = change.After.Quantity;
+                    _ground.Changed(thing);
+                    return;
+                }
+
+                _onGround.Remove(change.ItemId);
+                _ground.Remove(thing.Handle);
+                if (thing.Spot >= 0)
+                {
+                    _spots.OnTaken(thing.Spot, _tick);
+                }
+                else
+                {
+                    _droppedAlive--;
+                }
+            }
+            else if (there)
+            {
+                thing = new GroundThing
+                {
+                    Handle = HandleOf(change.ItemId), Kind = GroundKind.Item, Item = change.ItemId, ItemType = change.After.Item,
+                    Quantity = change.After.Quantity, Spot = _dropSpot, Position = Scatter(),
+                };
+                if (_dropSpot < 0)
+                {
+                    thing.Expires = _tick + (uint)(DroppedSeconds * TickRate);
+                    _dropped.Enqueue(thing);
+                    _droppedAlive++;
+                }
+
+                _onGround.Add(change.ItemId, thing);
+                _ground.Add(thing);
+            }
+        }
+
+        private void PlaceLoot(InventoryResult result, int spot, Vector3 middle, float spread)
+        {
+            (_dropAt, _dropSpread, _dropSpot, _dropCount) = (middle, spread, spot, 0);
+            OnCommitted(result);
+            (_dropSpread, _dropSpot) = (0f, -1);
+        }
+
+        private void ExpireGround()
+        {
+            while (_dropped.Count > 0 &&
+                   (!IsThere(_dropped.Peek()) || _dropped.Peek().Expires <= _tick || _droppedAlive > MaxDropped))
+            {
+                var thing = _dropped.Dequeue();
+                if (IsThere(thing))
+                {
+                    OnCommitted(_world.Expire(thing.Item));
+                }
+            }
+
+            while (_bodies.Count > 0 && _bodies.Peek().Expires <= _tick)
+            {
+                RemoveContainer(_bodies.Dequeue());
+            }
+        }
+
+        private bool IsThere(GroundThing thing) => _onGround.TryGetValue(thing.Item, out var there) && there == thing;
+
+        private uint HandleOf(Guid item)
+        {
+            if (!_handles.TryGetValue(item, out var handle))
+            {
+                handle = ++_lastHandle;
+                _handles.Add(item, handle);
+                _items.Add(handle, item);
+            }
+
+            return handle;
+        }
+
+        private GroundThing AddContainer(GroundKind kind, int container, Vector3 position)
+        {
+            var thing = new GroundThing { Handle = ++_lastHandle, Kind = kind, Container = container, Position = position };
+            _containers.Add(container, thing);
+            _ground.Add(thing);
+            return thing;
+        }
+
+        private void RemoveContainer(GroundThing thing)
+        {
+            if (!_containers.Remove(thing.Container))
+            {
+                return; // gone already
+            }
+
+            foreach (var client in _clients.Values)
+            {
+                if (client.Open == thing)
+                {
+                    CloseOpen(client);
+                }
+            }
+
+            _ground.Remove(thing.Handle);
+            OnCommitted(_world.RemoveContainer(thing.Container));
+        }
+
+        // ------------------------------------------------------------------ positions
+
+        private static Vector3 InFrontOf(IInventoryPlayer player) =>
+            OnFloor(Reachable(player.Feet, Quaternion.Euler(0f, player.Yaw, 0f) * Vector3.forward * 0.6f));
+
+        // Things of one operation and one place do not lie inside each other.
+        private Vector3 Scatter()
+        {
+            var n = _dropCount++;
+            var radius = _dropSpread > 0f ? _dropSpread * Mathf.Sqrt((n % 12 + 0.5f) / 12f) : 0.15f + 0.1f * (n % 3);
+            return OnFloor(Reachable(_dropAt, Quaternion.Euler(0f, n * 137.5f, 0f) * Vector3.forward * radius));
+        }
+
+        /// <summary>The point at an offset, or just before the wall in between.</summary>
+        private static Vector3 Reachable(Vector3 from, Vector3 offset)
+        {
+            var distance = offset.magnitude;
+            return Physics.Raycast(from + Vector3.up * 0.5f, offset / distance, out var hit, distance + 0.2f, GameLayers.LevelMask,
+                QueryTriggerInteraction.Ignore)
+                ? from + offset / distance * Mathf.Max(0f, hit.distance - 0.2f)
+                : from + offset;
+        }
+
+        private static Vector3 OnFloor(Vector3 p) =>
+            Physics.Raycast(p + Vector3.up * 0.5f, Vector3.down, out var hit, 20f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore)
+                ? hit.point
+                : p;
+    }
+}
