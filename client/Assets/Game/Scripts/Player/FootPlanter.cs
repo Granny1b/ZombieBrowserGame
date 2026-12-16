@@ -22,6 +22,8 @@ namespace Game.Player
         private struct Leg
         {
             public Transform Hip, Knee, Ankle, Toe;
+            public Vector3 ClipToe, ClipAnkle; // where the clip has them, before the hips are moved
+            public Quaternion ClipFoot;
             public float RestHeight;
             public bool Planted;
             public float Step; // seconds left of a step
@@ -31,11 +33,17 @@ namespace Game.Player
             public float Turn; // the same for the foot's yaw
             public Vector3 StepFrom;
             public float StepTurn;
+            public bool Moves; // this frame the leg has to leave the clip's pose
+            public Vector3 AnklePlace; // and where its ankle and foot go
+            public Quaternion Foot;
         }
 
         private readonly Transform _root;
         private readonly Leg[] _legs = new Leg[2];
+        private readonly Transform _hips;
         private Vector3 _lastRoot;
+        private Vector3 _hipShift;
+        private float _hipYaw;
 
         public bool Valid { get; }
 
@@ -43,7 +51,8 @@ namespace Game.Player
         public FootPlanter(Animator animator)
         {
             _root = animator.transform;
-            Valid = true;
+            _hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            Valid = _hips != null;
             for (var i = 0; i < 2; i++)
             {
                 var left = i == 0;
@@ -58,6 +67,16 @@ namespace Game.Player
                 leg.RestHeight = Valid ? leg.Toe.position.y - _root.position.y : 0f;
                 _legs[i] = leg;
             }
+        }
+
+        /// <summary>
+        /// Before <see cref="Update"/>: moves the hips (metres, the body's space) and turns them, with all that hangs on them
+        /// but the feet. Only on the ground.
+        /// </summary>
+        public void MoveHips(Vector3 shift, float yaw)
+        {
+            _hipShift = shift;
+            _hipYaw = yaw;
         }
 
         /// <summary>One frame, after the Animator wrote the pose and the body was placed.</summary>
@@ -79,8 +98,30 @@ namespace Game.Player
 
             var yaw = _root.eulerAngles.y;
             var reach = Mathf.Lerp(StandReach, MoveReach, speed / 2f);
+            for (var i = 0; i < 2; i++)
+            {
+                _legs[i].ClipToe = _legs[i].Toe.position;
+                _legs[i].ClipAnkle = _legs[i].Ankle.position;
+                _legs[i].ClipFoot = _legs[i].Ankle.rotation;
+            }
+
             Place(ref _legs[0], _legs[1].Step > 0f, grounded, yaw, root.y, reach, dt);
             Place(ref _legs[1], _legs[0].Step > 0f, grounded, yaw, root.y, reach, dt);
+            var moved = grounded && (_hipShift.sqrMagnitude > 1e-8f || Mathf.Abs(_hipYaw) > 0.01f);
+            if (moved)
+            {
+                _hips.SetPositionAndRotation(_hips.position + _root.rotation * _hipShift,
+                    Quaternion.AngleAxis(_hipYaw, _root.up) * _hips.rotation);
+            }
+
+            for (var i = 0; i < 2; i++)
+            {
+                if (moved || _legs[i].Moves)
+                {
+                    Reach(_legs[i], _legs[i].AnklePlace);
+                    _legs[i].Ankle.rotation = _legs[i].Foot;
+                }
+            }
         }
 
         public void Reset()
@@ -96,16 +137,17 @@ namespace Game.Player
 
         private static void Place(ref Leg leg, bool otherSteps, bool grounded, float yaw, float ground, float reach, float dt)
         {
-            var toe = leg.Toe.position;
+            var toe = leg.ClipToe;
             var height = toe.y - ground - leg.RestHeight;
             var lift = 0f;
             if (!grounded || height > (leg.Planted ? Up : Down))
             {
                 leg.Planted = false;
             }
-            else if (!leg.Planted && leg.Step <= 0f)
+            else if (!leg.Planted && leg.Step <= StepSeconds * 0.3f)
             {
-                leg.Planted = true;
+                leg.Planted = true; // also at the end of a step: the clip is already down
+                leg.Step = 0f;
                 leg.Place = toe + leg.Offset;
                 leg.Facing = yaw + leg.Turn;
             }
@@ -139,17 +181,17 @@ namespace Game.Player
                 leg.Turn *= keep;
             }
 
-            if (leg.Offset.sqrMagnitude < 1e-8f && Mathf.Abs(leg.Turn) < 0.01f && lift <= 0f)
+            if (grounded && height < 0f)
             {
-                return;
+                lift -= height; // a blend of two clips can put a foot into the ground
             }
+
+            leg.Moves = leg.Offset.sqrMagnitude >= 1e-8f || Mathf.Abs(leg.Turn) >= 0.01f || lift > 0f;
 
             // The foot turns about the toes, then the ankle goes where that leaves it.
             var turn = Quaternion.AngleAxis(leg.Turn, Vector3.up);
-            var foot = turn * leg.Ankle.rotation;
-            var ankle = toe + leg.Offset + Vector3.up * lift + turn * (leg.Ankle.position - toe);
-            Reach(leg, ankle);
-            leg.Ankle.rotation = foot;
+            leg.Foot = turn * leg.ClipFoot;
+            leg.AnklePlace = toe + leg.Offset + Vector3.up * lift + turn * (leg.ClipAnkle - toe);
         }
 
         /// <summary>Bends the knee in its own plane until hip and ankle are as far apart as needed, then swings the leg there.</summary>

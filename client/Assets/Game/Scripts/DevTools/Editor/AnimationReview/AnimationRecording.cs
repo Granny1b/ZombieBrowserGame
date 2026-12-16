@@ -35,6 +35,7 @@ namespace Game.DevTools.AnimationReview
         public int Snaps;
         public string SnapWorst;
         public float GameplayVisiblePercent;
+        public float FireBlendFrames; // out of a sprint by a shot: frames until the weapon is up
         public int Errors;
         public string[] Failed;
     }
@@ -135,7 +136,7 @@ namespace Game.DevTools.AnimationReview
                 Weapon = root.InverseTransformPoint(view.Weapon.position), WeaponR = inverse * view.Weapon.rotation,
                 LeftHand = root.InverseTransformPoint(view.LeftArm.PalmPosition), LeftR = inverse * view.LeftArm.PalmRotation,
                 RightHand = root.InverseTransformPoint(view.RightArm.PalmPosition), RightR = inverse * view.RightArm.PalmRotation,
-                Violent = m.Strike || _sinceShot < 0.05f, NewWeapon = _weapon >= 0 && _weapon != view.WeaponIndex, LeftFree = pose.LeftArm <= 0.05f, LeftArm = pose.LeftArm, LeftClip = LeftClip,
+                Violent = m.Strike || _sinceShot < 0.05f || view.PoseModel.Fired, NewWeapon = _weapon >= 0 && _weapon != view.WeaponIndex, LeftFree = pose.LeftArm <= 0.05f, LeftArm = pose.LeftArm, LeftClip = LeftClip,
                 Cycle = _animator.GetCurrentAnimatorStateInfo(0).normalizedTime,
                 LeftToe = _leftToe != null ? _leftToe.position : default, RightToe = _rightToe != null ? _rightToe.position : default,
             };
@@ -147,8 +148,9 @@ namespace Game.DevTools.AnimationReview
             }
 
             _samples.Add(s);
+            _result.FireBlendFrames += view.PoseModel.Fired ? 1 : 0;
             var entry = view.ShownEntry;
-            var rightHolds = pose.Right.To == HandAnchor.Hold || pose.Right.Blend <= 0f;
+            var rightHolds = pose.RightGrip >= 1f && (pose.Right.To == HandAnchor.Hold || pose.Right.Blend <= 0f);
             var leftHolds = entry.HasSupportHand && pose.LeftArm >= 0.999f && pose.Settled >= 1f && pose.Left.From == HandAnchor.Hold &&
                             (pose.Left.To == HandAnchor.Hold || pose.Left.Blend <= 0f);
             if (rightHolds)

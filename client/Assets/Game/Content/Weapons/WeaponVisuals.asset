@@ -19,22 +19,29 @@ MonoBehaviour:
       Euler: {x: 2, y: 2, z: 0}
       TorsoYaw: 35
     Aim:
-      Position: {x: 0, y: 0.034, z: 0.45}
+      Position: {x: -0.03, y: 0.023, z: 0.46}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 33
     Sprint:
       Position: {x: -0.07, y: -0.23, z: 0.3}
       Euler: {x: -29, y: -49, z: -3}
       TorsoYaw: 10
-    Lowered:
-      Position: {x: -0.02, y: -0.45, z: 0.26}
-      Euler: {x: 58, y: -20, z: 0}
-      TorsoYaw: 5
+    Passing:
+      Position: {x: 0.115, y: 0.122, z: 0.206}
+      Euler: {x: -77, y: -123, z: 126}
+      TorsoYaw: 14
+    PassArc: {x: 0.48, y: 0.02, z: 0.36}
+    PassElbow: {x: -0.6, y: -1, z: 0.5}
+    StowOnHip: 0
+    StowPosition: {x: 0.05, y: 0.1, z: -0.175}
+    StowEuler: {x: -262, y: 6, z: -33}
+    StowArc: {x: 0.1, y: 0.35, z: 0}
     Reload:
       Position: {x: 0.04, y: -0.03, z: 0.39}
       Euler: {x: -20, y: -10, z: -20}
       TorsoYaw: 22
-    AimHeadTilt: 15
+    SprintExit: {x: 0, y: 0.55, z: 0.46}
+    AimHeadTilt: 28
     CrouchTorsoPitch: 28
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
@@ -52,26 +59,33 @@ MonoBehaviour:
       TorsoYaw: 0
   - Hold: 1
     Ready:
-      Position: {x: 0.03, y: -0.11, z: 0.46}
+      Position: {x: -0.1, y: -0.13, z: 0.44}
       Euler: {x: 3, y: 0, z: 0}
-      TorsoYaw: 7
+      TorsoYaw: 0
     Aim:
-      Position: {x: -0.06, y: 0.086, z: 0.56}
+      Position: {x: -0.16, y: 0.11, z: 0.54}
       Euler: {x: 0, y: 0, z: 0}
-      TorsoYaw: 5
+      TorsoYaw: 0
     Sprint:
       Position: {x: 0.02, y: -0.27, z: 0.28}
       Euler: {x: 14, y: -14, z: 0}
       TorsoYaw: 2
-    Lowered:
-      Position: {x: 0.06, y: -0.45, z: 0.14}
-      Euler: {x: 66, y: 0, z: 0}
+    Passing:
+      Position: {x: 0.08, y: -0.3, z: 0.22}
+      Euler: {x: 50, y: 0, z: 0}
       TorsoYaw: 0
+    PassArc: {x: 0, y: 0, z: 0}
+    PassElbow: {x: 0, y: 0, z: 0}
+    StowOnHip: 1
+    StowPosition: {x: 0.143, y: 0.15, z: 0}
+    StowEuler: {x: 85, y: -3, z: 20}
+    StowArc: {x: 0, y: 0, z: 0}
     Reload:
       Position: {x: 0.04, y: -0.02, z: 0.38}
       Euler: {x: -24, y: -12, z: -14}
       TorsoYaw: 6
-    AimHeadTilt: 3
+    SprintExit: {x: 0, y: 0.15, z: 0.42}
+    AimHeadTilt: 0
     CrouchTorsoPitch: 28
     SupportWhileSprinting: 0
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
@@ -93,22 +107,29 @@ MonoBehaviour:
       Euler: {x: 1, y: 3, z: 0}
       TorsoYaw: 34
     Aim:
-      Position: {x: -0.01, y: 0.047, z: 0.46}
+      Position: {x: -0.09, y: 0.085, z: 0.46}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 33
     Sprint:
       Position: {x: -0.07, y: -0.217, z: 0.296}
       Euler: {x: -28, y: -52, z: -9}
       TorsoYaw: 10
-    Lowered:
-      Position: {x: -0.02, y: -0.45, z: 0.18}
-      Euler: {x: 60, y: -20, z: 0}
-      TorsoYaw: 5
+    Passing:
+      Position: {x: 0.11, y: 0.113, z: 0.208}
+      Euler: {x: -82, y: -121, z: 133}
+      TorsoYaw: 14
+    PassArc: {x: 0.1, y: 0, z: 0.15}
+    PassElbow: {x: -0.35, y: -1, z: 0.6}
+    StowOnHip: 0
+    StowPosition: {x: 0.08, y: 0.11, z: -0.145}
+    StowEuler: {x: -259, y: 7, z: -31}
+    StowArc: {x: 0.12, y: 0.25, z: 0}
     Reload:
       Position: {x: 0.04, y: -0.06, z: 0.35}
       Euler: {x: -18, y: -8, z: 25}
       TorsoYaw: 22
-    AimHeadTilt: 8
+    SprintExit: {x: -0.1, y: 0.2, z: 0.42}
+    AimHeadTilt: 16
     CrouchTorsoPitch: 28
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
@@ -130,37 +151,44 @@ MonoBehaviour:
       Euler: {x: -66, y: -17, z: 3}
       TorsoYaw: 16
     Aim:
-      Position: {x: -0.052, y: -0.12, z: 0.371}
-      Euler: {x: -80, y: -28, z: 3}
-      TorsoYaw: 17
+      Position: {x: 0.03, y: 0, z: 0.33}
+      Euler: {x: -98, y: -8, z: 0}
+      TorsoYaw: 24
     Sprint:
-      Position: {x: -0.082, y: -0.222, z: 0.345}
-      Euler: {x: -46, y: -35, z: -5}
-      TorsoYaw: 5
-    Lowered:
-      Position: {x: 0, y: -0.467, z: 0.143}
-      Euler: {x: 14, y: -21, z: -4}
-      TorsoYaw: 0
+      Position: {x: 0, y: -0.16, z: 0.3}
+      Euler: {x: -88, y: -10, z: 0}
+      TorsoYaw: 8
+    Passing:
+      Position: {x: 0.115, y: -0.282, z: 0.272}
+      Euler: {x: -30, y: -3, z: 20}
+      TorsoYaw: 8
+    PassArc: {x: 0, y: 0, z: 0}
+    PassElbow: {x: 0, y: 0, z: 0}
+    StowOnHip: 1
+    StowPosition: {x: 0.19, y: 0.12, z: -0.18}
+    StowEuler: {x: 40, y: -7, z: 34}
+    StowArc: {x: 0.07, y: -0.05, z: 0}
     Reload:
       Position: {x: -0.08, y: -0.2, z: 0.33}
       Euler: {x: -58, y: -25, z: 0}
       TorsoYaw: 15
+    SprintExit: {x: 0, y: 0, z: 0.2}
     AimHeadTilt: 0
     CrouchTorsoPitch: 28
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
-      Position: {x: 0.067, y: 0.183, z: 0.281}
+      Position: {x: 0.06, y: 0.175, z: 0.3}
       Euler: {x: -115, y: 8, z: -6}
       TorsoYaw: 33
     SwingImpact:
-      Position: {x: -0.063, y: -0.074, z: 0.512}
-      Euler: {x: -50, y: -6, z: -4}
-      TorsoYaw: 3
+      Position: {x: -0.008, y: -0.1, z: 0.5}
+      Euler: {x: -47, y: -9, z: -4}
+      TorsoYaw: 0
     SwingFollow:
-      Position: {x: -0.223, y: -0.382, z: 0.385}
-      Euler: {x: -12, y: -32, z: -13}
-      TorsoYaw: -22
+      Position: {x: -0.08, y: -0.42, z: 0.39}
+      Euler: {x: -4, y: -23, z: -12}
+      TorsoYaw: -20
   Entries:
   - ModelId: weapon.ar_carbine
     PrefabName: SM_Wep_AssaultRifle_03
@@ -179,12 +207,13 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 5}
       Fingers: {x: 32, y: 59, z: 2}
     MuzzlePosition: {x: 0, y: 0.1, z: 0.715}
-    KickBack: 0.02
-    KickPitch: 1.2
+    KickBack: 0.035
+    KickPitch: 3
     HoldOffset: {x: 0, y: 0, z: 0.024}
-    AdsOffset: {x: 0, y: 0, z: -0.006}
+    AdsOffset: {x: 0.003, y: -0.003, z: -0.006}
     SprintPath: {x: 0, y: -0.1, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -193,6 +222,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: SM_Wep_AssaultRifle_03_Slide_01
     BoltChild: 
     MagazineChild: SM_Wep_AssaultRifle_03_Magazine_01
@@ -221,12 +257,13 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 0}
       Fingers: {x: 66, y: 46, z: 3}
     MuzzlePosition: {x: 0, y: 0.088, z: 0.725}
-    KickBack: 0.025
-    KickPitch: 1.8
+    KickBack: 0.042
+    KickPitch: 3.8
     HoldOffset: {x: 0, y: 0, z: 0.022}
-    AdsOffset: {x: 0, y: 0, z: -0.022}
+    AdsOffset: {x: 0.006, y: -0.008, z: -0.012}
     SprintPath: {x: 0, y: -0.2, z: 0.36}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -235,6 +272,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: SM_Wep_AssaultRifle_01_Slide_01
     BoltChild: 
     MagazineChild: SM_Wep_AssaultRifle_01_Magazine_01
@@ -263,12 +307,13 @@ MonoBehaviour:
       Index: {x: 0, y: 20, z: 0}
       Fingers: {x: 68, y: 14, z: 3}
     MuzzlePosition: {x: 0, y: 0.061, z: 0.215}
-    KickBack: 0.02
-    KickPitch: 6
+    KickBack: 0.03
+    KickPitch: 9
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -277,6 +322,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: SM_Wep_Pistol_01_Slide_01
     BoltChild: 
     MagazineChild: SM_Wep_Pistol_01_Magazine_01
@@ -305,12 +357,13 @@ MonoBehaviour:
       Index: {x: 0, y: 16, z: 2}
       Fingers: {x: 59, y: 13, z: 0}
     MuzzlePosition: {x: 0, y: 0.075, z: 0.325}
-    KickBack: 0.03
-    KickPitch: 13
+    KickBack: 0.045
+    KickPitch: 16
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -319,6 +372,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: 
     BoltChild: 
     MagazineChild: SM_Wep_Revolver_01_Cylinder_Spin_01
@@ -347,12 +407,13 @@ MonoBehaviour:
       Index: {x: 0, y: 10, z: 50}
       Fingers: {x: 18, y: 82, z: 2}
     MuzzlePosition: {x: 0, y: 0.058, z: 0.53}
-    KickBack: 0.05
-    KickPitch: 8
+    KickBack: 0.07
+    KickPitch: 11
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: -0.1, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -361,13 +422,20 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: 
     BoltChild: SM_Wep_Shotgun_01_Handle_01
     MagazineChild: 
     SlideTravel: 0
     Cycle: 2
     ActionPosition: {x: 0.02, y: -0.05, z: -0.005}
-    ActionTravel: -48
+    ActionTravel: -34
     ReloadMotion: 2
     MagazinePosition: {x: 0, y: 0, z: 0.17}
     MagazineHandEuler: {x: -16, y: 37, z: 97}
@@ -389,20 +457,28 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 19}
       Fingers: {x: 33, y: 61, z: 1}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.965}
-    KickBack: 0.03
-    KickPitch: 6
-    HoldOffset: {x: 0.02, y: 0.02, z: 0.092}
-    AdsOffset: {x: 0, y: 0, z: 0}
+    KickBack: 0.045
+    KickPitch: 9
+    HoldOffset: {x: 0.02, y: 0.02, z: 0.097}
+    AdsOffset: {x: -0.02, y: 0.02, z: 0}
     SprintPath: {x: -0.2, y: -0.2, z: 0.42}
     OwnPoses: 1
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: -0.099, y: -0.172, z: 0.362}
       Euler: {x: -30, y: -34, z: 38}
       TorsoYaw: 10
     OwnReload:
-      Position: {x: 0.105, y: -0.01, z: 0.49}
+      Position: {x: 0.112, y: -0.012, z: 0.545}
       Euler: {x: -12, y: -6, z: -14}
       TorsoYaw: 24
+    OwnPassing:
+      Position: {x: 0.115, y: 0.122, z: 0.206}
+      Euler: {x: -77, y: -123, z: 126}
+      TorsoYaw: 14
+    OwnSprintExit: {x: 0.03, y: 0.64, z: 0.39}
+    OwnPassArc: {x: 0.2, y: 0, z: 0.36}
+    OwnPassElbow: {x: -0.35, y: -1, z: 0.6}
     SlideChild: 
     BoltChild: SM_Wep_HuntingRifle_01_Bolt_01
     MagazineChild: 
@@ -437,6 +513,7 @@ MonoBehaviour:
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0, z: 0}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -445,6 +522,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: 
     BoltChild: 
     MagazineChild: 
@@ -473,12 +557,13 @@ MonoBehaviour:
       Index: {x: 0, y: 8, z: 1}
       Fingers: {x: 63, y: 50, z: 0}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.18}
-    KickBack: 0.02
-    KickPitch: 6
+    KickBack: 0.03
+    KickPitch: 9
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -487,6 +572,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: Action
     BoltChild: 
     MagazineChild: Magazine
@@ -515,12 +607,13 @@ MonoBehaviour:
       Index: {x: 0, y: 8, z: 1}
       Fingers: {x: 63, y: 50, z: 0}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.18}
-    KickBack: 0.03
-    KickPitch: 13
+    KickBack: 0.045
+    KickPitch: 16
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -529,6 +622,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: Action
     BoltChild: 
     MagazineChild: Magazine
@@ -557,12 +657,13 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 0}
       Fingers: {x: 16, y: 83, z: 0}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.05
-    KickPitch: 8
+    KickBack: 0.07
+    KickPitch: 11
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: -0.1, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -571,6 +672,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: 
     BoltChild: Action
     MagazineChild: 
@@ -599,12 +707,13 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 3}
       Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.02
-    KickPitch: 1.2
+    KickBack: 0.035
+    KickPitch: 3
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: -0.1, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -613,6 +722,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: Action
     BoltChild: 
     MagazineChild: Magazine
@@ -641,12 +757,13 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 3}
       Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.025
-    KickPitch: 1.8
+    KickBack: 0.042
+    KickPitch: 3.8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: -0.2, z: 0.36}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -655,6 +772,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: Action
     BoltChild: 
     MagazineChild: Magazine
@@ -683,12 +807,13 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 3}
       Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.03
-    KickPitch: 6
+    KickBack: 0.045
+    KickPitch: 9
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: -0.2, y: -0.2, z: 0.42}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -697,6 +822,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: 
     BoltChild: Action
     MagazineChild: Magazine
@@ -731,6 +863,7 @@ MonoBehaviour:
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0, z: 0}
     OwnPoses: 0
+    StowOffset: {x: 0, y: 0, z: 0}
     OwnSprint:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -739,6 +872,13 @@ MonoBehaviour:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 0
+    OwnPassing:
+      Position: {x: 0, y: 0, z: 0}
+      Euler: {x: 0, y: 0, z: 0}
+      TorsoYaw: 0
+    OwnSprintExit: {x: 0, y: 0, z: 0}
+    OwnPassArc: {x: 0, y: 0, z: 0}
+    OwnPassElbow: {x: 0, y: 0, z: 0}
     SlideChild: 
     BoltChild: 
     MagazineChild: 

@@ -29,3 +29,18 @@ is the worst single animation of the run.
 - **A path, not a pose, clipped.** The last five failures were weapons swinging through the elbow between two good poses. Nudging either pose
   only moved the problem; choosing the way round the arm removed it.
 - A movement that starts at full speed is a snap even when both ends are right (iterations 7 and 14).
+
+## Changes to the measuring in iteration 23
+Each one changes what a number means, so runs before and after are not compared on it.
+- **The right hand is off the weapon on purpose** while it lets go of a weapon on the back, or reaches for one. Its error counts only while it
+  holds. Before, the weapon never left the hand: it appeared and disappeared in it.
+- **The frame of a shot is not a snap.** A recoil that starts in one frame is meant; everything after it is still checked.
+- **A switch goes to a weapon of another slot**, with that weapon's own draw time. The tool had used the old weapon's time, so it measured a
+  motion the game never plays.
+- One frame at the start of a draw belonged to the wrong weapon, by rounding. Fixed.
+
+## Tried and dropped in iteration 23
+- Turning the free right hand in space between the grip and the hip sent the wrist through impossible angles. It is mixed joint by joint now.
+- Hips lowered as far as the legs need in a crouched side step: the body bobbed by 8 cm. The slide had another cause: a step still under way
+  when the clip had already put the foot down.
+- Six different ways onto the back for the long rifle: all leave 35-39 mm of stock in the forearm (see the validation report, BLOCKED).

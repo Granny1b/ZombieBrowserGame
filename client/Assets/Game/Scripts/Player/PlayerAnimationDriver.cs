@@ -41,6 +41,14 @@ namespace Game.Player
         /// <summary>How long going down or up takes, roughly half of it.</summary>
         private const float CrouchSeconds = 0.15f;
 
+        /// <summary>The back takes this share of a small look pitch and at most these degrees up and down.</summary>
+        private const float BackShare = 0.7f, BackUp = 24f, BackDown = 50f, BackShareAimed = 0.95f, BackDownAimed = 80f;
+
+        /// <summary>The head follows this much of the look pitch; the neck leans by this share of the head's tilt.</summary>
+        private const float HeadShare = 0.9f, NeckTilt = 0.6f;
+
+        private const float CrouchStrafeRaise = 0.05f;
+
         private readonly GroundedEdgeDetector _grounded = new GroundedEdgeDetector();
         private Animator _animator;
         private Vector2 _move;
@@ -53,6 +61,7 @@ namespace Game.Player
         private bool _hasAiming;
         private bool _hasVaulting;
         private float _aimPitch;
+        private float _aimed; // 0..1, the eye is at the sights
         private FootPlanter _feet;
         private Renderer _body;
         private bool _hasSpine;
@@ -60,6 +69,10 @@ namespace Game.Player
         private float _torsoYaw;
         private float _torsoPitch;
         private float _steady;
+        private float _bodyPitch; // the part of the look pitch the back takes
+        private float _hipYaw;
+        private Vector3 _hipShift;
+        private float _sideways;
         private Quaternion _chestRest = Quaternion.identity; // the chest in the body's space, rest pose
         private float _headTilt;
 
@@ -170,6 +183,9 @@ namespace Game.Player
             SinceLanding = edge == GroundedEdge.Land ? 0f : SinceLanding + dt;
             if (_feet != null && (_body == null || _body.isVisible))
             {
+                // A crouched side step of the clip lays the knee on the ground: the hips stay a little higher in it.
+                _sideways = Mathf.MoveTowards(_sideways, Mathf.Clamp01(Mathf.Abs(_move.x) - Mathf.Abs(_move.y)), 4f * dt);
+                _feet.MoveHips(_hipShift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways), _hipYaw);
                 _feet.Update(_grounded.Grounded && !input.Vaulting, _move.magnitude, dt); // on the pose the Animator just wrote
             }
 
@@ -205,6 +221,7 @@ namespace Game.Player
             }
 
             _aimPitch = float.IsNaN(input.AimPitch) ? 0f : input.AimPitch;
+            _bodyPitch = BackPitch(_aimPitch, _aimed);
             if (_hasAimPitch)
             {
                 _animator.SetFloat(AimPitchId, _aimPitch);
@@ -227,8 +244,13 @@ namespace Game.Player
         /// <paramref name="headTilt"/> degrees to the right, the back straightened by <paramref name="torsoPitch"/> degrees.
         /// <paramref name="steady"/> = how much of the clip's own turning of the chest is held back (0..1).
         /// </summary>
-        public void SetStance(float torsoYaw, float headTilt, float torsoPitch, float steady)
+        /// <param name="hipShift">Metres the hips move in the body's space (weight over the front foot), the feet staying where they are.</param>
+        /// <param name="hipYaw">Degrees the hips, and all above them but the head, turn to the right.</param>
+        public void SetStance(float torsoYaw, float headTilt, float torsoPitch, float steady, Vector3 hipShift = default, float hipYaw = 0f, float aimed = 0f)
         {
+            _aimed = aimed;
+            _hipShift = hipShift;
+            _hipYaw = hipYaw;
             _steady = steady;
             _torsoYaw = torsoYaw;
             _torsoPitch = torsoPitch;
@@ -248,7 +270,7 @@ namespace Game.Player
                 return;
             }
 
-            if (_aimPitch == 0f && _torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f && _steady == 0f)
+            if (_aimPitch == 0f && _torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f && _steady == 0f && _hipYaw == 0f)
             {
                 return;
             }
@@ -257,6 +279,17 @@ namespace Game.Player
             _torsoYaw -= _steady * ClipYaw();
             Pose();
             _torsoYaw = stance;
+        }
+
+        /// <summary>
+        /// The degrees the back bends for a look <paramref name="pitch"/> (positive up): most of a small one, and never more
+        /// than a back with a pack on it can. The arms, the neck and the head do the rest.
+        /// </summary>
+        public static float BackPitch(float pitch, float aimed = 0f)
+        {
+            var most = pitch > 0f ? BackUp : Mathf.Lerp(BackDown, BackDownAimed, aimed); // with the eye at the sights the back has to come along
+            var share = pitch > 0f ? BackShare : Mathf.Lerp(BackShare, BackShareAimed, aimed);
+            return most * (float)System.Math.Tanh(pitch * share / most);
         }
 
         /// <summary>How far the clip turns the chest to the right of the body, degrees.</summary>
@@ -281,22 +314,19 @@ namespace Game.Player
             Turn(HumanBodyBones.Spine, _spine, spine, spine / total, body, ref turned, ref pitch, ref yaw);
             Turn(HumanBodyBones.Chest, _chest, chest, chest / total, body, ref turned, ref pitch, ref yaw);
             Turn(HumanBodyBones.UpperChest, _upperChest, upper, upper / total, body, ref turned, ref pitch, ref yaw);
-            if (_torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f)
-            {
-                return; // the head simply rides on the chest
-            }
-
-            // The neck turns the yaw half way back and goes all the way up with a straightened back.
+            // The neck turns the yaw half way back, goes half way from the back's pitch to the look's, and all the way up with a
+            // straightened back. Leaning onto a stock starts in the neck.
             if (_neck != null)
             {
-                var neck = Quaternion.AngleAxis(-_aimPitch * pitch - _torsoPitch, body.right) * Quaternion.AngleAxis(_torsoYaw * 0.5f, body.up);
+                var neck = Quaternion.AngleAxis(-Mathf.Lerp(_bodyPitch * pitch, _aimPitch, 0.5f) - _torsoPitch, body.right) *
+                           Quaternion.AngleAxis(-_headTilt * NeckTilt, body.forward) * Quaternion.AngleAxis(_torsoYaw * 0.5f - _hipYaw * 0.5f, body.up);
                 SetTurn(HumanBodyBones.Neck, _neck, neck, turned);
                 turned = neck;
             }
 
             if (_head != null)
             {
-                var world = Quaternion.AngleAxis(-_aimPitch * pitch, body.right) *
+                var world = Quaternion.AngleAxis(-_hipYaw, body.up) * Quaternion.AngleAxis(-_aimPitch * HeadShare, body.right) *
                             Quaternion.AngleAxis(-_headTilt, body.forward);
                 SetTurn(HumanBodyBones.Head, _head, world, turned);
             }
@@ -317,7 +347,7 @@ namespace Game.Player
             pitch += pitchShare;
             yaw += yawShare;
             // Positive pitch = up = a negative angle about the right axis.
-            var world = Quaternion.AngleAxis(-_aimPitch * pitch - _torsoPitch * yaw, body.right) * Quaternion.AngleAxis(_torsoYaw * yaw, body.up);
+            var world = Quaternion.AngleAxis(-_bodyPitch * pitch - _torsoPitch * yaw, body.right) * Quaternion.AngleAxis(_torsoYaw * yaw, body.up);
             SetTurn(bone, t, world, turned);
             turned = world;
         }

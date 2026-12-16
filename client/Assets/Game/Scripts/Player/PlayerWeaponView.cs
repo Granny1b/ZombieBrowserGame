@@ -59,7 +59,22 @@ namespace Game.Player
             public Transform Slide, Bolt, Magazine;
             public Vector3 SlideRest, BoltRest, MagazineRest;
             public Quaternion BoltRotation, MagazineRotation;
+            public Transform StowedOn; // the bone it hangs on, put away
+            public HandRound Round;
         }
+
+        /// <summary>The right hand on its way between two weapons rests here: in front of the body, below the shoulder.</summary>
+        private static readonly Vector3 RightRest = new Vector3(0.07f, -0.1f, 0.25f);
+
+        private static readonly Quaternion RightRestRotation = Quaternion.LookRotation(new Vector3(-0.2f, 0.35f, 1f), new Vector3(1f, 0.5f, 0f));
+
+        /// <summary>Up over the shoulder or down from behind it the hand comes by here: in front of the shoulder, the elbow ahead.</summary>
+        private static readonly Vector3 RightOver = new Vector3(0.05f, 0.08f, 0.14f);
+
+        private static readonly Quaternion RightOverRotation = Quaternion.LookRotation(new Vector3(0f, 1f, -0.35f), new Vector3(0.75f, 0.2f, 0.6f));
+
+        /// <summary>Seconds in which an arm that lets go of its last weapon falls back to the body's clip.</summary>
+        private const float ReleaseSeconds = 0.3f;
 
         private readonly WeaponPoseModel _model = new WeaponPoseModel();
         private Model[] _models;
@@ -80,8 +95,25 @@ namespace Game.Player
         private HandShape _leftShapeFrom = HandShape.Relaxed;
         private Vector3 _leftPole = Vector3.down, _leftPoleFrom = Vector3.down;
         private float _lastSettled = 1f;
+        private ArmIk.Joints _rightJoints, _rightFrom; // the right arm: last frame, and when it left the last grip
+        private bool _rightKnown; // last frame's arm was posed
+        private bool _rightHigh, _rightFromHigh; // the hand is up behind the shoulder
+        private HandShape _rightShape = HandShape.Relaxed;
+        private float _release; // 1..0: the right hand lets go of the last weapon
+        private bool _rightFree = true; // it comes from the body's clip, not from another weapon
+        private int _next = NoWeapon; // a remote player's next weapon, while the old one is put away
+        private Transform _spine, _upperChest;
+        private Quaternion _spineToBody = Quaternion.identity, _chestToBody = Quaternion.identity;
+        private Vector3 _hipOnSpine, _shoulderOnChest;
         private float _lastYaw, _lastPitch;
         private bool _looked;
+        private Vector3 _muzzleFrame; // the hold frame of the last frame shown
+        private Quaternion _muzzleLook = Quaternion.identity, _muzzleOrbit = Quaternion.identity;
+
+        private const int NoWeapon = int.MinValue;
+
+        /// <summary>Looking down from the hip: the share of the pitch the arms do not follow. Looking far up or down: metres ahead.</summary>
+        private const float ArmsStayUp = 0.22f, ArmsAhead = 0.08f;
 
         /// <summary>The weapon model shown now, or null.</summary>
         public Transform Weapon => _current != null ? _current.Transform : null;
@@ -101,7 +133,7 @@ namespace Game.Player
 
         /// <summary>
         /// The muzzle of the weapon in the hands; false without one (unarmed, melee). Read it after <see cref="Show"/> of the
-        /// frame the shot is drawn in: a shot out of a sprint turns the weapon by about a metre at the muzzle.
+        /// frame the shot is drawn in. A shot out of a sprint is drawn from where the weapon will be in a moment.
         /// </summary>
         public bool TryGetMuzzle(out Vector3 muzzle)
         {
@@ -111,15 +143,34 @@ namespace Game.Player
                 return false;
             }
 
-            muzzle = _current.Transform.TransformPoint(_current.Entry.MuzzlePosition);
+            var point = _current.Entry.MuzzlePosition;
+            muzzle = _model.Fired ? _muzzleFrame + _muzzleOrbit * _model.Level.Position + _muzzleLook * (Quaternion.Euler(_model.Level.Euler) * point)
+                : _current.Transform.TransformPoint(point);
             return true;
         }
 
         /// <summary>A shot was shown: kick.</summary>
-        public void Shot() => _model.Shot();
+        public void Shot()
+        {
+            TakeNext();
+            _model.Shot();
+        }
 
         /// <summary>A remote player's melee swing started.</summary>
-        public void Swing() => _model.Swing();
+        public void Swing()
+        {
+            TakeNext();
+            _model.Swing();
+        }
+
+        /// <summary>A remote player uses the weapon it changed to: it is in the hands now.</summary>
+        private void TakeNext()
+        {
+            if (_next != NoWeapon)
+            {
+                Equip(_next, false);
+            }
+        }
 
         /// <summary>One frame, after the player and its body were placed.</summary>
         public void Show(in WeaponViewInput input, float dt)
@@ -130,14 +181,11 @@ namespace Game.Player
             }
 
             Bind();
-            if (input.WeaponIndex != _index)
-            {
-                Equip(input.WeaponIndex, input.Anim.StageSecondsLeft < 0f);
-            }
-
+            Change(input, dt);
             if (_current == null)
             {
                 _driver?.SetStance(0f, 0f, 0f, 0f);
+                LetGo(dt);
                 return;
             }
 
@@ -149,7 +197,7 @@ namespace Game.Player
             anim.Crouching = input.Posture == Posture.Crouch;
             Motion(ref anim, input.AimPitch, dt);
             var pose = _model.Update(anim, dt);
-            _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch, pose.Steady);
+            _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch, pose.Steady, pose.HipShift, pose.HipYaw, pose.Aimed);
             Hide(_body != null && (!_body.enabled || _body.forceRenderingOff));
 
             // The hold frame: at the right shoulder, along the look.
@@ -170,16 +218,160 @@ namespace Game.Player
                 origin = Vector3.Lerp(origin, _head.position + look * turned, pose.Aimed);
             }
 
+            // From the hip the weapon points where the player looks, but the arms go only part of the way down with it: else it
+            // would end up inside the belly. Far up it moves ahead a little, the stock off the shoulder.
+            var pitch = input.AimPitch * pose.PitchWeight;
+            var free = 1f - pose.Aimed;
+            var orbit = pitch < 0f ? body * Quaternion.Euler(-pitch * (1f - ArmsStayUp * free), 0f, 0f) : look;
+            var ahead = Mathf.Sin(pitch * Mathf.Deg2Rad);
+            _muzzleFrame = origin + look * new Vector3(0f, 0f, ArmsAhead * free * ahead * ahead);
+            _muzzleLook = look;
+            _muzzleOrbit = orbit;
+            var place = _muzzleFrame + orbit * pose.Position;
+            var turn = look * pose.Rotation;
+            if (pose.Stow > 0f)
+            {
+                StowPlace(_current, body, pose.RightGrip, out var stowed, out var stowedTurn);
+                place = Vector3.Lerp(place, stowed, pose.Stow) + body * _current.Hold.StowArc * (pose.Stow * (1f - pose.Stow));
+                // Nearly half a turn: always the same way round, also while the weapon is not quite in the passing pose yet.
+                turn *= Quaternion.Slerp(Quaternion.identity, Quaternion.Inverse(body * pose.PassingRotation) * stowedTurn, pose.Stow);
+            }
+
             var weapon = _current.Transform;
-            weapon.SetPositionAndRotation(origin + look * pose.Position, look * pose.Rotation);
+            weapon.SetPositionAndRotation(InReach(place, turn, look, pose), turn);
             Move(_current, pose);
             if (_right == null || _hidden || !_body.isVisible)
             {
+                _rightKnown = false;
                 return; // nobody sees the arms; the weapon stays placed for the muzzle
             }
 
-            PlaceRightHand(pose, look);
+            PlaceRightHand(pose, body, look);
             PlaceLeftHand(pose, origin, body, look);
+        }
+
+        /// <summary>Puts the weapon of <paramref name="input"/> in the hands; a remote player's old one is put away first.</summary>
+        private void Change(in WeaponViewInput input, float dt)
+        {
+            var wanted = input.WeaponIndex;
+            if (_next != NoWeapon)
+            {
+                if (wanted == _index)
+                {
+                    _next = NoWeapon;
+                    Equip(wanted, false); // back to the weapon that is still in the hands
+                }
+                else if (_model.PuttingAway(dt))
+                {
+                    _next = wanted;
+                }
+                else
+                {
+                    Equip(wanted, true);
+                }
+
+                return;
+            }
+
+            if (wanted == _index)
+            {
+                return;
+            }
+
+            var weapons = WeaponCatalog.Active != null ? WeaponCatalog.Active.Weapons : null;
+            var next = weapons != null && wanted >= 0 && wanted < weapons.Length ? weapons[wanted] : null;
+            if (input.Anim.StageSecondsLeft < 0f && _current != null && next != null)
+            {
+                _next = wanted;
+                _model.PutAway(next.EquipMs / 1000f);
+                return;
+            }
+
+            Equip(wanted, input.Anim.StageSecondsLeft < 0f);
+        }
+
+        /// <summary>
+        /// Looking far up or down, or bent down, the shoulders stay behind: the weapon comes closer, so both hands stay on it.
+        /// The shortest way from the hip, along the look while aiming: there the sights stay before the eye.
+        /// </summary>
+        private Vector3 InReach(Vector3 place, Quaternion turn, Quaternion look, in WeaponPose pose)
+        {
+            if (_left == null || !_current.Entry.HasSupportHand || pose.LeftArm <= 0f || pose.Passing >= 1f)
+            {
+                return place;
+            }
+
+            var wrist = place + turn * _left.Wrist(_current.Entry.SupportHandPosition, Quaternion.Euler(_current.Entry.SupportHandEuler)) - _left.Shoulder.position;
+            var along = Vector3.Slerp(wrist.normalized, look * Vector3.forward, pose.Aimed);
+            var forward = Vector3.Dot(wrist, along);
+            var most = _left.Reach * 0.985f;
+            var room = most * most - (wrist - along * forward).sqrMagnitude;
+            var back = forward - Mathf.Sqrt(Mathf.Max(0f, room));
+            var held = 1f - pose.Passing; // on its way to the body the left hand has let go
+            return back > 0f ? place - along * (Mathf.Min(back, 0.2f) * pose.LeftArm * held * held * held) : place;
+        }
+
+        // ------------------------------------------------------------------ put away
+
+        /// <summary>
+        /// Where a weapon hangs on the body, world. On the back its sling has some slack: without a hand on it
+        /// (<paramref name="grip"/> 0) it lies a little lower and further back, out of the way of the arm.
+        /// </summary>
+        private void StowPlace(Model model, Quaternion body, float grip, out Vector3 position, out Quaternion rotation)
+        {
+            var hold = model.Hold;
+            var bone = hold.StowOnHip ? _spine : _upperChest;
+            var offset = hold.StowPosition + model.Entry.StowOffset;
+            if (!hold.StowOnHip)
+            {
+                offset += Vector3.Lerp(new Vector3(-0.02f, -0.02f, -0.08f), Vector3.zero, Mathf.SmoothStep(0f, 1f, grip * 2f - 1f));
+            }
+
+            if (bone == null)
+            {
+                position = transform.position + body * (CapsuleShoulder + Vector3.up * (hold.StowOnHip ? 0.9f : 1.5f) + offset); // the capsule of a clean clone
+                rotation = body * Quaternion.Euler(hold.StowEuler);
+                return;
+            }
+
+            var axes = bone.rotation * (hold.StowOnHip ? _spineToBody : _chestToBody);
+            position = bone.TransformPoint(hold.StowOnHip ? _hipOnSpine : _shoulderOnChest) + axes * offset;
+            rotation = axes * Quaternion.Euler(hold.StowEuler);
+        }
+
+        /// <summary>The weapon leaves the hands: it stays on the body, and nothing moves it there but the bone it hangs on.</summary>
+        private void Hang(Model model)
+        {
+            StowPlace(model, transform.rotation, 0f, out var position, out var rotation);
+            foreach (var other in _models)
+            {
+                if (other != null && other != model && other.StowedOn != null && other.Hold == model.Hold)
+                {
+                    other.Root.SetActive(false); // one weapon in a place
+                    other.StowedOn = null;
+                }
+            }
+
+            var bone = model.Hold.StowOnHip ? _spine : _upperChest;
+            model.StowedOn = bone != null ? bone : transform;
+            model.Transform.SetPositionAndRotation(position, rotation);
+            model.Transform.SetParent(model.StowedOn, true);
+            Rest(model);
+            model.Round?.Show(false);
+        }
+
+        /// <summary>The right arm after its last weapon: back to the body's clip.</summary>
+        private void LetGo(float dt)
+        {
+            if (_release <= 0f || _right == null || _body == null || !_body.isVisible)
+            {
+                _release = 0f;
+                return;
+            }
+
+            _release -= dt / ReleaseSeconds;
+            _right.Write(ArmIk.Joints.Mix(_right.Read(), _rightFrom, Mathf.SmoothStep(0f, 1f, _release)));
+            _right.Shape(_rightShape, Mathf.SmoothStep(0f, 1f, _release));
         }
 
         /// <summary>How the body moves and turns, for the weapon's own weight.</summary>
@@ -204,7 +396,7 @@ namespace Game.Player
 
         // ------------------------------------------------------------------ hands
 
-        private void PlaceRightHand(in WeaponPose pose, Quaternion look)
+        private void PlaceRightHand(in WeaponPose pose, Quaternion body, Quaternion look)
         {
             var e = _current.Entry;
             var position = e.GripPosition;
@@ -224,9 +416,61 @@ namespace Game.Player
             var weapon = _current.Transform;
             _right.Pushed = pose.Push;
             var working = pose.Right.To == HandAnchor.Hold ? 0f : pose.Right.Blend;
+            var contact = weapon.TransformPoint(position);
+            var palm = weapon.rotation * rotation;
+            var pole = look * new Vector3(1f, Mathf.Lerp(-1f, -0.45f, working), -0.1f); // the elbow off the stock
+            if (pose.Passing > 0f && !_current.Hold.StowOnHip)
+            {
+                // Over the shoulder the elbow goes in front of the chest, then straight up.
+                var elbow = e.OwnPoses ? e.OwnPassElbow : _current.Hold.PassElbow;
+                pole = Vector3.Slerp(Vector3.Slerp(pole, body * elbow, pose.Passing), body * new Vector3(0.1f, 1f, 0.25f), pose.Stow);
+            }
+
+            var shoulder = _right.Shoulder.position;
+            var rest = _right.Read(); // the body's clip
             _right.Loose = 0f;
-            _right.Solve(weapon.TransformPoint(position), weapon.rotation * rotation, look * new Vector3(1f, Mathf.Lerp(-1f, -0.45f, working), -0.1f), 1f); // the elbow off the stock
+            _right.Solve(contact, palm, pole, 1f);
+            var high = IsHigh(contact - shoulder, body);
+            if (pose.RightGrip < 1f)
+            {
+                // On its way to the weapon, or away from it. Mixed joint by joint: no pose between two good ones is a bad one.
+                var g = pose.RightGrip;
+                var grip = _right.Read();
+                var from = _rightFree ? rest : _rightFrom;
+                var over = high || _rightFromHigh && !_rightFree;
+                if (pose.RightLeaves)
+                {
+                    _right.Solve(shoulder + body * RightRest, body * RightRestRotation, body * new Vector3(0.8f, -1f, -0.2f), 1f);
+                    from = _right.Read();
+                    over = high;
+                }
+
+                if (over)
+                {
+                    _right.Loose = 1f;
+                    _right.Solve(shoulder + body * RightOver, body * RightOverRotation, body * new Vector3(0.3f, -0.6f, 1f), 1f);
+                    var middle = _right.Read();
+                    _right.Write(ArmIk.Joints.Mix(ArmIk.Joints.Mix(from, middle, g), ArmIk.Joints.Mix(middle, grip, g), g));
+                }
+                else
+                {
+                    _right.Write(ArmIk.Joints.Mix(from, grip, g));
+                }
+
+                high = IsHigh(_right.PalmPosition - shoulder, body);
+                shape = HandShape.Lerp(pose.RightLeaves ? HandShape.Relaxed : _rightShape, shape, g * g);
+            }
+
+            _rightJoints = _right.Read();
+            _rightKnown = true;
+            _rightHigh = high;
             _right.Shape(shape, 1f);
+        }
+
+        private static bool IsHigh(Vector3 fromShoulder, Quaternion body)
+        {
+            var local = Quaternion.Inverse(body) * fromShoulder;
+            return local.y > -0.12f && local.z < 0.12f;
         }
 
         private void PlaceLeftHand(in WeaponPose pose, Vector3 origin, Quaternion body, Quaternion look)
@@ -274,6 +518,14 @@ namespace Game.Player
                 pole = Vector3.Lerp(_leftPoleFrom, pole, pose.Settled);
             }
 
+            if (pose.LeftLeaves)
+            {
+                local = _leftLocal; // it stays where it let go and falls from there, the weapon goes without it
+                localRotation = _leftLocalRotation;
+                shape = _leftShape;
+                pole = _leftPole;
+            }
+
             _leftLocal = local;
             _leftLocalRotation = localRotation;
             _leftShape = shape;
@@ -297,10 +549,30 @@ namespace Game.Player
             _left.Loose = pose.MagazineInHand ? 0f : 14f * blend * blend * (1f - blend) * (1f - blend);
             _left.Solve(position, rotation, Quaternion.Slerp(body, look, hold) * pole, pose.LeftArm);
             _left.Shape(shape, pose.LeftArm);
+            if (pose.LeftArm < 1f && _current.Hold.Hold == WeaponHold.Pistol)
+            {
+                _left.Shape(Fist, 1f - pose.LeftArm); // a free hand beside a pistol: half closed, not spread
+            }
+
+            var round = _current.Round;
+            if (round != null)
+            {
+                round.Show(pose.RoundInHand && !_hidden);
+                if (pose.RoundInHand)
+                {
+                    // Between thumb and forefinger, along the bore once the hand is at the weapon.
+                    round.Place(_left.PalmPosition + rotation * RoundInPalm, rotation * Quaternion.Inverse(Quaternion.Euler(_current.Entry.MagazineHandEuler)));
+                }
+            }
         }
 
+        private static readonly Vector3 RoundInPalm = new Vector3(0.012f, -0.028f, 0.045f);
+
+        private static readonly HandShape Fist = new HandShape { Thumb = new Vector3(20f, 25f, 30f), Index = new Vector3(50f, 60f, 35f), Fingers = new Vector3(60f, 65f, 40f) };
+
         /// <summary>Where the left elbow goes: down and out, and back while the hand is at the pouch.</summary>
-        private static Vector3 LeftPole(HandAnchor anchor) => anchor == HandAnchor.Pouch ? new Vector3(-1f, -0.1f, -0.9f)
+        private Vector3 LeftPole(HandAnchor anchor) => anchor == HandAnchor.Pouch ? new Vector3(-1f, -0.1f, -0.9f)
+            : anchor == HandAnchor.Hold && _current.Hold.Hold == WeaponHold.Pistol ? new Vector3(-1f, -0.8f, 0.1f) // out, not through the jacket
             : anchor == HandAnchor.Hold ? new Vector3(-0.7f, -1f, -0.1f) : new Vector3(-1f, -0.8f, -0.35f);
 
         private HandShape LeftShape(HandAnchor anchor) => anchor == HandAnchor.Hold ? _current.Entry.SupportShape
@@ -351,6 +623,9 @@ namespace Game.Player
 
         // ------------------------------------------------------------------ the model
 
+        /// <summary>Every part shut and in: a weapon put away.</summary>
+        private static void Rest(Model m) => Move(m, default);
+
         private static void Move(Model m, in WeaponPose pose)
         {
             var e = m.Entry;
@@ -387,13 +662,15 @@ namespace Game.Player
         private void Equip(int index, bool playDraw)
         {
             var first = _index < 0;
-            var held = _current != null;
-            var palm = held ? _model.Pose.Position + _model.Pose.Rotation * _current.Entry.GripPosition : Vector3.zero;
-            var palmRotation = held ? _model.Pose.Rotation * Quaternion.Euler(_current.Entry.GripEuler) : Quaternion.identity;
+            _next = NoWeapon;
+            _rightFree = _current == null || !_rightKnown;
             _index = index;
             if (_current != null)
             {
-                _current.Root.SetActive(false);
+                _rightFrom = _rightJoints;
+                _rightFromHigh = _rightHigh;
+                _release = _rightKnown ? 1f : 0f;
+                Hang(_current);
                 _current = null;
             }
 
@@ -415,13 +692,11 @@ namespace Game.Player
                 return;
             }
 
+            _current.StowedOn = null;
+            _current.Transform.SetParent(transform, true);
             _current.Root.SetActive(true);
             Hide(_hidden, true);
             _model.SetWeapon(_current.Hold, _current.Entry, _current.Timings, playDraw && !first);
-            if (held)
-            {
-                _model.TakeFrom(palm, palmRotation);
-            }
         }
 
         private Model Build(WeaponDefinition weapon)
@@ -466,6 +741,11 @@ namespace Game.Player
             model.BoltRotation = model.Bolt != null ? model.Bolt.localRotation : Quaternion.identity;
             model.Magazine = Part(model, model.Entry.MagazineChild, out model.MagazineRest);
             model.MagazineRotation = model.Magazine != null ? model.Magazine.localRotation : Quaternion.identity;
+            if (_left != null && model.Entry.ReloadMotion != WeaponReloadMotion.Magazine)
+            {
+                model.Round = new HandRound(transform, model.Entry, _placeholderMaterial, gameObject.layer);
+            }
+
             return model;
         }
 
@@ -502,9 +782,22 @@ namespace Game.Player
             }
 
             _hidden = hidden;
-            foreach (var r in _current.Renderers)
+            if (_models == null)
             {
-                r.forceRenderingOff = hidden;
+                return;
+            }
+
+            foreach (var model in _models)
+            {
+                if (model == null || model != _current && model.StowedOn == null)
+                {
+                    continue;
+                }
+
+                foreach (var r in model.Renderers)
+                {
+                    r.forceRenderingOff = hidden;
+                }
             }
         }
 
@@ -537,6 +830,14 @@ namespace Game.Player
                 {
                     _left = left;
                     _right = right;
+                    _spine = _animator.GetBoneTransform(HumanBodyBones.Spine); // some rigs keep their hips bone at the feet
+                    _hipOnSpine = _spine.InverseTransformPoint(_animator.GetBoneTransform(HumanBodyBones.RightUpperLeg).position);
+                    _upperChest = _animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                    _upperChest = _upperChest != null ? _upperChest : _animator.GetBoneTransform(HumanBodyBones.Chest);
+                    _upperChest = _upperChest != null ? _upperChest : _animator.GetBoneTransform(HumanBodyBones.Spine);
+                    _spineToBody = Quaternion.Inverse(_spine.rotation) * _animator.transform.rotation;
+                    _chestToBody = Quaternion.Inverse(_upperChest.rotation) * _animator.transform.rotation;
+                    _shoulderOnChest = _upperChest.InverseTransformPoint(right.Shoulder.position);
                     _head = _animator.GetBoneTransform(HumanBodyBones.Head);
                     _headToShoulder = _head != null ? _animator.transform.InverseTransformVector(right.Shoulder.position - _head.position) : Vector3.zero;
                 }

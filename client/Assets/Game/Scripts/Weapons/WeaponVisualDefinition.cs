@@ -88,10 +88,30 @@ namespace Game.Weapons
             public HoldPose Aim;
             public HoldPose Sprint;
 
-            [Tooltip("Where the weapon comes from when it is drawn and goes to when it is put away.")]
-            public HoldPose Lowered;
+            [Tooltip("The weapon on its way between the hold and the place where it is put away.")]
+            public HoldPose Passing;
+
+            [Tooltip("On the way from the hold to the passing pose, half way (metres x 4): the stock comes round the shoulder.")]
+            public Vector3 PassArc;
+
+            [Tooltip("Where the right elbow points in the passing pose, body axes (back only).")]
+            public Vector3 PassElbow;
+
+            [Tooltip("It is put away at the right hip; else on the back, over the right shoulder.")]
+            public bool StowOnHip;
+
+            [Tooltip("Where it is put away: from the hip bone, or from the right shoulder of the turned chest; body axes.")]
+            public Vector3 StowPosition;
+
+            public Vector3 StowEuler;
+
+            [Tooltip("On the way between the passing pose and the stow place, half way (metres x 4): over the shoulder, not through it.")]
+            public Vector3 StowArc;
 
             public HoldPose Reload;
+
+            [Tooltip("The way out of the sprint carry back to the hold, added half way (metres x 4): round the chest and the elbow.")]
+            public Vector3 SprintExit;
 
             [Tooltip("Degrees the head leans onto the weapon while aiming.")]
             public float AimHeadTilt;
@@ -163,8 +183,15 @@ namespace Game.Weapons
             [Tooltip("This weapon is carried in a sprint and reloaded in its own poses below, not the hold's: a long stock needs other room.")]
             public bool OwnPoses;
 
+            [Tooltip("Added to the hold's stow place, body axes, metres.")]
+            public Vector3 StowOffset;
+
             public HoldPose OwnSprint;
             public HoldPose OwnReload;
+            public HoldPose OwnPassing;
+            public Vector3 OwnSprintExit;
+            public Vector3 OwnPassArc;
+            public Vector3 OwnPassElbow;
 
             [Header("Moving parts (child names, empty = none)")]
             [Tooltip("Jumps back with every shot and when the action is worked.")]

@@ -183,12 +183,13 @@ namespace Game.DevTools.AnimationReview
             {
                 var weapon = stage.Catalog.Weapons[w];
                 var name = weapon.Id.Replace("weapon.", string.Empty);
+                var other = stage.Catalog.IndexOf(weapon.Slot == Game.Net.Combat.WeaponSlot.Sidearm ? "weapon.ar_carbine" : "weapon.pistol_light"); // what it is changed for: another slot
                 if (o.Weapons.Length > 0 && Array.IndexOf(o.Weapons, name) < 0)
                 {
                     continue;
                 }
 
-                foreach (var scenario in ReviewScenario.All(weapon))
+                foreach (var scenario in ReviewScenario.All(weapon, stage.Catalog.Weapons[other]))
                 {
                     if (o.States.Length > 0 && Array.IndexOf(o.States, scenario.Name) < 0)
                     {
@@ -232,7 +233,7 @@ namespace Game.DevTools.AnimationReview
 
                         stage.View.Show(new WeaponViewInput
                         {
-                            WeaponIndex = m.OtherWeapon ? (w + 1) % stage.Catalog.Weapons.Length : w, Anim = m.Weapon,
+                            WeaponIndex = m.OtherWeapon ? other : w, Anim = m.Weapon,
                             AimPitch = m.Body.AimPitch, Posture = m.Body.Posture,
                         }, Dt);
                         stage.Frame(m, Dt);

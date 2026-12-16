@@ -47,7 +47,7 @@ namespace Game.DevTools.AnimationReview
         /// <summary>Moments are absolute: t runs from before 0 (settling) to <see cref="Seconds"/>.</summary>
         public Func<float, ReviewMoment> At;
 
-        public static List<ReviewScenario> All(WeaponDefinition weapon)
+        public static List<ReviewScenario> All(WeaponDefinition weapon, WeaponDefinition other)
         {
             var list = new List<ReviewScenario>();
             void Add(string name, float seconds, Func<float, ReviewMoment> at, float[] keys = null, bool loops = false, bool moves = false)
@@ -87,7 +87,8 @@ namespace Game.DevTools.AnimationReview
                 var m = Stage(Body(), WeaponPhase.Switching, t, 0f, (WeaponState.StageEquip, weapon.EquipMs));
                 if (t < -1e-4f)
                 {
-                    m.Weapon.Phase = WeaponPhase.Switching; // a draw follows the old weapon's way down, never a raised weapon
+                    m.OtherWeapon = true; // the old weapon was just put away
+                    m.Weapon.Phase = WeaponPhase.Switching;
                     m.Weapon.Stage = WeaponState.StageHolster;
                     m.Weapon.StageSecondsLeft = 0f;
                 }
@@ -96,11 +97,11 @@ namespace Game.DevTools.AnimationReview
             }, Spread(6));
             Add("unequip", weapon.HolsterMs / 1000f, t => Stage(Body(), WeaponPhase.Switching, t, 0f,
                 (WeaponState.StageHolster, weapon.HolsterMs)), Spread(6));
-            Add("switch_weapon", (weapon.HolsterMs + weapon.EquipMs) / 1000f + 0.4f, t =>
+            Add("switch_weapon", (weapon.HolsterMs + other.EquipMs) / 1000f + 0.4f, t =>
             {
                 var m = Stage(Body(), WeaponPhase.Switching, t, 0.1f, (WeaponState.StageHolster, weapon.HolsterMs),
-                    (WeaponState.StageEquip, weapon.EquipMs));
-                m.OtherWeapon = t >= 0.1f + weapon.HolsterMs / 1000f;
+                    (WeaponState.StageEquip, other.EquipMs));
+                m.OtherWeapon = m.Weapon.Stage == WeaponState.StageEquip && m.Weapon.Phase == WeaponPhase.Switching || t > 0.1f + (weapon.HolsterMs + 0.5f * other.EquipMs) / 1000f;
                 return m;
             }, Spread(6));
             if (weapon.IsMelee)

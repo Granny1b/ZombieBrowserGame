@@ -19,6 +19,9 @@ namespace Game.Player
         /// <summary>Degrees that cost as much as each other: bending the wrist up or down, to a side, rolling the forearm, leaving the pole.</summary>
         private const float FlexEase = 45f, SideEase = 22f, RollEase = 60f, PoleEase = 42f;
 
+        /// <summary>From here on (degrees) a joint is near its end, and the elbow gives way to spare it.</summary>
+        private const float FlexEnd = 60f, RadialEnd = 17f, UlnarEnd = 21f, RollEnd = 69f, EndEase = 19f;
+
         /// <summary>A hand at work rests a little towards the little finger.</summary>
         private const float SideRest = 8f;
 
@@ -150,11 +153,45 @@ namespace Game.Player
             return result;
         }
 
+        /// <summary>An arm's joints, each in its parent's space: two of them mix without a joint ever leaving its range.</summary>
+        public struct Joints
+        {
+            public Quaternion Clavicle, Upper, Lower, Hand;
+
+            public static Joints Mix(in Joints a, in Joints b, float t) => new Joints
+            {
+                Clavicle = Quaternion.Slerp(a.Clavicle, b.Clavicle, t), Upper = Quaternion.Slerp(a.Upper, b.Upper, t),
+                Lower = Quaternion.Slerp(a.Lower, b.Lower, t), Hand = Quaternion.Slerp(a.Hand, b.Hand, t),
+            };
+        }
+
+        /// <summary>The arm as it is now.</summary>
+        public Joints Read() => new Joints
+        {
+            Clavicle = _clavicle != null ? _clavicle.localRotation : Quaternion.identity,
+            Upper = _upper.localRotation, Lower = _lower.localRotation, Hand = _hand.localRotation,
+        };
+
+        public void Write(in Joints joints)
+        {
+            if (_clavicle != null)
+            {
+                _clavicle.localRotation = joints.Clavicle;
+            }
+
+            _upper.localRotation = joints.Upper;
+            _lower.localRotation = joints.Lower;
+            _hand.localRotation = joints.Hand;
+        }
+
         /// <summary>The palm's rotation now.</summary>
         public Quaternion PalmRotation => _hand.rotation * _palm;
 
         /// <summary>The point the palm touches now.</summary>
         public Vector3 PalmPosition => _hand.position + PalmRotation * PalmOffset;
+
+        /// <summary>The wrist of a palm at <paramref name="contact"/> with <paramref name="palmRotation"/>, in their space.</summary>
+        public Vector3 Wrist(Vector3 contact, Quaternion palmRotation) => contact - palmRotation * PalmOffset;
 
         private Vector3 PalmOffset => new Vector3(0f, -0.3f * _palmLength, 0.85f * _palmLength);
 
@@ -266,18 +303,27 @@ namespace Game.Player
                 var direction = pole * Mathf.Cos(angle * Mathf.Deg2Rad) + side * Mathf.Sin(angle * Mathf.Deg2Rad);
                 var lower = (end - middle - direction * out2) / _lowerLength;
                 var inPalm = toPalm * lower;
-                var flex = Mathf.Atan2(inPalm.y, inPalm.z) * Mathf.Rad2Deg / FlexEase;
+                var flexed = Mathf.Atan2(inPalm.y, inPalm.z) * Mathf.Rad2Deg;
+                var flex = flexed / FlexEase;
                 var toThumb = Mathf.Atan2(inPalm.x * _side, inPalm.z) * Mathf.Rad2Deg;
                 var aside = (toThumb + SideRest) / SideEase;
                 var hinge = Vector3.Cross(direction, reach);
-                var roll = Vector3.SignedAngle(Vector3.Cross(hinge, lower), Vector3.ProjectOnPlane(thumb, lower), lower) / RollEase;
-                var weight = Mathf.Exp(-3.5f * (flex * flex + aside * aside + roll * roll + angle * angle / (PoleEase * PoleEase)) + 3f);
+                var roll = Vector3.SignedAngle(Vector3.Cross(hinge, lower), Vector3.ProjectOnPlane(thumb, lower), lower);
+                var strain = Past(Mathf.Abs(flexed), FlexEnd) + Past(toThumb, RadialEnd) + Past(-toThumb, UlnarEnd) + Past(Mathf.Abs(roll), RollEnd);
+                roll /= RollEase;
+                var weight = Mathf.Exp(-3.5f * (flex * flex + aside * aside + roll * roll + strain + angle * angle / (PoleEase * PoleEase)) + 3f);
                 total += weight;
                 sum += weight * angle;
             }
 
             var best = total > 1e-20f ? sum / total * Mathf.Deg2Rad : 0f;
             return pole * Mathf.Cos(best) + side * Mathf.Sin(best);
+        }
+
+        private static float Past(float angle, float end)
+        {
+            var past = Mathf.Max(0f, angle - end) / EndEase;
+            return past * past;
         }
 
         /// <summary>The hand's roll about the forearm, degrees; 0 = the thumb points back over the upper arm (half way).</summary>
