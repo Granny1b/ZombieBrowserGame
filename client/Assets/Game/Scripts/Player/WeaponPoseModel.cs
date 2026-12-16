@@ -457,6 +457,7 @@ namespace Game.Player
                 FollowOwnClock(input);
             }
 
+            _fresh = false; // only what starts in the first frame with a weapon is not eased in
             var busy = _phase == WeaponPhase.Reloading || _phase == WeaponPhase.Swing;
             var sprinting = (input.Sprinting || input.Vaulting) && !busy && _sinceShot > FireHoldSeconds;
             _aim = Approach(_aim, input.Aiming && !busy && !input.Vaulting ? 1f : 0f, ref _aimSpeed, AimTime, dt);
@@ -512,13 +513,23 @@ namespace Game.Player
             }
 
             pose.Settled = Ease(_sincePhase / SettleSeconds);
-            hold = Mix(_phaseFrom, hold, pose.Settled);
+            var way = FromTheHands ? 1f : pose.Settled;
+            hold = Mix(_phaseFrom, hold, way);
             _shown = hold;
-            _shownLoose = Loose.Mix(_looseFrom, new Loose
+            var loose = new Loose
             {
                 PitchWeight = pose.PitchWeight, HeadTilt = pose.HeadTilt, Action = pose.Action, MagazineOut = pose.MagazineOut, Stow = pose.Stow, Passing = pose.Passing,
                 RightOnAction = pose.Right.To == HandAnchor.Action ? pose.Right.Blend : 0f,
-            }, pose.Settled);
+            };
+            _shownLoose = Loose.Mix(_looseFrom, loose, pose.Settled);
+            if (way >= 1f)
+            {
+                _shownLoose.PitchWeight = loose.PitchWeight;
+                _shownLoose.HeadTilt = loose.HeadTilt;
+                _shownLoose.Stow = loose.Stow;
+                _shownLoose.Passing = loose.Passing;
+            }
+
             pose.PitchWeight = _shownLoose.PitchWeight;
             pose.HeadTilt = _shownLoose.HeadTilt;
             pose.Action = _shownLoose.Action;
@@ -614,6 +625,9 @@ namespace Game.Player
             _ownStage = stage;
         }
 
+        /// <summary>Put away from the hands, not from a draw that was broken off.</summary>
+        private bool FromTheHands => _phase == WeaponPhase.Switching && _stage == WeaponState.StageHolster && _looseFrom.Passing < 0.01f;
+
         private void Enter(WeaponPhase phase, byte stage, bool magazineEmpty)
         {
             if (phase == WeaponPhase.Reloading && _phase != WeaponPhase.Reloading)
@@ -681,6 +695,15 @@ namespace Game.Player
                 away = 1f - Mathf.Clamp01((t - reach) / (0.94f - reach));
                 pose.LeftLeaves = away >= 0.3f;
                 leftArm = pose.LeftLeaves ? 0f : leftArm;
+            }
+
+            if (FromTheHands)
+            {
+                // Only where it starts is eased, not the way: eased twice it would catch up with a jerk.
+                var settled = Ease(_sincePhase / SettleSeconds);
+                hold = Mix(_phaseFrom, hold, settled);
+                pose.PitchWeight = Mathf.Lerp(_looseFrom.PitchWeight, pose.PitchWeight, settled);
+                pose.HeadTilt = Mathf.Lerp(_looseFrom.HeadTilt, pose.HeadTilt, settled);
             }
 
             // By the passing pose, one move running into the other; to the hip the corner is cut more.

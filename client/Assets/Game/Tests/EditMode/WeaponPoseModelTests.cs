@@ -262,13 +262,45 @@ namespace Game.Tests.EditMode
             Assert.Greater(last.Action, 0.9f);
             var stage = next == WeaponPhase.Switching ? WeaponState.StageHolster : WeaponState.StageReloadWhole;
             var seconds = (next == WeaponPhase.Switching ? weapon.HolsterMs : weapon.ReloadTacticalMs) / 1000f;
-            RunStage(model, next, stage, Mathf.Min(seconds, 0.3f), false, (t, pose) =>
+            RunStage(model, next, stage, seconds, false, (t, pose) =>
             {
                 Assert.Less(Mathf.Abs(pose.Action - last.Action), 0.3f, $"action, t {t}");
                 Assert.Less(Mathf.Abs(OnAction(pose) - OnAction(last)), 0.3f, $"right hand, t {t}");
                 Assert.Less(Mathf.Abs(pose.PitchWeight - last.PitchWeight), 0.3f, $"pitch, t {t}");
                 last = pose;
             });
+        }
+
+        [TestCase("weapon.ar_carbine")]
+        [TestCase("weapon.shotgun_pump")]
+        [TestCase("weapon.melee_fireaxe")]
+        public void PuttingAway_StartsWhereTheWeaponIs_AndEndsOnTheBody_WithoutAJump(string id)
+        {
+            foreach (var aiming in new[] { false, true })
+            {
+                var model = Model(id, out var weapon, out _);
+                var ready = Simulated(WeaponPhase.Ready, 0, 0f);
+                ready.Aiming = aiming;
+                var last = Run(model, ready, 1f);
+                RunStage(model, WeaponPhase.Switching, WeaponState.StageHolster, weapon.HolsterMs / 1000f, false, (t, pose) =>
+                {
+                    Assert.Less(Vector3.Distance(pose.Position, last.Position), 0.1f, $"aiming {aiming}, t {t}");
+                    Assert.GreaterOrEqual(pose.Stow, last.Stow - 1e-4f, $"aiming {aiming}, t {t}");
+                    last = pose;
+                });
+                Assert.AreEqual(1f, last.Stow, 0.02f, $"aiming {aiming}");
+                Assert.AreEqual(0f, last.LeftArm, 0.3f, "the left hand has let go");
+            }
+        }
+
+        [Test]
+        public void TheFirstMotion_OfAWeaponAlreadyInTheHands_IsEased()
+        {
+            // A player who joins, or is seen for the first time, has no draw before it.
+            var model = Model("weapon.ar_carbine", out var weapon, out _);
+            model.Update(Simulated(WeaponPhase.Ready, 0, 0f), Frame);
+            var reload = model.Update(Simulated(WeaponPhase.Reloading, WeaponState.StageReloadWhole, weapon.ReloadTacticalMs / 1000f), Frame);
+            Assert.Less(reload.Settled, 0.2f);
         }
 
         private static float OnAction(in WeaponPose pose) => pose.Right.To == HandAnchor.Action ? pose.Right.Blend : 0f;

@@ -834,6 +834,7 @@ PlayerSettings:
   webEnableSubmoduleStrippingCompatibility: 0
   scriptingDefineSymbols:
     Server: FISHNET;FISHNET_V4
+    Standalone: FISHNET;FISHNET_V4
     WebGL: FISHNET;FISHNET_V4
   additionalCompilerArguments: {}
   platformArchitecture: {}
