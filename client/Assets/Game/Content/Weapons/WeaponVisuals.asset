@@ -43,6 +43,7 @@ MonoBehaviour:
     SprintExit: {x: 0, y: 0.55, z: 0.46}
     AimHeadTilt: 28
     CrouchTorsoPitch: 28
+    LeanOut: 0
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
@@ -87,6 +88,7 @@ MonoBehaviour:
     SprintExit: {x: 0, y: 0.15, z: 0.42}
     AimHeadTilt: 0
     CrouchTorsoPitch: 28
+    LeanOut: 0
     SupportWhileSprinting: 0
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
@@ -107,12 +109,12 @@ MonoBehaviour:
       Euler: {x: 1, y: 3, z: 0}
       TorsoYaw: 34
     Aim:
-      Position: {x: -0.09, y: 0.085, z: 0.46}
+      Position: {x: -0.05, y: 0.055, z: 0.47}
       Euler: {x: 0, y: 0, z: 0}
       TorsoYaw: 33
     Sprint:
-      Position: {x: -0.07, y: -0.217, z: 0.296}
-      Euler: {x: -28, y: -52, z: -9}
+      Position: {x: -0.07, y: -0.2, z: 0.31}
+      Euler: {x: -8, y: -54, z: -9}
       TorsoYaw: 10
     Passing:
       Position: {x: 0.11, y: 0.113, z: 0.208}
@@ -131,6 +133,7 @@ MonoBehaviour:
     SprintExit: {x: -0.1, y: 0.2, z: 0.42}
     AimHeadTilt: 16
     CrouchTorsoPitch: 28
+    LeanOut: 0
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
@@ -166,7 +169,7 @@ MonoBehaviour:
     PassElbow: {x: 0, y: 0, z: 0}
     StowOnHip: 1
     StowPosition: {x: 0.19, y: 0.12, z: -0.18}
-    StowEuler: {x: 40, y: -7, z: 34}
+    StowEuler: {x: 56, y: -7, z: 34}
     StowArc: {x: 0.07, y: -0.05, z: 0}
     Reload:
       Position: {x: -0.08, y: -0.2, z: 0.33}
@@ -175,6 +178,7 @@ MonoBehaviour:
     SprintExit: {x: 0, y: 0, z: 0.2}
     AimHeadTilt: 0
     CrouchTorsoPitch: 28
+    LeanOut: 24
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
     SwingRaised:
@@ -182,13 +186,13 @@ MonoBehaviour:
       Euler: {x: -115, y: 8, z: -6}
       TorsoYaw: 33
     SwingImpact:
-      Position: {x: -0.008, y: -0.1, z: 0.5}
-      Euler: {x: -47, y: -9, z: -4}
-      TorsoYaw: 0
+      Position: {x: 0.03, y: -0.02, z: 0.5}
+      Euler: {x: -45, y: -14, z: 10}
+      TorsoYaw: 8
     SwingFollow:
-      Position: {x: -0.08, y: -0.42, z: 0.39}
-      Euler: {x: -4, y: -23, z: -12}
-      TorsoYaw: -20
+      Position: {x: -0.16, y: -0.36, z: 0.37}
+      Euler: {x: -2, y: -60, z: -6}
+      TorsoYaw: -26
   Entries:
   - ModelId: weapon.ar_carbine
     PrefabName: SM_Wep_AssaultRifle_03
@@ -307,8 +311,8 @@ MonoBehaviour:
       Index: {x: 0, y: 20, z: 0}
       Fingers: {x: 68, y: 14, z: 3}
     MuzzlePosition: {x: 0, y: 0.061, z: 0.215}
-    KickBack: 0.03
-    KickPitch: 9
+    KickBack: 0.035
+    KickPitch: 13
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
@@ -357,8 +361,8 @@ MonoBehaviour:
       Index: {x: 0, y: 16, z: 2}
       Fingers: {x: 59, y: 13, z: 0}
     MuzzlePosition: {x: 0, y: 0.075, z: 0.325}
-    KickBack: 0.045
-    KickPitch: 16
+    KickBack: 0.06
+    KickPitch: 24
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
@@ -384,12 +388,12 @@ MonoBehaviour:
     MagazineChild: SM_Wep_Revolver_01_Cylinder_Spin_01
     SlideTravel: 0
     Cycle: 0
-    ActionPosition: {x: -0.03, y: 0.054, z: 0.09}
+    ActionPosition: {x: -0.035, y: 0.05, z: 0.08}
     ActionTravel: 0
     ReloadMotion: 1
     MagazinePosition: {x: -0.03, y: 0.054, z: 0.09}
     MagazineHandEuler: {x: -35, y: 35, z: 100}
-    ActionHandEuler: {x: 0, y: 80, z: 20}
+    ActionHandEuler: {x: -25, y: 35, z: 100}
   - ModelId: weapon.shotgun_pump
     PrefabName: SM_Wep_Shotgun_01
     Hold: 2
@@ -557,8 +561,8 @@ MonoBehaviour:
       Index: {x: 0, y: 8, z: 1}
       Fingers: {x: 63, y: 50, z: 0}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.18}
-    KickBack: 0.03
-    KickPitch: 9
+    KickBack: 0.035
+    KickPitch: 13
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
@@ -607,8 +611,8 @@ MonoBehaviour:
       Index: {x: 0, y: 8, z: 1}
       Fingers: {x: 63, y: 50, z: 0}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.18}
-    KickBack: 0.045
-    KickPitch: 16
+    KickBack: 0.06
+    KickPitch: 24
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}

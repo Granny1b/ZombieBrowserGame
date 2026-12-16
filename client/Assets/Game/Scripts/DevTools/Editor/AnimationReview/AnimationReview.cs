@@ -198,6 +198,9 @@ namespace Game.DevTools.AnimationReview
 
                     _errors = 0;
                     stage.Spawn();
+                    stage.Catalog.StarterKit.TryBuild(stage.Catalog, w, out var kit, out _); // everything a player has on the body, as in the game
+                    stage.View.Carry(kit.Primary.HasWeapon ? kit.Primary.WeaponIndex : -1, kit.Secondary.HasWeapon ? kit.Secondary.WeaponIndex : -1,
+                        kit.Sidearm.HasWeapon ? kit.Sidearm.WeaponIndex : -1, kit.Melee.HasWeapon ? kit.Melee.WeaponIndex : -1);
                     var renderer = stage.Visual.Instance != null ? stage.Visual.Instance.GetComponentInChildren<SkinnedMeshRenderer>() : null;
                     if (renderer == null)
                     {

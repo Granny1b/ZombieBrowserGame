@@ -97,8 +97,8 @@ namespace Game.DevTools.Editor
                 {
                     Hold = WeaponHold.Stockless,
                     Ready = P(V(0.08f, -0.10f, 0.36f), V(1f, 3f, 0f), 34f),
-                    Aim = P(V(-0.09f, 0.085f, 0.46f), V(0f, 0f, 0f), 33f),
-                    Sprint = P(V(-0.07f, -0.217f, 0.296f), V(-28f, -52f, -9f), 10f),
+                    Aim = P(V(-0.05f, 0.055f, 0.47f), V(0f, 0f, 0f), 33f),
+                    Sprint = P(V(-0.07f, -0.2f, 0.31f), V(-8f, -54f, -9f), 10f),
                     Passing = P(V(0.11f, 0.113f, 0.208f), V(-82f, -121f, 133f), 14f),
                     PassArc = V(0.1f, 0f, 0.15f),
                     PassElbow = V(-0.35f, -1f, 0.6f),
@@ -120,15 +120,16 @@ namespace Game.DevTools.Editor
                     Passing = P(V(0.115f, -0.282f, 0.272f), V(-30f, -3f, 20f), 8f),
                     StowOnHip = true,
                     StowPosition = V(0.19f, 0.12f, -0.18f),
-                    StowEuler = V(40f, -7f, 34f),
+                    StowEuler = V(56f, -7f, 34f),
                     StowArc = V(0.07f, -0.05f, 0f),
                     SprintExit = V(0f, 0f, 0.2f),
                     Reload = P(V(-0.08f, -0.20f, 0.33f), V(-58f, -25f, 0f), 15f),
                     SupportWhileSprinting = true,
                     SwingRaised = P(V(0.06f, 0.175f, 0.3f), V(-115f, 8f, -6f), 33f),
-                    SwingImpact = P(V(-0.008f, -0.1f, 0.5f), V(-47f, -9f, -4f), 0f),
-                    SwingFollow = P(V(-0.08f, -0.42f, 0.39f), V(-4f, -23f, -12f), -20f),
+                    SwingImpact = P(V(0.03f, -0.02f, 0.5f), V(-45f, -14f, 10f), 8f),
+                    SwingFollow = P(V(-0.16f, -0.36f, 0.37f), V(-2f, -60f, -6f), -26f),
                     CrouchTorsoPitch = 28f,
+                    LeanOut = 24f,
                 },
             };
 
@@ -171,7 +172,7 @@ namespace Game.DevTools.Editor
             e.MagazinePosition = V(0f, -0.11f, 0.2f);
             entries.Add(e);
 
-            e = Gun("weapon.pistol_light", "SM_Wep_Pistol_01", WeaponHold.Pistol, V(0f, 0.061f, 0.215f), 0.03f, 9f);
+            e = Gun("weapon.pistol_light", "SM_Wep_Pistol_01", WeaponHold.Pistol, V(0f, 0.061f, 0.215f), 0.035f, 13f);
             e.SupportHandPosition = V(-0.025f, -0.045f, 0.0f);
             e.SprintPath = V(0f, 0.15f, 0.42f);
             e.SupportHandEuler = beside;
@@ -183,14 +184,15 @@ namespace Game.DevTools.Editor
             e.MagazineHandEuler = V(-28f, 38f, 93f);
             entries.Add(e);
 
-            e = Gun("weapon.pistol_heavy", "SM_Wep_Revolver_01", WeaponHold.Pistol, V(0f, 0.075f, 0.325f), 0.045f, 16f);
+            e = Gun("weapon.pistol_heavy", "SM_Wep_Revolver_01", WeaponHold.Pistol, V(0f, 0.075f, 0.325f), 0.06f, 24f);
             e.SupportHandPosition = V(-0.025f, -0.045f, 0.0f);
             e.SprintPath = V(0f, 0.15f, 0.42f);
             e.SupportHandEuler = beside;
             e.MagazineChild = "SM_Wep_Revolver_01_Cylinder_Spin_01";
             e.ReloadMotion = WeaponReloadMotion.SwingOut;
             e.MagazinePosition = V(-0.03f, 0.054f, 0.09f);
-            e.ActionPosition = V(-0.03f, 0.054f, 0.09f);
+            e.ActionPosition = V(-0.035f, 0.05f, 0.08f); // the palm pushes the cylinder shut from the side
+            e.ActionHandEuler = V(-25f, 35f, 100f);
             entries.Add(e);
 
             e = Gun("weapon.shotgun_pump", "SM_Wep_Shotgun_01", WeaponHold.Stockless, V(0f, 0.058f, 0.53f), 0.07f, 11f);

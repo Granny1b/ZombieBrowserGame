@@ -43,7 +43,7 @@ namespace Game.Player
         private readonly Transform _hips;
         private Vector3 _lastRoot;
         private Vector3 _hipShift;
-        private float _hipYaw;
+        private float _hipYaw, _hipPitch;
 
         public bool Valid { get; }
 
@@ -70,13 +70,14 @@ namespace Game.Player
         }
 
         /// <summary>
-        /// Before <see cref="Update"/>: moves the hips (metres, the body's space) and turns them, with all that hangs on them
+        /// Before <see cref="Update"/>: moves the hips (metres, the body's space), turns them and tips them forward (degrees), with all that hangs on them
         /// but the feet. Only on the ground.
         /// </summary>
-        public void MoveHips(Vector3 shift, float yaw)
+        public void MoveHips(Vector3 shift, float yaw, float pitch)
         {
             _hipShift = shift;
             _hipYaw = yaw;
+            _hipPitch = pitch;
         }
 
         /// <summary>One frame, after the Animator wrote the pose and the body was placed.</summary>
@@ -107,11 +108,11 @@ namespace Game.Player
 
             Place(ref _legs[0], _legs[1].Step > 0f, grounded, yaw, root.y, reach, dt);
             Place(ref _legs[1], _legs[0].Step > 0f, grounded, yaw, root.y, reach, dt);
-            var moved = grounded && (_hipShift.sqrMagnitude > 1e-8f || Mathf.Abs(_hipYaw) > 0.01f);
+            var moved = grounded && (_hipShift.sqrMagnitude > 1e-8f || Mathf.Abs(_hipYaw) > 0.01f || _hipPitch > 0.01f);
             if (moved)
             {
                 _hips.SetPositionAndRotation(_hips.position + _root.rotation * _hipShift,
-                    Quaternion.AngleAxis(_hipYaw, _root.up) * _hips.rotation);
+                    Quaternion.AngleAxis(_hipYaw, _root.up) * Quaternion.AngleAxis(_hipPitch, _root.right) * _hips.rotation);
             }
 
             for (var i = 0; i < 2; i++)

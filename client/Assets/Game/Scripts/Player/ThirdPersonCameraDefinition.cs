@@ -97,7 +97,7 @@ namespace Game.Player
             FieldOfView = 60f,
             EyeHeightSmoothTime = 0.2f,
             ShoulderSwapTime = 0.15f,
-            AimShoulderOffset = new Vector2(0.45f, 0.3f),
+            AimShoulderOffset = new Vector2(0.58f, 0.3f),
             AimDistance = 1.6f,
             AimFieldOfView = 45f,
             AimBlendTime = 0.15f,

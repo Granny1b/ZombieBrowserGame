@@ -119,6 +119,9 @@ namespace Game.Weapons
             [Tooltip("Degrees the upper body straightens up while crouched, so the weapon stays out of the face.")]
             public float CrouchTorsoPitch;
 
+            [Tooltip("Crouched and sprinting, the weapon leans this many degrees out to the right, so the head does not hide it from the camera.")]
+            public float LeanOut;
+
             [Tooltip("The left hand stays on the weapon while sprinting.")]
             public bool SupportWhileSprinting = true;
 

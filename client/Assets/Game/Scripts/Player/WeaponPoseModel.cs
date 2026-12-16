@@ -29,6 +29,9 @@ namespace Game.Player
         /// <summary>How fast the look turns right and up, degrees per second.</summary>
         public float YawRate, PitchRate;
 
+        /// <summary>Degrees the chest is turned to the right by the steps of the body's clip.</summary>
+        public float ChestSwing;
+
         /// <summary>The body touched the ground in this frame.</summary>
         public bool Landed;
 
@@ -303,7 +306,7 @@ namespace Game.Player
         private float _age;
         private float _sincePhase = 100f;
         private Vector2 _lastMove;
-        private Spring _yawLag, _pitchLag, _rollLag, _drop, _push; // the weapon's own weight: degrees and metres
+        private Spring _swing, _yawLag, _pitchLag, _rollLag, _drop, _push; // the weapon's own weight: degrees and metres
         private WeaponVisualDefinition.HoldPose _shown;
         private WeaponVisualDefinition.HoldPose _phaseFrom;
 
@@ -480,13 +483,18 @@ namespace Game.Player
             // Bent down: the stock a little further out of the shoulder; aimed, the left shoulder comes round with the arm.
             var standing = 1f - _sprint;
             hold.Position += Vector3.forward * (_crouch * standing * Mathf.Lerp(_entry.Hold == WeaponHold.TwoHandedMelee ? 0f : 0.045f, -0.02f, _aim));
+            if (_hold.LeanOut != 0f)
+            {
+                hold.Euler = (Quaternion.AngleAxis(-_hold.LeanOut * Mathf.Max(_crouch * standing, _sprint) * (1f - _aim), Vector3.forward) * Quaternion.Euler(hold.Euler)).eulerAngles;
+            }
+
             hold.TorsoYaw += 8f * _crouch * standing * (_entry.Hold == WeaponHold.Pistol ? 0f : 1f);
 
             // Out of a sprint by a shot the weapon is level at once, the chest a moment later: it goes out in front first.
             _thrust *= Mathf.Exp(-16f * dt);
             hold.Position += Vector3.forward * (0.065f * _thrust);
             pose.Aimed = _aim * (1f - _sprint);
-            pose.Steady = Mathf.Lerp(0.75f, 0.85f, _aim) * (1f - _sprint);
+            pose.Steady = Mathf.Lerp(0.45f, 0.8f, _aim) * (1f - _sprint);
 
             // Round the chest and the elbow, not through them: forward, low on the way into the carry, high on the way out.
             // The way is chosen at either end, so turning back halfway does not jump.
@@ -876,6 +884,22 @@ namespace Game.Player
         private void Weight(ref WeaponVisualDefinition.HoldPose hold, in WeaponAnimInput input, float dt)
         {
             var steady = 1f - 0.6f * _aim;
+            // The steps reach the weapon late and weaker: a heavy axe swings most, a pistol goes with the arm that runs.
+            var melee = _entry.Hold == WeaponHold.TwoHandedMelee;
+            var swing = Mathf.Clamp(input.ChestSwing, -25f, 25f) * (1f - 0.8f * _aim);
+            _swing.Follow(swing, 14f, 0.8f, dt);
+            hold.Euler.y += _swing.Value * (melee ? 0.5f : 0.1f);
+            hold.Euler.z -= _swing.Value * (melee ? 0.45f : 0.12f);
+            if (_entry.Hold == WeaponHold.Pistol)
+            {
+                hold.Position += new Vector3(0f, Mathf.Abs(_swing.Value) * 0.0012f, _swing.Value * -0.006f) * _sprint;
+                hold.Euler.x += _swing.Value * 0.6f * _sprint;
+            }
+            else if (melee)
+            {
+                hold.Position.y += Mathf.Abs(_swing.Value) * 0.0025f * _sprint;
+            }
+
             _yawLag.Follow(Mathf.Clamp(-input.YawRate * 0.022f, -7f, 7f), 13f, 0.62f, dt);
             _pitchLag.Follow(Mathf.Clamp(input.PitchRate * 0.02f, -5f, 5f), 13f, 0.62f, dt);
             _rollLag.Follow(Mathf.Clamp(-input.Move.x * 1.1f - input.YawRate * 0.012f, -7f, 7f), 10f, 0.7f, dt);
@@ -901,8 +925,8 @@ namespace Game.Player
             hold.Euler.x -= _entry.KickPitch * kick * (1f - _sprint); // still coming up out of a sprint the wrist has no room for it
             var body = kick * (1f - _sprint);
             pose.Push = _entry.KickBack * body;
-            pose.TorsoPitch += _entry.KickBack * 80f * body; // the shoulder takes it, and the back and the hips after it
-            hold.TorsoYaw += _entry.KickBack * 90f * body;
+            pose.TorsoPitch += _entry.KickBack * 130f * body; // the shoulder takes it, and the back and the hips after it
+            hold.TorsoYaw += _entry.KickBack * 100f * body;
             pose.HipShift += Vector3.back * (_entry.KickBack * 0.35f * kick);
 
             // Alive: a slow sway from the hip, less while aiming.

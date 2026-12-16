@@ -1108,8 +1108,12 @@ namespace Game.Net.FishNet
                 }
             }
 
+            // What hangs on the body: everybody spawns with the starter kit (until the inventory phase tells what others carry).
+            _weaponView.Carry(Carried(_loadout.Primary), Carried(_loadout.Secondary), Carried(_loadout.Sidearm), Carried(_loadout.Melee));
             _weaponView.Show(input, Time.deltaTime);
         }
+
+        private static int Carried(in WeaponSlotLoadout slot) => slot.HasWeapon ? slot.WeaponIndex : -1;
 
         private void SetDrawn(bool drawn)
         {

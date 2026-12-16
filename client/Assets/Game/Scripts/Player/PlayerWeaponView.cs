@@ -60,6 +60,7 @@ namespace Game.Player
             public Vector3 SlideRest, BoltRest, MagazineRest;
             public Quaternion BoltRotation, MagazineRotation;
             public Transform StowedOn; // the bone it hangs on, put away
+            public Vector3 StowShift; // beside another long gun
             public HandRound Round;
         }
 
@@ -101,6 +102,9 @@ namespace Game.Player
         private HandShape _rightShape = HandShape.Relaxed;
         private float _release; // 1..0: the right hand lets go of the last weapon
         private bool _rightFree = true; // it comes from the body's clip, not from another weapon
+        private readonly int[] _carried = { -1, -1, -1, -1 }; // catalog index per slot, shown on the body while not in the hands
+        private bool _hangCarried;
+        private Vector3 _sunk; // how far the weapon has slid down on the back without a hand on it, world
         private int _next = NoWeapon; // a remote player's next weapon, while the old one is put away
         private Transform _spine, _upperChest;
         private Quaternion _spineToBody = Quaternion.identity, _chestToBody = Quaternion.identity;
@@ -111,6 +115,9 @@ namespace Game.Player
         private Quaternion _muzzleLook = Quaternion.identity, _muzzleOrbit = Quaternion.identity;
 
         private const int NoWeapon = int.MinValue;
+
+        /// <summary>From where the hand leaves a long gun to where it hangs, and from there to the second one (metres, the chest's space).</summary>
+        private static readonly Vector3 AgainstThePack = new Vector3(-0.08f, -0.13f, -0.1f), BesideTheOther = new Vector3(0.055f, 0f, -0.02f);
 
         /// <summary>Looking down from the hip: the share of the pitch the arms do not follow. Looking far up or down: metres ahead.</summary>
         private const float ArmsStayUp = 0.22f, ArmsAhead = 0.08f;
@@ -149,6 +156,75 @@ namespace Game.Player
             return true;
         }
 
+        /// <summary>
+        /// What the player carries, catalog indexes per slot (-1 = nothing): all of it hangs on the body while it is not in the
+        /// hands. Call it when it changes, or every frame.
+        /// </summary>
+        public void Carry(int primary, int secondary, int sidearm, int melee)
+        {
+            if (_carried[0] == primary && _carried[1] == secondary && _carried[2] == sidearm && _carried[3] == melee)
+            {
+                return;
+            }
+
+            (_carried[0], _carried[1], _carried[2], _carried[3]) = (primary, secondary, sidearm, melee);
+            _hangCarried = true;
+        }
+
+        private void HangCarried()
+        {
+            var weapons = WeaponCatalog.Active != null ? WeaponCatalog.Active.Weapons : null;
+            if (!_hangCarried || weapons == null)
+            {
+                return;
+            }
+
+            _hangCarried = false;
+            foreach (var model in _models ?? System.Array.Empty<Model>())
+            {
+                if (model != null && model != _current)
+                {
+                    model.Root.SetActive(false); // what is no longer carried
+                    model.StowedOn = null;
+                }
+            }
+
+            for (var slot = 0; slot < _carried.Length; slot++)
+            {
+                var model = Find(weapons, _carried[slot]);
+                if (model == null)
+                {
+                    continue;
+                }
+
+                model.StowShift = slot == 1 && Find(weapons, _carried[0]) is Model first && !first.Hold.StowOnHip && !model.Hold.StowOnHip
+                    ? BesideTheOther : Vector3.zero;
+                if (model != _current)
+                {
+                    Hang(model);
+                    model.Root.SetActive(true);
+                }
+            }
+
+            Hide(_hidden, true);
+        }
+
+        /// <summary>The model of a catalog weapon, built when it is first needed; null for no weapon.</summary>
+        private Model Find(WeaponDefinition[] weapons, int index)
+        {
+            if (index < 0 || index >= weapons.Length || weapons[index] == null)
+            {
+                return null;
+            }
+
+            if (_models == null || _models.Length != weapons.Length)
+            {
+                _models = new Model[weapons.Length];
+            }
+
+            return _models[index] ?? (_models[index] = Build(weapons[index]));
+        }
+
         /// <summary>A shot was shown: kick.</summary>
         public void Shot()
         {
@@ -182,6 +258,7 @@ namespace Game.Player
 
             Bind();
             Change(input, dt);
+            HangCarried();
             if (_current == null)
             {
                 _driver?.SetStance(0f, 0f, 0f, 0f);
@@ -228,10 +305,17 @@ namespace Game.Player
             _muzzleLook = look;
             _muzzleOrbit = orbit;
             var place = _muzzleFrame + orbit * pose.Position;
+            _sunk = Vector3.zero;
             var turn = look * pose.Rotation;
             if (pose.Stow > 0f)
             {
                 StowPlace(_current, body, pose.RightGrip, out var stowed, out var stowedTurn);
+                if (pose.RightGrip < 1f)
+                {
+                    StowPlace(_current, body, 1f, out var held, out _);
+                    _sunk = (stowed - held) * pose.Stow;
+                }
+
                 place = Vector3.Lerp(place, stowed, pose.Stow) + body * _current.Hold.StowArc * (pose.Stow * (1f - pose.Stow));
                 // Nearly half a turn: always the same way round, also while the weapon is not quite in the passing pose yet.
                 turn *= Quaternion.Slerp(Quaternion.identity, Quaternion.Inverse(body * pose.PassingRotation) * stowedTurn, pose.Stow);
@@ -314,8 +398,8 @@ namespace Game.Player
         // ------------------------------------------------------------------ put away
 
         /// <summary>
-        /// Where a weapon hangs on the body, world. On the back its sling has some slack: without a hand on it
-        /// (<paramref name="grip"/> 0) it lies a little lower and further back, out of the way of the arm.
+        /// Where a weapon hangs on the body, world. On the back it lies against the pack; a hand on it
+        /// (<paramref name="grip"/> 1) holds it a little away, clear of the arm.
         /// </summary>
         private void StowPlace(Model model, Quaternion body, float grip, out Vector3 position, out Quaternion rotation)
         {
@@ -324,7 +408,7 @@ namespace Game.Player
             var offset = hold.StowPosition + model.Entry.StowOffset;
             if (!hold.StowOnHip)
             {
-                offset += Vector3.Lerp(new Vector3(-0.02f, -0.02f, -0.08f), Vector3.zero, Mathf.SmoothStep(0f, 1f, grip * 2f - 1f));
+                offset += model.StowShift + Vector3.Lerp(AgainstThePack, Vector3.zero, Mathf.SmoothStep(0f, 1f, grip * 2f - 1f));
             }
 
             if (bone == null)
@@ -339,13 +423,16 @@ namespace Game.Player
             rotation = axes * Quaternion.Euler(hold.StowEuler);
         }
 
+        private static bool SamePlace(Model a, Model b) => a.Hold.StowOnHip == b.Hold.StowOnHip &&
+            (a.Hold.StowOnHip ? a.Hold.Hold == b.Hold.Hold : a.StowShift == b.StowShift);
+
         /// <summary>The weapon leaves the hands: it stays on the body, and nothing moves it there but the bone it hangs on.</summary>
         private void Hang(Model model)
         {
             StowPlace(model, transform.rotation, 0f, out var position, out var rotation);
             foreach (var other in _models)
             {
-                if (other != null && other != model && other.StowedOn != null && other.Hold == model.Hold)
+                if (other != null && other != model && other.StowedOn != null && SamePlace(other, model))
                 {
                     other.Root.SetActive(false); // one weapon in a place
                     other.StowedOn = null;
@@ -391,6 +478,7 @@ namespace Game.Player
             {
                 anim.Move = _driver.Move;
                 anim.Landed = _driver.SinceLanding <= 0f;
+                anim.ChestSwing = _driver.ChestSwing;
             }
         }
 
@@ -416,14 +504,18 @@ namespace Game.Player
             var weapon = _current.Transform;
             _right.Pushed = pose.Push;
             var working = pose.Right.To == HandAnchor.Hold ? 0f : pose.Right.Blend;
-            var contact = weapon.TransformPoint(position);
+            var contact = weapon.TransformPoint(position) - _sunk; // the hand lets go, and takes hold, up where it can reach
             var palm = weapon.rotation * rotation;
             var pole = look * new Vector3(1f, Mathf.Lerp(-1f, -0.45f, working), -0.1f); // the elbow off the stock
             if (pose.Passing > 0f && !_current.Hold.StowOnHip)
             {
                 // Over the shoulder the elbow goes in front of the chest, then straight up.
                 var elbow = e.OwnPoses ? e.OwnPassElbow : _current.Hold.PassElbow;
-                pole = Vector3.Slerp(Vector3.Slerp(pole, body * elbow, pose.Passing), body * new Vector3(0.1f, 1f, 0.25f), pose.Stow);
+                pole = Vector3.Slerp(Vector3.Slerp(pole, body * elbow, pose.Passing), body * new Vector3(0.45f, 1f, 0.2f), pose.Stow);
+            }
+            else if (pose.Passing > 0f)
+            {
+                pole = Vector3.Slerp(pole, body * new Vector3(0.45f, -0.45f, -1f), pose.Passing); // at the hip the elbow goes back, not out
             }
 
             var shoulder = _right.Shoulder.position;
@@ -676,17 +768,7 @@ namespace Game.Player
 
             var catalog = WeaponCatalog.Active;
             var weapons = catalog != null ? catalog.Weapons : null;
-            if (weapons == null || index < 0 || index >= weapons.Length || weapons[index] == null)
-            {
-                return;
-            }
-
-            if (_models == null || _models.Length != weapons.Length)
-            {
-                _models = new Model[weapons.Length];
-            }
-
-            _current = _models[index] ?? (_models[index] = Build(weapons[index]));
+            _current = weapons != null ? Find(weapons, index) : null;
             if (_current == null)
             {
                 return;
