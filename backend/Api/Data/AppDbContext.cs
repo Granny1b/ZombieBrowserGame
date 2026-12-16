@@ -13,6 +13,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<ItemDefinition> ItemDefinitions => Set<ItemDefinition>();
 
+    public DbSet<Account> Accounts => Set<Account>();
+
+    public DbSet<LoginSession> LoginSessions => Set<LoginSession>();
+
+    public DbSet<Character> Characters => Set<Character>();
+
+    public DbSet<GameServer> GameServers => Set<GameServer>();
+
+    public DbSet<GameServerRun> GameServerRuns => Set<GameServerRun>();
+
+    public DbSet<WorldSession> WorldSessions => Set<WorldSession>();
+
+    public DbSet<JoinTicket> JoinTickets => Set<JoinTicket>();
+
+    public DbSet<ItemInstance> ItemInstances => Set<ItemInstance>();
+
+    public DbSet<ItemAuditEntry> ItemAudit => Set<ItemAuditEntry>();
+
+    public DbSet<JournalRefusal> JournalRefusals => Set<JournalRefusal>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<ContentVersion>(entity =>
@@ -41,6 +61,136 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.DefinitionId).HasMaxLength(ItemDefinition.DefinitionIdMaxLength);
             entity.Property(e => e.Type).IsRequired().HasMaxLength(ItemDefinition.TypeMaxLength);
             entity.Property(e => e.Data).IsRequired().HasColumnType("jsonb");
+        });
+
+        CreateAccounts(modelBuilder);
+        CreateGameServers(modelBuilder);
+        CreateItems(modelBuilder);
+    }
+
+    private static void CreateAccounts(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Account>(entity =>
+        {
+            entity.ToTable("accounts");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Name).HasMaxLength(Account.NameMaxLength);
+            entity.Property(e => e.NameKey).HasMaxLength(Account.NameMaxLength);
+            entity.Property(e => e.PasswordHash).HasMaxLength(Account.PasswordHashMaxLength);
+            entity.HasIndex(e => e.NameKey).IsUnique();
+            entity.HasOne<Character>().WithMany().HasForeignKey(e => e.SelectedCharacterId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<LoginSession>(entity =>
+        {
+            entity.ToTable("login_sessions");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Character>(entity =>
+        {
+            entity.ToTable("characters");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Name).HasMaxLength(Account.NameMaxLength);
+            entity.Property(e => e.NameKey).HasMaxLength(Account.NameMaxLength);
+            entity.Property(e => e.MapId).HasMaxLength(Character.MapIdMaxLength);
+            entity.HasIndex(e => e.NameKey).IsUnique();
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.AccountId).OnDelete(DeleteBehavior.Restrict);
+
+            // Lets world_sessions and join_tickets point at (character, account), so that neither can ever hold somebody
+            // else's character.
+            entity.HasAlternateKey(e => new { e.Id, e.AccountId });
+        });
+    }
+
+    private static void CreateGameServers(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<GameServer>(entity =>
+        {
+            entity.ToTable("game_servers");
+            entity.Property(e => e.Id).HasMaxLength(GameServer.IdMaxLength);
+        });
+
+        modelBuilder.Entity<GameServerRun>(entity =>
+        {
+            entity.ToTable("game_server_runs");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.MapId).HasMaxLength(Character.MapIdMaxLength);
+            entity.Property(e => e.Build).HasMaxLength(GameServerRun.BuildMaxLength);
+            entity.Property(e => e.EndReason).HasMaxLength(EndReasons.MaxLength);
+            entity.HasOne<GameServer>().WithMany().HasForeignKey(e => e.ServerId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => e.ServerId, "ix_game_server_runs_current").HasDatabaseName("ix_game_server_runs_current").IsUnique().HasFilter("ended_at IS NULL");
+        });
+
+        modelBuilder.Entity<WorldSession>(entity =>
+        {
+            entity.ToTable("world_sessions");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.EndReason).HasMaxLength(EndReasons.MaxLength);
+            entity.HasOne<Character>().WithMany().HasForeignKey(e => new { e.CharacterId, e.AccountId })
+                .HasPrincipalKey(e => new { e.Id, e.AccountId }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<GameServerRun>().WithMany().HasForeignKey(e => e.RunId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => e.AccountId, "ix_world_sessions_open_account").HasDatabaseName("ix_world_sessions_open_account").IsUnique().HasFilter("ended_at IS NULL");
+        });
+
+        modelBuilder.Entity<JoinTicket>(entity =>
+        {
+            entity.ToTable("join_tickets");
+            entity.HasKey(e => e.Hash);
+            entity.Property(e => e.ServerId).HasMaxLength(GameServer.IdMaxLength);
+            entity.HasIndex(e => e.AccountId);
+            entity.HasOne<Character>().WithMany().HasForeignKey(e => new { e.CharacterId, e.AccountId })
+                .HasPrincipalKey(e => new { e.Id, e.AccountId }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<JournalRefusal>(entity =>
+        {
+            entity.ToTable("journal_refusals");
+            entity.Property(e => e.Id).UseIdentityAlwaysColumn();
+            entity.Property(e => e.Payload).HasColumnType("json"); // not jsonb: that refuses some valid JSON (a zero character)
+            entity.HasOne<GameServerRun>().WithMany().HasForeignKey(e => e.RunId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.RunId, e.FirstSeq }).IsUnique();
+        });
+    }
+
+    private static void CreateItems(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ItemInstance>(entity =>
+        {
+            entity.ToTable("item_instances", table =>
+            {
+                table.HasCheckConstraint("ck_item_instances_one_owner",
+                    "num_nonnulls(character_id, stash_account_id, world_run_id) = 1");
+                table.HasCheckConstraint("ck_item_instances_place",
+                    "(character_id IS NOT NULL) = (container IS NOT NULL) AND (world_run_id IS NULL) = (slot IS NOT NULL)");
+                table.HasCheckConstraint("ck_item_instances_container",
+                    "container IS NULL OR container = 'backpack' OR (container = 'equipment' AND slot <= 6)");
+                table.HasCheckConstraint("ck_item_instances_amounts",
+                    "quantity >= 1 AND durability >= 0 AND loaded_rounds >= 0 AND (slot IS NULL OR slot >= 0) " +
+                    "AND (loaded_rounds > 0) = (loaded_ammo_id IS NOT NULL)");
+            });
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.DefinitionId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
+            entity.Property(e => e.LoadedAmmoId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
+            entity.Property(e => e.Container).HasMaxLength(ItemInstance.ContainerMaxLength);
+            entity.HasOne<Character>().WithMany().HasForeignKey(e => e.CharacterId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.StashAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<GameServerRun>().WithMany().HasForeignKey(e => e.WorldRunId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ItemAuditEntry>(entity =>
+        {
+            entity.ToTable("item_audit");
+            entity.Property(e => e.Id).UseIdentityAlwaysColumn();
+            entity.Property(e => e.DefinitionId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
+            entity.Property(e => e.LoadedAmmoBefore).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
+            entity.Property(e => e.LoadedAmmoAfter).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
+            entity.Property(e => e.Reason).HasMaxLength(ItemAuditEntry.ReasonMaxLength);
+            entity.Property(e => e.FromOwner).HasMaxLength(ItemAuditEntry.OwnerMaxLength);
+            entity.Property(e => e.ToOwner).HasMaxLength(ItemAuditEntry.OwnerMaxLength);
+            entity.HasIndex(e => new { e.ItemId, e.Id });
+            entity.HasIndex(e => e.ItemId, "ix_item_audit_first").HasDatabaseName("ix_item_audit_first").IsUnique().HasFilter("first");
         });
     }
 }
