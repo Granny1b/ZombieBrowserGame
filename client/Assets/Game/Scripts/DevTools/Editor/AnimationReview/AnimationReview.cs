@@ -18,7 +18,7 @@ namespace Game.DevTools.AnimationReview
     /// (<see cref="AnimationReviewStage.Views"/>) to <c>client/AnimationReview/</c> (git-ignored: the pictures show paid
     /// models). Menu <c>Tools &gt; Animation &gt; Review</c>, or in batch, without -quit:
     /// <c>-executeMethod Game.DevTools.AnimationReview.AnimationReview.RunFromCommandLine [-reviewOut folder]
-    /// [-reviewWeapons ar_carbine,...] [-reviewStates idle,...] [-reviewPictures on|off]</c>.
+    /// [-reviewWeapons ar_carbine,...] [-reviewStates idle,...] [-reviewPictures on|off] [-reviewKeys seconds,...]</c>.
     /// </summary>
     public static class AnimationReview
     {
@@ -34,6 +34,7 @@ namespace Game.DevTools.AnimationReview
             public string[] Weapons = Array.Empty<string>();
             public string[] States = Array.Empty<string>();
             public bool Pictures = true;
+            public float[] Keys = Array.Empty<float>(); // pictures at these seconds instead of the scenario's moments
             public bool Exit;
         }
 
@@ -70,6 +71,7 @@ namespace Game.DevTools.AnimationReview
                     case "-reviewWeapons": o.Weapons = args[i + 1].Split(','); break;
                     case "-reviewStates": o.States = args[i + 1].Split(','); break;
                     case "-reviewPictures": o.Pictures = args[i + 1] != "off"; break;
+                    case "-reviewKeys": o.Keys = Array.ConvertAll(args[i + 1].Split(','), k => float.Parse(k, System.Globalization.CultureInfo.InvariantCulture)); break;
                 }
             }
 
@@ -213,7 +215,8 @@ namespace Game.DevTools.AnimationReview
                     character = stage.Visual.Instance.name;
                     var recording = new AnimationRecording(stage, body, weapon, scenario.Name);
                     _afterAnimator = () => recording.LeftClip = stage.Root.InverseTransformPoint(stage.View.LeftArm.PalmPosition);
-                    var columns = scenario.Keys.Length;
+                    var keys = o.Keys.Length > 0 ? Array.ConvertAll(o.Keys, k => k / scenario.Seconds) : scenario.Keys;
+                    var columns = keys.Length;
                     var whole = new Texture2D(columns * AnimationReviewStage.Cell, 5 * AnimationReviewStage.Cell, TextureFormat.RGB24, false);
                     var close = new Texture2D(whole.width, whole.height, TextureFormat.RGB24, false);
                     var velocity = scenario.At(-Settle).Body.Velocity;
@@ -243,7 +246,7 @@ namespace Game.DevTools.AnimationReview
                         if (i >= 0)
                         {
                             recording.Add(m, t, Dt, i % DeepEvery == 0);
-                            if (o.Pictures && key < columns && t >= scenario.Keys[key] * scenario.Seconds - 1e-4f)
+                            if (o.Pictures && key < columns && t >= keys[key] * scenario.Seconds - 1e-4f)
                             {
                                 stage.Read(whole, close, key++);
                             }

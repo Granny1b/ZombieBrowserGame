@@ -149,6 +149,19 @@ namespace Game.DevTools.AnimationReview
             RenderTexture.active = null;
         }
 
+        /// <summary>Draws the chosen views into column <paramref name="column"/> of one sheet, the first on top.</summary>
+        public void Read(Texture2D sheet, int[] views, int column)
+        {
+            for (var i = 0; i < views.Length; i++)
+            {
+                _cameras[views[i]].Render();
+                RenderTexture.active = _cameras[views[i]].targetTexture;
+                sheet.ReadPixels(new Rect(0, 0, Cell, Cell), column * Cell, (views.Length - 1 - i) * Cell);
+            }
+
+            RenderTexture.active = null;
+        }
+
         public void Dispose()
         {
             if (Root != null)

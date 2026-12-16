@@ -267,7 +267,9 @@ namespace Game.Player
                 return;
             }
 
-            var to = wrist - _upper.position;
+            // From where the shoulder rests, not from where the body's clip has it: the same arm whatever the legs do.
+            var chest = _clavicle.parent;
+            var to = wrist - chest.TransformPoint(_clavicle.localPosition + _clavicleRest * Vector3.Scale(_clavicle.localScale, _upper.localPosition));
             var height = Vector3.Dot(to, _clavicle.parent.rotation * _torsoUp);
             var raise = Raise * Mathf.SmoothStep(0f, 1f, (height + 0.2f) / 0.35f);
             var forward = Protract * Mathf.SmoothStep(0f, 1f, (to.magnitude / (_upperLength + _lowerLength) - 0.72f) / 0.28f);

@@ -1,4 +1,4 @@
-namespace Game.DevTools.AnimationReview
+namespace Game.DevTools.Editor
 {
     /// <summary>
     /// The acceptance limits of <c>Documentation/Animation/ANIMATION_QUALITY_STANDARD.md</c>. The first block is the owner's

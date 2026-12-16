@@ -125,6 +125,7 @@ namespace Game.DevTools.Editor
                     SprintExit = V(0f, 0f, 0.2f),
                     Reload = P(V(-0.08f, -0.20f, 0.33f), V(-58f, -25f, 0f), 15f),
                     SupportWhileSprinting = true,
+                    SwingMotion = "motion.swing_two_handed",
                     SwingRaised = P(V(0.06f, 0.175f, 0.3f), V(-115f, 8f, -6f), 33f),
                     SwingImpact = P(V(0.03f, -0.02f, 0.5f), V(-45f, -14f, 10f), 8f),
                     SwingFollow = P(V(-0.16f, -0.36f, 0.37f), V(-2f, -60f, -6f), -26f),

@@ -163,6 +163,15 @@ namespace Game.Player
 
         public float HipYaw;
 
+        /// <summary>0 = the weapon moves by this pose alone, 1 = it and the upper body follow the recorded motion (<see cref="WeaponPoseModel.SwingMotion"/>).</summary>
+        public float Recorded;
+
+        /// <summary>Where in the recorded motion it is now.</summary>
+        public BodyMotion.Frame Motion;
+
+        /// <summary>Metres the left foot stands ahead for it.</summary>
+        public Vector3 Step;
+
         /// <summary>The left hand carries a round from the pouch to the weapon.</summary>
         public bool RoundInHand;
 
@@ -345,6 +354,9 @@ namespace Game.Player
                 Passing = Mathf.Lerp(a.Passing, b.Passing, t),
             };
         }
+
+        /// <summary>The recorded swing of this weapon, or null: then it goes through the three swing poses of its hold.</summary>
+        public BodyMotion SwingMotion { get; set; }
 
         /// <summary>The newest result of <see cref="Update"/>.</summary>
         public WeaponPose Pose { get; private set; } = new WeaponPose { Rotation = Quaternion.identity, RightGrip = 1f };
@@ -854,6 +866,12 @@ namespace Game.Player
 
         private void Swing(float t, ref WeaponPose pose, ref WeaponVisualDefinition.HoldPose hold)
         {
+            if (SwingMotion != null && SwingMotion.Frames.Length > 1)
+            {
+                RecordedSwing(t, ref pose);
+                return;
+            }
+
             switch (_stage)
             {
                 case WeaponState.StageWindup:
@@ -878,6 +896,34 @@ namespace Game.Player
                     pose.HipShift = SwingShiftThrough * (1f - Ease(t));
                     break;
             }
+        }
+
+        /// <summary>The recorded motion in the time the server gives each part of the swing, out of the hold and back into it.</summary>
+        private void RecordedSwing(float t, ref WeaponPose pose)
+        {
+            float at;
+            switch (_stage)
+            {
+                case WeaponState.StageWindup:
+                    at = SwingMotion.Raised * t;
+                    pose.Recorded = Ease(t / 0.75f);
+                    pose.Step = SwingMotion.Step;
+                    break;
+                case WeaponState.StageActive:
+                    at = Mathf.Lerp(SwingMotion.Raised, SwingMotion.Through, t);
+                    pose.Recorded = 1f;
+                    pose.Step = SwingMotion.Step;
+                    break;
+                default:
+                    at = Mathf.Lerp(SwingMotion.Through, 1f, t);
+                    pose.Recorded = 1f - Ease((t - 0.25f) / 0.75f);
+                    pose.Step = t < 0.4f ? SwingMotion.Step : Vector3.zero;
+                    break;
+            }
+
+            pose.Motion = SwingMotion.At(at);
+            pose.HipShift = pose.Motion.Hips * pose.Recorded;
+            pose.HipYaw = pose.Motion.HipYaw * pose.Recorded;
         }
 
         /// <summary>The weapon hangs behind a turn, a start and a landing, leans into a strafe, and swings past a little.</summary>

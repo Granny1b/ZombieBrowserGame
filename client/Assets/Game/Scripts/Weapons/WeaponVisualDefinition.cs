@@ -129,6 +129,9 @@ namespace Game.Weapons
             public Vector3 Pouch = new Vector3(-0.36f, -0.45f, 0.14f);
 
             [Header("Swing (melee only)")]
+            [Tooltip("Asset id of a recorded body motion for the swing; without one on this PC the three poses below are used.")]
+            public string SwingMotion;
+
             public HoldPose SwingRaised;
             public HoldPose SwingImpact;
             public HoldPose SwingFollow;

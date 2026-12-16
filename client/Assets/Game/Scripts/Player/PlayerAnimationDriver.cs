@@ -81,6 +81,9 @@ namespace Game.Player
         private Vector3 _turnAxis = Vector3.up;
         private float _level; // degrees the back straightens sideways, crouched
         private Vector3 _hipShift;
+        private Vector3 _step;
+        private Transform[] _back = new Transform[0]; // spine to head, for a recorded motion
+        private readonly Quaternion[] _backRest = new Quaternion[5], _backNow = new Quaternion[5];
         private float _sideways;
         private Quaternion _chestRest = Quaternion.identity; // the chest in the body's space, rest pose
         private float _headTilt;
@@ -115,6 +118,12 @@ namespace Game.Player
                     _head = value.GetBoneTransform(HumanBodyBones.Head);
                     var top = _upperChest != null ? _upperChest : _chest != null ? _chest : _spine;
                     _chestRest = top != null ? Quaternion.Inverse(value.transform.rotation) * top.rotation : Quaternion.identity;
+                    _back = new[] { _spine, _chest, _upperChest, _neck, _head };
+                    for (var i = 0; i < _back.Length; i++)
+                    {
+                        _backRest[i] = _back[i] != null ? Quaternion.Inverse(value.transform.rotation) * _back[i].rotation : Quaternion.identity;
+                    }
+
                     _hasSpine = _spine != null || _chest != null || _upperChest != null;
                     if (_hasSpine)
                     {
@@ -197,7 +206,12 @@ namespace Game.Player
             {
                 // A crouched side step of the clip lays the knee on the ground: the hips stay a little higher in it.
                 _sideways = Mathf.MoveTowards(_sideways, Mathf.Clamp01(Mathf.Abs(_move.x) - Mathf.Abs(_move.y)), 4f * dt);
-                _feet.MoveHips(_hipShift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch, _hipYaw, _hipPitch);
+                // A step into a blow only from a standing start; on the move the legs go on running.
+                var still = Mathf.Clamp01(1f - _move.magnitude / 0.8f) * (1f - _crouch);
+                _feet.LeftStep = still > 0.5f ? _step : Vector3.zero;
+                var shift = _hipShift;
+                shift.y *= 1f - 0.9f * _crouch; // crouched, the hips are down already
+                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch, _hipYaw, _hipPitch);
                 _feet.Update(_grounded.Grounded && !input.Vaulting, _move.magnitude, dt); // on the pose the Animator just wrote
             }
 
@@ -269,6 +283,44 @@ namespace Game.Player
             _torsoYaw = torsoYaw;
             _torsoPitch = torsoPitch;
             _headTilt = headTilt;
+        }
+
+        /// <summary>Metres the left foot stands ahead for a blow (the body's space), from the next frame on.</summary>
+        public void SetStep(Vector3 step) => _step = step;
+
+        /// <summary>
+        /// The back, neck and head as a recorded motion has them, by <paramref name="weight"/> over what they do now, bent by the
+        /// look <paramref name="pitch"/> (positive up). In LateUpdate, after the Animator and before the arms.
+        /// </summary>
+        public void Follow(in BodyMotion.Frame frame, float weight, float pitch)
+        {
+            if (_animator == null || !_hasSpine || weight <= 0f)
+            {
+                return;
+            }
+
+            var s = Settings;
+            var body = _animator.transform;
+            var bend = BackPitch(pitch);
+            bend *= bend < 0f ? 0.6f : 1f; // a blow bends the back by itself
+            for (var i = 0; i < _back.Length; i++)
+            {
+                _backNow[i] = _back[i] != null ? _back[i].rotation : Quaternion.identity;
+            }
+
+            for (var i = 0; i < _back.Length; i++)
+            {
+                if (_back[i] == null)
+                {
+                    continue;
+                }
+
+                var turn = i == 0 ? frame.Spine : i == 1 ? frame.Chest : i == 2 ? frame.UpperChest : i == 3 ? frame.Neck : frame.Head;
+                var share = i == 0 ? bend * s.SpinePitchWeight : i == 1 ? bend * (s.SpinePitchWeight + s.ChestPitchWeight)
+                    : i == 2 ? bend * s.TotalPitchWeight : i == 3 ? Mathf.Lerp(bend, pitch, 0.5f) : pitch * HeadShare;
+                var wanted = Quaternion.AngleAxis(-share, body.right) * body.rotation * turn * _backRest[i];
+                _back[i].rotation = Quaternion.Slerp(_backNow[i], wanted, weight);
+            }
         }
 
         /// <summary>

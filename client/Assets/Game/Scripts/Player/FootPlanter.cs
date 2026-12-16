@@ -45,6 +45,9 @@ namespace Game.Player
         private Vector3 _hipShift;
         private float _hipYaw, _hipPitch;
 
+        /// <summary>Metres the left foot stands away from where the clip has it, the body's space: it steps there, and back.</summary>
+        public Vector3 LeftStep { private get; set; }
+
         public bool Valid { get; }
 
         /// <summary>Reads the bones while the model still stands in its rest pose.</summary>
@@ -106,9 +109,16 @@ namespace Game.Player
                 _legs[i].ClipFoot = _legs[i].Ankle.rotation;
             }
 
+            if (grounded)
+            {
+                var step = _root.rotation * LeftStep;
+                _legs[0].ClipToe += step;
+                _legs[0].ClipAnkle += step;
+            }
+
             Place(ref _legs[0], _legs[1].Step > 0f, grounded, yaw, root.y, reach, dt);
             Place(ref _legs[1], _legs[0].Step > 0f, grounded, yaw, root.y, reach, dt);
-            var moved = grounded && (_hipShift.sqrMagnitude > 1e-8f || Mathf.Abs(_hipYaw) > 0.01f || _hipPitch > 0.01f);
+            var moved = grounded && (LeftStep != Vector3.zero || _hipShift.sqrMagnitude > 1e-8f || Mathf.Abs(_hipYaw) > 0.01f || _hipPitch > 0.01f);
             if (moved)
             {
                 _hips.SetPositionAndRotation(_hips.position + _root.rotation * _hipShift,

@@ -1,3 +1,4 @@
+using Game.DevTools.Editor;
 using System;
 using System.Collections.Generic;
 using Game.Player;
@@ -101,7 +102,7 @@ namespace Game.DevTools.AnimationReview
         private readonly float _mm; // metres to mm on a 1.8 m character
         private int _joints, _jointsOk;
         private float _jointWorst;
-        private Vector3 _leftSwivel, _rightSwivel;
+        private Vector3 _leftSwivel, _rightSwivel, _leftReach, _rightReach;
         private float _visible;
         private int _visibleCount;
         private float _sinceShot = 10f;
@@ -163,10 +164,10 @@ namespace Game.DevTools.AnimationReview
                 Attach(_left, view.LeftArm, view.Weapon, entry.SupportHandPosition, entry.SupportHandEuler);
             }
 
-            Joints(false, view.RightArm, t, ref _rightSwivel);
+            Joints(false, view.RightArm, t, ref _rightSwivel, ref _rightReach);
             if (pose.LeftArm > 0.5f)
             {
-                Joints(true, view.LeftArm, t, ref _leftSwivel);
+                Joints(true, view.LeftArm, t, ref _leftSwivel, ref _leftReach);
             }
             else
             {
@@ -229,7 +230,7 @@ namespace Game.DevTools.AnimationReview
         }
 
         /// <summary>Wrist bend, forearm roll and elbow angle against the human ranges, and the elbow's swivel.</summary>
-        private void Joints(bool left, ArmIk arm, float t, ref Vector3 swivel)
+        private void Joints(bool left, ArmIk arm, float t, ref Vector3 swivel, ref Vector3 reach)
         {
             var shoulder = arm.Shoulder.position;
             var elbow = _bones[left ? LeftElbow : RightElbow].position;
@@ -255,6 +256,9 @@ namespace Game.DevTools.AnimationReview
             }
 
             side = _stage.Root.InverseTransformDirection(side.normalized);
+            var line = _stage.Root.InverseTransformDirection((wrist - shoulder).normalized);
+            swivel = Quaternion.FromToRotation(reach, line) * swivel; // about the shoulder-wrist line: the line's own turn is the arm's swing
+            reach = line;
             if (swivel != Vector3.zero && Vector3.Angle(swivel, side) > AnimationLimits.ElbowFlipDegrees)
             {
                 _result.ElbowFlips++;

@@ -119,6 +119,9 @@ namespace Game.DevTools.AnimationReview
                 var strike = System.Array.ConvertAll(new[] { 0.1f, 0.1f + windup * 0.9f, 0.15f + windup, 0.2f + windup, 0.35f + windup, 0.1f + swing }, x => x / (swing + 0.5f));
                 Add("swing", swing + 0.5f, t => Swing(Body(), t), strike);
                 Add("swing_running", swing + 0.5f, t => Swing(Body(0f, run), t), strike, moves: true);
+                Add("swing_crouched", swing + 0.5f, t => Swing(Body(crouch: true), t), strike);
+                Add("swing_looking_down", swing + 0.5f, t => Swing(Pitched(Body(), -35f), t), strike);
+                Add("swing_looking_up", swing + 0.5f, t => Swing(Pitched(Body(), 30f), t), strike);
                 return list;
             }
 

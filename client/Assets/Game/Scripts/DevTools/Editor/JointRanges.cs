@@ -1,7 +1,7 @@
 using Game.Player;
 using UnityEngine;
 
-namespace Game.DevTools.AnimationReview
+namespace Game.DevTools.Editor
 {
     /// <summary>How far an arm is outside the human ranges of <see cref="AnimationLimits"/>.</summary>
     public static class JointRanges

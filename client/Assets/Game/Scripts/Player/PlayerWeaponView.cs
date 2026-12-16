@@ -62,6 +62,7 @@ namespace Game.Player
             public Transform StowedOn; // the bone it hangs on, put away
             public Vector3 StowShift; // beside another long gun
             public HandRound Round;
+            public BodyMotion Swing; // recorded, on the owner's PC only
         }
 
         /// <summary>The right hand on its way between two weapons rests here: in front of the body, below the shoulder.</summary>
@@ -275,7 +276,13 @@ namespace Game.Player
             Motion(ref anim, input.AimPitch, dt);
             var pose = _model.Update(anim, dt);
             _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch, pose.Steady, pose.HipShift, pose.HipYaw, pose.Aimed);
+            _driver?.SetStep(pose.Step);
             Hide(_body != null && (!_body.enabled || _body.forceRenderingOff));
+            var recorded = _upperChest != null && _driver != null ? pose.Recorded : 0f;
+            if (recorded > 0f)
+            {
+                _driver.Follow(pose.Motion, recorded, input.AimPitch);
+            }
 
             // The hold frame: at the right shoulder, along the look.
             var body = transform.rotation;
@@ -319,6 +326,13 @@ namespace Game.Player
                 place = Vector3.Lerp(place, stowed, pose.Stow) + body * _current.Hold.StowArc * (pose.Stow * (1f - pose.Stow));
                 // Nearly half a turn: always the same way round, also while the weapon is not quite in the passing pose yet.
                 turn *= Quaternion.Slerp(Quaternion.identity, Quaternion.Inverse(body * pose.PassingRotation) * stowedTurn, pose.Stow);
+            }
+
+            if (recorded > 0f)
+            {
+                var chest = _upperChest.rotation * _chestToBody;
+                place = Vector3.Lerp(place, _upperChest.position + chest * pose.Motion.WeaponPosition, recorded);
+                turn = Quaternion.Slerp(turn, chest * pose.Motion.WeaponRotation, recorded);
             }
 
             var weapon = _current.Transform;
@@ -392,6 +406,7 @@ namespace Game.Player
             var room = most * most - (wrist - along * forward).sqrMagnitude;
             var back = forward - Mathf.Sqrt(Mathf.Max(0f, room));
             var held = 1f - pose.Passing; // on its way to the body the left hand has let go
+            held *= 1f - pose.Recorded; // a recorded motion is within reach as it is
             return back > 0f ? place - along * (Mathf.Min(back, 0.2f) * pose.LeftArm * held * held * held) : place;
         }
 
@@ -518,6 +533,11 @@ namespace Game.Player
                 pole = Vector3.Slerp(pole, body * new Vector3(0.45f, -0.45f, -1f), pose.Passing); // at the hip the elbow goes back, not out
             }
 
+            if (pose.Recorded > 0f)
+            {
+                pole = Vector3.Slerp(pole.normalized, _upperChest.rotation * _chestToBody * pose.Motion.RightElbow, pose.Recorded);
+            }
+
             var shoulder = _right.Shoulder.position;
             var rest = _right.Read(); // the body's clip
             _right.Loose = 0f;
@@ -602,7 +622,7 @@ namespace Game.Player
             }
 
             _lastSettled = pose.Settled;
-            if (pose.Settled < 1f)
+            if (pose.Settled < 1f && pose.Recorded <= 0f) // a swing starts with both hands on the shaft, and they stay there
             {
                 local = Vector3.Lerp(_leftFrom, local, pose.Settled);
                 localRotation = Quaternion.Slerp(_leftFromRotation, localRotation, pose.Settled);
@@ -639,7 +659,13 @@ namespace Game.Player
             var hold = (pose.Left.From == HandAnchor.Hold ? 1f - moving : 0f) + (pose.Left.To == HandAnchor.Hold ? moving : 0f);
             var blend = pose.Left.From == pose.Left.To ? 0f : pose.Left.Blend;
             _left.Loose = pose.MagazineInHand ? 0f : 14f * blend * blend * (1f - blend) * (1f - blend);
-            _left.Solve(position, rotation, Quaternion.Slerp(body, look, hold) * pole, pose.LeftArm);
+            var elbow = Quaternion.Slerp(body, look, hold) * pole;
+            if (pose.Recorded > 0f)
+            {
+                elbow = Vector3.Slerp(elbow.normalized, _upperChest.rotation * _chestToBody * pose.Motion.LeftElbow, pose.Recorded);
+            }
+
+            _left.Solve(position, rotation, elbow, pose.LeftArm);
             _left.Shape(shape, pose.LeftArm);
             if (pose.LeftArm < 1f && _current.Hold.Hold == WeaponHold.Pistol)
             {
@@ -778,6 +804,7 @@ namespace Game.Player
             _current.Transform.SetParent(transform, true);
             _current.Root.SetActive(true);
             Hide(_hidden, true);
+            _model.SwingMotion = _current.Swing;
             _model.SetWeapon(_current.Hold, _current.Entry, _current.Timings, playDraw && !first);
         }
 
@@ -803,6 +830,7 @@ namespace Game.Player
                 model.PrefabName = string.Empty;
             }
 
+            model.Swing = string.IsNullOrEmpty(model.Hold.SwingMotion) ? null : AssetRegistry.Resolve(model.Hold.SwingMotion, _registry)?.Data as BodyMotion;
             model.Root = prefab != null ? Instantiate(prefab) : PlaceholderWeapon.Create(model.Entry.Hold, _placeholderMaterial);
             model.Root.name = weapon.ModelId;
             model.Transform = model.Root.transform;

@@ -46,6 +46,7 @@ MonoBehaviour:
     LeanOut: 0
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
+    SwingMotion: 
     SwingRaised:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -91,6 +92,7 @@ MonoBehaviour:
     LeanOut: 0
     SupportWhileSprinting: 0
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
+    SwingMotion: 
     SwingRaised:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -136,6 +138,7 @@ MonoBehaviour:
     LeanOut: 0
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
+    SwingMotion: 
     SwingRaised:
       Position: {x: 0, y: 0, z: 0}
       Euler: {x: 0, y: 0, z: 0}
@@ -181,6 +184,7 @@ MonoBehaviour:
     LeanOut: 24
     SupportWhileSprinting: 1
     Pouch: {x: -0.36, y: -0.45, z: 0.14}
+    SwingMotion: motion.swing_two_handed
     SwingRaised:
       Position: {x: 0.06, y: 0.175, z: 0.3}
       Euler: {x: -115, y: 8, z: -6}

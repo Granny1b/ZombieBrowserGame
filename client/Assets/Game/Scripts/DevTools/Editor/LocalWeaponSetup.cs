@@ -69,6 +69,7 @@ namespace Game.DevTools.Editor
                 added++;
             }
 
+            LocalMotionSetup.AddTo(registry); // what the body does with them, recorded from the owner's clips
             EditorUtility.SetDirty(registry);
             AssetDatabase.SaveAssets();
             AssetRegistry.ResetLocalOverrideCache();
