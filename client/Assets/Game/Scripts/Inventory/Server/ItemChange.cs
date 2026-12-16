@@ -110,6 +110,9 @@ namespace Game.Inventory.Server
             _changes = changes;
         }
 
+        /// <summary>Nothing happened, for a reason only the caller of the world knows.</summary>
+        public static InventoryResult Refused(InventoryError error) => new InventoryResult(error, 0, Guid.Empty, null);
+
         public InventoryError Error { get; }
 
         public bool Ok => Error == InventoryError.None;

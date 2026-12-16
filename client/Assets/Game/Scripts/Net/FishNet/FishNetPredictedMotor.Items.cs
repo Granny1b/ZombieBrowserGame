@@ -24,6 +24,12 @@ namespace Game.Net.FishNet
         /// <summary>Before the round trip is measured: that of a slow client.</summary>
         private const int UnmeasuredRoundTripTicks = 14;
 
+        /// <summary>
+        /// The longest round trip a change waits for. A client can make its measured one as long as it likes by answering pings
+        /// late, and everything it asked for would wait that long; one that is really slower is corrected instead.
+        /// </summary>
+        private const int MaxRoundTripTicks = 30;
+
         private const uint NothingCarried = uint.MaxValue;
 
         // Server -> owner, with the spawn message: the first loadout (LoadoutChangeCodec.TryReadSpawn). Null = no items in
@@ -78,7 +84,8 @@ namespace Game.Net.FishNet
                 var roundTrip = _netRoundTrip != null ? _netRoundTrip.RoundTripTicks : RoundTripEstimate.NotMeasured;
                 var waiting = _replicateQueue != null ? _replicateQueueCount(_replicateQueue) : 0;
                 tick = _lastInputTick + (uint)(waiting + ChangeMarginTicks +
-                                               (double.IsNaN(roundTrip) ? UnmeasuredRoundTripTicks : Mathf.CeilToInt((float)roundTrip)));
+                                               (double.IsNaN(roundTrip) ? UnmeasuredRoundTripTicks
+                                                   : Mathf.Min(MaxRoundTripTicks, Mathf.CeilToInt((float)roundTrip))));
             }
 
             return true;

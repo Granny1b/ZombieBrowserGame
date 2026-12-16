@@ -44,7 +44,8 @@ namespace Game.Net.Combat
         // ------------------------------------------------------------------ timer block (rest: 1800, 0, 0, 0, 0)
 
         /// <summary>
-        /// Ticks left in the current stage of <see cref="Phase"/>; in <see cref="WeaponPhase.Ready"/> the burst cooldown.
+        /// Ticks left in the current stage of <see cref="Phase"/>; in <see cref="WeaponPhase.Ready"/> the burst cooldown, with
+        /// empty hands what is left of the last shot's interval.
         /// </summary>
         public byte PhaseTicks;
 

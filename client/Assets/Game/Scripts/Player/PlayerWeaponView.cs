@@ -112,7 +112,7 @@ namespace Game.Player
         private float _release; // 1..0: the right hand lets go of the last weapon
         private bool _rightFree = true; // it comes from the body's clip, not from another weapon
         private readonly int[] _carried = { -1, -1, -1, -1 }; // catalog index per slot, shown on the body while not in the hands
-        private bool _hangCarried;
+        private bool _hangCarried, _carryKnown;
         private Vector3 _sunk; // how far the weapon has slid down on the back without a hand on it, world
         private int _next = NoWeapon; // a remote player's next weapon, while the old one is put away
         private Transform _spine, _upperChest;
@@ -175,6 +175,7 @@ namespace Game.Player
         /// </summary>
         public void Carry(int primary, int secondary, int sidearm, int melee)
         {
+            _carryKnown = true;
             if (_carried[0] == primary && _carried[1] == secondary && _carried[2] == sidearm && _carried[3] == melee)
             {
                 return;
@@ -847,6 +848,7 @@ namespace Game.Player
             var first = _index < 0;
             _next = NoWeapon;
             _rightFree = _current == null || !_rightKnown;
+            var old = _index;
             _index = index;
             if (_current != null)
             {
@@ -854,6 +856,12 @@ namespace Game.Player
                 _rightFromHigh = _rightHigh;
                 _release = _rightKnown ? 1f : 0f;
                 Hang(_current);
+                if (_carryKnown && System.Array.IndexOf(_carried, old) < 0)
+                {
+                    _current.Root.SetActive(false); // it went into the backpack while it was put away
+                    _current.StowedOn = null;
+                }
+
                 _current = null;
             }
 

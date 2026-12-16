@@ -52,16 +52,18 @@ namespace Game.Net.Combat
 
         /// <summary>
         /// Applies it after a step. A weapon that comes into the hands is taken out first (the equip time), one that leaves
-        /// them is simply gone; a running reload, burst or swing ends in both cases without moving rounds.
+        /// them is simply gone; a running reload, burst or swing ends in both cases without moving rounds. The time between
+        /// two shots stays (<see cref="WeaponSimulation.BusyTicks"/>).
         /// </summary>
         public void Apply(ref WeaponState weapon, ref WeaponLoadout loadout)
         {
+            var busy = WeaponSimulation.BusyTicks(weapon, loadout);
             ApplyTo(ref loadout, weapon.Slot, weapon.Magazine);
             foreach (var change in Slots)
             {
                 if (change.Slot == weapon.Slot)
                 {
-                    WeaponSimulation.TakeOut(ref weapon, weapon.Slot, loadout);
+                    WeaponSimulation.TakeOut(ref weapon, weapon.Slot, loadout, busy);
                     return;
                 }
             }

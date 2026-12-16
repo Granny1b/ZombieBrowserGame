@@ -321,6 +321,21 @@ A review of round 1 found no way to duplicate or lose an item. It found three sm
 - Armor, helmet and backpack of other players are not shown yet, and armor does not reduce damage yet (round 4).
 - Not tried by a person yet, only by bots, and not on the VM.
 
+### Review of round 2 (2026-12-16)
+
+Looked for ways to duplicate, steal or lose an item. None duplicates one. What was found and fixed, each with a test unless noted:
+
+- **A swap that waits for its tick** (a gun from a body into a slot that is taken) was announced as it looked when it was asked for. When somebody else took that gun first, the weapon step still got it, and its rounds were written into the other player's gun. When it had been fired and put back, the step had the old number of rounds. Now the request is checked again when it runs (same place, body still open and in reach), and `CharacterWeapons.PutRight` corrects the step in the same tick. The owner is corrected once. Rounds are never written to an item the character does not have.
+- F and G never ask for such a swap, but the server accepts it from any client, and the screen of round 3 needs it.
+- **The wait had no upper limit.** It follows the measured round trip, which a client can stretch by answering pings late. It counts 30 ticks of it at most (no test).
+- **Moving a gun to its other slot, or dropping it and taking it back, skipped the rest of the shot interval**: the bolt sniper fired every 31 ticks instead of 40. The interval now goes on through the change (`WeaponSimulation.BusyTicks`).
+- **Without an inventory server** (a Windows build as server) a player whose client left stayed for ever. It is despawned at once now (no test; tried with a Windows build).
+- **Drawing:** a thing taken and dropped again between two frames stayed where it was, and a gun swapped into the backpack stayed on other players' backs.
+
+**Checked again after the fixes.** EditMode 805: 803 passed, 0 failed, 2 skipped. PlayMode 8: 7 passed, 0 failed, 1 skipped (no sound bank in this checkout). Linux server, WebGL and Windows builds succeed. The same bot runs as above: 8 bots, 8 with jitter, 8 with 2 leaving, and 20. All had 0 balance errors, 0 mismatches, 0 weapon corrections while alive and 0 late changes. Traffic is the same (34.5 kbit/s per client with 8 bots, 55.7 with 20). Bots do not swap with bodies, so that part is covered by the tests only: 3 cases, and 8 random games with long waits.
+
+Open question, as designed in Q5: a crate or spot refills only when it is completely empty, so one item left behind blocks it.
+
 ## Doc updates at merge
 
 All applied: the roadmap, `README.md`, `client/CLAUDE.md`, and the note in ADR 005 (W1).

@@ -158,17 +158,12 @@ namespace Game.Inventory.Match
 
             if (TakesAway(preview.Changes))
             {
-                Announce(preview.Changes, Run);
+                Announce(preview.Changes, () => done(operation(_world)));
                 return;
             }
 
-            Run();
-
-            void Run()
-            {
-                done(operation(_world));
-                Announce(); // what was gained, or what went differently than announced
-            }
+            done(operation(_world));
+            Announce(); // what was gained
         }
 
         /// <summary>
@@ -178,35 +173,7 @@ namespace Game.Inventory.Match
         public bool Announce(IReadOnlyList<ItemChange> changes = null, Action deferred = null)
         {
             Read(_scratch, changes);
-            var change = new LoadoutChange();
-            for (var slot = 0; slot < WeaponSlots; slot++)
-            {
-                if (_scratch.Ids[slot] == _planned.Ids[slot])
-                {
-                    continue;
-                }
-
-                var from = _scratch.Ids[slot] == Guid.Empty ? -1 : Array.IndexOf(_planned.Ids, _scratch.Ids[slot]);
-                change.Slots.Add(from >= 0
-                    ? new LoadoutChange.SlotChange { Slot = (byte)slot, From = (sbyte)from }
-                    : New(slot, _scratch));
-            }
-
-            for (var key = 0; key < _scratch.Spare.Length; key++)
-            {
-                if (!Uses(_scratch, key))
-                {
-                    continue;
-                }
-
-                // The step only knows the rounds of ammo that one of its weapons uses.
-                var delta = _scratch.Spare[key] - (Uses(_planned, key) ? _planned.Spare[key] : 0);
-                if (delta != 0)
-                {
-                    change.Reserves.Add(new LoadoutChange.ReserveChange { AmmoKey = key, Delta = delta });
-                }
-            }
-
+            var change = Difference(null);
             if (change.IsEmpty && deferred == null)
             {
                 _planned.CopyFrom(_scratch); // only ammo that nothing here uses
@@ -232,6 +199,62 @@ namespace Game.Inventory.Match
             Announcements++;
             _player.SendLoadoutChange(LoadoutChangeCodec.Write(change));
             return true;
+        }
+
+        /// <summary>
+        /// From what the step will have to what <c>_scratch</c> says. With <paramref name="applied"/>, a change that was just
+        /// applied, also a weapon it brought in whose magazine is not the announced one any more.
+        /// </summary>
+        private LoadoutChange Difference(LoadoutChange applied)
+        {
+            var change = new LoadoutChange();
+            for (var slot = 0; slot < WeaponSlots; slot++)
+            {
+                if (_scratch.Ids[slot] == _planned.Ids[slot])
+                {
+                    if (applied != null && IsStale(applied, slot))
+                    {
+                        change.Slots.Add(New(slot, _scratch));
+                    }
+
+                    continue;
+                }
+
+                var from = _scratch.Ids[slot] == Guid.Empty ? -1 : Array.IndexOf(_planned.Ids, _scratch.Ids[slot]);
+                change.Slots.Add(from >= 0
+                    ? new LoadoutChange.SlotChange { Slot = (byte)slot, From = (sbyte)from }
+                    : New(slot, _scratch));
+            }
+
+            for (var key = 0; key < _scratch.Spare.Length; key++)
+            {
+                if (!Uses(_scratch, key))
+                {
+                    continue;
+                }
+
+                // The step only knows the rounds of ammo that one of its weapons uses.
+                var delta = _scratch.Spare[key] - (Uses(_planned, key) ? _planned.Spare[key] : 0);
+                if (delta != 0)
+                {
+                    change.Reserves.Add(new LoadoutChange.ReserveChange { AmmoKey = key, Delta = delta });
+                }
+            }
+
+            return change;
+        }
+
+        private bool IsStale(LoadoutChange applied, int slot)
+        {
+            foreach (var change in applied.Slots)
+            {
+                if (change.Slot == slot && change.From == LoadoutChange.NotFromSlot && change.Entry.HasWeapon)
+                {
+                    return change.Entry.Magazine != _scratch.Rounds[slot];
+                }
+            }
+
+            return false;
         }
 
         // ------------------------------------------------------------------ the weapon step
@@ -289,25 +312,8 @@ namespace Game.Inventory.Match
                 HasDeferred = false;
             }
 
-            var deferred = next.Deferred;
-
-            var moved = -1;
-            foreach (var slot in next.Change.Slots)
-            {
-                if (slot.From == weapon.Slot)
-                {
-                    moved = slot.Slot;
-                }
-            }
-
-            next.Change.Apply(ref weapon, ref loadout);
-            Array.Copy(next.Ids, _inStep, WeaponSlots);
-            if (moved >= 0 && moved != weapon.Slot)
-            {
-                _player.SendMagazine(tick, moved, loadout.Get(moved)); // only the step knew this number
-            }
-
-            if (deferred != null)
+            ApplyToStep(tick, next.Change, next.Ids, ref weapon, ref loadout);
+            if (next.Deferred != null)
             {
                 // A reload in between may have left fewer rounds than announced: go on from what the step really has.
                 for (var slot = 0; slot < WeaponSlots; slot++)
@@ -319,13 +325,56 @@ namespace Game.Inventory.Match
                     }
                 }
 
-                deferred();
+                next.Deferred();
+                PutRight(tick, next.Change, ref weapon, ref loadout);
             }
 
             if (_announced.Count == 0 && !_closed)
             {
                 Compare(tick, ref loadout);
             }
+        }
+
+        private void ApplyToStep(uint tick, LoadoutChange change, Guid[] ids, ref WeaponState weapon, ref WeaponLoadout loadout)
+        {
+            var moved = -1;
+            foreach (var slot in change.Slots)
+            {
+                if (slot.From == weapon.Slot)
+                {
+                    moved = slot.Slot;
+                }
+            }
+
+            change.Apply(ref weapon, ref loadout);
+            Array.Copy(ids, _inStep, WeaponSlots);
+            if (moved >= 0 && moved != weapon.Slot)
+            {
+                _player.SendMagazine(tick, moved, loadout.Get(moved)); // only the step knew this number
+            }
+        }
+
+        /// <summary>
+        /// A request that waited for its tick ran: the items may not be what was announced, because somebody else took the
+        /// weapon or fired it meanwhile. A weapon is put right in this same tick: the step must never hold one that is not
+        /// the player's, or rounds it does not have. The owner hears of it too late and is corrected, once. Spare rounds can
+        /// wait for a tick ahead, as always.
+        /// </summary>
+        private void PutRight(uint tick, LoadoutChange applied, ref WeaponState weapon, ref WeaponLoadout loadout)
+        {
+            Read(_scratch, null);
+            var change = Difference(applied);
+            if (change.Slots.Count == 0)
+            {
+                Announce();
+                return;
+            }
+
+            change.Tick = tick;
+            _planned.CopyFrom(_scratch);
+            Announcements++;
+            _player.SendLoadoutChange(LoadoutChangeCodec.Write(change));
+            ApplyToStep(tick, change, _scratch.Ids, ref weapon, ref loadout);
         }
 
         /// <summary>Both sides are up to date: their spare rounds must be equal. If not, the items are right.</summary>
@@ -365,8 +414,14 @@ namespace Game.Inventory.Match
 
         private void SetRounds(Guid id, int rounds)
         {
-            if (!_world.TryFind(id, out _, out var item) || item.LoadedRounds == rounds)
+            if (!_world.TryFind(id, out var at, out var item) || item.LoadedRounds == rounds)
             {
+                return;
+            }
+
+            if (!_world.FindContainer(at.Container).Owner.IsCharacter(_character.Id))
+            {
+                Mismatches++; // never write to a weapon that somebody else has
                 return;
             }
 

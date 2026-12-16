@@ -371,7 +371,18 @@ namespace Game.Inventory.Match
                         _ => client.Open.Container,
                     };
                     var to = new SlotAddress(target, request.Slot);
-                    operation = w => w.Move(id, item, to, amount);
+
+                    // A move that takes a weapon from the weapon step runs a moment later: what was checked here must still
+                    // be so then. Tick closes a body or crate that is out of reach.
+                    var open = request.Place == InventoryPlace.Open ||
+                               container != _world.Ground && container.Owner.Kind == OwnerKind.World
+                        ? client.Open
+                        : null;
+                    operation = w => open != null && client.Open != open
+                        ? InventoryResult.Refused((InventoryError)InventoryReply.NotOpen)
+                        : !w.TryFind(item, out var now, out _) || now.Container != at.Container
+                            ? InventoryResult.Refused(InventoryError.ItemGone)
+                            : w.Move(id, item, to, amount);
                     break;
                 default:
                     return InventoryReply.BadRequest;

@@ -85,6 +85,9 @@ namespace Game.Inventory.Tests
         public int Changes { get; private set; }
         public long Bytes { get; private set; }
 
+        /// <summary>Messages that told it what a body or crate holds.</summary>
+        public int ContentsTold { get; private set; }
+
         /// <summary>A new life; what is still under way for the old one is gone with its object.</summary>
         public void Spawn(int kitWeapon = -1)
         {
@@ -132,6 +135,7 @@ namespace Game.Inventory.Tests
                 return;
             }
 
+            ContentsTold += message.Open.Count > 0 ? 1 : 0;
             var bytes = new List<byte>();
             var writer = new ListWriter { Bytes = bytes };
             InventoryCodec.Write(ref writer, message);

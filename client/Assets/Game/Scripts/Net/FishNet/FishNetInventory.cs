@@ -151,7 +151,6 @@ namespace Game.Net.FishNet
             if (_content == null || _client == null || _serverManager == null)
             {
                 Debug.LogError($"{LogTag} no item catalog or NetworkManager; items are off (Tools > Setup > Create Item Content).");
-                enabled = false;
                 return;
             }
 
@@ -165,20 +164,21 @@ namespace Game.Net.FishNet
 
         private void OnEnable()
         {
-            if (_content == null)
+            if (_client == null || _serverManager == null)
             {
                 return;
             }
 
-            _client.OnClientConnectionState += OnClientState;
+            // Also without items: FishNet leaves the player of a client that left to this class (NetSceneSetup).
             _serverManager.OnServerConnectionState += OnServerState;
             _serverManager.OnRemoteConnectionState += OnRemoteState;
+            _client.OnClientConnectionState += OnClientState;
             FishNetPlayerCombat.ServerDied += OnDied;
         }
 
         private void Start()
         {
-            if (_content == null)
+            if (_content == null || _client == null || _serverManager == null)
             {
                 return;
             }
@@ -198,7 +198,7 @@ namespace Game.Net.FishNet
 
         private void OnDisable()
         {
-            if (_content == null)
+            if (_client == null || _serverManager == null)
             {
                 return;
             }
@@ -242,7 +242,7 @@ namespace Game.Net.FishNet
                 _server = null;
                 _leaving.Clear();
             }
-            else if (_server == null && args.ConnectionState == LocalConnectionState.Started)
+            else if (_content != null && _server == null && args.ConnectionState == LocalConnectionState.Started)
             {
                 _server = InventoryServerFactory.Create();
                 if (_server == null)
@@ -260,7 +260,7 @@ namespace Game.Net.FishNet
 
         private void OnRemoteState(NetworkConnection connection, RemoteConnectionStateArgs args)
         {
-            if (args.ConnectionState != RemoteConnectionState.Stopped || _server == null)
+            if (args.ConnectionState != RemoteConnectionState.Stopped)
             {
                 return;
             }
@@ -270,7 +270,7 @@ namespace Game.Net.FishNet
             {
                 if (motor.IsSpawned && motor.Owner == connection)
                 {
-                    var dead = motor.IsDeadView;
+                    var dead = motor.IsDeadView || _server == null; // without items there is nothing to loot: gone at once
                     _leaving.Add(new Leaving
                     {
                         Motor = motor, ObjectId = motor.ObjectId,
@@ -284,7 +284,7 @@ namespace Game.Net.FishNet
                 }
             }
 
-            _server.ForgetClient(connection.ClientId);
+            _server?.ForgetClient(connection.ClientId);
         }
 
         private void OnDied(FishNetPlayerCombat victim, DeathEvent death)
@@ -313,7 +313,7 @@ namespace Game.Net.FishNet
         /// <summary>Called by the session in the post-tick, after the damage of the tick.</summary>
         internal static void ServerTick(uint tick)
         {
-            if (_instance != null && _instance._server != null)
+            if (_instance != null)
             {
                 _instance.RunTick(tick);
             }
@@ -335,6 +335,11 @@ namespace Game.Net.FishNet
                         _serverManager.Despawn(leaving.Motor.gameObject);
                     }
                 }
+            }
+
+            if (_server == null)
+            {
+                return;
             }
 
             _server.Tick(tick);
@@ -388,7 +393,7 @@ namespace Game.Net.FishNet
         {
             if (args.ConnectionState == LocalConnectionState.Started)
             {
-                Debug.Log($"{LogTag} client: {_content.Describe()}");
+                Debug.Log($"{LogTag} client: {(_content != null ? _content.Describe() : "no items")}");
             }
 
             ClientInventory.Local.Clear(); // a new connection knows nothing

@@ -32,7 +32,12 @@ namespace Game.Inventory
             _block = new MaterialPropertyBlock();
         }
 
-        private void LateUpdate()
+        private void LateUpdate() => Draw();
+
+        /// <summary>The model of a thing, null when none is drawn (tests).</summary>
+        internal GameObject ViewOf(uint handle) => _views.TryGetValue(handle, out var view) ? view : null;
+
+        internal void Draw()
         {
             if (_inventory == null || _inventory.Version == _version)
             {
@@ -57,7 +62,11 @@ namespace Game.Inventory
 
             foreach (var pair in _inventory.Ground)
             {
-                if (!_views.ContainsKey(pair.Key))
+                if (_views.TryGetValue(pair.Key, out var view))
+                {
+                    view.transform.position = pair.Value.Position; // taken and dropped again between two frames
+                }
+                else
                 {
                     _views.Add(pair.Key, Build(pair.Value));
                 }

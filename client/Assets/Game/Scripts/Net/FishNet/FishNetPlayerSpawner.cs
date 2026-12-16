@@ -24,13 +24,13 @@ namespace Game.Net.FishNet
 
     /// <summary>
     /// Server: spawns one player object per client as soon as the client is ready (has loaded the start scene),
-    /// owned by that client. FishNet despawns it by itself when the client disconnects
-    /// (NetworkObject "prevent despawn on disconnect" stays off); this component logs that despawn, so server logs
-    /// show that a dropped client left nothing behind.
+    /// owned by that client. When the client disconnects FishNet leaves the object (NetworkObject "prevent despawn on
+    /// disconnect" is on) and <see cref="FishNetInventory"/> despawns it: after 15 s, at once when it is dead (ADR 007 Q7).
+    /// This component logs that despawn, so server logs show that a dropped client left nothing behind.
     /// <para>
     /// Respawn (ADR 005 W10, round 2 step 4): when a player dies (<see cref="FishNetPlayerCombat.ServerDied"/>) the dead
     /// object stays (input-locked, falling, out of lag compensation) for the combat rules' death screen time
-    /// (<see cref="CombatRulesSettings.DeathScreenMs"/>, 5 s); then it is despawned (the path a disconnect takes: the shot
+    /// (<see cref="CombatRulesSettings.DeathScreenMs"/>, 5 s); then it is despawned (as after a disconnect: the shot
     /// buffer, projectiles, damage registration and the clients' drawing reports are cleaned up there) and a fresh player
     /// is spawned for the same connection at the spawn point the rules pick (<see cref="RespawnPoints"/>: by default the
     /// one farthest from the killer's position at that moment), with the starter kit (and the client's dev weapon
@@ -269,7 +269,7 @@ namespace Game.Net.FishNet
             var victim = pending.Victim;
             if (victim == null || !victim.IsSpawned)
             {
-                return; // disconnected meanwhile: the disconnect despawned it
+                return; // left meanwhile: FishNetInventory despawned it
             }
 
             var connection = victim.Owner;
