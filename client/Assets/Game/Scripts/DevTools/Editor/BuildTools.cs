@@ -64,6 +64,15 @@ namespace Game.DevTools.Editor
         /// </summary>
         public const string Wasm2023Flag = "-wasm2023";
 
+        /// <summary>
+        /// <c>-map aldervale</c>: builds that generated local map (<see cref="LocalMapGenerator"/>, ADR 008) instead of the
+        /// build scene list. Server and client must be built with the same map.
+        /// </summary>
+        public const string MapFlag = "-map";
+
+        /// <summary>A browser download above this is a mistake in the map's size pass, not a choice, bytes.</summary>
+        private const long MaxWebMapBytes = 150L * 1024 * 1024;
+
         private const string MenuRoot = "Tools/Build/";
 
         /// <summary>Folder inside every build output that holds third-party licence notices.</summary>
@@ -223,7 +232,12 @@ namespace Game.DevTools.Editor
         private static void Build(BuildJob job)
         {
             var tag = $"[Build {job.Label}]";
-            var scenes = GetBuildScenes();
+            var map = EditorTaskRunner.CommandLineValue(MapFlag);
+            var scenes = map != null ? new[] { LocalMapGenerator.ScenePath(map) } : GetBuildScenes();
+            if (!File.Exists(Path.Combine(ProjectRoot, scenes[0])))
+            {
+                throw new InvalidOperationException($"{scenes[0]} does not exist. Run Tools > Setup > Create Alder Vale Map (owner's PC only).");
+            }
 
             if (!BuildPipeline.IsBuildTargetSupported(job.Group, job.Target))
             {
@@ -252,11 +266,16 @@ namespace Game.DevTools.Editor
                       $"{(development ? "development" : "release")}, scenes: {string.Join(", ", scenes)} → {location}");
 
             BuildReport report;
+            var sizePass = false;
+            void Listen(string text, string stack, LogType type) => sizePass |= text.StartsWith("[Alder Vale] Stripped", StringComparison.Ordinal);
+            Application.logMessageReceived += Listen;
             LocalAssetBuildRules.RestoreAfterServerBuild();
             using (job.Server ? LocalAssetBuildRules.ExcludeForServerBuild() : null)
             {
                 report = BuildPipeline.BuildPlayer(options);
             }
+
+            Application.logMessageReceived -= Listen;
 
             var summary = report.summary;
             try
@@ -268,7 +287,15 @@ namespace Game.DevTools.Editor
                         "See the errors above in the log.");
                 }
 
-                LocalAssetBuildRules.CheckReport(report, job.Server, tag);
+                LocalAssetBuildRules.CheckReport(report, job.Server, tag, map != null ? scenes[0] : null);
+                if (map != null && job.Target == BuildTarget.WebGL && !development &&
+                    (!sizePass || DirectorySize(outputDir) > MaxWebMapBytes))
+                {
+                    throw new InvalidOperationException($"The browser build of the map is not usable: its size pass " +
+                                                        $"{(sizePass ? "ran" : "did not run")}, {FormatBytes(DirectorySize(outputDir))}. " +
+                                                        "See ADR 008 (the map's own ValeWeb.cs must know the generated scene).");
+                }
+
                 CopyLicenses(outputDir, tag);
             }
             catch

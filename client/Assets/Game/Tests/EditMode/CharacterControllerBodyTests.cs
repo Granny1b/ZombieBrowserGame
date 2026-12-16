@@ -66,6 +66,55 @@ namespace Game.Tests.EditMode
             Assert.That(body.CanOccupy(new Vector3(2.3f, 0f, 0f), stand.Height, stand.Radius), Is.False, "overlaps the edge");
         }
 
+        /// <summary>Hills (ADR 008): a player running down keeps its feet on the ground, so it can sprint, shoot and jump there.</summary>
+        [TestCase(10f)]
+        [TestCase(20f)]
+        [TestCase(30f)]
+        [TestCase(40f)]
+        public void SprintingDownASlope_StaysOnTheGround(float degrees)
+        {
+            var slope = Box(Vector3.zero, new Vector3(20f, 1f, 200f), GameLayers.Level).transform;
+            slope.rotation = Quaternion.Euler(degrees, 0f, 0f); // down towards +Z
+            slope.position = -slope.up * 0.5f;
+            var body = Player(out _);
+            Physics.SyncTransforms();
+            var settings = PlayerMotorSettings.Default;
+            var state = PlayerMotorSimulation.Spawn(new Vector3(0f, 0.1f, 0f), 0f, settings);
+            var input = new PlayerInput { Move = Vector2.up, Buttons = PlayerButtons.Sprint };
+            var airborne = 0;
+            for (var tick = 0; tick < 90; tick++)
+            {
+                state = PlayerMotorSimulation.Step(state, input, 1f / 30f, settings, body);
+                airborne += tick >= 10 && !state.Grounded ? 1 : 0;
+            }
+
+            Assert.That(airborne, Is.Zero, "ticks in the air of 80");
+            Assert.That(state.Sprinting, Is.True);
+            Assert.That(state.Position.z, Is.GreaterThan(12f));
+        }
+
+        /// <summary>Walking off an edge is a fall from rest, not a push downwards.</summary>
+        [Test]
+        public void RunningOffALedge_FallsFromRest()
+        {
+            Box(new Vector3(0f, -0.5f, 0f), new Vector3(4f, 1f, 4f), GameLayers.Level);
+            var body = Player(out _);
+            Physics.SyncTransforms();
+            var settings = PlayerMotorSettings.Default;
+            var state = PlayerMotorSimulation.Spawn(Vector3.zero, 0f, settings);
+            var input = new PlayerInput { Move = Vector2.up, Buttons = PlayerButtons.Sprint };
+            var edge = state;
+            for (var tick = 0; tick < 60 && state.Grounded; tick++)
+            {
+                edge = state;
+                state = PlayerMotorSimulation.Step(state, input, 1f / 30f, settings, body);
+            }
+
+            Assert.That(state.Grounded, Is.False);
+            Assert.That(state.VerticalVelocity, Is.EqualTo(0f));
+            Assert.That(edge.Position.y - state.Position.y, Is.LessThan(0.1f), "no visible drop in the tick it leaves the edge");
+        }
+
         [Test]
         public void CanOccupy_IgnoresPlayersZombiesAndTriggers()
         {

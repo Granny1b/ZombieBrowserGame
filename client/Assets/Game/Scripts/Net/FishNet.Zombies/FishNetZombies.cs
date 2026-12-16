@@ -33,6 +33,9 @@ namespace Game.Net.FishNet.Zombies
         private const string LogTag = "[Zombies]";
         private const float MinPlayerDistance = 12f;
 
+        /// <summary>On a real map a zombie must not appear in front of somebody.</summary>
+        private const float MinPlayerDistanceOnMap = 45f;
+
         private readonly ZombieCrowd _crowd = new ZombieCrowd();
         private readonly ZombieMessage _message = new ZombieMessage();
         private readonly List<ZombiePrey> _prey = new List<ZombiePrey>(32);
@@ -190,7 +193,7 @@ namespace Game.Net.FishNet.Zombies
                 if (SpawnOne(_time.Tick)) spawned++;
             }
 
-            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies within {_options.AreaM:0.#} m, respawn {_options.RespawnS:0.#} s, " +
+            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null ? "over the map" : $"within {_options.AreaM:0.#} m")}, respawn {_options.RespawnS:0.#} s, " +
                       $"definitions {StableHash.Format(_catalog.ComputeHash())}");
         }
 
@@ -235,11 +238,14 @@ namespace Game.Net.FishNet.Zombies
 
         private bool SpawnOne(uint tick)
         {
+            var points = MapInfo.Active != null ? MapInfo.Active.GroundPoints : Array.Empty<Vector3>();
+            var distance = points.Length > 0 ? MinPlayerDistanceOnMap : MinPlayerDistance;
             for (var attempt = 0; attempt < 12; attempt++)
             {
-                var at = new Vector3((Random01() * 2f - 1f) * _options.AreaM, 0f, (Random01() * 2f - 1f) * _options.AreaM);
+                // A map's points were checked when it was made; more of them where more zombies belong.
+                var at = points.Length > 0 ? points[(int)(Random01() * points.Length)] : new Vector3((Random01() * 2f - 1f) * _options.AreaM, 0f, (Random01() * 2f - 1f) * _options.AreaM);
                 // Open ground only: nothing solid where the body will stand.
-                if (Physics.CheckCapsule(at + Vector3.up * 0.6f, at + Vector3.up * 1.6f, 0.5f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
+                if (points.Length == 0 && Physics.CheckCapsule(at + Vector3.up * 0.6f, at + Vector3.up * 1.6f, 0.5f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
                 {
                     continue;
                 }
@@ -247,7 +253,7 @@ namespace Game.Net.FishNet.Zombies
                 var close = false;
                 foreach (var player in _prey)
                 {
-                    close |= (player.Feet - at).sqrMagnitude < MinPlayerDistance * MinPlayerDistance;
+                    close |= (player.Feet - at).sqrMagnitude < distance * distance;
                 }
 
                 if (!close && _server.TrySpawn((int)(Random01() * _catalog.Definitions.Length), at, Random01() * 360f, tick, out _))
@@ -318,6 +324,8 @@ namespace Game.Net.FishNet.Zombies
             _tickMsMax = Math.Max(_tickMsMax, ms);
             _tickSamples++;
         }
+
+        bool ICrowdServer.AnyNear(Vector3 place, float metres) => _server != null && _server.AnyNear(place, metres);
 
         bool ICrowdServer.CanHit(int clientId, int entityId, ViewTime view) =>
             _server != null && _server.CanHit(clientId, entityId, view);

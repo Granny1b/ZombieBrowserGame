@@ -11,7 +11,9 @@
         "UnityEngine.UI",
         "Game.Weapons",
         "Game.Net.FishNet.Editor",
-        "Game.Inventory"
+        "Game.Inventory",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [
         "Editor"

@@ -263,7 +263,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 
 ### Phase 7 — Survival layer & world
 - [ ] Health, bleeding, bandages / medkits, food & water (light, Infestation-like), stamina
-- [ ] Grey-box map: a town, a military area (high-tier loot), forest, roads, plus 1 safe zone
+- [ ] Map: a town, a military area (high-tier loot), forest, roads, plus 1 safe zone. All but the safe zone: Alder Vale Island ([ADR 008](decisions/008-playable-maps.md)), a local map with paid art; the committed grey box stays for tests
 - [ ] Safe zone rules: no weapons fire, stash access, spawn point
 - [ ] Day/night (optional), basic weather (optional)
 - [ ] Main menu, server browser, character select, settings, death screen
@@ -272,7 +272,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 ### Phase 8 — Synty integration
 - [ ] Local override registry for all IDs (characters, weapons, zombies, props, buildings)
 - [ ] Animation retargeting for Synty characters and zombies; weapon hold poses / IK
-- [ ] Map art pass with Synty modular buildings; occlusion culling; LODs
+- [x] Map art pass with Synty modular buildings; occlusion culling; LODs (Alder Vale Island, [ADR 008](decisions/008-playable-maps.md))
 - [ ] WebGL performance pass: draw calls, texture compression, Addressables, memory under ~1.5 GB
 - [ ] Audio pass
 - **Milestone:** the game looks like the real thing and holds a stable 60 fps on desktop and a playable 30+ fps in the browser on mid-range hardware.

@@ -216,7 +216,11 @@ namespace Game.Net.Combat
         /// <summary>The attacker's client id when a zombie did it (ADR 006 Z9; -1 stays "unknown").</summary>
         public const int ZombieClientId = -2;
 
+        /// <summary>The attacker's client id when the map did it: the player drowned (ADR 008).</summary>
+        public const int WaterClientId = -3;
+
         private const ushort ZombieWireId = ushort.MaxValue - 1;
+        private const ushort WaterWireId = ushort.MaxValue - 2;
 
         /// <summary>Whether client <paramref name="recipientClientId"/> gets the line of a kill.</summary>
         public static bool Sends(KillFeedMode mode, int recipientClientId, int killerClientId, int victimClientId) =>
@@ -236,6 +240,7 @@ namespace Game.Net.Combat
         {
             KillerClientId = death.KillerClientId == ZombieClientId
                 ? ZombieWireId
+                : death.KillerClientId == WaterClientId ? WaterWireId
                 : (ushort)Mathf.Clamp(death.KillerClientId, 0, ushort.MaxValue),
             VictimClientId = (ushort)Mathf.Clamp(death.VictimClientId, 0, ushort.MaxValue),
             WeaponIndex = (byte)(death.WeaponIndex >= 0 && death.WeaponIndex < 255 ? death.WeaponIndex : 255),
@@ -246,7 +251,8 @@ namespace Game.Net.Combat
         /// <summary>The client's kill feed line from the wire fields (255 = unknown weapon, -1).</summary>
         public static KillFeedLine FromWire(in KillFeedWire wire) => new KillFeedLine
         {
-            KillerClientId = wire.KillerClientId == ZombieWireId ? ZombieClientId : wire.KillerClientId,
+            KillerClientId = wire.KillerClientId == ZombieWireId ? ZombieClientId
+                : wire.KillerClientId == WaterWireId ? WaterClientId : wire.KillerClientId,
             VictimClientId = wire.VictimClientId,
             WeaponIndex = wire.WeaponIndex == 255 ? -1 : wire.WeaponIndex,
             Region = (HitboxRegion)wire.Region,

@@ -183,6 +183,21 @@ namespace Game.Zombies.Server
 
         public void ForgetClient(int clientId) => _interest.Forget(clientId);
 
+        public bool AnyNear(Vector3 place, float metres)
+        {
+            for (var i = 0; i < _used; i++)
+            {
+                var z = _zombies[i];
+                if (z.Active && z.State != ZombieState.Dead &&
+                    (PoseQuantization.FromGrid(z.To.Feet) - place).sqrMagnitude <= metres * metres)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public bool CanHit(int clientId, int entityId, ViewTime view)
         {
             var index = CrowdIds.ToIndex(entityId);

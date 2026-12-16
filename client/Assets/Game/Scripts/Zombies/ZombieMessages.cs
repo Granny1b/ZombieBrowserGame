@@ -148,6 +148,9 @@ namespace Game.Zombies
 
         void ForgetClient(int clientId);
 
+        /// <summary>Whether a living zombie is within <paramref name="metres"/> of a place.</summary>
+        bool AnyNear(Vector3 place, float metres);
+
         /// <summary>Whether the client could have drawn this zombie, alive, at that view time.</summary>
         bool CanHit(int clientId, int entityId, ViewTime view);
 

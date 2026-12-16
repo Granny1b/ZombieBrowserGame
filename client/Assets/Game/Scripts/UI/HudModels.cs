@@ -525,6 +525,11 @@ namespace Game.UI
         /// <param name="weaponName">The weapon's display name; null = the info's weapon id.</param>
         public static string DeathLine(in LocalDeathInfo info, string weaponName = null)
         {
+            if (info.KillerClientId == KillFeed.WaterClientId)
+            {
+                return "You drowned";
+            }
+
             var who = info.KillerClientId >= 0
                 ? "Killed by Player " + info.KillerClientId.ToString(CultureInfo.InvariantCulture)
                 : info.KillerClientId == KillFeed.ZombieClientId ? "Killed by a zombie" : "You died";
@@ -540,6 +545,11 @@ namespace Game.UI
             if (line.KillerClientId == KillFeed.ZombieClientId)
             {
                 return "Zombie killed " + Player(line.VictimClientId, localClientId); // no weapon, no distance
+            }
+
+            if (line.KillerClientId == KillFeed.WaterClientId)
+            {
+                return Player(line.VictimClientId, localClientId) + " drowned";
             }
 
             var weapon = string.IsNullOrEmpty(weaponName) ? "?" : weaponName;
