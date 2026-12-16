@@ -211,6 +211,40 @@ public sealed class AccessTests
 
     /// <summary>On the real web server: the in-memory one knows no body limits.</summary>
     [Fact]
+    public async Task Body_InAnUnknownCharset_Is400()
+    {
+        await using var api = Api();
+        using var content = new ByteArrayContent("{}"u8.ToArray());
+        content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=foo");
+        using var response = await api.Http.PostAsync(new Uri(ApiRoutes.Accounts, UriKind.Relative), content, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ServerRoutes_WithAMalformedRunId_Are404WithACode()
+    {
+        await using var api = Api();
+        foreach (var route in new[] { ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal })
+        {
+            await api.RefusedAsync(HttpStatusCode.NotFound, ApiErrorCodes.RunEnded, HttpMethod.Post, ApiRoutes.WithId(route, "nonsense"), "{}", TestApi.ServiceToken);
+        }
+    }
+
+    /// <summary>While the database cannot be reached, no server can be heard, so none can be lost.</summary>
+    [Fact]
+    public async Task UnreachableDatabase_StartsTheClockOfLostServersAgain()
+    {
+        await using var api = Api();
+        var watch = api.Factory.Services.GetRequiredService<GameServers.DatabaseWatch>();
+        var before = watch.Since;
+        api.Clock.Advance(500);
+        Assert.Equal(before, watch.Since);
+        await Assert.ThrowsAnyAsync<Exception>(() => api.SendAsync(
+            HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerJournal, Journal.NewId()), """{"firstSeq":1,"entries":[]}""", TestApi.ServiceToken));
+        Assert.Equal(before.AddSeconds(500), watch.Since);
+    }
+
+    [Fact]
     public async Task Bodies_TooLarge_Are400OnEveryRoute()
     {
         await using var factory = new ApiFactory(new Dictionary<string, string?>

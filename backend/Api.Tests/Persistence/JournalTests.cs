@@ -198,6 +198,14 @@ public sealed class JournalTests(PostgresFixture postgres)
         await server.StoreAsync([.. entries]);
         TestContext.Current.TestOutputHelper?.WriteLine($"{entries.Count} entries: {watch.ElapsedMilliseconds} ms");
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"{watch.Elapsed}");
+
+        // And one that changes everything that is stored by now.
+        var slots = entries.Count / 2;
+        watch.Restart();
+        await server.StoreAsync([.. entries.Where((_, i) => i % 2 == 1).Select((e, i) => Item(
+            e.item.itemId, Ammo, ItemReasons.Move, InStash(player.AccountId, i, 30), InStash(player.AccountId, slots - 1 - i, 30)))]);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{slots} stored items moved: {watch.ElapsedMilliseconds} ms");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"{watch.Elapsed}");
         await api.AssertAuditTellsAllAsync();
     }
 }

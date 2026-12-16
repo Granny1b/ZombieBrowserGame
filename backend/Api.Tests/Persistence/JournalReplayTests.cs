@@ -141,6 +141,38 @@ public sealed class JournalReplayTests
         Assert.Equal(7, ann.State!.x);
     }
 
+    /// <summary>The backpack got smaller (a setting was lowered): the next operation, whatever it is, tidies up as well.</summary>
+    [Fact]
+    public void Tidying_IsAcceptedUnderTheReasonOfTheOperation()
+    {
+        Good(Item(Gun, Rifle, ItemReasons.Loaded, Pack(Ann, 1), Pack(Ann, 1, 1, 0, Ammo, 30)), Item(Rounds, Ammo, ItemReasons.Loaded, Pack(Ann, 0, 30), None),
+            Item(Gun, Rifle, ItemReasons.Fired, Pack(Ann, 1, 1, 0, Ammo, 30), Pack(Ann, 0, 1, 0, Ammo, 28)));
+        Good(Item(Armor, Vest, ItemReasons.Worn, Worn(Ann, 4, 80), Worn(Ann, 4, 60)), Item(Rounds, Ammo, ItemReasons.Worn, Pack(Ann, 0, 30), Pack(Ann, 5, 30)));
+        Good(Item(Rounds, Ammo, ItemReasons.Used, Pack(Ann, 0, 30), Pack(Ann, 5, 29)), Item(Gun, Rifle, ItemReasons.Used, Pack(Ann, 1), Pack(Ann, 0)));
+
+        Bad("reason", Item(Rounds, Ammo, ItemReasons.Used, Pack(Ann, 0, 30), Pack(Ann, 5, 31)));
+        Bad("reason", Item(Rounds, Ammo, ItemReasons.Fired, Pack(Ann, 0, 30), Pack(Ann, 0, 30)));
+        Bad("reason", Item(Armor, Vest, ItemReasons.Worn, Worn(Ann, 4, 80), Pack(Ann, 5, 1, 80)));
+        Bad("reason", Item(Rounds, Ammo, ItemReasons.Used, Pack(Ann, 0, 30), InStash(AnnAccount, 0, 30)));
+        Bad("slot", Item(Rounds, Ammo, ItemReasons.Used, Pack(Ann, 0, 30), Pack(Ann, 1, 30)));
+
+        JournalEntryDto Piece(int slot) => Item(NewId(), "med.bandage", ItemReasons.StarterKit, None, Pack(Ann, slot));
+        Assert.Null(Play(NewReplay(kitDue: true), Piece(4), Item(Rounds, Ammo, ItemReasons.StarterKit, Pack(Ann, 0, 30), Pack(Ann, 2, 30)), Piece(5)));
+    }
+
+    /// <summary>What can come out of JSON: there is no NaN in it, but a number can be too large, and this API reads names in quotes.</summary>
+    [Theory]
+    [InlineData("1e39")]
+    [InlineData("\"NaN\"")]
+    [InlineData("\"Infinity\"")]
+    public void ImpossibleNumberInJson_IsSkipped(string number)
+    {
+        var json = $$$"""{"firstSeq":1,"entries":[{"kind":"state","characterId":"{{{Ann}}}","state":{"x":{{{number}}},"healthCentiHp":100}}]}""";
+        var replay = NewReplay();
+        Assert.Null(Play(replay, System.Text.Json.JsonSerializer.Deserialize<JournalRequest>(json, Http.JsonBody.Strict)!.entries));
+        Assert.Equal(1, replay.SkippedStates);
+    }
+
     [Fact]
     public void Kit_OnlyWhenDue_AndOnlyInOneGo()
     {
@@ -219,8 +251,7 @@ public sealed class JournalReplayTests
     {
         const string because = "the reason does not allow";
         Bad(because, Item(Rounds, Ammo, ItemReasons.Expired, Pack(Ann, 0, 30), None)); // only the world loses things by time
-        Bad(because, Item(Rounds, Ammo, ItemReasons.Death, Pack(Ann, 0, 30), Pack(Ann, 4, 30)));
-        Bad(because, Item(Rounds, Ammo, ItemReasons.Used, Pack(Ann, 0, 30), Pack(Ann, 4, 29)));
+        Bad(because, Item(Rounds, Ammo, ItemReasons.Death, Pack(Ann, 0, 30), InStash(AnnAccount, 4, 30)));
         Bad(because, Item(Rounds, Ammo, ItemReasons.Used, Pack(Ann, 0, 30), Ground(29)));
         Bad(because, Item(Dropped, Ammo, ItemReasons.LootSpawn, Ground(10), Pack(Ann, 4, 10)));
         Bad(because, Item(Dropped, Ammo, ItemReasons.LootSpawn, Ground(10), Ground(9)));

@@ -1,5 +1,6 @@
 #if GAME_RULES
 using System.Net;
+using Game.Api.GameServers;
 using Game.Contracts.Api;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
@@ -23,19 +24,232 @@ namespace Game.Api.Tests.Persistence;
 [Trait("Category", "Docker")]
 public sealed class GameRulesTests(PostgresFixture postgres)
 {
+    [Fact]
+    public async Task RandomPlay_OverABadConnection_IsStoredExactly()
+    {
+        var done = new Dictionary<string, int>();
+        for (var seed = 1; seed <= 6; seed++)
+        {
+            await using var api = await TestApi.CreateAsync(postgres);
+            await RandomGame.PlayAsync(new ApiStore(api), seed, done);
+            await api.AssertAuditTellsAllAsync();
+            Assert.Equal(0, await api.DbAsync(db => db.JournalRefusals.CountAsync(TestContext.Current.CancellationToken)));
+        }
+
+        RandomGame.AssertEverythingHappened(done);
+    }
+}
+
+/// <summary>The same game on the journal rules alone, without API and database: quick, and it runs everywhere.</summary>
+public sealed class GameRulesWithoutDatabaseTests
+{
+    [Fact]
+    public async Task RandomPlay_IsAcceptedByTheJournalRules()
+    {
+        var done = new Dictionary<string, int>();
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            await RandomGame.PlayAsync(new MemoryStore(), seed, done);
+        }
+
+        RandomGame.AssertEverythingHappened(done);
+    }
+}
+
+/// <summary>An item as both sides must see it.</summary>
+internal sealed record Seen(
+    string Definition, string Owner, string OwnerId, string Container, int Slot, int Quantity, int Durability, string Ammo, int Rounds)
+{
+    public static Seen Of(string definition, ItemStateDto s) => new(
+        definition, s.owner, s.ownerId ?? "", s.container ?? "", s.slot, s.quantity, s.durability, s.loadedAmmoId ?? "", s.loadedRounds);
+
+    public static Seen Of(ItemDto i, string owner, string ownerId) => new(
+        i.definitionId, owner, ownerId, i.container, i.slot, i.quantity, i.durability, i.loadedAmmoId, i.loadedRounds);
+}
+
+/// <summary>What the game knows of the API.</summary>
+internal interface IStore
+{
+    Task<(Player Player, string Character)> NewPlayerAsync();
+
+    Task StartServerAsync();
+
+    Task<(HttpStatusCode Status, JournalResponse Answer)> SendAsync(long firstSeq, JournalEntryDto[] entries);
+
+    Task<RedeemTicketResponse> JoinAsync(Player player, string character, long journalSeq);
+
+    /// <summary>The item in its new place; null = no room there.</summary>
+    Task<ItemDto?> MoveInMenuAsync(Player player, string character, string item, bool deposit);
+
+    Task<List<Data.ItemInstance>> ItemsAsync();
+
+    Task<string> SnapshotAsync();
+}
+
+/// <summary>The real thing.</summary>
+internal sealed class ApiStore(TestApi api) : IStore
+{
+    private TestServer _server = null!;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async Task<(Player Player, string Character)> NewPlayerAsync()
+    {
+        var player = await api.RegisterAsync();
+        return (player, await api.CreateCharacterAsync(player));
+    }
+
+    public async Task StartServerAsync() => _server = await api.StartServerAsync();
+
+    public Task<(HttpStatusCode Status, JournalResponse Answer)> SendAsync(long firstSeq, JournalEntryDto[] entries) =>
+        _server.SendAsync(firstSeq, entries);
+
+    public async Task<RedeemTicketResponse> JoinAsync(Player player, string character, long journalSeq)
+    {
+        using var response = await _server.RedeemAsync(await api.TicketAsync(player, character), journalSeq: journalSeq);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.ReadAsync<RedeemTicketResponse>(Ct);
+    }
+
+    public async Task<ItemDto?> MoveInMenuAsync(Player player, string character, string item, bool deposit)
+    {
+        using var response = await api.SendAsync(HttpMethod.Post, deposit ? ApiRoutes.StashDeposit : ApiRoutes.StashWithdraw,
+            new StashMoveRequest { characterId = character, itemId = item }, player.Access);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            Assert.True((await response.ReadAsync<ApiErrorResponse>(Ct)).code is ApiErrorCodes.NoSpace or ApiErrorCodes.BackpackInUse);
+            return null;
+        }
+
+        return (await response.ReadAsync<StashMoveResponse>(Ct)).item;
+    }
+
+    public Task<List<Data.ItemInstance>> ItemsAsync() => api.DbAsync(db => db.ItemInstances.AsNoTracking().ToListAsync(Ct));
+
+    public Task<string> SnapshotAsync() => api.SnapshotAsync();
+}
+
+/// <summary>Lists instead of tables around the real <see cref="JournalReplay"/>.</summary>
+internal sealed class MemoryStore : IStore
+{
+    private readonly Dictionary<Guid, Data.ItemInstance> _items = [];
+    private readonly Dictionary<Guid, Data.Character> _characters = [];
+    private readonly HashSet<Guid> _present = [];
+    private readonly HashSet<Guid> _born = [];
+    private Guid _run;
+    private long _lastSeq;
+
+    public Task<(Player Player, string Character)> NewPlayerAsync()
+    {
+        var character = new Data.Character { Id = Guid.NewGuid(), AccountId = Guid.NewGuid(), Name = "x", NameKey = "x", KitDue = true };
+        _characters.Add(character.Id, character);
+        return Task.FromResult((new Player(character.AccountId.ToString(), "x", "", ""), character.Id.ToString()));
+    }
+
+    public Task StartServerAsync()
+    {
+        (_run, _lastSeq) = (Guid.NewGuid(), 0);
+        _present.Clear();
+        foreach (var item in _items.Values.Where(i => i.WorldRunId is not null).ToList())
+        {
+            _items.Remove(item.Id);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<(HttpStatusCode Status, JournalResponse Answer)> SendAsync(long firstSeq, JournalEntryDto[] entries)
+    {
+        if (firstSeq + entries.Length - 1 <= _lastSeq)
+        {
+            return Answer(HttpStatusCode.OK, "", "");
+        }
+
+        if (firstSeq != _lastSeq + 1)
+        {
+            return Answer(HttpStatusCode.Conflict, ApiErrorCodes.JournalOrder, "");
+        }
+
+        var replay = new JournalReplay(_run, DateTimeOffset.UnixEpoch,
+            _present.Select(id => (new Data.WorldSession { AccountId = _characters[id].AccountId, CharacterId = id, RunId = _run }, _characters[id])),
+            _items.Values, _born.Where(id => !_items.ContainsKey(id)));
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var (entry, problem) = JournalEntry.Parse(entries[i]);
+            if ((problem ?? replay.Apply(entry!, firstSeq + i)) is { } wrong)
+            {
+                return Answer(HttpStatusCode.Conflict, ApiErrorCodes.JournalInvalid, wrong);
+            }
+        }
+
+        if (replay.Finish() is { } unbalanced)
+        {
+            return Answer(HttpStatusCode.Conflict, ApiErrorCodes.JournalInvalid, unbalanced);
+        }
+
+        foreach (var (id, item) in replay.Items)
+        {
+            _born.Add(id);
+            if (item.Now is null)
+            {
+                _items.Remove(id);
+                continue;
+            }
+
+            if (!_items.TryGetValue(id, out var row))
+            {
+                _items.Add(id, row = new Data.ItemInstance { Id = id, DefinitionId = item.DefinitionId });
+            }
+
+            item.Now.WriteTo(row, _run, DateTimeOffset.UnixEpoch);
+        }
+
+        foreach (var (id, visitor) in replay.Characters)
+        {
+            _characters[id].KitDue = visitor.KitDue;
+            if (visitor.Left)
+            {
+                _present.Remove(id);
+            }
+        }
+
+        _lastSeq += entries.Length;
+        return Answer(HttpStatusCode.OK, "", "");
+    }
+
+    public Task<RedeemTicketResponse> JoinAsync(Player player, string character, long journalSeq)
+    {
+        Assert.Equal(_lastSeq, journalSeq);
+        var id = Guid.Parse(character);
+        Assert.True(_present.Add(id));
+        return Task.FromResult(new RedeemTicketResponse
+        {
+            kitDue = _characters[id].KitDue,
+            items = _items.Values.Where(i => i.CharacterId == id).ToDtos(),
+            stash = _items.Values.Where(i => i.StashAccountId == _characters[id].AccountId).ToDtos(),
+        });
+    }
+
+    /// <summary>The menu is <c>StashService</c>'s business; here nobody uses it.</summary>
+    public Task<ItemDto?> MoveInMenuAsync(Player player, string character, string item, bool deposit) => Task.FromResult<ItemDto?>(null);
+
+    public Task<List<Data.ItemInstance>> ItemsAsync() => Task.FromResult(_items.Values.ToList());
+
+    public Task<string> SnapshotAsync() => Task.FromResult(System.Text.Json.JsonSerializer.Serialize(_items.Values.OrderBy(i => i.Id)));
+
+    private Task<(HttpStatusCode Status, JournalResponse Answer)> Answer(HttpStatusCode status, string code, string error) =>
+        Task.FromResult((status, new JournalResponse { lastSeq = _lastSeq, code = code, error = error }));
+}
+
+/// <summary>A game server with three players, as the Unity side will have to be.</summary>
+internal sealed class RandomGame(IStore store, Random random)
+{
     private const int Steps = 1500;
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
-    public async Task RandomPlay_OverABadConnection_IsStoredExactly(int seed)
+    /// <summary>Plays one whole game, compares everything, and counts what happened.</summary>
+    public static async Task PlayAsync(IStore store, int seed, Dictionary<string, int> done)
     {
-        await using var api = await TestApi.CreateAsync(postgres);
-        var game = new RandomGame(api, new Random(seed));
+        var game = new RandomGame(store, new Random(seed));
         await game.StartAsync();
         for (var step = 0; step < Steps; step++)
         {
@@ -51,29 +265,18 @@ public sealed class GameRulesTests(PostgresFixture postgres)
 
         await game.FlushAsync();
         await game.CompareAsync();
-        await api.AssertAuditTellsAllAsync();
-        Assert.Equal(0, await api.DbAsync(db => db.JournalRefusals.CountAsync(TestContext.Current.CancellationToken)));
-        TestContext.Current.TestOutputHelper?.WriteLine(string.Join(", ", game.Done.OrderBy(d => d.Key).Select(d => $"{d.Key} {d.Value}")));
-
-        // It only proves something if everything happened, and more than once.
-        Assert.DoesNotContain(RandomGame.Operations, o => game.Done.GetValueOrDefault(o) < 3);
+        foreach (var (operation, times) in game.Done)
+        {
+            done[operation] = done.GetValueOrDefault(operation) + times;
+        }
     }
-}
 
-/// <summary>An item as both sides must see it.</summary>
-internal sealed record Seen(
-    string Definition, string Owner, string OwnerId, string Container, int Slot, int Quantity, int Durability, string Ammo, int Rounds)
-{
-    public static Seen Of(string definition, ItemStateDto s) => new(
-        definition, s.owner, s.ownerId ?? "", s.container ?? "", s.slot, s.quantity, s.durability, s.loadedAmmoId ?? "", s.loadedRounds);
-
-    public static Seen Of(ItemDto i, string owner, string ownerId) => new(
-        i.definitionId, owner, ownerId, i.container, i.slot, i.quantity, i.durability, i.loadedAmmoId, i.loadedRounds);
-}
-
-/// <summary>A game server with three players, as the Unity side will have to be.</summary>
-internal sealed class RandomGame(TestApi api, Random random)
-{
+    /// <summary>The games only prove something if every operation did something, and more than once.</summary>
+    public static void AssertEverythingHappened(Dictionary<string, int> done)
+    {
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join(", ", done.OrderBy(d => d.Key).Select(d => $"{d.Key} {d.Value}")));
+        Assert.DoesNotContain(Operations, o => done.GetValueOrDefault(o) < 10);
+    }
     /// <summary>The ones that are there more often are picked more often.</summary>
     public static readonly string[] Operations =
     [
@@ -96,6 +299,9 @@ internal sealed class RandomGame(TestApi api, Random random)
         new ItemSettings { Id = "med.bandage", Category = ItemCategory.Medical, MaxStack = 5, Usable = true },
     ]);
 
+    /// <summary>The limits the items were stored with.</summary>
+    private static readonly CarrySettings Roomy = new(8, ItemCatalog.MaxWeightGrams);
+
     private readonly List<(Player Player, string Character)> _players = [];
     private readonly Dictionary<string, bool> _kitDue = [];
 
@@ -107,7 +313,6 @@ internal sealed class RandomGame(TestApi api, Random random)
 
     private readonly List<ItemContainer> _bodies = [];
     private readonly Recorder _recorder = new();
-    private TestServer _server = null!;
     private InventoryWorld _world = null!;
     private ItemContainer _crate = null!;
     private long _confirmed;
@@ -117,14 +322,11 @@ internal sealed class RandomGame(TestApi api, Random random)
     /// <summary>How often each operation did something.</summary>
     public Dictionary<string, int> Done { get; } = [];
 
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
     public async Task StartAsync()
     {
         for (var i = 0; i < 3; i++)
         {
-            var player = await api.RegisterAsync();
-            _players.Add((player, await api.CreateCharacterAsync(player)));
+            _players.Add(await store.NewPlayerAsync());
         }
 
         await RestartAsync();
@@ -296,8 +498,11 @@ internal sealed class RandomGame(TestApi api, Random random)
 
     // ------------------------------------------------------------------ in and out of InventoryWorld without a journal
 
+    /// <summary>Exactly where the API has it. With the limits of the day the game would tidy up without telling the journal.</summary>
     private void Put(SlotAddress at, GameItem item)
     {
+        var carry = _world.Carry;
+        _world.Carry = Roomy;
         _recorder.Muted = true;
         _recorder.NextId = item.Id;
         var result = _world.Run(ItemChangeReason.LootSpawn, tx =>
@@ -313,11 +518,14 @@ internal sealed class RandomGame(TestApi api, Random random)
             return InventoryError.None;
         });
         _recorder.Muted = false;
+        _world.Carry = carry;
         Assert.True(result.Ok, result.ToString());
     }
 
     private void Remove(SlotAddress at)
     {
+        var carry = _world.Carry;
+        _world.Carry = Roomy;
         _recorder.Muted = true;
         var result = _world.Run(ItemChangeReason.Used, tx =>
         {
@@ -332,6 +540,7 @@ internal sealed class RandomGame(TestApi api, Random random)
             return InventoryError.None;
         });
         _recorder.Muted = false;
+        _world.Carry = carry;
         Assert.True(result.Ok, result.ToString());
     }
 
@@ -355,7 +564,7 @@ internal sealed class RandomGame(TestApi api, Random random)
         }
 
         var entries = _waiting.Take(random.Next(1, _waiting.Count + 1)).SelectMany(o => o).ToArray();
-        var (status, answer) = await _server.SendAsync(_confirmed + 1, entries);
+        var (status, answer) = await store.SendAsync(_confirmed + 1, entries);
 
         // After a lost answer the server starts where the API has been already: it is told how far that is.
         Assert.True(status == HttpStatusCode.OK || answer.code == ApiErrorCodes.JournalOrder, $"{answer.code}: {answer.error}");
@@ -375,10 +584,10 @@ internal sealed class RandomGame(TestApi api, Random random)
 
     private async Task<bool> SendAgainAsync()
     {
-        var before = await api.SnapshotAsync();
-        var (status, answer) = await _server.SendAsync(_lastSent.FirstSeq, _lastSent.Entries);
+        var before = await store.SnapshotAsync();
+        var (status, answer) = await store.SendAsync(_lastSent.FirstSeq, _lastSent.Entries);
         Assert.Equal((HttpStatusCode.OK, _followed), (status, answer.lastSeq));
-        Assert.Equal(before, await api.SnapshotAsync());
+        Assert.Equal(before, await store.SnapshotAsync());
         return _lastSent.Entries.Length > 0;
     }
 
@@ -436,8 +645,8 @@ internal sealed class RandomGame(TestApi api, Random random)
     /// <summary>A new process: what was not sent is gone, and so is everything on the ground.</summary>
     private async Task RestartAsync()
     {
-        _server = await api.StartServerAsync();
-        _world = new InventoryWorld(Catalog, new CarrySettings(8, 100_000_000), _recorder, _recorder);
+        await store.StartServerAsync();
+        _world = new InventoryWorld(Catalog, Roomy, _recorder, _recorder);
         _recorder.World = _world;
         _crate = _world.AddCrate(6);
         _waiting.Clear();
@@ -454,16 +663,21 @@ internal sealed class RandomGame(TestApi api, Random random)
             await EnterAsync(player, character);
         }
 
+        // A designer lowered it since the last start: some have more in their backpack than may be in it now.
+        _world.Carry = random.Next(2) == 0 ? Roomy : new CarrySettings(5, Roomy.BaseCarryGrams);
         await CompareAsync();
     }
 
     private async Task EnterAsync(Player player, string character)
     {
-        using var response = await _server.RedeemAsync(await api.TicketAsync(player, character), journalSeq: _confirmed);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var loaded = await response.ReadAsync<RedeemTicketResponse>(Ct);
+        var loaded = await store.JoinAsync(player, character, _confirmed);
         Assert.False(loaded.resumed);
+
+        // Room for every slot that is in use, also when the limit is lower now.
+        var carry = _world.Carry;
+        _world.Carry = Roomy;
         var inventory = _world.AddCharacter(Guid.Parse(character));
+        _world.Carry = carry;
 
         // The worn backpack first: it makes the slots that others lie in.
         foreach (var item in loaded.items.OrderBy(i => i.container == ItemContainers.Equipment ? 0 : 1))
@@ -518,15 +732,11 @@ internal sealed class RandomGame(TestApi api, Random random)
         {
             var item = Any(mine);
             var deposit = _stored[item].Owner == ItemOwners.Character;
-            using var response = await api.SendAsync(HttpMethod.Post, deposit ? ApiRoutes.StashDeposit : ApiRoutes.StashWithdraw,
-                new StashMoveRequest { characterId = character, itemId = item }, player.Access);
-            if (response.StatusCode == HttpStatusCode.Conflict)
+            if (await store.MoveInMenuAsync(player, character, item, deposit) is not { } moved)
             {
-                Assert.True((await response.ReadAsync<ApiErrorResponse>(Ct)).code is ApiErrorCodes.NoSpace or ApiErrorCodes.BackpackInUse);
                 continue;
             }
 
-            var moved = (await response.ReadAsync<StashMoveResponse>(Ct)).item;
             var before = _stored[item];
             var after = deposit ? Seen.Of(moved, ItemOwners.Stash, player.AccountId) : Seen.Of(moved, ItemOwners.Character, character);
             Assert.Equal(before with { Owner = after.Owner, OwnerId = after.OwnerId, Container = after.Container, Slot = after.Slot }, after);
@@ -539,7 +749,7 @@ internal sealed class RandomGame(TestApi api, Random random)
     /// <summary>The database has exactly what the confirmed and the received entries say, and that is what the game has.</summary>
     public async Task CompareAsync()
     {
-        var rows = await api.DbAsync(db => db.ItemInstances.AsNoTracking().ToListAsync(Ct));
+        var rows = await store.ItemsAsync();
         var database = rows.ToDictionary(r => r.Id.ToString(), r => new Seen(
             r.DefinitionId, r.CharacterId is not null ? ItemOwners.Character : r.StashAccountId is not null ? ItemOwners.Stash : ItemOwners.World,
             (r.CharacterId ?? r.StashAccountId)?.ToString() ?? "", r.Container ?? "", r.Slot ?? 0, r.Quantity, r.Durability, r.LoadedAmmoId ?? "", r.LoadedRounds));

@@ -37,6 +37,7 @@ public sealed class JoinTests(PostgresFixture postgres)
         var second = await api.CreateCharacterAsync(player, "Bob");
         await api.RefusedAsync(HttpStatusCode.Conflict, ApiErrorCodes.NameTaken, HttpMethod.Post, ApiRoutes.Characters,
             new CreateCharacterRequest { name = "aNN" }, player.Access);
+        api.Clock.Advance(1);
         await api.CreateCharacterAsync(player);
         await api.RefusedAsync(HttpStatusCode.Conflict, ApiErrorCodes.TooManyCharacters, HttpMethod.Post, ApiRoutes.Characters,
             new CreateCharacterRequest { name = "Dora" }, player.Access);
@@ -289,6 +290,38 @@ public sealed class JoinTests(PostgresFixture postgres)
 
         Assert.True((await restarted.CharactersAsync(await AgainAsync(restarted, player))).characters.Single().inWorld);
         Assert.Equal(HttpStatusCode.OK, (await server.SendAsync(1, State(character))).Status);
+    }
+
+    /// <summary>The API stays up and PostgreSQL is gone for ten minutes: a player who is first back does not end the run.</summary>
+    [Fact]
+    public async Task DatabaseWasDown_ServersKeepTheirPlayers()
+    {
+        using var relay = new Relay(await postgres.CreateDatabaseAsync(Ct));
+        await using var api = new TestApi(relay.ConnectionString);
+        var (server, player, character) = await api.PlayingAsync();
+
+        relay.Cut = true;
+        api.Clock.Advance(600);
+        await Assert.ThrowsAnyAsync<Exception>(() => server.SendAsync(1, State(character)));
+        relay.Cut = false;
+
+        player = await AgainAsync(api, player);
+        Assert.True((await api.CharactersAsync(player)).characters.Single().inWorld);
+        Assert.Equal(HttpStatusCode.OK, (await server.SendAsync(1, State(character))).Status);
+        api.Clock.Advance(121); // and then it counts again
+        Assert.False((await api.CharactersAsync(player)).characters.Single().inWorld);
+    }
+
+    /// <summary>A server that was silent for long and asks itself does not end its own run.</summary>
+    [Fact]
+    public async Task SilentServer_ThatLetsSomebodyIn_IsNotLost()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var (server, player, character) = await api.PlayingAsync();
+        api.Clock.Advance(300);
+        using var response = await server.RedeemAsync(await api.PlantTicketAsync(player, character, "1"));
+        Assert.True((await response.ReadAsync<RedeemTicketResponse>(Ct)).resumed);
+        await server.StoreAsync(Left(character));
     }
 
     private static async Task<Player> AgainAsync(TestApi api, Player player)

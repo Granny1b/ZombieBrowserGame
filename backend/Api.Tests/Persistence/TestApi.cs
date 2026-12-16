@@ -43,6 +43,7 @@ internal sealed class TestApi : IAsyncDisposable
             ["Auth:GameServerServiceToken"] = ServiceToken,
             ["RateLimits:RegisterPerHour"] = "100000",
             ["RateLimits:LoginPerMinute"] = "100000",
+            ["RateLimits:LoginPerNameAndAddressPerQuarter"] = "100000",
             ["RateLimits:LoginPerNamePerQuarter"] = "100000",
             ["RateLimits:RefreshPerMinute"] = "100000",
             ["RateLimits:PlayerPerMinute"] = "100000",

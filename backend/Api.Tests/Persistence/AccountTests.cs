@@ -182,6 +182,7 @@ public sealed class AccountTests(PostgresFixture postgres)
 
         api.Clock.Advance(60);
         await api.CharactersAsync(player);
+        await api.OkAsync<AuthResponse>(HttpMethod.Post, ApiRoutes.AuthRefresh, new RefreshRequest { refreshToken = player.Refresh }, null);
     }
 
     [Fact]
@@ -204,7 +205,7 @@ public sealed class AccountTests(PostgresFixture postgres)
     {
         await using var api = await TestApi.CreateAsync(postgres, new()
         {
-            ["RateLimits:LoginPerNamePerQuarter"] = "3", ["RateLimits:PlayerPerMinute"] = "2",
+            ["RateLimits:LoginPerNameAndAddressPerQuarter"] = "3", ["RateLimits:PlayerPerMinute"] = "2",
         });
         var (one, two) = (await api.RegisterAsync(), await api.RegisterAsync());
         for (var i = 0; i < 3; i++)

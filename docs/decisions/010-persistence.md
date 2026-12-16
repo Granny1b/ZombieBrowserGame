@@ -62,7 +62,7 @@ One service token is shared by our game servers. A server names itself; the toke
 - **Password:** Argon2id with 19 MiB, 2 passes, 1 lane, the minimum that [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) lists. The stored text names its own parameters, so they can be raised later and old hashes are renewed at the next login. .NET has no Argon2 of its own; the package is `Konscious.Security.Cryptography.Argon2` (MIT), and a test checks it against the published RFC 9106 value. At least 10 characters, at most 128; no rules about digits and symbols.
 - **Access token:** a JWT signed with `JWT_SECRET` (HS256), valid 15 minutes, holding the account id and the login id and nothing else. Every request also checks that the login still exists and the account is not banned. **Judgement:** one indexed read per request is nothing at our size, and it makes log out and a ban work at once instead of after 15 minutes.
 - **Refresh token:** random, valid 30 days, replaced at every use. The database stores only its SHA-256. Using an old one ends that login: either a thief or the player has a copy, and we cannot tell which. The price is that a lost answer can cost a log-in.
-- **Rate limits,** in memory: per address for register, log in and refresh; per name for log in, so that many addresses cannot guess at one account; and at most 4 password hashes at a time, so that log-ins cannot use up the memory. The address comes from the last `X-Forwarded-For` entry, and only when the request came from a private network (our proxy). The limit per name has a price: somebody who keeps trying wrong passwords can keep a player from logging in for a quarter of an hour. Players who are logged in do not notice.
+- **Rate limits,** in memory: per address for register, log in and refresh; per name and address for log in, and ten times as many per name from everywhere together, so that many addresses cannot guess at one account; and at most 4 password hashes at a time, so that log-ins cannot use up the memory. The address comes from the last `X-Forwarded-For` entry, and only when the request came from a private network (our proxy). One person who keeps trying wrong passwords cannot keep a player from logging in; somebody with more than ten addresses can, for a quarter of an hour at a time. Players who are logged in do not notice.
 - An unknown name costs as much time as a wrong password and gets the same answer. Registration does tell that a name is taken; that cannot be avoided.
 
 ### P3. Tables
@@ -94,7 +94,7 @@ ADR 007 says "one journal per game server". The numbers start at 1 again when th
 
 Entering the world opens a `world_sessions` row. While it is open, that run is the only writer of **the character and the whole stash of the account**. There is never a moment with two writers, so a stash move in the world is an ordinary journal entry, and the main menu can only change the stash when nobody of the account is in the world.
 
-If a server dies and does not come back, its players would be locked in. A run without contact for 120 s counts as lost. It is ended when one of its players wants to use their items or join somewhere, not before. The clock does not start before the API itself has been up that long, so an API restart does not condemn every server. Servers send something at least every 15 s; an empty batch is enough.
+If a server dies and does not come back, its players would be locked in. A run without contact for 120 s counts as lost. It is ended when one of its players wants to use their items or join somewhere, not before. Only time in which the server could have been heard counts: the clock starts again when the API starts and whenever PostgreSQL cannot be reached, so an outage does not condemn every server. Servers send something at least every 15 s; an empty batch is enough.
 
 ### P5. Joining and leaving
 
@@ -106,7 +106,8 @@ Details that matter:
 
 - **Once only.** A ticket is used up by the first redemption. The server sends a random `requestId` with it, so that repeating the same call after a lost answer gives the same character, while the same ticket from somebody else is refused.
 - **Everything before the join counts.** The server sends its last journal number with the request. If the API does not have it yet, it answers `journal_behind` and the ticket stays good. Without this, a player who leaves and returns could be loaded from before the leaving was stored.
-- **Returning within the 15 s** (ADR 007 Q7): the session is still open on the same run. The answer says `resumed`, and the server gives the player the character that is still standing there.
+- **Returning within the 15 s** (ADR 007 Q7): the session is still open on the same run. The answer says `resumed`, and the server gives the player the character that is still standing there. If it has no such character, an earlier answer got lost on the way: it builds the character from this one.
+- **An abandoned join.** If the player is gone before the answer arrives, the API may have opened the session already, and the character stays "in the world". The server repeats the request until it has an answer, and then sends `left`.
 - **In the world on another server:** refused with `in_world`.
 - **Leaving** is a journal entry (`left`). It closes the session after everything before it is stored, and only then can the character join again elsewhere.
 
@@ -139,7 +140,7 @@ All three answers contain `lastSeq`. So the server has one rule: forget everythi
 
 - The item is now exactly as the entry says it was before: same owner, place, amount, rounds, wear.
 - Both owners are in this run: its own ground, a character with an open session here, or the stash of such a character's account. Nothing goes directly from one character to another, or into somebody else's stash.
-- The reason allows the change. Only a starter kit creates something on a character, and only when one is due. Only firing and using lower an amount. Loot appears only in the world.
+- The reason allows the change. Only a starter kit creates something on a character, and only when one is due. Only firing and using lower an amount. Loot appears only in the world. One thing is allowed under every reason: an item moves to another slot of the same backpack, because every operation of the game also tidies a backpack that has become too small.
 - **The books balance:** for every item type, pickups, drops, moves, splits, loading, unloading and death together neither create nor destroy anything within a batch. This repeats the game server's own check (ADR 007 I4). It also proves that an operation was not cut in half by the end of a batch, which is the way a crash could duplicate something. Therefore: **an operation is never split over two batches.**
 
 **Loot nobody touched** costs no write: a change between the world and the world of an item the API does not know is checked and forgotten. The first time a character takes it, it gets a row, with "from: world" in the audit.
@@ -175,7 +176,7 @@ A `state` entry with impossible numbers is skipped and counted instead of refuse
 
 - **Positive.** The worst case of any failure is a few lost seconds. The database refuses a duplicate even if the code has a bug. One list to send and one rule to repeat it keep the game-server side small.
 - **Negative.** Every join waits for the journal to be stored (one round trip). A bug in the item bookkeeping now stops a server instead of passing unnoticed. A new field in a journal entry must reach the API before the game server, because the API refuses fields it does not know.
-- **Risks.** (1) The wrong `GAMESERVER_ID` on a second server throws the first one out. (2) If the API cannot be reached by a healthy server for more than two minutes while players can reach it, that server can be declared lost and loses that time. (3) Rate limits are in memory: they reset with the API and would not work across several APIs.
+- **Risks.** (1) The wrong `GAMESERVER_ID` on a second server throws the first one out. (2) If a healthy server cannot reach the API for more than two minutes while players and PostgreSQL can, that server can be declared lost and loses that time. (3) Rate limits are in memory: they reset with the API and would not work across several APIs.
 - **Revisit** when several servers share one world, when somebody else hosts a server (P1), when items get published (P8), or when e-mail or an external sign-in is wanted (Q1).
 
 ## Validation
@@ -188,12 +189,13 @@ A `state` entry with impossible numbers is skipped and counted instead of refuse
 | V4 | Broken batches: wrong before, half an operation, an item from nothing, a foreign character, a foreign stash, a used id, a slot taken | Refused, and the database is unchanged |
 | V5 | Expired, forged, unsigned and foreign tokens; the service token as a player and the other way round | 401 |
 | V6 | The constraints of P3, written to directly with SQL | The database refuses each |
+| V7 | V1 on the journal rules alone, without API and database | as V1 |
 
 Results are added at the end of this file.
 
 ## Other side (not in this change)
 
-**Game server (Unity):** register a run at start; redeem the ticket in the connect handshake; build the character in `InventoryWorld` from the answer without journaling it, give the kit only when `kitDue`; loading must not be refused by carry limits (P8); turn `ItemChange` into `item` entries and send them about every second, at once for a death or a leaving; add `state`, `died` and `left` (JSON has no NaN: leave a checkpoint with one out); the stash as a container; the rules of P7. On leaving, the items are taken out of `InventoryWorld` without destroying them: the API still has them.
+**Game server (Unity):** register a run at start; redeem the ticket in the connect handshake; build the character in `InventoryWorld` from the answer without journaling it, give the kit only when `kitDue`; loading must not be refused by carry limits (P8), and must put every item exactly where the answer says, also into slots above today's limit: the backpack container needs room for them, and tidying them away while the journal is off would make the next batch wrong; turn `ItemChange` into `item` entries and send them about every second, at once for a death or a leaving; add `state`, `died` and `left` (JSON has no NaN: leave a checkpoint with one out); the stash as a container; the rules of P7. On leaving, the items are taken out of `InventoryWorld` without destroying them: the API still has them.
 
 **Client:** register, log in, refresh, character list, stash screen, ticket, then connect.
 
@@ -204,3 +206,10 @@ Results are added at the end of this file.
 - OWASP Password Storage Cheat Sheet, <https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html>, read 2026-12-16.
 - PostgreSQL 16, SET CONSTRAINTS, <https://www.postgresql.org/docs/16/sql-set-constraints.html>, read 2026-12-16.
 - Konscious.Security.Cryptography.Argon2 1.3.1 on NuGet, <https://www.nuget.org/packages/Konscious.Security.Cryptography.Argon2/1.3.1>, licence read 2026-12-16.
+
+## Results
+
+**2026-12-16, on the development PC, without a database.** There was no PostgreSQL server on that machine, so V1 to V4 and V6 against a real database **have not run yet**: their tests are written (`backend/Api.Tests/Persistence`, category `Docker`) and must pass before this is merged.
+
+- V5 and V7 pass, and so do the rules of V4 in memory. V7: 20 random games of 1,500 steps with the game's own item rules, including lost answers, repeated batches, crashes and a lowered backpack limit. No batch was refused and no item was doubled or lost.
+- An independent review of the change found no way to duplicate or steal an item. It found 11 other things, all fixed. The two that mattered: a healthy server could be declared lost after a database outage, and a lowered backpack limit made ordinary shooting or healing look like a broken batch, which would have stopped the server.
