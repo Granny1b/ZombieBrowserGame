@@ -56,7 +56,8 @@ namespace Game.Contracts.GameServer
     {
         /// <summary>
         /// The character is still standing in this run's world (ADR 007 Q7): give the player that one and ignore the rest
-        /// of this answer.
+        /// of this answer. If the server has no such character, an earlier answer never reached it: build the character from
+        /// this answer as usual.
         /// </summary>
         public bool resumed;
 

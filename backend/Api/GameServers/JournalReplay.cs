@@ -238,6 +238,20 @@ internal sealed class JournalReplay
     private string? CheckReason(ItemEntry entry, long seq)
     {
         var (before, after) = (entry.Before, entry.After);
+
+        // Any operation also tidies the backpack when it has too many slots for what is worn now: an item above the limit
+        // moves to a free slot, under the reason of that operation, and it can be the very item that was used.
+        if (before is { Container: ItemContainers.Backpack } && after is { Container: ItemContainers.Backpack }
+            && before.SameOwner(after) && before.Slot != after.Slot)
+        {
+            after = after with { Slot = before.Slot };
+            if (after == before)
+            {
+                KeepKitOpen(before.OwnerId, seq);
+                return null;
+            }
+        }
+
         var ok = entry.Reason switch
         {
             ItemReasons.LootSpawn => after is { Owner: ItemOwners.World }
@@ -270,6 +284,16 @@ internal sealed class JournalReplay
         visitor.KitDue = false;
         visitor.KitSeq = seq;
         return true;
+    }
+
+    /// <summary>Tidying in the middle of a kit does not end it.</summary>
+    private void KeepKitOpen(Guid character, long seq)
+    {
+        var visitor = Characters[character];
+        if (visitor.KitSeq == seq - 1)
+        {
+            visitor.KitSeq = seq;
+        }
     }
 
     /// <summary>Wear counts as well: armor must not come out of a move as new.</summary>

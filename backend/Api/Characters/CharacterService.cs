@@ -16,7 +16,7 @@ internal sealed class CharacterService(
 {
     public async Task<CharacterListResponse> ListAsync(Guid accountId, CancellationToken cancellationToken)
     {
-        await runs.EndLostRunOfAsync(accountId, cancellationToken);
+        await runs.EndLostRunOfAsync(accountId, caller: null, cancellationToken);
         var characters = await db.Characters.AsNoTracking().Where(c => c.AccountId == accountId)
             .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id).ToListAsync(cancellationToken);
         var inWorld = await InWorldAsync(accountId, cancellationToken);
@@ -33,7 +33,7 @@ internal sealed class CharacterService(
     /// <summary>Null when the account has no such character.</summary>
     public async Task<CharacterDetailsResponse?> GetAsync(Guid accountId, Guid characterId, CancellationToken cancellationToken)
     {
-        await runs.EndLostRunOfAsync(accountId, cancellationToken);
+        await runs.EndLostRunOfAsync(accountId, caller: null, cancellationToken);
         var character = await db.Characters.AsNoTracking()
             .SingleOrDefaultAsync(c => c.Id == characterId && c.AccountId == accountId, cancellationToken);
         if (character is null)

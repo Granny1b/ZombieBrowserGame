@@ -14,8 +14,14 @@ public sealed class RateLimitOptions
     /// <summary>Log-in attempts per address per minute.</summary>
     public int LoginPerMinute { get; set; } = 20;
 
-    /// <summary>Log-in attempts per account name per quarter of an hour, from everywhere together.</summary>
-    public int LoginPerNamePerQuarter { get; set; } = 30;
+    /// <summary>Log-in attempts per account name and address per quarter of an hour.</summary>
+    public int LoginPerNameAndAddressPerQuarter { get; set; } = 30;
+
+    /// <summary>
+    /// Log-in attempts per account name per quarter of an hour, from everywhere together. Much higher than the one above, so
+    /// that one person cannot keep a player out by trying wrong passwords.
+    /// </summary>
+    public int LoginPerNamePerQuarter { get; set; } = 300;
 
     /// <summary>Token refreshes per address per minute.</summary>
     public int RefreshPerMinute { get; set; } = 60;
@@ -32,6 +38,7 @@ internal sealed class RateLimits : IDisposable
         var limits = options.Value;
         Register = PerKey(limits.RegisterPerHour, TimeSpan.FromHours(1));
         Login = PerKey(limits.LoginPerMinute, TimeSpan.FromMinutes(1));
+        LoginNameAndAddress = PerKey(limits.LoginPerNameAndAddressPerQuarter, TimeSpan.FromMinutes(15));
         LoginName = PerKey(limits.LoginPerNamePerQuarter, TimeSpan.FromMinutes(15));
         Refresh = PerKey(limits.RefreshPerMinute, TimeSpan.FromMinutes(1));
         Player = PerKey(limits.PlayerPerMinute, TimeSpan.FromMinutes(1));
@@ -40,6 +47,8 @@ internal sealed class RateLimits : IDisposable
     public PartitionedRateLimiter<string> Register { get; }
 
     public PartitionedRateLimiter<string> Login { get; }
+
+    public PartitionedRateLimiter<string> LoginNameAndAddress { get; }
 
     public PartitionedRateLimiter<string> LoginName { get; }
 
@@ -63,6 +72,7 @@ internal sealed class RateLimits : IDisposable
     {
         Register.Dispose();
         Login.Dispose();
+        LoginNameAndAddress.Dispose();
         LoginName.Dispose();
         Refresh.Dispose();
         Player.Dispose();

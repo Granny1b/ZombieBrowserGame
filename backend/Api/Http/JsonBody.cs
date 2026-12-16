@@ -39,6 +39,10 @@ internal static class JsonBody
             // Not the exception's text: it can quote the body, and the body can hold a password.
             return (null, "The body is not valid JSON for this route.");
         }
+        catch (InvalidOperationException)
+        {
+            return (null, "The body must be UTF-8."); // a charset that does not exist
+        }
         catch (BadHttpRequestException)
         {
             return (null, "The body could not be read or is too large.");

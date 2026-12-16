@@ -34,7 +34,7 @@ internal sealed class StashService(
     public async Task<(ItemDto? Item, string? Error)> MoveAsync(
         Guid accountId, Guid characterId, Guid itemId, bool deposit, CancellationToken cancellationToken)
     {
-        await runs.EndLostRunOfAsync(accountId, cancellationToken);
+        await runs.EndLostRunOfAsync(accountId, caller: null, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         // With the account locked and nobody in the world, nothing else can change these items (ADR 010 P4).

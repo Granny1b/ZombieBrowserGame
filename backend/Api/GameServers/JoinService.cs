@@ -31,7 +31,7 @@ internal sealed partial class JoinService(
             return new(null, ApiErrorCodes.UnknownCharacter);
         }
 
-        await runs.EndLostRunOfAsync(accountId, cancellationToken);
+        await runs.EndLostRunOfAsync(accountId, caller: null, cancellationToken);
         var server = await db.GameServerRuns.AsNoTracking()
             .SingleOrDefaultAsync(r => r.ServerId == serverId && r.EndedAt == null, cancellationToken);
         if (server is null || runs.IsLost(server))
@@ -83,7 +83,7 @@ internal sealed partial class JoinService(
         if (await db.JoinTickets.Where(t => t.Hash == hash).Select(t => (Guid?)t.AccountId)
                 .SingleOrDefaultAsync(cancellationToken) is { } owner)
         {
-            await runs.EndLostRunOfAsync(owner, cancellationToken);
+            await runs.EndLostRunOfAsync(owner, caller: runId, cancellationToken);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

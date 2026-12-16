@@ -53,13 +53,13 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
         string problem;
         try
         {
-            var (replay, wrong) = await ReplayAsync(run, request.firstSeq, entries, cancellationToken);
+            var (loaded, wrong) = await ReplayAsync(run, request.firstSeq, entries, cancellationToken);
             if (wrong is null)
             {
                 run.LastJournalSeq = stored + entries.Length;
-                await WriteAsync(run, replay!, cancellationToken);
+                await WriteAsync(run, loaded!, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
-                return new JournalResponse { lastSeq = run.LastJournalSeq, code = "", error = "", skippedStates = replay!.SkippedStates };
+                return new JournalResponse { lastSeq = run.LastJournalSeq, code = "", error = "", skippedStates = loaded!.Replay.SkippedStates };
             }
 
             problem = wrong;
@@ -78,7 +78,7 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
     }
 
     /// <summary>Plays the batch in memory. Gives the result, or what is wrong.</summary>
-    private async Task<(JournalReplay? Replay, string? Problem)> ReplayAsync(
+    private async Task<(Loaded? Result, string? Problem)> ReplayAsync(
         GameServerRun run, long firstSeq, JournalEntryDto[] dtos, CancellationToken cancellationToken)
     {
         var entries = new JournalEntry[dtos.Length];
@@ -134,7 +134,8 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
             }
         }
 
-        return (replay, replay.Finish());
+        return (new Loaded(
+            replay, items.ToDictionary(i => i.Id), sessions.ToDictionary(s => s.character.Id, s => (s.session, s.character))), replay.Finish());
 
         void AddOwner(ItemValue? value)
         {
@@ -149,9 +150,14 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
         }
     }
 
+    /// <summary>The batch played on these rows. Not looked up in <c>DbSet.Local</c>: that compares every row each time.</summary>
+    private sealed record Loaded(
+        JournalReplay Replay, Dictionary<Guid, ItemInstance> Items, Dictionary<Guid, (WorldSession Session, Character Character)> Visitors);
+
     /// <summary>Writes the result. The rows were loaded by <see cref="ReplayAsync"/> in this transaction.</summary>
-    private async Task WriteAsync(GameServerRun run, JournalReplay replay, CancellationToken cancellationToken)
+    private async Task WriteAsync(GameServerRun run, Loaded loaded, CancellationToken cancellationToken)
     {
+        var replay = loaded.Replay;
         var now = run.LastSeenAt;
         foreach (var (id, item) in replay.Items)
         {
@@ -167,7 +173,7 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
                 continue;
             }
 
-            var existing = db.ItemInstances.Local.FindEntry(id)!.Entity;
+            var existing = loaded.Items[id];
             if (item.Now is null)
             {
                 db.ItemInstances.Remove(existing);
@@ -180,7 +186,7 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
 
         foreach (var (id, visitor) in replay.Characters)
         {
-            var character = db.Characters.Local.FindEntry(id)!.Entity;
+            var (session, character) = loaded.Visitors[id];
             character.KitDue = visitor.KitDue;
             character.Deaths += visitor.Deaths;
             if (visitor.Deaths > 0)
@@ -202,7 +208,6 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
 
             if (visitor.Left)
             {
-                var session = db.WorldSessions.Local.Single(s => s.CharacterId == id);
                 session.EndedAt = now;
                 session.EndReason = EndReasons.Left;
             }

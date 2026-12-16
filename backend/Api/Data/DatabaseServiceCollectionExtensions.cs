@@ -1,3 +1,4 @@
+using Game.Api.GameServers;
 using Microsoft.EntityFrameworkCore;
 
 namespace Game.Api.Data;
@@ -25,6 +26,7 @@ public static class DatabaseServiceCollectionExtensions
             }
 
             ConfigureNpgsql(options, connectionString);
+            options.AddInterceptors(serviceProvider.GetRequiredService<DatabaseWatch>());
         });
 
         return services;

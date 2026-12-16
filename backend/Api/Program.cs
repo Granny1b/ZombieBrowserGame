@@ -25,7 +25,7 @@ builder.Services.AddScoped<ContentService>();
 builder.Services.Configure<PersistenceOptions>(builder.Configuration.GetSection(PersistenceOptions.SectionName));
 builder.Services.Configure<RateLimitOptions>(builder.Configuration.GetSection(RateLimitOptions.SectionName));
 builder.Services.TryAddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<ApiStart>();
+builder.Services.AddSingleton<DatabaseWatch>();
 builder.Services.AddSingleton<RateLimits>();
 builder.Services.AddSingleton<PasswordHasher>();
 builder.Services.AddSingleton<PlayerTokens>();
@@ -52,7 +52,7 @@ open.MapAccountEndpoints(player);
 player.MapCharacterEndpoints();
 player.MapStashEndpoints();
 api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>().MapGameServerEndpoints();
-app.Services.GetRequiredService<ApiStart>(); // starts its clock now, not at the first question
+app.Services.GetRequiredService<DatabaseWatch>(); // starts its clock now, not at the first question
 
 await app.MigrateDatabaseIfEnabledAsync();
 

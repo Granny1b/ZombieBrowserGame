@@ -128,8 +128,19 @@ internal sealed partial class AccountService(
         var nextHash = PlayerTokens.HashOf(next);
         var expires = now + RefreshLifetime;
 
+        // Looked at first: a ban must not use up the token, or the player is logged out as well when it ends.
+        var account = await (
+            from session in db.LoginSessions
+            join a in db.Accounts on session.AccountId equals a.Id
+            where session.Id == loginId && session.RefreshHash == oldHash && session.ExpiresAt > now
+            select a).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (account?.BannedUntil > now)
+        {
+            return (AccountOutcome.Banned, null);
+        }
+
         // One statement, so of two requests with the same token only one can win.
-        var renewed = await db.LoginSessions
+        var renewed = account is null ? 0 : await db.LoginSessions
             .Where(s => s.Id == loginId && s.RefreshHash == oldHash && s.ExpiresAt > now)
             .ExecuteUpdateAsync(
                 set => set.SetProperty(s => s.RefreshHash, nextHash).SetProperty(s => s.ExpiresAt, expires), cancellationToken);
@@ -143,19 +154,7 @@ internal sealed partial class AccountService(
             return (AccountOutcome.Ended, null);
         }
 
-        var account = await (
-            from session in db.LoginSessions
-            join a in db.Accounts on session.AccountId equals a.Id
-            where session.Id == loginId
-            select a).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        if (account is null)
-        {
-            return (AccountOutcome.Ended, null); // logged out in this very moment
-        }
-
-        return account.BannedUntil > now
-            ? (AccountOutcome.Banned, null)
-            : (AccountOutcome.Ok, Answer(account, loginId, next, expires));
+        return (AccountOutcome.Ok, Answer(account!, loginId, next, expires));
     }
 
     public Task LogoutAsync(PlayerIdentity player, CancellationToken cancellationToken) =>

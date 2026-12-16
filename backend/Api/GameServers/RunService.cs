@@ -5,12 +5,6 @@ using Microsoft.Extensions.Options;
 
 namespace Game.Api.GameServers;
 
-/// <summary>When this API process started: a server can only have been silent as long as somebody was listening.</summary>
-internal sealed class ApiStart(TimeProvider time)
-{
-    public DateTimeOffset At { get; } = time.GetUtcNow();
-}
-
 /// <summary>
 /// Starts and ends the runs of game servers (ADR 010 P4).
 /// <para>
@@ -19,7 +13,7 @@ internal sealed class ApiStart(TimeProvider time)
 /// </para>
 /// </summary>
 internal sealed partial class RunService(
-    AppDbContext db, TimeProvider time, ApiStart start, IOptionsMonitor<PersistenceOptions> options, ILogger<RunService> logger)
+    AppDbContext db, TimeProvider time, DatabaseWatch watch, IOptionsMonitor<PersistenceOptions> options, ILogger<RunService> logger)
 {
     /// <summary>Starts a run; the server's previous one, if it is still open, ends in the same transaction.</summary>
     public async Task<Guid> StartAsync(string serverId, string mapId, string build, CancellationToken cancellationToken)
@@ -67,7 +61,8 @@ internal sealed partial class RunService(
     /// <summary>Silent for so long that its players may take their characters elsewhere?</summary>
     public bool IsLost(GameServerRun run)
     {
-        var heard = run.LastSeenAt > start.At ? run.LastSeenAt : start.At;
+        var since = watch.Since;
+        var heard = run.LastSeenAt > since ? run.LastSeenAt : since;
         return time.GetUtcNow() - heard > TimeSpan.FromSeconds(options.CurrentValue.ServerLostAfterSeconds);
     }
 
@@ -75,14 +70,17 @@ internal sealed partial class RunService(
     /// Ends the run that has a character of this account in the world, when that run is lost. A transaction of its own, so
     /// call it before starting one.
     /// </summary>
-    public async Task EndLostRunOfAsync(Guid accountId, CancellationToken cancellationToken)
+    /// <param name="accountId">Whose run.</param>
+    /// <param name="caller">The run that is asking: it is not lost, however long it was silent.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    public async Task EndLostRunOfAsync(Guid accountId, Guid? caller, CancellationToken cancellationToken)
     {
         var open = await (
             from session in db.WorldSessions
             join run in db.GameServerRuns on session.RunId equals run.Id
             where session.AccountId == accountId && session.EndedAt == null
             select run).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        if (open is null || !IsLost(open))
+        if (open is null || open.Id == caller || !IsLost(open))
         {
             return;
         }

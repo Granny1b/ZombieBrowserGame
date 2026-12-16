@@ -48,8 +48,14 @@ internal static class GameServerEndpoints
         return TypedResults.Json(new StartRunResponse { runId = runId.ToString() }, statusCode: StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> RedeemAsync(Guid id, HttpContext http, JoinService joins, CancellationToken cancellationToken)
+    private static async Task<IResult> RedeemAsync(string id, HttpContext http, JoinService joins, CancellationToken cancellationToken)
     {
+        // Not "Guid id": the route would answer a malformed one itself, with an empty 400.
+        if (!Guid.TryParse(id, out var runId))
+        {
+            return UnknownRun();
+        }
+
         var (request, problem) = await JsonBody.ReadAsync<RedeemTicketRequest>(http.Request, cancellationToken);
         if (request is null)
         {
@@ -62,7 +68,7 @@ internal static class GameServerEndpoints
             return ApiErrors.Invalid("ticket, requestId or journalSeq is missing or wrong.");
         }
 
-        var result = await joins.RedeemAsync(id, request.ticket, requestId, request.journalSeq, cancellationToken);
+        var result = await joins.RedeemAsync(runId, request.ticket, requestId, request.journalSeq, cancellationToken);
         return result switch
         {
             { Answer: { } answer } => TypedResults.Json(answer),
@@ -76,8 +82,13 @@ internal static class GameServerEndpoints
     }
 
     private static async Task<IResult> StoreJournalAsync(
-        Guid id, HttpContext http, JournalService journal, CancellationToken cancellationToken)
+        string id, HttpContext http, JournalService journal, CancellationToken cancellationToken)
     {
+        if (!Guid.TryParse(id, out var runId))
+        {
+            return UnknownRun();
+        }
+
         var (request, problem) = await JsonBody.ReadAsync<JournalRequest>(http.Request, cancellationToken, JsonBody.Strict);
         if (request is null || request.entries?.Length > GameServerRules.MaxJournalEntries)
         {
@@ -90,7 +101,7 @@ internal static class GameServerEndpoints
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
-        return await journal.StoreAsync(id, request, cancellationToken) is { } answer
+        return await journal.StoreAsync(runId, request, cancellationToken) is { } answer
             ? TypedResults.Json(answer, statusCode: answer.code.Length == 0 ? StatusCodes.Status200OK : StatusCodes.Status409Conflict)
             : UnknownRun();
     }

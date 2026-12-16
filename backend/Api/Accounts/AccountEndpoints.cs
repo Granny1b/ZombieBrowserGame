@@ -78,7 +78,10 @@ internal static class AccountEndpoints
             return Error(AccountOutcome.WrongLogin, http);
         }
 
-        if (RateLimits.Check(limits.LoginName, Names.KeyOf(request.name), http) is { } tooManyForName)
+        // The address first: what is refused there does not count against the name.
+        var name = Names.KeyOf(request.name);
+        if ((RateLimits.Check(limits.LoginNameAndAddress, $"{name} {ClientAddress.KeyOf(http)}", http)
+             ?? RateLimits.Check(limits.LoginName, name, http)) is { } tooManyForName)
         {
             return tooManyForName;
         }
