@@ -36,6 +36,7 @@ None of it changes a shot: the server never runs it, and the fire request starts
 | The axe swing | the times and shares in `LocalMotionSetup.cs`, then `Tools > Setup > Add Weapon Models To Local Registry` (records again) |
 | Human joint limits | `JointRanges.cs` (review and fitter share them) |
 | Feet that slide | `FootPlanter` |
+| Where carried weapons hang, how the axe gives way to the leg, from how far they are drawn | constants at the top of `PlayerWeaponView`, `StowPosition`/`StowEuler` in the hold profiles |
 
 Afterwards run the review (standard, section 4). A new weapon needs a placeholder entry, an entry for its model, a hand fit and a review.
 

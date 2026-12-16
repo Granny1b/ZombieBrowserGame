@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Core;
+using Game.Player;
 using Game.Weapons;
 using UnityEditor;
 using UnityEngine;
@@ -119,6 +120,17 @@ namespace Game.DevTools.Editor
                     var mesh = new Mesh { name = part.name };
                     Join(mesh, part, part, new List<Transform>(), child);
                     meshes.Add(mesh);
+                }
+
+                if (moving.Count > 0)
+                {
+                    // Once more in one piece, for a weapon that is only carried or far away.
+                    var whole = new GameObject(PlayerWeaponView.WholeChild);
+                    whole.transform.SetParent(copy.transform, false);
+                    var mesh = new Mesh { name = whole.name };
+                    Join(mesh, instance.transform, instance.transform, new List<Transform>(), whole);
+                    meshes.Add(mesh);
+                    whole.SetActive(false);
                 }
 
                 // Everything fits: only now the copy of an earlier run is replaced, so a failed run leaves it working.

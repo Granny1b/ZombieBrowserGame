@@ -3,6 +3,7 @@ using Game.Net;
 using Game.Net.Combat;
 using Game.Weapons;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Game.Player
 {
@@ -46,13 +47,17 @@ namespace Game.Player
         [SerializeField] private CharacterVisual _visual;
         [SerializeField] private PlayerAnimationDriver _driver;
 
+        /// <summary>The child of a local weapon model that is the whole weapon in one mesh (<c>LocalWeaponSetup</c>).</summary>
+        public const string WholeChild = "Whole";
+
         private sealed class Model
         {
             public string ModelId;
             public string PrefabName;
             public GameObject Root;
             public Transform Transform;
-            public Renderer[] Renderers;
+            public Renderer[] Renderers; // its parts
+            public Renderer Whole; // the same in one piece, only with the local art
             public WeaponVisualDefinition.Entry Entry;
             public WeaponVisualDefinition.HoldProfile Hold;
             public WeaponAnimTimings Timings;
@@ -83,6 +88,9 @@ namespace Game.Player
         private Model _current;
         private int _index = -1;
         private bool _hidden;
+        private Camera _camera;
+        private int _detail;
+        private const float HipFar = 15f, CarriedFar = 35f; // metres from the camera
         private bool _bound;
         private Animator _animator;
         private Renderer _body; // the weapon is drawn exactly when the body is
@@ -110,6 +118,10 @@ namespace Game.Player
         private Transform _spine, _upperChest;
         private Quaternion _spineToBody = Quaternion.identity, _chestToBody = Quaternion.identity;
         private Vector3 _hipOnSpine, _shoulderOnChest;
+        private const float AcrossTheBack = 10f; // degrees a long gun leans with its stock behind the head: beside it, it hides an aimed pistol
+        private Transform _thigh;
+        private const float LegSwing = 0.35f, HangsUpright = 0.7f; // shares: of the leg's swing to the front and back, of the hips' turn it does not follow
+        private Quaternion _thighToBody = Quaternion.identity;
         private float _lastYaw, _lastPitch;
         private bool _looked;
         private Vector3 _muzzleFrame; // the hold frame of the last frame shown
@@ -118,7 +130,7 @@ namespace Game.Player
         private const int NoWeapon = int.MinValue;
 
         /// <summary>From where the hand leaves a long gun to where it hangs, and from there to the second one (metres, the chest's space).</summary>
-        private static readonly Vector3 AgainstThePack = new Vector3(-0.08f, -0.13f, -0.1f), BesideTheOther = new Vector3(0.055f, 0f, -0.02f);
+        private static readonly Vector3 AgainstThePack = new Vector3(-0.15f, -0.08f, -0.17f), BesideTheOther = new Vector3(0.055f, 0f, -0.02f);
 
         /// <summary>Looking down from the hip: the share of the pitch the arms do not follow. Looking far up or down: metres ahead.</summary>
         private const float ArmsStayUp = 0.22f, ArmsAhead = 0.08f;
@@ -260,8 +272,10 @@ namespace Game.Player
             Bind();
             Change(input, dt);
             HangCarried();
+            Detail();
             if (_current == null)
             {
+                SwingWithTheLeg();
                 _driver?.SetStance(0f, 0f, 0f, 0f);
                 LetGo(dt);
                 return;
@@ -283,6 +297,8 @@ namespace Game.Player
             {
                 _driver.Follow(pose.Motion, recorded, input.AimPitch);
             }
+
+            SwingWithTheLeg();
 
             // The hold frame: at the right shoulder, along the look.
             var body = transform.rotation;
@@ -421,11 +437,14 @@ namespace Game.Player
         private void StowPlace(Model model, Quaternion body, float grip, out Vector3 position, out Quaternion rotation)
         {
             var hold = model.Hold;
-            var bone = hold.StowOnHip ? _spine : _upperChest;
+            var bone = StowBone(model);
             var offset = hold.StowPosition + model.Entry.StowOffset;
+            var across = Quaternion.identity;
             if (!hold.StowOnHip)
             {
-                offset += model.StowShift + Vector3.Lerp(AgainstThePack, Vector3.zero, Mathf.SmoothStep(0f, 1f, grip * 2f - 1f));
+                var held = Mathf.SmoothStep(0f, 1f, grip * 1.8f - 0.8f);
+                offset += model.StowShift + AgainstThePack * (1f - held);
+                across = Quaternion.Euler(0f, 0f, AcrossTheBack * (1f - held));
             }
 
             if (bone == null)
@@ -437,7 +456,39 @@ namespace Game.Player
 
             var axes = bone.rotation * (hold.StowOnHip ? _spineToBody : _chestToBody);
             position = bone.TransformPoint(hold.StowOnHip ? _hipOnSpine : _shoulderOnChest) + axes * offset;
-            rotation = axes * Quaternion.Euler(hold.StowEuler);
+            if (BesideTheLeg(model))
+            {
+                axes = Quaternion.Slerp(axes, body, HangsUpright); // the hips turn and tip in side steps, the axe hangs down
+                // Out with the leg as far as it goes, else a wide step puts the leg through the shaft; to the front and back only a little.
+                var leg = Quaternion.Inverse(axes) * (_thigh.rotation * (_thighToBody * Vector3.down));
+                var forward = Mathf.Atan2(leg.z, -leg.y) * Mathf.Rad2Deg;
+                var outward = Mathf.Atan2(leg.x, new Vector2(leg.y, leg.z).magnitude) * Mathf.Rad2Deg;
+                axes *= Quaternion.Euler(-forward * LegSwing, 0f, Mathf.Max(outward, -4f));
+            }
+
+            rotation = axes * across * Quaternion.Euler(hold.StowEuler);
+        }
+
+        private Transform StowBone(Model model) => model.Hold.StowOnHip ? _spine : _upperChest;
+
+        private bool BesideTheLeg(Model model) => _thigh != null && model.Hold.StowOnHip && model.Hold.Hold == WeaponHold.TwoHandedMelee;
+
+        /// <summary>A long shaft on the hip gives way to the leg: placed again every frame, the rest hangs on its bone.</summary>
+        private void SwingWithTheLeg()
+        {
+            if (_thigh == null || _models == null || _body == null || !_body.isVisible)
+            {
+                return;
+            }
+
+            foreach (var model in _models)
+            {
+                if (model != null && model.StowedOn != null && model != _current && BesideTheLeg(model))
+                {
+                    StowPlace(model, transform.rotation, 0f, out var position, out var rotation);
+                    model.Transform.SetPositionAndRotation(position, rotation);
+                }
+            }
         }
 
         private static bool SamePlace(Model a, Model b) => a.Hold.StowOnHip == b.Hold.StowOnHip &&
@@ -456,11 +507,12 @@ namespace Game.Player
                 }
             }
 
-            var bone = model.Hold.StowOnHip ? _spine : _upperChest;
+            var bone = StowBone(model);
             model.StowedOn = bone != null ? bone : transform;
             model.Transform.SetPositionAndRotation(position, rotation);
             model.Transform.SetParent(model.StowedOn, true);
             Rest(model);
+            Shadow(model, false);
             model.Round?.Show(false);
         }
 
@@ -537,7 +589,7 @@ namespace Game.Player
             }
             else if (pose.Passing > 0f)
             {
-                pole = Vector3.Slerp(pole, body * new Vector3(0.7f, -0.6f, -0.75f), pose.Passing); // at the hip the elbow goes back, not out
+                pole = Vector3.Slerp(pole, body * new Vector3(0.95f, -0.7f, -0.5f), pose.Passing); // at the hip the elbow goes back, not out
             }
 
             if (pose.Recorded > 0f)
@@ -703,6 +755,7 @@ namespace Game.Player
         /// <summary>Where the left elbow goes: down and out, and back while the hand is at the pouch.</summary>
         private Vector3 LeftPole(HandAnchor anchor) => anchor == HandAnchor.Pouch ? new Vector3(-1f, -0.1f, -0.9f)
             : anchor == HandAnchor.Hold && _current.Hold.Hold == WeaponHold.Pistol ? new Vector3(-1f, -0.8f, 0.1f) // out, not through the jacket
+            : anchor == HandAnchor.Hold && _current.Hold.Hold == WeaponHold.TwoHandedMelee ? new Vector3(-1f, -0.35f, 0.5f) // clear of the belly
             : anchor == HandAnchor.Hold ? new Vector3(-0.85f, -1f, -0.1f) : new Vector3(-1f, -0.8f, -0.35f);
 
         private HandShape LeftShape(HandAnchor anchor) => anchor == HandAnchor.Hold ? _current.Entry.SupportShape
@@ -809,12 +862,14 @@ namespace Game.Player
             _current = weapons != null ? Find(weapons, index) : null;
             if (_current == null)
             {
+                Hide(_hidden, true);
                 return;
             }
 
             _current.StowedOn = null;
             _current.Transform.SetParent(transform, true);
             _current.Root.SetActive(true);
+            Shadow(_current, true);
             Hide(_hidden, true);
             _model.SwingMotion = _current.Swing;
             _model.SetWeapon(_current.Hold, _current.Entry, _current.Timings, playDraw && !first);
@@ -857,7 +912,9 @@ namespace Game.Player
                 Destroy(part); // visual only
             }
 
-            model.Renderers = model.Root.GetComponentsInChildren<Renderer>(true);
+            var whole = model.Transform.Find(WholeChild);
+            model.Whole = whole != null ? whole.GetComponent<Renderer>() : null;
+            model.Renderers = System.Array.FindAll(model.Root.GetComponentsInChildren<Renderer>(true), r => r != model.Whole);
             model.Slide = Part(model, model.Entry.SlideChild, out model.SlideRest);
             model.Bolt = Part(model, model.Entry.BoltChild, out model.BoltRest);
             model.BoltRotation = model.Bolt != null ? model.Bolt.localRotation : Quaternion.identity;
@@ -895,6 +952,48 @@ namespace Game.Player
             return part;
         }
 
+        /// <summary>
+        /// Each drawn player carries up to three more weapons of two or three parts: far off they are not drawn, the small ones on
+        /// the hip first. 0 = all, 1 = not on the hip, 2 = only the one in the hands.
+        /// </summary>
+        private void Detail()
+        {
+            if (_camera == null)
+            {
+                _camera = Camera.main;
+                if (_camera == null)
+                {
+                    return;
+                }
+            }
+
+            var away = (_camera.transform.position - transform.position).sqrMagnitude;
+            var detail = Beyond(away, CarriedFar, _detail > 1) ? 2 : Beyond(away, HipFar, _detail > 0) ? 1 : 0;
+            if (detail != _detail)
+            {
+                _detail = detail;
+                Hide(_hidden, true);
+            }
+        }
+
+        /// <summary>A metre of slack, so nobody blinks at the border.</summary>
+        private static bool Beyond(float sqr, float metres, bool was) => sqr > (was ? metres - 1f : metres) * (was ? metres - 1f : metres);
+
+        /// <summary>Only the weapon in the hands has its own shadow; what is carried lies in the body's.</summary>
+        private static void Shadow(Model model, bool on)
+        {
+            var mode = on ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            foreach (var r in model.Renderers)
+            {
+                r.shadowCastingMode = mode;
+            }
+
+            if (model.Whole != null)
+            {
+                model.Whole.shadowCastingMode = mode;
+            }
+        }
+
         /// <summary>Follows the body: hidden with it before a remote player is drawn and while the camera is inside it.</summary>
         private void Hide(bool hidden, bool force = false)
         {
@@ -916,9 +1015,17 @@ namespace Game.Player
                     continue;
                 }
 
+                var off = hidden || model != _current && (_detail == 2 || _detail == 1 && model.Hold.StowOnHip);
+                var whole = model.Whole != null && (model != _current || _detail > 0); // nothing on it moves, or nobody sees it
+                if (model.Whole != null)
+                {
+                    model.Whole.forceRenderingOff = off;
+                    model.Whole.gameObject.SetActive(whole);
+                }
+
                 foreach (var r in model.Renderers)
                 {
-                    r.forceRenderingOff = hidden;
+                    r.forceRenderingOff = off || whole;
                 }
             }
         }
@@ -953,7 +1060,9 @@ namespace Game.Player
                     _left = left;
                     _right = right;
                     _spine = _animator.GetBoneTransform(HumanBodyBones.Spine); // some rigs keep their hips bone at the feet
-                    _hipOnSpine = _spine.InverseTransformPoint(_animator.GetBoneTransform(HumanBodyBones.RightUpperLeg).position);
+                    _thigh = _animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                    _thighToBody = Quaternion.Inverse(_thigh.rotation) * _animator.transform.rotation;
+                    _hipOnSpine = _spine.InverseTransformPoint(_thigh.position);
                     _upperChest = _animator.GetBoneTransform(HumanBodyBones.UpperChest);
                     _upperChest = _upperChest != null ? _upperChest : _animator.GetBoneTransform(HumanBodyBones.Chest);
                     _upperChest = _upperChest != null ? _upperChest : _animator.GetBoneTransform(HumanBodyBones.Spine);

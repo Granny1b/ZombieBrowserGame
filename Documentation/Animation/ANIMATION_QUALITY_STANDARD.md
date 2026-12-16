@@ -44,10 +44,10 @@ The owner's text leaves these to the rig. They were set before tuning and have n
 - *Hands during a reload*: contact is only demanded in the moments the hand is meant to hold something.
 - *Recoil and strikes*: the fast part is excluded from "snap" only. Clipping, contact and joints are still measured in it.
 
-**Exception, decided by the owner (2026-12-16): the sniper's stock may touch the arm.** Its stock is longer than the room between forearm and
-upper arm, so on the way to the back and from it the stock has to cross the arm, whichever way the elbow goes (36 to 41 mm in twelve
-different tries). The number is still measured and shown; for `equip`, `unequip` and `switch_weapon` of `sniper_bolt` it does not fail the
-animation by itself. Every other limit counts for them as usual.
+**Exception, decided by the owner (2026-12-16): the sniper's stock may touch the right arm.** Its stock is longer than the room between
+forearm and upper arm, so on the way to the back and from it the stock has to cross the arm, whichever way the elbow goes (36 to 41 mm
+in twelve different tries). It is still measured and reported on its own (`StockInArmMm`), and more than 45 mm fails. Everything else of
+the body (chest, head, left arm, legs) keeps the 10 mm limit for the sniper too. Code: `AnimationLimits.StockMayTouchArm`.
 
 **Changes to the way of measuring** (none widens a limit; each is here because it changed a result)
 - *Iteration 7:* `equip` starts with the weapon in its holster. It used to start from a raised weapon, which the game never does.

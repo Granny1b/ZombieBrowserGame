@@ -715,7 +715,7 @@ namespace Game.Player
             }
             else
             {
-                var reach = _hold.StowOnHip ? 0.42f : 0.56f;
+                var reach = _hold.StowOnHip ? 0.44f : 0.56f;
                 pose.RightGrip = Quick(t / reach);
                 away = 1f - Mathf.Clamp01((t - reach) / (0.94f - reach));
                 pose.LeftLeaves = away >= 0.3f;

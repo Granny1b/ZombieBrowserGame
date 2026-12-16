@@ -302,7 +302,7 @@ namespace Game.Player
             var s = Settings;
             var body = _animator.transform;
             var bend = BackPitch(pitch);
-            bend *= bend < 0f ? 0.6f : 1f; // a blow bends the back by itself
+            bend *= bend < 0f ? 0.42f : 1f; // a blow bends the back by itself
             for (var i = 0; i < _back.Length; i++)
             {
                 _backNow[i] = _back[i] != null ? _back[i].rotation : Quaternion.identity;
