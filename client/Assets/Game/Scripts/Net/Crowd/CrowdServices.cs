@@ -43,6 +43,10 @@ namespace Game.Net
         /// <summary>Whether it is dead at a tick that view blends (a kept request must fly through it).</summary>
         bool IsDeadAt(int entityId, ViewTime view);
 
+        /// <summary>Something loud at a place on the ground that is not a shot (ADR 013). Heard in the next tick.</summary>
+        /// <param name="entityId">Who makes it.</param>
+        void MakeNoise(int entityId, Vector3 place, float metres);
+
         /// <summary>A JSON object for the server stats line.</summary>
         void AppendJson(System.Text.StringBuilder json);
     }

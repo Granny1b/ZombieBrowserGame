@@ -105,6 +105,20 @@ namespace Game.Tests.Zombies
         }
 
         [Test]
+        public void ANoiseOfTheWorld_LikeABell_DrawsThemToItsPlace()
+        {
+            _world.Level.Walls.Add(new Bounds(new Vector3(0f, 1.5f, -20f), new Vector3(400f, 3f, 0.5f)));
+            var near = _world.Spawn(new Vector3(0f, 0f, 20f));
+            var far = _world.Spawn(new Vector3(0f, 0f, 90f));
+            Player(new Vector3(0f, 0f, -30f)); // hidden by the wall
+            _world.Server.MakeNoise(PlayerId, Vector3.zero, 60f);
+            _world.Step(40);
+            Assert.That(_world.Zombie(near).Target, Is.EqualTo(PlayerId));
+            Assert.That(_world.Zombie(near).To.Position.z, Is.LessThan(19.5f));
+            Assert.That(_world.Zombie(far).Target, Is.EqualTo(-1));
+        }
+
+        [Test]
         public void AfterASound_ItGoesThere_AndNotWhereThePlayerWentSince_AndGivesUp()
         {
             _world.Level.Walls.Add(new Bounds(new Vector3(0f, 1.5f, -20f), new Vector3(400f, 3f, 0.5f)));

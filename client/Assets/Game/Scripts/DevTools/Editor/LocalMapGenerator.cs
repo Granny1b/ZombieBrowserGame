@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Game.Inventory;
+using Game.Missions;
 using Game.Net;
 using Game.Net.FishNet.Editor;
 using Game.Player;
@@ -115,6 +116,7 @@ namespace Game.DevTools.Editor
 
             var spawnPoints = AddPlayerStarts(arrivals);
             var lootSpots = AddLoot(searches);
+            var stations = AddMissionStations(Find(world, "Gameplay"));
             info.transform.SetParent(null, false);
             (info.GroundPoints, info.Zones) = FindZombiePoints(world, zones, arrivals, info);
             info.ZombiePaths = BakeZombiePaths(world, info);
@@ -152,7 +154,7 @@ namespace Game.DevTools.Editor
             AssetDatabase.SaveAssets();
             var colliders = Object.FindObjectsByType<Collider>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length;
             Debug.Log($"[Create Map] saved {path}: {colliders} active colliders, {spawnPoints.Length} player starts, " +
-                      $"{lootSpots} loot spots, {info.GroundPoints.Length} zombie places in {zones.Count} zones");
+                      $"{lootSpots} loot spots, {stations} mission places, {info.GroundPoints.Length} zombie places in {zones.Count} zones");
         }
 
         /// <summary>What the features add to the map, in the order they ask for.</summary>
@@ -280,6 +282,47 @@ namespace Game.DevTools.Editor
             }
 
             return searches.Count;
+        }
+
+        /// <summary>
+        /// A <see cref="MissionStation"/> for every marker in an "Objectives" group ("T03-1 Recover donated food" is T03-1):
+        /// also the ones no mission uses yet, so the Mission Editor can offer them.
+        /// </summary>
+        private static int AddMissionStations(Transform gameplay)
+        {
+            var root = new GameObject("Missions").transform;
+            var ids = new HashSet<string>();
+            foreach (var group in gameplay.GetComponentsInChildren<Transform>(true).Where(t => t.name == "Objectives"))
+            {
+                foreach (Transform marker in group)
+                {
+                    var id = marker.name.Split(' ')[0];
+                    if (!ids.Add(id))
+                    {
+                        throw new InvalidOperationException($"Two mission places are called {id}.");
+                    }
+
+                    var station = new GameObject(marker.name).AddComponent<MissionStation>();
+                    station.StationId = id;
+                    station.transform.SetParent(root, false);
+                    station.transform.SetPositionAndRotation(
+                        Ground(marker.position, out var ground) ? ground : throw new InvalidOperationException($"There is no ground under {marker.name}."),
+                        Quaternion.Euler(0f, marker.eulerAngles.y, 0f));
+                }
+            }
+
+            foreach (var id in MissionStationsInUse().Where(id => !ids.Contains(id)))
+            {
+                throw new InvalidOperationException($"A mission needs the place {id}, and the map does not have it.");
+            }
+
+            return ids.Count;
+        }
+
+        private static IEnumerable<string> MissionStationsInUse()
+        {
+            var catalog = MissionCatalog.Load();
+            return catalog != null ? catalog.Missions.Where(m => m != null).SelectMany(m => m.Steps).Select(s => s.StationId) : Enumerable.Empty<string>();
         }
 
         /// <summary>The map may have changed a little under a saved spot. Looks close by first: a spot under a table must not end up on it.</summary>

@@ -301,6 +301,24 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void AMissionsCrate_GoesThroughTheSameBooks_AndWhatIsTakenIsSaved()
+        {
+            var character = _api.NewCharacter();
+            var player = Join(character);
+            Assert.That(_match.Server.CharacterOf(player.ClientId), Is.EqualTo(Guid.Parse(character)));
+            Assert.That(_match.Server.CharacterOf(player.ClientId + 1), Is.EqualTo(Guid.Empty));
+            Assert.That(_match.Server.DropCrate(player, new[] { ("helmet.combat", 1) }));
+            Run(60);
+            Assert.That(_api.Carried(character), Has.None.StartsWith("helmet.combat"));
+            player.Inventory.Request(InventoryRequestKind.Open, player.Inventory.Ground.Values.Single().Handle);
+            Run(10);
+            player.Inventory.Request(InventoryRequestKind.Pickup, player.Inventory.OpenItems.First(i => !i.IsEmpty).Handle);
+            Run(60);
+            Assert.That(_api.Carried(character), Has.Some.StartsWith("helmet.combat"));
+            _match.AssertBooksBalance();
+        }
+
+        [Test]
         public void WithoutATicket_OrBeforeTheApiAnswered_NobodyGetsIn()
         {
             Assert.That(Ask(1, string.Empty), Is.EqualTo(JoinRefusal.LoginNeeded));

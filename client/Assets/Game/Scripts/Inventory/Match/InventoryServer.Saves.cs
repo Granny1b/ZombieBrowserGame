@@ -201,6 +201,8 @@ namespace Game.Inventory.Match
             return true;
         }
 
+        public Guid CharacterOf(int clientId) => _link != null ? SessionOf(clientId)?.Character ?? Guid.Empty : Guid.Empty;
+
         private static CharacterPlace PlaceOf(IInventoryPlayer player) =>
             new CharacterPlace(player.Feet.x, player.Feet.y, player.Feet.z, player.Yaw, player.HealthCentiHp);
 

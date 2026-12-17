@@ -1,6 +1,7 @@
 using System.Globalization;
 using Game.Core;
 using Game.Inventory;
+using Game.Missions;
 using Game.Net;
 using Game.Net.Combat;
 using Game.Player;
@@ -136,6 +137,9 @@ namespace Game.UI
         private Text _lootPrompt;
         private Text _lootNotice;
 
+        // Missions (ADR 013)
+        private MissionHud _missions;
+
         // Local player
         private Transform _motorOwner;
         private IPlayerMotorView _motor;
@@ -159,7 +163,11 @@ namespace Game.UI
 
         private void Awake() => Build(AssetRegistry.LocalOverride);
 
-        private void OnDestroy() => _parts?.Dispose();
+        private void OnDestroy()
+        {
+            _parts?.Dispose();
+            _missions?.Dispose();
+        }
 
         private void OnEnable()
         {
@@ -838,6 +846,8 @@ namespace Game.UI
             {
                 _lootNotice.text = notice;
             }
+
+            _missions.Update(alive ? _motor : null, _camera, !open && !covered, !_loot.UsesKey && use == null, Time.time);
         }
 
         private void BuildLoot()
@@ -850,6 +860,7 @@ namespace Game.UI
             _items = new InventoryScreen(ClientInventory.Local, _loot.Looter, _root, _font, Icon);
             _items.Refused += _loot.Tell;
             _loot.OpenContainer = _items.OpenContainer;
+            _missions = new MissionHud(ClientMissions.Local, _root, _font);
         }
 
         private void BuildDeathScreen()
