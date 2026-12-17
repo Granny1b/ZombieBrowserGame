@@ -23,6 +23,7 @@ namespace Game.Admin.UI
     {
         private const float NoticeSeconds = 6f;
         private const float ConfirmSeconds = 3f;
+        private const float ThinkSeconds = 0.4f;
         private const float AnswerSeconds = 15f; // a mute or ban goes to the account service and back
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -40,13 +41,14 @@ namespace Game.Admin.UI
 
         private readonly ClientAdmin _admin;
         private readonly List<AdminPlayerInfo> _players = new List<AdminPlayerInfo>();
+        private readonly List<AdminPlayerInfo> _next = new List<AdminPlayerInfo>();
         private readonly List<ushort> _late = new List<ushort>();
         private Guid _chosen;
         private int _page;
         private int _shownVersion = -1;
         private string _noticeText = string.Empty;
         private float _noticeUntil;
-        private bool _close;
+        private bool _wasAdmin;
         private float _now;
 
         public AdminPanel(ClientAdmin admin) => _admin = admin;
@@ -81,7 +83,7 @@ namespace Game.Admin.UI
             if (IsOpen)
             {
                 var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame && !PlayerInputSampler.TypedThisFrame;
-                if (!isAdmin || _close || key || escape)
+                if (!isAdmin || key || escape)
                 {
                     GameScreens.Close(this, isAdmin);
                 }
@@ -91,11 +93,16 @@ namespace Game.Admin.UI
                 Open();
             }
 
-            _close = false;
             if (!isAdmin)
             {
                 Asked.Clear(); // another connection, or the role has gone: nobody answers any more
+                if (_wasAdmin)
+                {
+                    _admin.Clear();
+                }
             }
+
+            _wasAdmin = isAdmin;
 
             if (IsOpen)
             {
@@ -133,6 +140,7 @@ namespace Game.Admin.UI
         public void OnClosed()
         {
             _canvas.gameObject.SetActive(false);
+            NotSure();
             UiEvents.Need(this, false);
             _admin.Send(new AdminRequest { Action = AdminAction.Watch });
         }

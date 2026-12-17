@@ -211,7 +211,21 @@ namespace Game.Net.FishNet.Admin
 
         bool IAdminWorld.TryGround(float x, float z, out Vector3 feet) => _spawner.TryFindGround(x, z, out feet);
 
-        bool IAdminWorld.TryBeside(Vector3 feet, out Vector3 place) => _spawner.TryStandAgain(feet, out place) && !IsUnderWater(place);
+        bool IAdminWorld.TryBeside(Vector3 feet, out Vector3 place)
+        {
+            var chest = feet + Vector3.up;
+            for (var i = 0; i < 8; i++)
+            {
+                var beside = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward;
+                if (!Physics.Linecast(chest, chest + beside, GameLayers.LevelMask, QueryTriggerInteraction.Ignore) &&
+                    _spawner.TryStandAgain(feet + beside, out place) && Mathf.Abs(place.y - feet.y) < 1f && !IsUnderWater(place))
+                {
+                    return true;
+                }
+            }
+
+            return _spawner.TryStandAgain(feet, out place) && !IsUnderWater(place); // narrow: they push each other apart
+        }
 
         Vector3 IAdminWorld.StartOf(PlayerRecord player)
         {
@@ -225,6 +239,8 @@ namespace Game.Net.FishNet.Admin
         private static bool IsUnderWater(Vector3 feet) => MapInfo.Active != null && feet.y < MapInfo.Active.DrownHeight;
 
         bool IAdminWorld.Teleport(PlayerRecord player, Vector3 feet) => TryGetMotor(player, out var motor) && motor.ServerTeleport(feet);
+
+        bool IAdminWorld.HasZombies => CrowdServices.Server != null;
 
         bool IAdminWorld.TrySpawnZombie(int kind, Vector3 feet, float yaw)
         {

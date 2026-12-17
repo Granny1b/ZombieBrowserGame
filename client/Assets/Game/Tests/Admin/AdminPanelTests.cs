@@ -70,7 +70,9 @@ namespace Game.Tests.Admin
             new RosterEntry { ClientId = 1, Name = "Anna", Flags = isAdmin ? RosterFlags.Admin : RosterFlags.None },
         });
 
-        private void Frame() => _panel.Update(new HudFrame(null, null, true, true, Time.unscaledTime));
+        private float _time;
+
+        private void Frame(float seconds = 0.01f) => _panel.Update(new HudFrame(null, null, true, true, Time.unscaledTime + (_time += seconds)));
 
         private Button ButtonOf(string text) => _over.GetComponentsInChildren<Button>(true).First(b => b.GetComponentInChildren<Text>(true).text == text);
 
@@ -101,6 +103,14 @@ namespace Game.Tests.Admin
             Assert.That(_link.Count, Is.EqualTo(sent), "a ban wants two clicks");
             Frame();
             ButtonOf("Sure?").onClick.Invoke();
+            Assert.That(_link.Count, Is.EqualTo(sent), "and not a double click");
+            ButtonOf("Al").onClick.Invoke();
+            Frame(0.5f);
+            Assert.That(_over.GetComponentsInChildren<Text>(true).Any(t => t.text == "Sure?"), Is.False, "it was about Bob");
+            ButtonOf(bob.Name).onClick.Invoke();
+            ButtonOf("Ban").onClick.Invoke();
+            Frame(0.5f);
+            ButtonOf("Sure?").onClick.Invoke();
             Assert.That((_link.Last.Action, _link.Last.Player, _link.Last.Minutes), Is.EqualTo((AdminAction.Ban, bob.Character, 10)));
 
             ButtonOf("Al").onClick.Invoke();
@@ -111,15 +121,33 @@ namespace Game.Tests.Admin
         }
 
         [Test]
+        public void NoLineMovesUnderTheMouse_WhenSomebodyComes()
+        {
+            MakeAdmin(true);
+            _panel.Open();
+            var message = new AdminMessage { HasPlayers = true };
+            message.Players.AddRange(new[] { Player("Bob", AdminPlayerFlags.Alive), Player("Cora", AdminPlayerFlags.Alive) });
+            ClientAdmin.Local.Apply(message);
+            Frame();
+            message.Players.Insert(0, Player("Al", AdminPlayerFlags.Alive));
+            ClientAdmin.Local.Apply(message);
+            Frame();
+            var names = _over.GetComponentsInChildren<Button>().Select(b => b.GetComponentInChildren<Text>().text).Take(3);
+            Assert.That(names, Is.EqualTo(new[] { "Bob", "Cora", "Al" }));
+        }
+
+        [Test]
         public void WhenTheRoleGoes_ThePanelCloses()
         {
             MakeAdmin(true);
             _panel.Open();
             Frame();
             Assert.That(_panel.IsOpen);
+            ClientAdmin.Local.Apply(new AdminMessage { GodMode = true });
             MakeAdmin(false);
             Frame();
             Assert.That(_panel.IsOpen, Is.False);
+            Assert.That(ClientAdmin.Local.GodMode, Is.False);
             Assert.That(_link.Last.Action == AdminAction.Watch && !_link.Last.On);
         }
 

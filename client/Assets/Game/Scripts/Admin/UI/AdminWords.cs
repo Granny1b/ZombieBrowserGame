@@ -21,8 +21,10 @@ namespace Game.Admin.UI
             AdminAnswer.OtherAdmin => "not with another admin.",
             AdminAnswer.TooMany => "too many. Wait a few minutes.",
             AdminAnswer.NoAccounts => "this server has no accounts.",
-            AdminAnswer.NoAnswer => "the account service did not answer. Nothing has changed.",
+            AdminAnswer.NoAnswer => "no answer from the account service. It may have worked all the same: look again.",
             AdminAnswer.Refused => "the account service said no.",
+            AdminAnswer.NoZombies => "this server has no zombies.",
+            AdminAnswer.Some => "only some of them: there is no room for more.",
             _ => "the server did not accept it.",
         };
 

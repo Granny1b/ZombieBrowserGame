@@ -83,6 +83,12 @@ namespace Game.Admin
 
         /// <summary>The account service said no.</summary>
         Refused = 9,
+
+        /// <summary>This server runs without zombies.</summary>
+        NoZombies = 10,
+
+        /// <summary>Done, but not for all of them: no room, or enough zombies on the map.</summary>
+        Some = 11,
     }
 
     [Flags]

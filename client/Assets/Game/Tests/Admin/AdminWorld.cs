@@ -12,11 +12,19 @@ namespace Game.Tests.Admin
         public readonly Dictionary<int, AdminBody> Bodies = new Dictionary<int, AdminBody>(); // by entity id
         public readonly List<string> Done = new List<string>();
         public bool HasRoom = true;
+        public bool HasZombies { get; set; } = true;
+        public int Zombies; // how many still fit; 0 = all
+        public bool Throws;
 
         public bool TryGetBody(PlayerRecord player, out AdminBody body) => Bodies.TryGetValue(player.EntityId, out body);
 
         public bool Heal(PlayerRecord player)
         {
+            if (Throws)
+            {
+                throw new InvalidOperationException("test");
+            }
+
             Done.Add($"heal {player.Name}");
             return true;
         }
@@ -49,7 +57,7 @@ namespace Game.Tests.Admin
         public bool TrySpawnZombie(int kind, Vector3 feet, float yaw)
         {
             Done.Add("zombie");
-            return HasRoom;
+            return HasRoom && (Zombies == 0 || --Zombies > 0);
         }
 
         public string ZombieName(int kind) => kind == 0 ? "Infected" : null;

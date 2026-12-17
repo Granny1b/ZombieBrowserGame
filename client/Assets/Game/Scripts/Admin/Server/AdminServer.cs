@@ -25,7 +25,8 @@ namespace Game.Admin.Server
         /// <summary>The API refuses more than ten years.</summary>
         public const int MaxMinutes = 10 * 365 * 24 * 60;
 
-        public const int MaxLeft = 32;
+        /// <summary>How many characters that left are kept, in all and of one account.</summary>
+        public const int MaxLeft = 128, MaxLeftOfOne = 6;
 
         /// <summary>How long those who left can be muted and banned, and how long a crate counts.</summary>
         public const uint RememberTicks = 600 * NetworkTimings.ServerTickRate;
@@ -169,7 +170,17 @@ namespace Game.Admin.Server
                     continue; // gone, taken over, or not an admin any more since it came in
                 }
 
-                var answer = Do(sender, request);
+                AdminAnswer? answer;
+                try
+                {
+                    answer = Do(sender, request);
+                }
+                catch (Exception wrong)
+                {
+                    Debug.LogException(wrong); // and on with the next one: else all of them would come again every tick
+                    answer = AdminAnswer.Wrong;
+                }
+
                 if (answer.HasValue)
                 {
                     AdminOf(sender).Answers.Add((request.Number, answer.Value));
@@ -301,6 +312,11 @@ namespace Game.Admin.Server
                 return AdminAnswer.Wrong;
             }
 
+            if (!_world.HasZombies)
+            {
+                return AdminAnswer.NoZombies;
+            }
+
             if (!IsAlive(sender, out var body))
             {
                 return AdminAnswer.Dead;
@@ -314,7 +330,13 @@ namespace Game.Admin.Server
                 spawned += _world.TrySpawnZombie(request.Kind, place, body.Yaw + 180f) ? 1 : 0;
             }
 
-            return spawned > 0 ? Log(sender, $"spawns {spawned} {name} at {Place(middle)}") : AdminAnswer.NoRoom;
+            if (spawned == 0)
+            {
+                return AdminAnswer.NoRoom;
+            }
+
+            var done = Log(sender, $"spawns {spawned} {name} at {Place(middle)}");
+            return spawned == request.Count ? done : AdminAnswer.Some;
         }
 
         private AdminAnswer DropCrate(PlayerRecord sender, int kind)
@@ -398,10 +420,14 @@ namespace Game.Admin.Server
                 {
                     Debug.Log($"{LogTag} {actorName}: {action} {AdminText.Time(minutes)} for {AdminText.Who(name, account)}, " +
                               $"reason {AdminText.Quote(reason, AdminCodec.MaxReasonLength)}");
+                    if (_players == players && action == ModerationActions.Mute)
+                    {
+                        MuteWhoLeft(account, minutes);
+                    }
                 }
                 else
                 {
-                    Debug.LogWarning($"{LogTag} {actorName}: {action} of {AdminText.Who(name, account)} did not work: {status} {code}");
+                    Debug.LogWarning($"{LogTag} {actorName}: {action} of {AdminText.Who(name, account)} {(status == 0 ? "got no answer, so it may have worked" : $"did not work: {status} {code}")}");
                 }
 
                 // Whoever has the admin's connection by now is somebody else's business: the answer follows the character.
@@ -422,7 +448,14 @@ namespace Game.Admin.Server
                 return; // nobody could do anything with it
             }
 
-            _left.RemoveAll(one => one.Account == player.Account); // one line for each account, so nobody pushes the others out
+            // Every character stays its ten minutes: who comes back as another one, or often, does not get rid of the first.
+            _left.RemoveAll(one => one.Character == player.Character);
+            var account = player.Account;
+            if (_left.FindAll(one => one.Account == account).Count >= MaxLeftOfOne)
+            {
+                _left.RemoveAt(_left.FindLastIndex(one => one.Account == account)); // the older ones say more
+            }
+
             if (_left.Count >= MaxLeft)
             {
                 _left.RemoveAt(0);
@@ -432,6 +465,20 @@ namespace Game.Admin.Server
             {
                 Account = player.Account, Character = player.Character, Name = player.Name, Standing = player.Standing, Until = _tick + RememberTicks,
             });
+        }
+
+        /// <summary>The poll only brings what changes for those who are here.</summary>
+        private void MuteWhoLeft(Guid account, int minutes)
+        {
+            for (var i = 0; i < _left.Count; i++)
+            {
+                var one = _left[i];
+                if (one.Account == account)
+                {
+                    one.Standing.MutedUntilUtc = minutes > 0 ? DateTime.UtcNow.AddMinutes(minutes) : default;
+                    _left[i] = one;
+                }
+            }
         }
 
         // ------------------------------------------------------------------ god mode (IDamageRule)
@@ -517,9 +564,14 @@ namespace Game.Admin.Server
             for (var i = _left.Count - 1; i >= 0; i--)
             {
                 var one = _left[i];
-                if (!IsHere(one.Account))
+                var here = NameHere(one.Account, out var character);
+                if (here == null || character != one.Character)
                 {
-                    into.Add(new AdminPlayerInfo { Character = one.Character, Name = one.Name, Flags = Flags(one.Standing, now) | AdminPlayerFlags.Left });
+                    into.Add(new AdminPlayerInfo
+                    {
+                        Character = one.Character, Name = here == null ? one.Name : $"{one.Name} (now {here})",
+                        Flags = Flags(one.Standing, now) | AdminPlayerFlags.Left,
+                    });
                 }
             }
         }
@@ -529,17 +581,20 @@ namespace Game.Admin.Server
 
         // ------------------------------------------------------------------ help
 
-        private bool IsHere(Guid account)
+        /// <summary>Null = nobody of this account is in the world.</summary>
+        private string NameHere(Guid account, out Guid character)
         {
             foreach (var player in _players.All)
             {
                 if (player.Account == account)
                 {
-                    return true;
+                    character = player.Character;
+                    return player.Name;
                 }
             }
 
-            return false;
+            character = default;
+            return null;
         }
 
         /// <summary>By character; an empty one is the sender itself.</summary>

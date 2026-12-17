@@ -48,6 +48,7 @@ namespace Game.Admin.UI
             public Text Text;
             public string Usual;
             public float Until;
+            public float From; // not before: a fast double click is no second thought
         }
 
         private HudContext _context;
@@ -98,9 +99,10 @@ namespace Game.Admin.UI
             UiKit.Place(panel.rectTransform, 0f, 0f, Wide, High);
             var on = panel.transform;
 
-            Title(on, "ADMIN", -700f, 400f, 30, Color.white);
-            Button(on, "Close", 690f, 400f, 130f, () => _close = true);
-            _noticeInPanel = Title(on, string.Empty, -700f, -408f, 22, UiKit.Amber);
+            Title(on, "ADMIN", LeftX - 220f, 400f, 30, Color.white);
+            // No button for it: a browser gives the mouse back to the game only with a key.
+            Title(on, "F10 closes", 620f, 400f, 20, UiKit.Quiet);
+            _noticeInPanel = Title(on, string.Empty, LeftX - 220f, -408f, 22, UiKit.Amber);
 
             BuildPlayers(on);
             BuildChosen(on);
@@ -121,6 +123,10 @@ namespace Game.Admin.UI
                 UiKit.Place(mark.rectTransform, -227f, 0f, 6f, 40f);
                 row.Mark = mark.gameObject;
                 row.Name = Cell(image.transform, -212f, TextAnchor.MiddleLeft, Color.white);
+                UiKit.Place(row.Name.rectTransform, -212f, 0f, 222f, 36f);
+                row.Name.horizontalOverflow = HorizontalWrapMode.Wrap;
+                row.Name.verticalOverflow = VerticalWrapMode.Truncate;
+                (row.Name.resizeTextForBestFit, row.Name.resizeTextMinSize, row.Name.resizeTextMaxSize) = (true, 8, 18); // a wide name is drawn smaller
                 row.State = Cell(image.transform, 20f, TextAnchor.MiddleLeft, UiKit.Quiet);
                 row.Place = Cell(image.transform, 218f, TextAnchor.MiddleRight, UiKit.Quiet);
             }
@@ -202,17 +208,45 @@ namespace Game.Admin.UI
                 return;
             }
 
+            var isNew = _shownVersion < 0;
             _shownVersion = _admin.Version;
+            _next.Clear();
+            _next.AddRange(_admin.Players);
+            _next.Sort(AdminWords.ByName);
+            if (!isNew)
+            {
+                // Who was shown keeps the place, and new ones come below: no line moves away under the mouse.
+                var at = 0;
+                foreach (var shown in _players)
+                {
+                    var now = _next.FindIndex(one => one.Character == shown.Character);
+                    if (now >= 0)
+                    {
+                        var same = _next[now];
+                        _next.RemoveAt(now);
+                        _next.Insert(at++, same);
+                    }
+                }
+            }
+
             _players.Clear();
-            _players.AddRange(_admin.Players);
-            _players.Sort(AdminWords.ByName);
+            _players.AddRange(_next);
             ShowPlayers();
         }
 
         private void Choose(Guid character)
         {
             _chosen = character;
+            NotSure(); // "Sure?" was about somebody else
             ShowPlayers();
+        }
+
+        private void NotSure()
+        {
+            foreach (var sure in _sures)
+            {
+                sure.Until = 0f;
+            }
         }
 
         private void Turn(int by)
@@ -248,12 +282,12 @@ namespace Game.Admin.UI
             _chosenText.text = chosen ? $"{who.Name}   ({AdminWords.Of(who)})" : "Choose a player on the left";
             foreach (var button in _forChosen)
             {
-                button.interactable = chosen && !who.Has(AdminPlayerFlags.Left);
+                Enable(button, chosen && !who.Has(AdminPlayerFlags.Left));
             }
 
             foreach (var button in _forAccount)
             {
-                button.interactable = chosen && !who.Has(AdminPlayerFlags.Admin);
+                Enable(button, chosen && !who.Has(AdminPlayerFlags.Admin));
             }
         }
 
@@ -270,6 +304,12 @@ namespace Game.Admin.UI
             return button;
         }
 
+        private static void Enable(Button button, bool enabled)
+        {
+            button.interactable = enabled;
+            TextOf(button).color = enabled ? Color.white : new Color(1f, 1f, 1f, 0.35f);
+        }
+
         private static Text TextOf(Button button) => button.GetComponentInChildren<Text>();
 
         private Button SureButton(Transform on, string text, float x, float y, float width, Action action)
@@ -278,7 +318,12 @@ namespace Game.Admin.UI
             var button = UiKit.Button(text, on, UiKit.Main, _context.Font, () =>
             {
                 var again = _now < sure.Until;
-                sure.Until = again ? 0f : _now + ConfirmSeconds;
+                if (again && _now < sure.From)
+                {
+                    return;
+                }
+
+                (sure.From, sure.Until) = again ? (0f, 0f) : (_now + ThinkSeconds, _now + ConfirmSeconds);
                 if (again)
                 {
                     action();

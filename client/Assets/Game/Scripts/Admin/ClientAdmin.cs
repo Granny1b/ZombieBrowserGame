@@ -14,7 +14,7 @@ namespace Game.Admin
         public static readonly ClientAdmin Local = new ClientAdmin();
 
         private readonly List<AdminPlayerInfo> _players = new List<AdminPlayerInfo>();
-        private ushort _number;
+        private ushort _number = (ushort)Environment.TickCount; // not from 1: a late answer may still come for the page before this one
 
         /// <summary>The netcode adapter; null = not connected to anything.</summary>
         public IAdminLink Link { get; set; }

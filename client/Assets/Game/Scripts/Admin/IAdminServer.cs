@@ -27,6 +27,8 @@ namespace Game.Admin
 
         bool Teleport(PlayerRecord player, Vector3 feet);
 
+        bool HasZombies { get; }
+
         /// <summary>One zombie of a type. False = no such type, no room, or a safe zone.</summary>
         bool TrySpawnZombie(int kind, Vector3 feet, float yaw);
 

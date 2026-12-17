@@ -317,6 +317,12 @@ namespace Game.Tests.Admin
             many.Kind = 9;
             Assert.That(Ask(Anna, many), Is.EqualTo(AdminAnswer.Wrong));
             Assert.That(_world.Done.Count, Is.EqualTo(2));
+            many.Kind = 0;
+            many.Count = 5;
+            _world.Zombies = 3;
+            Assert.That(Ask(Anna, many), Is.EqualTo(AdminAnswer.Some));
+            _world.HasZombies = false;
+            Assert.That(Ask(Anna, many), Is.EqualTo(AdminAnswer.NoZombies));
 
             var crate = Request(AdminAction.DropCrate);
             crate.Kind = 1;
@@ -368,13 +374,13 @@ namespace Game.Tests.Admin
             Assert.That(_message.Answers, Is.EqualTo(new[] { ((ushort)7, AdminAnswer.Done) }));
         }
 
-        [TestCase(0, AdminAnswer.NoAnswer)]
-        [TestCase(403, AdminAnswer.Refused)]
-        public void AnApiThatDoesNotDoIt_IsSaid(int status, AdminAnswer expected)
+        [TestCase(0, AdminAnswer.NoAnswer, "got no answer")]
+        [TestCase(403, AdminAnswer.Refused, "did not work: 403")]
+        public void AnApiThatDoesNotDoIt_IsSaid(int status, AdminAnswer expected, string log)
         {
             _server.Receive(Anna, Request(AdminAction.Mute, "Bob"));
             Run();
-            LogAssert.Expect(LogType.Warning, new Regex("did not work: " + status));
+            LogAssert.Expect(LogType.Warning, new Regex(log));
             _api.Asked.Single().Answer(status, null, string.Empty);
             Assert.That(_server.Compose(Anna, _message));
             Assert.That(_message.Answers, Is.EqualTo(new[] { ((ushort)7, expected) }));
@@ -415,7 +421,7 @@ namespace Game.Tests.Admin
         public void WhoHasLeft_CanStillBeBanned_ForTenMinutes()
         {
             Go(Bob);
-            for (var i = 0; i < 40; i++) // somebody who comes and goes pushes nobody out
+            for (var i = 0; i < 200; i++) // somebody who comes and goes pushes nobody out
             {
                 ComeIn(Cora, "Cora", PlayerRole.Player);
                 Go(Cora);
@@ -431,6 +437,47 @@ namespace Game.Tests.Admin
 
             Run((int)AdminServer.RememberTicks);
             Assert.That(Ask(Anna, Request(AdminAction.Ban, "Bob")), Is.EqualTo(AdminAnswer.Gone));
+        }
+
+        [Test]
+        public void AnotherCharacter_DoesNotHideTheFirstOne()
+        {
+            Go(Bob);
+            _players.Join(Cora, new PlayerIdentity(Account("Bob"), Character("Rob"), "Rob", default));
+            Ask(Anna, Request(AdminAction.Watch));
+            Assert.That(_message.Players.Select(p => p.Name), Is.EqualTo(new[] { "Anna", "Rob", "Bob (now Rob)" }));
+            _server.Receive(Anna, Request(AdminAction.Mute, "Bob"));
+            Run();
+            Assert.That(((ModerationRequest)_api.Asked.Single().Body).targetAccountId, Is.EqualTo(Account("Bob").ToString()));
+            _api.Asked.Single().Answer(200, new ModerationResponse(), string.Empty);
+
+            for (var i = 0; i < 20; i++)
+            {
+                _players.ClientLeft(Cora);
+                _players.Join(Cora, new PlayerIdentity(Account("Bob"), Character("Rob" + i), "Rob" + i, default));
+            }
+
+            _players.ClientLeft(Cora);
+            Run(30);
+            Assert.That(_server.Compose(Anna, _message));
+            var left = _message.Players.Where(p => p.Has(AdminPlayerFlags.Left)).ToArray();
+            Assert.That(left.Length, Is.EqualTo(AdminServer.MaxLeftOfOne));
+            Assert.That(left.Select(p => p.Name), Has.Member("Bob").And.Member("Rob19"), "the first one and the newest");
+            Assert.That(left.Single(p => p.Name == "Bob").Has(AdminPlayerFlags.Muted), "a mute shows with who has left too");
+        }
+
+        [Test]
+        public void ARequestThatGoesWrong_IsNotDoneAgain_AndStopsNoOther()
+        {
+            _world.Throws = true;
+            LogAssert.Expect(LogType.Exception, new Regex("test"));
+            _server.Receive(Anna, Request(AdminAction.SpawnZombies));
+            _server.Receive(Anna, Request(AdminAction.Heal));
+            _server.Receive(Anna, Request(AdminAction.DropCrate));
+            Run(5);
+            Assert.That(_world.Done, Is.EqualTo(new[] { "zombie", "zombie", "crate Food" }));
+            Assert.That(_server.Compose(Anna, _message));
+            Assert.That(_message.Answers.Select(a => a.Answer), Is.EqualTo(new[] { AdminAnswer.Done, AdminAnswer.Wrong, AdminAnswer.Done }));
         }
 
         // ------------------------------------------------------------------ the list

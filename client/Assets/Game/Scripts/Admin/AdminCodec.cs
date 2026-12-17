@@ -15,6 +15,9 @@ namespace Game.Admin
 
         public const int MaxReasonLength = 200;
         public const int MaxNameLength = 20;
+
+        /// <summary>In the list: who has left and is here again as another character has both names.</summary>
+        public const int MaxListNameLength = 2 * MaxNameLength + 8;
         public const int MaxPlayers = 255;
 
         [Flags]
@@ -187,7 +190,7 @@ namespace Game.Admin
                 w.WriteByte(player.Health);
                 WriteUInt16(ref w, (ushort)player.X);
                 WriteUInt16(ref w, (ushort)player.Z);
-                WriteText(ref w, player.Name, MaxNameLength);
+                WriteText(ref w, player.Name, MaxListNameLength);
             }
         }
 
@@ -248,7 +251,7 @@ namespace Game.Admin
                 player.Health = r.ReadByte();
                 player.X = (short)ReadUInt16(ref r);
                 player.Z = (short)ReadUInt16(ref r);
-                if (!ReadText(ref r, MaxNameLength, out player.Name))
+                if (!ReadText(ref r, MaxListNameLength, out player.Name))
                 {
                     return false;
                 }
