@@ -71,6 +71,13 @@ namespace Game.Tests.Missions
         public readonly List<(int Entity, Vector3 Place, float Metres)> Noises = new List<(int, Vector3, float)>();
         public Func<Vector3, Vector3, bool> Sight = (_, __) => true;
         public bool CratesWork = true;
+
+        /// <summary>Who can get a crate; null = everybody.</summary>
+        public Func<Guid, bool> CrateFor;
+
+        /// <summary>The characters of one party.</summary>
+        public readonly HashSet<Guid> Party = new HashSet<Guid>();
+
         private readonly MissionMessage _message = new MissionMessage();
 
         public MissionWorld(float waitSeconds = -1f)
@@ -187,15 +194,18 @@ namespace Game.Tests.Missions
 
         bool IMissionWorld.GiveReward(in MissionPlayer player, MissionDefinition mission)
         {
-            if (CratesWork)
+            var works = CratesWork && (CrateFor == null || CrateFor(player.Who));
+            if (works)
             {
                 Crates.Add((player.Who, mission.Id, player.Feet));
             }
 
-            return CratesWork;
+            return works;
         }
 
         void IMissionWorld.MakeNoise(in MissionPlayer player, Vector3 place, float metres) => Noises.Add((player.EntityId, place, metres));
+
+        bool IMissionWorld.AreTogether(Guid a, Guid b) => a != b && Party.Contains(a) && Party.Contains(b);
 
         public void Dispose()
         {

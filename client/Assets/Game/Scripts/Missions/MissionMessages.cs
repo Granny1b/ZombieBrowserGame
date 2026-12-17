@@ -195,6 +195,9 @@ namespace Game.Missions
 
         /// <summary>Zombies within <paramref name="metres"/> hear it.</summary>
         void MakeNoise(in MissionPlayer player, Vector3 place, float metres);
+
+        /// <summary>Two different characters of the same party: a step that one of them does counts for the other too.</summary>
+        bool AreTogether(Guid a, Guid b) => false;
     }
 
     /// <summary>The rules of the missions. Only in server builds and the editor, see <see cref="MissionServerFactory"/>.</summary>

@@ -243,12 +243,12 @@ namespace Game.Net.FishNet.Missions
             }
         }
 
-        /// <summary>Whose progress counts for a client: its saved character, or just this connection where nothing is saved.</summary>
+        /// <summary>Whose progress counts for a client: its character, which is a new one every time where nothing is saved.</summary>
         private Guid Know(int clientId)
         {
-            var saved = FishNetInventory.Server != null ? FishNetInventory.Server.CharacterOf(clientId) : Guid.Empty;
+            var playing = PlayerServices.Directory.TryGetClient(clientId, out var player) ? player.Character : Guid.Empty;
             var isKnown = _characters.TryGetValue(clientId, out var who);
-            if (isKnown && (saved == Guid.Empty || saved == who))
+            if (isKnown && (playing == Guid.Empty || playing == who))
             {
                 return who;
             }
@@ -258,7 +258,7 @@ namespace Game.Net.FishNet.Missions
                 Forget(clientId);
             }
 
-            who = saved != Guid.Empty ? saved : Guid.NewGuid();
+            who = playing != Guid.Empty ? playing : Guid.NewGuid();
             _characters[clientId] = who;
             _server.Join(who);
             return who;
@@ -279,6 +279,12 @@ namespace Game.Net.FishNet.Missions
 
         void IMissionWorld.MakeNoise(in MissionPlayer player, Vector3 place, float metres) =>
             CrowdServices.Server?.MakeNoise(player.EntityId, place, metres);
+
+        bool IMissionWorld.AreTogether(Guid a, Guid b)
+        {
+            var players = PlayerServices.Directory;
+            return players.TryGetCharacter(a, out var one) && players.TryGetCharacter(b, out var other) && players.AreTogether(one, other);
+        }
 
         // ------------------------------------------------------------------ client
 
