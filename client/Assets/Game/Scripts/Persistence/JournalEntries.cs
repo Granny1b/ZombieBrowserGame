@@ -171,6 +171,7 @@ namespace Game.Persistence
             ItemChangeReason.Worn => ItemReasons.Worn,
             ItemChangeReason.Death => ItemReasons.Death,
             ItemChangeReason.Expired => ItemReasons.Expired,
+            ItemChangeReason.Trade => ItemReasons.Trade,
             _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "No text for this reason."),
         };
     }

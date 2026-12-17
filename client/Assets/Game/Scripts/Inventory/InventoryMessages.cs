@@ -127,11 +127,17 @@ namespace Game.Inventory
 
         public readonly List<Reply> Replies = new List<Reply>();
 
-        public bool IsEmpty => !Reset && Own.Count == 0 && !HasWorld && !HasOpen && Replies.Count == 0;
+        /// <summary>The trade changed (ADR 021): <see cref="Trade"/> holds all of it.</summary>
+        public bool HasTrade;
+
+        public readonly TradeView Trade = new TradeView();
+
+        public bool IsEmpty => !Reset && Own.Count == 0 && !HasWorld && !HasOpen && Replies.Count == 0 && !HasTrade;
 
         public void Clear()
         {
-            Reset = HasWorld = HasOpen = OpenReset = OpenIsStash = false;
+            Reset = HasWorld = HasOpen = OpenReset = OpenIsStash = HasTrade = false;
+            Trade.Clear();
             OpenHandle = 0u;
             OpenSlots = OpenUsable = 0;
             CellX = CellZ = 0;

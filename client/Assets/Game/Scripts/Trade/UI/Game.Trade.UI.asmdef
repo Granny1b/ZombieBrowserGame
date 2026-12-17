@@ -1,0 +1,23 @@
+{
+    "name": "Game.Trade.UI",
+    "rootNamespace": "Game.Trade.UI",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.UI",
+        "UnityEngine.UI",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

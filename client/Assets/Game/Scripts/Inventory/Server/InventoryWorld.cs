@@ -224,6 +224,7 @@ namespace Game.Inventory.Server
             }
 
             _busy = true;
+            RefusedFor = Guid.Empty;
             var tx = new InventoryTransaction(this);
             try
             {
@@ -231,6 +232,7 @@ namespace Game.Inventory.Server
                 if (error == InventoryError.None)
                 {
                     error = tx.Check();
+                    RefusedFor = tx.Refused;
                 }
 
                 if (error != InventoryError.None)

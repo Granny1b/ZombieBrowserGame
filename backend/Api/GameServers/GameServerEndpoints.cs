@@ -45,7 +45,7 @@ internal static class GameServerEndpoints
         }
 
         var runId = await runs.StartAsync(request.serverId, request.mapId, build, cancellationToken);
-        return TypedResults.Json(new StartRunResponse { runId = runId.ToString() }, statusCode: StatusCodes.Status201Created);
+        return TypedResults.Json(new StartRunResponse { runId = runId.ToString(), reasons = RunService.ExtraReasons }, statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> RedeemAsync(string id, HttpContext http, JoinService joins, CancellationToken cancellationToken)

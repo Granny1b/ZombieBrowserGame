@@ -354,7 +354,7 @@ internal sealed class MemorySaves : ISaves
     {
         await _store.StartServerAsync();
         _run = Guid.NewGuid();
-        return new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = _run.ToString() });
+        return new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = _run.ToString(), reasons = [ItemReasons.Trade] });
     }
 
     public async Task<ApiAnswer<JournalResponse>> SendAsync(string runId, JournalRequest request)
@@ -411,7 +411,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
     private static readonly string[] Operations =
     [
         "connect", "connect", "connect", "connect", "drop out", "drop out", "take over", "stayed out", "spawn", "spawn", "spawn", "body goes", "body goes",
-        "death", "respawn", "pickup", "pickup", "pickup", "drop", "move", "move", "stash in", "stash in", "stash out", "load", "fire", "loot", "loot", "checkpoint",
+        "death", "respawn", "pickup", "pickup", "pickup", "drop", "move", "move", "stash in", "stash in", "stash out", "load", "fire", "loot", "loot", "checkpoint", "trade", "trade",
         "deliver", "deliver", "deliver", "deliver", "deliver", "deliver", "request lost", "answer lost", "answer lost", "crash",
     ];
 
@@ -704,6 +704,15 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
                 }
 
                 return true;
+            case "trade": // ADR 021 V4: one operation of two characters, stored all or nothing even when the server crashes
+                var partner = Bodies().Where(b => !b.Dead && b != body).OrderBy(_ => random.Next()).FirstOrDefault();
+                if (partner is null)
+                {
+                    return false;
+                }
+
+                var traded = _world.Trade(actor, Offer(actor), partner.Session.Character, Offer(partner.Session.Character));
+                return traded.Ok && traded.Changes.Count > 0;
             case "checkpoint":
                 _sessions.Checkpoint(body.Session, new CharacterPlace(random.Next(10) == 0 ? float.NaN : 1, 2, 3, 4, 5000));
                 return true;
@@ -731,6 +740,13 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
                 };
                 return result.Ok && result.Changes.Count > 0;
         }
+    }
+
+    private List<GameItem> Offer(Guid character)
+    {
+        var backpack = _world.FindCharacter(character)?.Backpack;
+        var items = backpack is null ? [] : Enumerable.Range(0, backpack.SlotCount).Select(s => backpack[s]).Where(i => !i.IsEmpty).ToList();
+        return [.. items.Where(_ => random.Next(2) == 0)];
     }
 
     // ------------------------------------------------------------------ comparing
@@ -812,6 +828,8 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
         Tick();
         await DeliverAsync(false, false);
         Assert.Equal(SaveState.Ready, _link.State);
+        Assert.True(_link.Knows(ItemReasons.Trade), "the API says it takes trades (ADR 021 T6)");
+        Assert.False(_link.Knows("barter"));
         foreach (var character in _characters)
         {
             _left[character] = await saves.CarriedAsync(character);

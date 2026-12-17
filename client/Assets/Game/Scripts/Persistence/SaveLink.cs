@@ -46,6 +46,7 @@ namespace Game.Persistence
         private List<JournalEntryDto> _newest; // the last group, for "died"
         private StartRunRequest _start;
         private string _runId;
+        private string[] _reasons;
         private double _now;
         private double _lastGood;
         private double _oldestWaiting = -1d;
@@ -70,6 +71,12 @@ namespace Game.Persistence
 
         /// <summary>The run's id at the API; null before it has started.</summary>
         public string RunId => _runId;
+
+        /// <summary>
+        /// Whether the API accepts this reason beyond the first ones (ADR 021 T6): only what it listed when the run started. An
+        /// older API lists nothing, so nothing that it would refuse is ever sent to it.
+        /// </summary>
+        public bool Knows(string reason) => _reasons != null && Array.IndexOf(_reasons, reason) >= 0;
 
         /// <summary>Why it <see cref="SaveState.Failed"/>, for the log.</summary>
         public string Failure { get; private set; } = string.Empty;
@@ -320,6 +327,7 @@ namespace Game.Persistence
             if (answer.Ok && !string.IsNullOrEmpty(answer.Value.runId))
             {
                 _runId = answer.Value.runId;
+                _reasons = answer.Value.reasons ?? Array.Empty<string>();
                 _journalFailures = 0;
                 _lastGood = _now;
                 State = SaveState.Ready;
