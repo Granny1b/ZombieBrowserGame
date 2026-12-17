@@ -240,6 +240,7 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 - **Milestone:** players loot, fight, and loot each other's bodies.
 
 ### Phase 5 — Persistence (PostgreSQL)
+Status: API side built and tested, [ADR 010](decisions/010-persistence.md) (Proposed): accounts, characters, stash, join tickets and the item journal. The game server and the client do not use it yet, so nothing below is done for players.
 - [ ] Accounts + auth (JWT); game servers authenticate to the API with a service token
 - [ ] Characters (multiple per account), position, health/needs, backpack, equipment
 - [ ] **Global stash** per account (Infestation-style) — accessible only in safe zones / main menu
