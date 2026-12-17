@@ -18,6 +18,15 @@ An ADR records one significant architecture decision: its context, the options w
 | [010](010-persistence.md) | Persistence: accounts, characters, stash, join flow, the item journal and crash safety | Proposed | 2026-12-16 |
 | [011](011-saved-characters-in-the-game.md) | The game uses the saved characters: joining, saving, leaving, the menu | Proposed | 2026-12-17 |
 | [012](012-content-editors.md) | The Loot Editor and the Weapon Creator: percentages, placed loot spots, own weapons, models and sounds | Proposed | 2026-12-17 |
+| 013 | Missions (branch `feat/missions`) | Planned | |
+| [014](014-connection-points.md) | Connection points for party, chat, admin, safe zone, map and trade | Proposed | 2026-12-17 |
+| 015 | One-shot limbs, helmets and armor on zombies | Planned | |
+| 016 | Chat | Planned | |
+| 017 | Admin | Planned | |
+| 018 | Map and compass | Planned | |
+| 019 | Friends, party and lobby | Planned | |
+| 020 | Safe zone, stash in the world, quest giver | Planned | |
+| 021 | Trade | Planned | |
 
 Keep this table up to date whenever an ADR is added or changes status.
 
