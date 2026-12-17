@@ -200,7 +200,8 @@ namespace Game.Player
                 return false;
             }
 
-            if (view.Tick >= 1u && poses.TrySample(new ViewTime(view.Tick - 1u, view.Alpha), out PoseSample previous, out _))
+            if (view.Tick >= 1u && poses.TrySample(new ViewTime(view.Tick - 1u, view.Alpha), out PoseSample previous, out _) &&
+                !PoseInterpolation.IsJump(previous.Feet, pose.Feet))
             {
                 velocity = (pose.Feet - previous.Feet) * tickRate;
             }

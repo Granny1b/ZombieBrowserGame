@@ -30,12 +30,15 @@ namespace Game.Net
 
         /// <summary>The same character plays from another window now.</summary>
         TakenOver = 8,
+
+        /// <summary>An admin sent the player out (ADR 017). It may come back, but not by itself.</summary>
+        Kicked = 9,
     }
 
     public static class JoinRefusals
     {
         /// <summary>Whether to come back without asking the player.</summary>
         public static bool TryAgain(this JoinRefusal why) =>
-            why == JoinRefusal.None || why == JoinRefusal.NotReady || why == JoinRefusal.TicketRefused || why > JoinRefusal.TakenOver;
+            why == JoinRefusal.None || why == JoinRefusal.NotReady || why == JoinRefusal.TicketRefused || why > JoinRefusal.Kicked;
     }
 }
