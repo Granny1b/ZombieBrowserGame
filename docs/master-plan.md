@@ -6,19 +6,35 @@ Started 2026-12-17 from the owner's list. The lead session keeps this file; othe
 
 ## Status
 
+Evening of 2026-12-17. The base for everybody is the local branch **`test/master-plan`**: the foundation (ADR 014) with the missions (ADR 013). It is a test branch: `main` gets nothing without the owner's yes.
+
 | Package | Branch | State |
 |---|---|---|
 | Right-click equips (wish 1) | `feat/lead-foundation` | done, tested |
-| Missions (ADR 013) | `feat/missions` | being finished |
-| Foundation, Unity part (F1-F11, F13) | `feat/lead-foundation` | in progress |
-| B: API for everything (F12, P5, API part of P3) | `feat/social-api` | starting |
-| P1 Limbs, helmets, armor, military zombies | `feat/zombies-armor` | starting |
-| P2 Chat | `feat/chat` | starting with the core |
-| P3 Admin | `feat/admin` | waits for the foundation |
-| P4 Map and compass | `feat/map-screen` | waits for the foundation |
-| P6 Safe zone, stash, quest giver | `feat/safe-zone` | waits for the foundation |
-| P7 Party in the game | `feat/party` | waits for the foundation and B |
-| P8 Trade | `feat/trade` | waits for P6 |
+| Foundation (F1-F13) | `feat/lead-foundation` | done, tested, reviewed |
+| Missions (ADR 013) | `feat/missions` | finished there; a snapshot of it is in the test branch |
+| B: API for everything | `feat/social-api` | built, in review |
+| P1 Limbs, helmets, armor, military zombies | `feat/zombies-armor` | rules built, being connected |
+| P2 Chat | `feat/chat` | core built, screen next |
+| P3 Admin | `feat/admin` | designed and reviewed, to be built |
+| P4 Map and compass | `feat/map-screen` | designed, to be built |
+| P6 Safe zone, stash, quest giver | `feat/safe-zone` | designs and the stash rules done, rest to be built |
+| P7 Party in the game | `feat/party` | designed and reviewed, waits for B |
+| P8 Trade | `feat/trade` | designed and reviewed, waits for P6 |
+
+## Decisions after the designs (they win over everything below)
+
+1. **The foundation as built** is ADR 014; where its signatures differ from section 1, the code counts. New since the plan: `IGameScreen.StaysWhenDead`, `HudMarker.Shape`, `FishNetPlayerSpawner.AddChooser(order, ...)`, public `TryStandAgain` and `GetSpawnPose`, `ClientJoin.Follow` and `WasIn`, no pushing inside a safe zone, the pause menu waits for the key that closed a screen.
+2. **Start places**: `AddChooser` order 10 = beside the party (P7, yes: friends with new characters start side by side), order 20 = safe zone (P6, not used now).
+3. **`MapZone.Id`** = the marker's name in lower case with `-` for spaces (`alder-air-service`), unique on the map.
+4. **`HudFrame.KeysAreFree`** = alive, no screen open when the frame began, nobody types, the mouse belongs to the game.
+5. **P4**: right click opens a small menu of actions, and the picture is 1536. Both yes.
+6. **P3** may change the one condition in `SampleRemote` (`Player/CharacterAnimation.cs`).
+7. **B** also builds: `PartyDto.called` (30 seconds, ends with a new `ready` or another party); only members who wait in the menu must be ready; commands `ban` and `unban` beside `role`; mute and ban for an account that was in this run and has left; at most ten years; character names that could pass for the game are refused for new characters (You, Server, System, Admin, Moderator, Zombie).
+8. **P6** takes its own version of `CharacterSession` and adds `Standing` from the foundation. The safe zone's damage rule lets water and falls through (`KillFeed.WaterClientId`). "Who hurt a player in the last 10 seconds is not protected" is built as a setting, off until the owner decides.
+9. **P8** may edit `GameServerMessages.cs` and `RunService.cs` for `StartRunResponse.reasons`: without `trade` there, trading stays off.
+10. **P7** also does the three fixes of the menu's stash that P6 asked for, and edits nothing in `ClientJoin.cs`.
+11. **Unity** runs only through the queue script in the shared notes folder (`unity-slot.sh`): three at a time for all sessions together.
 
 ## Corrections
 

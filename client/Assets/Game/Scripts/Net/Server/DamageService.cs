@@ -68,6 +68,7 @@ namespace Game.Net.Server
         private readonly Dictionary<int, PlayerHealth> _players = new Dictionary<int, PlayerHealth>();
         private readonly List<Entry> _batch = new List<Entry>(64);
         private readonly List<DeathEvent> _deaths = new List<DeathEvent>(8);
+        private readonly List<int> _healed = new List<int>(4); // told in the next flush
         private CombatRulesSettings _rules = CombatRulesSettings.Default;
         private DamageStats _stats;
         private int _sequence;
@@ -99,11 +100,25 @@ namespace Game.Net.Server
 
         public int HealthCentiHp(int entityId) => _players.TryGetValue(entityId, out var p) && p.Alive ? p.CentiHp : 0;
 
+        public bool Heal(int entityId, int centiHp)
+        {
+            if (centiHp <= 0 || !_players.TryGetValue(entityId, out var player) || !player.Alive || player.CentiHp >= MaxHealthCentiHp)
+            {
+                return false;
+            }
+
+            player.CentiHp += System.Math.Min(centiHp, MaxHealthCentiHp - player.CentiHp);
+            _players[entityId] = player;
+            _healed.Add(entityId);
+            return true;
+        }
+
         public void Reset()
         {
             _players.Clear();
             _batch.Clear();
             _deaths.Clear();
+            _healed.Clear();
             _stats = default;
             _sequence = 0;
         }
@@ -116,6 +131,12 @@ namespace Game.Net.Server
         public void OnHit(in ShotHit hit, in WeaponSettings weapon)
         {
             _stats.Hits++;
+            if (!DamageRules.Allows(hit))
+            {
+                _stats.Refused++;
+                return;
+            }
+
             var raw = DamageModel.HitCentiHp(weapon, hit.Region, hit.DistanceCm);
             var armor = Armor != null ? Armor.ArmorPermille(hit.VictimId, hit.Region) : 0;
             var final = armor > 0 ? DamageModel.HitCentiHp(weapon, hit.Region, hit.DistanceCm, armor) : raw;
@@ -177,6 +198,15 @@ namespace Game.Net.Server
 
         public void Flush(uint serverTick, IDamageOutput output)
         {
+            for (var i = 0; i < _healed.Count; i++)
+            {
+                if (IsAlive(_healed[i]))
+                {
+                    output?.OnHealed(_healed[i], HealthCentiHp(_healed[i]));
+                }
+            }
+
+            _healed.Clear();
             if (_batch.Count == 0)
             {
                 return;

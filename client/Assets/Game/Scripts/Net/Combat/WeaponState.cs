@@ -366,6 +366,12 @@ namespace Game.Net.Combat
     {
         /// <summary>The motor sprinted this tick (it never does while Trigger is held): no shot, no swing.</summary>
         public bool Sprinting;
+
+        /// <summary>
+        /// The tick began in a safe zone (<see cref="MapInfo.IsSafe"/>): no shot, no swing, and no press is kept for later.
+        /// Reloading and switching go on.
+        /// </summary>
+        public bool NoAttack;
     }
 
     /// <summary>What happened in one <see cref="WeaponSimulation.Step"/> (events for FX, the server's shot record and the inventory).</summary>

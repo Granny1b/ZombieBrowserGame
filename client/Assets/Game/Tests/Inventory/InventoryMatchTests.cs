@@ -4,6 +4,7 @@ using Game.Inventory.Match;
 using Game.Net.Combat;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Game.Inventory.Tests
 {
@@ -128,6 +129,58 @@ namespace Game.Inventory.Tests
             match.Run(5);
             Assert.That(match.Server.Replies[InventoryReply.Done], Is.EqualTo(InventoryServer.RequestBurst));
             Assert.That(match.Server.Replies[InventoryReply.TooFast], Is.EqualTo(60 - InventoryServer.RequestBurst));
+        }
+
+        [Test]
+        public void ACrate_IsInFrontOfThePlayer_EverybodyCanOpenIt_AndGoesWhenEmpty()
+        {
+            var match = new TestMatch();
+            var a = match.Join();
+            var b = match.Join(new Vector3(1.5f, 0f, 1f));
+            match.Run(10);
+            Assert.That(match.Server.DropCrate(a, new[] { ("ammo.9mm", 100), ("armor.vest_light", 1) }));
+            match.Run(5);
+            var crate = b.Inventory.Ground.Values.Single();
+            Assert.That(crate.Kind, Is.EqualTo(GroundKind.Crate));
+            Assert.That((crate.Position - a.Feet).magnitude, Is.EqualTo(1.2f).Within(0.1f));
+            b.Inventory.Request(InventoryRequestKind.Open, crate.Handle);
+            match.Run(10);
+            Assert.That(b.Inventory.OpenItems.Where(i => !i.IsEmpty).Select(i => (i.Item, i.Quantity)), Is.EquivalentTo(new[]
+            {
+                (Item("ammo.9mm"), 60), (Item("ammo.9mm"), 40), (Item("armor.vest_light"), 1),
+            }));
+            while (b.Inventory.Ground.Count > 0 && match.Now < 400)
+            {
+                b.Inventory.Request(InventoryRequestKind.Pickup, b.Inventory.OpenItems.First(i => !i.IsEmpty).Handle);
+                match.Run(15);
+            }
+
+            Assert.That(b.Inventory.Ground, Is.Empty);
+            Assert.That(a.Inventory.Ground, Is.Empty);
+            match.AssertBooksBalance();
+        }
+
+        [Test]
+        public void ACrateNobodyEmpties_GoesAfterAWhile_AndABrokenOneNeverComes()
+        {
+            var match = new TestMatch();
+            var a = match.Join();
+            match.Run(5);
+            LogAssert.ignoreFailingMessages = true;
+            Assert.That(match.Server.DropCrate(a, new[] { ("ammo.9mm", 30), ("no.such_thing", 1) }), Is.False);
+            Assert.That(match.Server.DropCrate(a, new[] { ("ammo.9mm", 0) }), Is.False);
+            Assert.That(match.Server.DropCrate(a, new (string, int)[0]), Is.False);
+            LogAssert.ignoreFailingMessages = false;
+            match.Run(5);
+            Assert.That(a.Inventory.Ground, Is.Empty);
+            match.AssertBooksBalance();
+
+            Assert.That(match.Server.DropCrate(a, new[] { ("ammo.9mm", 30) }));
+            match.Run((int)(InventoryServer.BodySeconds * 30f) - 5);
+            Assert.That(a.Inventory.Ground.Count, Is.EqualTo(1));
+            match.Run(20);
+            Assert.That(a.Inventory.Ground, Is.Empty);
+            match.AssertBooksBalance();
         }
 
         [Test]

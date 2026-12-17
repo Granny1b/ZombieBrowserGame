@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using FishNet.Broadcast;
@@ -8,6 +9,7 @@ using FishNet.Object;
 using FishNet.Transporting;
 using Game.Net.Combat;
 using UnityEngine;
+using Random = UnityEngine.Random;
 
 namespace Game.Net.FishNet
 {
@@ -69,6 +71,48 @@ namespace Game.Net.FishNet
         private readonly List<PendingRespawn> _respawns = new List<PendingRespawn>();
         private readonly List<Vector3> _pointPositions = new List<Vector3>();
         private bool _watchingDespawns;
+
+        private static readonly List<(int Order, Func<int, (Vector3 Feet, float Yaw)?> Choose)> Choosers =
+            new List<(int, Func<int, (Vector3, float)?>)>();
+
+        /// <summary>
+        /// Server: a feature's say in where a client's player comes into the world. Asked by client id before the normal rule,
+        /// the lowest order first; the first answer that is not null counts. Not asked when a saved character comes back to
+        /// where it stood. The place is used as it is, so check it with <see cref="TryFindGround"/> or
+        /// <see cref="TryStandAgain"/>.
+        /// </summary>
+        public static void AddChooser(int order, Func<int, (Vector3 Feet, float Yaw)?> choose)
+        {
+            var at = Choosers.FindIndex(other => other.Order > order);
+            Choosers.Insert(at < 0 ? Choosers.Count : at, (order, choose));
+        }
+
+        public static void RemoveChooser(Func<int, (Vector3 Feet, float Yaw)?> choose) => Choosers.RemoveAll(other => other.Choose == choose);
+
+        private static bool TryChoose(int clientId, out (Vector3 Feet, float Yaw) place)
+        {
+            foreach (var (_, choose) in Choosers)
+            {
+                try
+                {
+                    if (choose(clientId) is { } chosen)
+                    {
+                        place = chosen;
+                        return true;
+                    }
+                }
+                catch (Exception wrong)
+                {
+                    Debug.LogException(wrong); // the player comes in all the same
+                }
+            }
+
+            place = default;
+            return false;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => Choosers.Clear();
 
         /// <summary>Spawned player objects (server).</summary>
         public int PlayerCount => _players.Count;
@@ -201,12 +245,12 @@ namespace Game.Net.FishNet
                     return;
                 }
 
-                GetSpawnPose(-1, out place, out var anywhere);
+                GetSpawnPose(connection.ClientId, -1, out place, out var anywhere);
                 SpawnPlayer(connection, place, anywhere, "moved to a spawn point", health);
                 return;
             }
 
-            GetSpawnPose(-1, out var position, out var rotation);
+            GetSpawnPose(connection.ClientId, -1, out var position, out var rotation);
             SpawnPlayer(connection, position, rotation, "spawned");
         }
 
@@ -242,6 +286,7 @@ namespace Game.Net.FishNet
 
             _networkManager.ServerManager.Spawn(player, connection);
             _players[player.ObjectId] = connection.ClientId;
+            PlayerServices.Directory.SetBody(player.ObjectId, connection.ClientId);
             Debug.Log($"[Net] {verb} player (object {player.ObjectId}) for client {connection.ClientId} at " +
                       $"({position.x.ToString("0.0", CultureInfo.InvariantCulture)}, " +
                       $"{position.y.ToString("0.0", CultureInfo.InvariantCulture)}, " +
@@ -334,7 +379,7 @@ namespace Game.Net.FishNet
             var rule = MapInfo.Active != null && MapInfo.Active.RandomRespawn ? RespawnRule.Random : rules.RespawnRule;
             var index = RespawnPoints.Choose(rule, _pointPositions, hasKiller, killerPosition,
                 rule == RespawnRule.Random ? Random.Range(0, int.MaxValue) : _nextSpawnPoint++);
-            GetSpawnPose(index, out var position, out var rotation);
+            GetSpawnPose(connection.ClientId, index, out var position, out var rotation);
             Respawns++;
             SpawnPlayer(connection, position, rotation,
                 $"respawned (was object {objectId}, {rule}{(hasKiller ? string.Format(CultureInfo.InvariantCulture, ", killer at ({0:0.0}, {1:0.0})", killerPosition.x, killerPosition.z) : string.Empty)})");
@@ -344,6 +389,7 @@ namespace Game.Net.FishNet
         {
             if (_players.Remove(objectId, out var clientId))
             {
+                PlayerServices.Directory.BodyGone(objectId);
                 Debug.Log($"[Net] despawned player (object {objectId}) of client {clientId}; {_players.Count} player(s) left");
             }
         }
@@ -355,8 +401,14 @@ namespace Game.Net.FishNet
         }
 
         /// <summary>The pose at spawn point <paramref name="pointIndex"/> among the live points (-1 = the next in turn), plus the spread.</summary>
-        private void GetSpawnPose(int pointIndex, out Vector3 position, out Quaternion rotation)
+        public void GetSpawnPose(int clientId, int pointIndex, out Vector3 position, out Quaternion rotation)
         {
+            if (TryChoose(clientId, out var chosen))
+            {
+                (position, rotation) = (chosen.Feet, Quaternion.Euler(0f, chosen.Yaw, 0f));
+                return;
+            }
+
             if (TryGetSpawnNear(out position))
             {
                 rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
@@ -407,6 +459,23 @@ namespace Game.Net.FishNet
         }
 
         private const float SpawnLift = 0.05f;
+        private const float Sky = 1000f; // above everything a map has
+
+        /// <summary>
+        /// The highest ground at a place seen from above, also a roof. False where there is none, a standing player does not
+        /// fit, or it is under water.
+        /// </summary>
+        public bool TryFindGround(float x, float z, out Vector3 feet)
+        {
+            feet = new Vector3(x, 0f, z);
+            if (!Physics.Raycast(new Vector3(x, Sky, z), Vector3.down, out var hit, 2f * Sky, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+
+            feet = hit.point + Vector3.up * SpawnLift;
+            return Fits(feet) && (MapInfo.Active == null || feet.y >= MapInfo.Active.DrownHeight);
+        }
 
         /// <summary>The ground at most 2 m above or below a place, when a standing player fits there.</summary>
         private bool TryStand(Vector3 at, out Vector3 feet)
@@ -425,7 +494,7 @@ namespace Game.Net.FishNet
         /// Where a character was, or within 2 m of it: it may have crouched under something, or the map may have changed. Never
         /// on another floor or behind a wall.
         /// </summary>
-        private bool TryStandAgain(Vector3 feet, out Vector3 place)
+        public bool TryStandAgain(Vector3 feet, out Vector3 place)
         {
             var eye = feet + Vector3.up * 0.6f;
             for (var i = 0; i <= 32; i++)

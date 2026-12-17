@@ -120,6 +120,13 @@ Unity MCP (CoplayDev "MCP for Unity") is connected: use it to inspect and edit s
 - **Client**: `Game.Account.AccountClient` (login, characters, stash, tickets) and the menu `UI/AccountMenu*.cs`, both only where the client has an API address. Never log or send to a game server: password, access token, refresh token. Never log a ticket. DTOs that `JsonUtility` reads are kept from stripping by `Assets/Game/link.xml`.
 - Tests: `AccountClientTests`, `ClientJoinTests`, `SavedCharacterTests`, and `backend/Api.Tests/Persistence/SaveLinkTests` (the real journal against the real API).
 
+## Missions (ADR 013)
+- `Game.Missions` holds the data (`MissionDefinition`, `MissionCatalog`: order = wire index, append only), the places in a scene (`MissionStation`, matched by id only), the messages and the client's copy (`ClientMissions.Local`, the only thing UI reads). `Game.Missions.Server` holds the rules (`MissionServer`, server builds and editor only, made through `MissionServerFactory`). The client only says "I hold F" and "I let go"; never add a message that claims a result.
+- `Game.Net.FishNet.Missions` installs itself next to `FishNetSession`. Rewards go through `IInventoryServer.DropCrate` (the same commit as loot), noise through `ICrowdServer.MakeNoise`.
+- **Data**: `Content/Missions`, made when missing by `Tools > Setup > Create Mission Content` (batch `Game.Missions.Editor.MissionContentGenerator.CreateFromCommandLine`), changed in **`Tools > Mission Editor`**. The numbers are the owner's: never pin them in a test. The map generator makes a station for every marker in an `Objectives` group; a server build fails when a mission's place is missing.
+- **Try it**: server options `-missions off`, `-missionWait S` (a mission again after S seconds); bot `-botMission T03` does the mission whose first station starts with that.
+- Tests: `Game.Tests.Missions` (rules, cheating, words, editor, and `MissionMapTests`, which walks the missions on the local map).
+
 ## Maps (ADR 008)
 - The live game runs on Alder Vale Island, which exists only on this PC (paid art). The committed grey box is for tests and clean clones. `Tools > Setup > Create Alder Vale Map` (batch `LocalMapGenerator.CreateFromCommandLine`) makes the playable copy `Assets/AssetRegistry/Local/Maps/aldervale.unity`. Change the generator, not that scene, with one exception: loot spots are placed by hand in the scene and kept in `LootLayout` (see "Content tools"). Run the generator again after the map, the `NetPlayer` prefab or `NetSceneSetup` changed.
 - Build both sides with `-map aldervale`: `BuildTools.BuildLinuxServer`, and `BuildTools.BuildWebGL` with `-buildTarget WebGL` (about 14 minutes). Deploy them together. Compare the `[Map] aldervale: N colliders` lines of server and client.
@@ -127,10 +134,18 @@ Unity MCP (CoplayDev "MCP for Unity") is connected: use it to inspect and edit s
 - After copying the map's folder again, redo the two local script changes named in ADR 008.
 - Tests: `MapTests` (no map needed), `MapWalkTests` (walks the local map; skipped without it).
 
+## New features (ADR 014)
+- A feature has its own folders and assemblies and plugs in at the connection points listed in ADR 014 (C1). `GameHud`, `FishNetJoin`, `FishNetSession`, `FishNetPlayerSpawner`, `DamageService`, `MapInfo`, `LocalMapGenerator` and `LaunchOptions` are closed; who builds what is in `docs/master-plan.md`.
+- Server: who plays is `PlayerServices.Directory`. Keep state by `Character` or `Account`, never by client or entity id. In a hit find both players by entity id: a body outlives its client.
+- API calls outside the journal go through `PlayerServices.RunApi`. Who can be hurt, or is seen by zombies, goes through `DamageRules`. Move players by hand only in `FishNetSession.ServerBeforeStates`.
+- Clients: names from `ClientPlayers`. Screens open and close only in `IHudPart.Update` or `IInteraction.Press`, through `GameScreens`; close on Escape only when `!PlayerInputSampler.TypedThisFrame`.
+- `MapInfo.Zones` (tier, safe) is prediction input and in the content hash. Map additions are an `IMapStep`, bought art an `ILocalLook`: never put a test double of either in a test assembly, `TypeCache` would run it.
+- Tests without an API: `-devAdmin`, `-devParty` (ignored on a server that saves). Run only one server per port: the ports per session are in the master plan.
+
 ## WebGL budgets
 - Watch draw calls, texture sizes and memory. Initial download target: under 100 MB compressed.
 - Big content goes through Addressables.
-- The combat HUD is one UGUI canvas (ADR 005 W24): add HUD elements to `GameHud`, never a new IMGUI overlay or a second canvas. The menu (`AccountMenu`) has its own canvas, because it needs a raycaster; it is off during play.
+- The combat HUD is one UGUI canvas (ADR 005 W24): add HUD elements through `HudParts.Register`, never a new IMGUI overlay. A panel with buttons or fields uses `UiKit.Canvas` under `HudContext.Over` and `UiEvents.Need`: the only exception to one canvas. The menu (`AccountMenu`) has its own canvas, because it needs a raycaster; it is off during play.
 - `FrameStatsOverlay` (fps/ms, top-left, F3 toggles) appears in editor play mode and Development builds (`-devBuild`), never in release or server builds. `BuildInfoLabel` (bottom-right) shows the version and platform in every client build, so you can see which build the browser loaded.
 - Motion checks (Development builds only): `MotionProbe` logs `[Motion] frames N drawn/simulated speed mean M cv C stalls S% jumps J% | frame dt ...` every 5 s while the local player moves (the smoothed graphics' speed per frame divided by the simulated speed: 1 = even motion; stalls < 0.25, jumps > 1.75). Page URL switches: `?smooth=N` sets the owner's `NetworkTickSmoother` interpolation to N ticks (1-8; `-smooth N` on the command line), `?fps=N` sets `Application.targetFrameRate` (WebGL then paces frames with timers instead of requestAnimationFrame), e.g. `index.html?smooth=3&fps=144`. Measured 2026-12-15 against the VM in Chrome on a 60 Hz display: smoothing 1, 2 and 3 at 60, 100 and 144 fps all gave mean 0.96-1.00, cv 0.06-0.15, stalls under 1%, no jumps, so the owner's smoothing stays at 1 tick.
 - WebGL uses the **PC** quality level (`PC_RPAsset`), not Mobile. On Unity 6000.3.13 the `Mobile_RPAsset` with main-light shadows draws no lit geometry in WebGL (browser console: `GL_INVALID_OPERATION ... Mismatch between texture format and sampler type`). A WebGL-specific URP asset is a Phase 8 performance task; check the browser console after changing it.

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using FishNet.Connection;
 using FishNet.Managing;
@@ -70,6 +71,26 @@ namespace Game.Net.FishNet
 
         public event Action<NetConnectionState> ClientStateChanged;
         public event Action<NetConnectionState> ServerStateChanged;
+
+        /// <summary>
+        /// Server, once per tick: after every player moved and the damage and items of the tick are done, before any player
+        /// state is sent or recorded. The place to move a player by hand: what is sent and what shots rewind to stay the same.
+        /// </summary>
+        public static event Action<uint> ServerBeforeStates
+        {
+            add => BeforeStates.Add(value);
+            remove => BeforeStates.Remove(value);
+        }
+
+        private static readonly List<Action<uint>> BeforeStates = new List<Action<uint>>();
+        private static readonly HashSet<Action<uint>> BrokenBeforeStates = new HashSet<Action<uint>>(); // told once each
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            BeforeStates.Clear();
+            BrokenBeforeStates.Clear();
+        }
 
         // INetworkClock
         public NetTick Tick => new NetTick(_networkManager != null ? _networkManager.TimeManager.Tick : 0u);
@@ -358,6 +379,22 @@ namespace Game.Net.FishNet
             }
 
             FishNetInventory.ServerTick(tick); // after the deaths of this tick (ADR 007)
+            for (var i = 0; i < BeforeStates.Count; i++)
+            {
+                var feature = BeforeStates[i];
+                try
+                {
+                    feature(tick);
+                }
+                catch (Exception wrong)
+                {
+                    // A feature's mistake must stop neither the other features nor the player states of everybody.
+                    if (BrokenBeforeStates.Add(feature))
+                    {
+                        Debug.LogException(wrong);
+                    }
+                }
+            }
         }
 
         private FishNetCombatOutput _combatOutput;

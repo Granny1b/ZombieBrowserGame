@@ -25,6 +25,7 @@ namespace Game.DevTools.Editor
     /// Level geometry is on the Level layer (<see cref="GameLayers"/>), so camera collision and later level probes
     /// never see players; the main camera gets a <see cref="ThirdPersonCameraRig"/> with the third-person camera
     /// definition (<see cref="CameraDefinitionPath"/>, created with the defaults when missing) and its field of view.
+    /// Its <see cref="MapInfo"/> only says which map it is: no places for zombies, no zones, and paths built at the start.
     /// Running it again regenerates the scene and updates the generated assets in place (same GUIDs).
     ///
     /// Command line (exit code 0 = success, 1 = failure):
@@ -106,6 +107,7 @@ namespace Game.DevTools.Editor
             BuildCamera(cameraDefinition);
             BuildLevel(groundMaterial, blockMaterial);
             BuildLoot();
+            BuildMapInfo();
             var spawnPoints = BuildSpawnPoints();
             StarterWeaponsGenerator.Ensure(); // the weapon catalog the bootstrap references (existing assets kept)
             NetSceneSetup.AddNetworking(playerMaterial, dummyMaterial, tracerMaterial, flashMaterial, impactMaterial, spawnPoints);
@@ -285,6 +287,13 @@ namespace Game.DevTools.Editor
                 spot.transform.position = position;
                 (spot.TableId, spot.Tier, spot.CrateSlots) = (table, tier, crateSlots);
             }
+        }
+
+        private static void BuildMapInfo()
+        {
+            var info = new GameObject("Map").AddComponent<MapInfo>();
+            info.MapId = LootLayout.GreyBox;
+            info.RandomRespawn = false;
         }
 
         /// <summary>The vault lane runs along +X at this z (feet level), from <see cref="VaultLaneStartX"/>.</summary>

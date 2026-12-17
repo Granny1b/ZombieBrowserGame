@@ -3,8 +3,8 @@ using UnityEngine.UI;
 
 namespace Game.UI
 {
-    /// <summary>The few building blocks of the HUD's code-built elements. None of them ever blocks a pointer.</summary>
-    internal static class HudBuilder
+    /// <summary>The few building blocks of the HUD's code-built elements. None of them ever blocks a pointer (<see cref="UiKit"/> has those that do).</summary>
+    public static class HudBuilder
     {
         public static RectTransform Rect(string name, Transform parent, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size)
         {
