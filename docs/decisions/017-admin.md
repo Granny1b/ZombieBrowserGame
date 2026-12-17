@@ -119,7 +119,7 @@ Checked by the server every tick or at each request already, so a teleport ends 
 
 - **Kick**: told with `JoinRefusal.Kicked = 9` and disconnected. The client does not come back by itself and the menu says why. Pressing Play works again: it is a warning, not a ban. The body stands for 15 s as for everybody who leaves.
 - **Mute, ban**: the server sends `POST …/moderation` with the admin's account id **from its own directory**. The API checks again that the actor is an admin with an open session in this run and that the target is not an admin, and writes the change and `moderation_log` in one transaction. The game server changes nothing itself; the standing poll brings the result within about 2 s and sends a banned player away.
-- No answer, or a refusal: the panel says so. Without an answer it may have worked all the same, and the panel says that too. Nothing is tried again by itself. It can never stop the save journal, which has its own connection (F2).
+- No answer, or a refusal: the panel says so. Without an answer it may have worked all the same, and the panel says that too. The API does it only to who is or was in this run of the server, and never to an admin. So after a restart of the server, players of the run before can only be banned with the command on the machine; the panel says that when the API refuses. Nothing is tried again by itself. It can never stop the save journal, which has its own connection (F2).
 - On a server that does not save there are no accounts: mute and ban answer that.
 - Admins cannot kick, mute or ban each other. One stolen admin login then cannot shut out the owner.
 - A ban can be ended in the panel only while the player is still in the list of those who left. Later it needs a way outside the game; see Consequences.
@@ -199,12 +199,13 @@ Checked by the server every tick or at each request already, so a teleport ends 
 
 | What | Result |
 |---|---|
-| All EditMode tests | 1455 passed, 0 failed, 11 skipped |
+| All EditMode tests | 1585 passed, 0 failed, 14 skipped (with the moderation API, chat and the armoured zombies merged in) |
 | Windows server, real API and PostgreSQL, a player who sends every request | No answer, nothing happened, one warning for each connection |
 | The same run, an admin | All requests worked and are in the log of the server; mute, ban and kick are in `moderation_log` with the right actor and target. A kicked or banned player does not come back by itself |
 | The role taken away during play | Requests ignored within about 2 s |
 | Teleport at 60 ms each way and 3 % loss, UDP and WebSocket | One correction of the prediction, then none |
 | `-devAdmin` on a server that saves | Ignored |
+| Mute and ban of a player who was not in this run, with the API that is merged in | Refused (403 `not_allowed`), and the panel gives the reason |
 | Browser build (greybox map) in a headless Chrome 1600 x 900 | God mode, teleport to a player, zombies, crate and ban by clicking; text in the reason field; an ordinary player gets nothing for either key |
 
 The browser run found that **F10 is the menu key of Chrome**: every second press went to the browser, and the pause menu opened. For an admin the page now keeps that key (`BrowserKey.jslib`); 14 presses in a row were right after that.

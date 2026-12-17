@@ -25,6 +25,7 @@ namespace Game.Admin.UI
             AdminAnswer.Refused => "the account service said no.",
             AdminAnswer.NoZombies => "this server has no zombies.",
             AdminAnswer.Some => "only some of them: there is no room for more.",
+            AdminAnswer.NotThisRun => "refused: an admin, or not here since the server started. Only the ban command on the machine can do that.",
             _ => "the server did not accept it.",
         };
 

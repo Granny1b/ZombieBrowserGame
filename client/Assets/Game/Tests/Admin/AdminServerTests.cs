@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Game.Admin;
 using Game.Admin.Server;
 using Game.Contracts.Api;
+using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Net;
 using Game.Net.Combat;
@@ -374,14 +375,16 @@ namespace Game.Tests.Admin
             Assert.That(_message.Answers, Is.EqualTo(new[] { ((ushort)7, AdminAnswer.Done) }));
         }
 
-        [TestCase(0, AdminAnswer.NoAnswer, "got no answer")]
-        [TestCase(403, AdminAnswer.Refused, "did not work: 403")]
-        public void AnApiThatDoesNotDoIt_IsSaid(int status, AdminAnswer expected, string log)
+        [TestCase(0, "", AdminAnswer.NoAnswer, "got no answer")]
+        [TestCase(403, ApiErrorCodes.NotAllowed, AdminAnswer.NotThisRun, "did not work: 403")]
+        [TestCase(404, ApiErrorCodes.UnknownPlayer, AdminAnswer.NotThisRun, "did not work: 404")]
+        [TestCase(409, ApiErrorCodes.RunEnded, AdminAnswer.Refused, "did not work: 409")]
+        public void AnApiThatDoesNotDoIt_IsSaid(int status, string code, AdminAnswer expected, string log)
         {
             _server.Receive(Anna, Request(AdminAction.Mute, "Bob"));
             Run();
             LogAssert.Expect(LogType.Warning, new Regex(log));
-            _api.Asked.Single().Answer(status, null, string.Empty);
+            _api.Asked.Single().Answer(status, null, code);
             Assert.That(_server.Compose(Anna, _message));
             Assert.That(_message.Answers, Is.EqualTo(new[] { ((ushort)7, expected) }));
         }

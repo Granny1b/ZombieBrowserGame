@@ -89,6 +89,9 @@ namespace Game.Admin
 
         /// <summary>Done, but not for all of them: no room, or enough zombies on the map.</summary>
         Some = 11,
+
+        /// <summary>The account service does this only to who is or was in this run of the server, and to no admin.</summary>
+        NotThisRun = 12,
     }
 
     [Flags]

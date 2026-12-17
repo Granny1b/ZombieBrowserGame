@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Game.Contracts.Api;
+using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Net;
 using Game.Net.Combat;
@@ -433,11 +434,16 @@ namespace Game.Admin.Server
                 // Whoever has the admin's connection by now is somebody else's business: the answer follows the character.
                 if (_players == players && players.TryGetCharacter(actor, out var still) && still.ClientId >= 0 && IsAdmin(still))
                 {
-                    AdminOf(still).Answers.Add((number, response != null ? AdminAnswer.Done : status == 0 ? AdminAnswer.NoAnswer : AdminAnswer.Refused));
+                    AdminOf(still).Answers.Add((number, response != null ? AdminAnswer.Done : Refusal(status, code)));
                 }
             });
             return null;
         }
+
+        private static AdminAnswer Refusal(int status, string code) =>
+            status == 0 ? AdminAnswer.NoAnswer
+            : code == ApiErrorCodes.NotAllowed || code == ApiErrorCodes.UnknownPlayer ? AdminAnswer.NotThisRun
+            : AdminAnswer.Refused;
 
         private void OnGone(PlayerRecord player)
         {
