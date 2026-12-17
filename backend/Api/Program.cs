@@ -6,6 +6,8 @@ using Game.Api.Data;
 using Game.Api.GameServers;
 using Game.Api.Health;
 using Game.Api.Http;
+using Game.Api.Moderation;
+using Game.Api.Social;
 using Game.Api.Stash;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -35,8 +37,15 @@ builder.Services.AddScoped<StashService>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<JoinService>();
 builder.Services.AddScoped<JournalService>();
+builder.Services.AddSocial(); // friends, party, roles and moderation (ADR 019)
 
 var app = builder.Build();
+
+// "dotnet Api.dll role <account> admin|player" changes a role and ends: no web server, no migration.
+if (args is [RoleCommand.Word, .. var rest])
+{
+    return await RoleCommand.RunAsync(app.Services, rest, Console.Out);
+}
 
 // Every route lives under /api: the reverse proxy forwards /api/* to this service unchanged.
 var api = app.MapGroup(Game.Contracts.Api.ApiRoutes.Prefix);
@@ -51,12 +60,16 @@ var player = open.MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayerFilter
 open.MapAccountEndpoints(player);
 player.MapCharacterEndpoints();
 player.MapStashEndpoints();
-api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>().MapGameServerEndpoints();
+player.MapSocialEndpoints();
+var servers = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>();
+servers.MapGameServerEndpoints();
+servers.MapModerationEndpoints();
 app.Services.GetRequiredService<DatabaseWatch>(); // starts its clock now, not at the first question
 
 await app.MigrateDatabaseIfEnabledAsync();
 
 await app.RunAsync();
+return 0;
 
 /// <summary>Entry point. Public so the integration tests can use WebApplicationFactory&lt;Program&gt;.</summary>
 public partial class Program;

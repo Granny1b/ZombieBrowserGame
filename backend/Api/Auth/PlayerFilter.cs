@@ -21,7 +21,7 @@ internal sealed class PlayersEnabledFilter(IOptionsMonitor<AuthOptions> options)
 /// Lets a request through only with a valid access token of a login that still exists, on an account that is not banned and
 /// not sending too fast (ADR 010 P2). Handlers get the player with <see cref="PlayerOf"/>.
 /// </summary>
-internal sealed class PlayerFilter(PlayerTokens tokens, AppDbContext db, RateLimits limits, TimeProvider time) : IEndpointFilter
+internal sealed class PlayerFilter(PlayerTokens tokens, AppDbContext db, RateLimits limits, Presence presence, TimeProvider time) : IEndpointFilter
 {
     private static readonly object Key = new();
 
@@ -54,6 +54,7 @@ internal sealed class PlayerFilter(PlayerTokens tokens, AppDbContext db, RateLim
             return ApiErrors.Banned();
         }
 
+        presence.Seen(player.AccountId);
         http.Items[Key] = player;
         return await next(context);
     }

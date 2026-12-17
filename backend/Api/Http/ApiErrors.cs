@@ -25,6 +25,19 @@ internal static class ApiErrors
     public static JsonHttpResult<ApiErrorResponse> Banned() =>
         Result(StatusCodes.Status403Forbidden, ApiErrorCodes.Banned, "This account is banned.");
 
+    /// <summary>What can go wrong between players: friends, party and moderation (ADR 019).</summary>
+    public static JsonHttpResult<ApiErrorResponse> Social(string code) => code switch
+    {
+        ApiErrorCodes.UnknownPlayer => Result(StatusCodes.Status404NotFound, code, "There is no such player."),
+        ApiErrorCodes.UnknownCharacter => Result(StatusCodes.Status404NotFound, code, "Make a character first."),
+        ApiErrorCodes.NotLeader => Result(StatusCodes.Status403Forbidden, code, "Only the leader of a party may do this."),
+        ApiErrorCodes.Blocked => Conflict(code, "One of the two has blocked the other."),
+        ApiErrorCodes.PartyFull => Conflict(code, "The party is full."),
+        ApiErrorCodes.NotReady => Conflict(code, "Somebody is not ready, or not there."),
+        ApiErrorCodes.ServerOffline => Conflict(code, "This game server is not running."),
+        _ => Result(StatusCodes.Status403Forbidden, code, "This account may not do this, or not now."),
+    };
+
     /// <summary>The answer of every rate limit. <paramref name="retryAfter"/> goes in the Retry-After header.</summary>
     public static JsonHttpResult<ApiErrorResponse> TooMany(HttpContext http, TimeSpan retryAfter)
     {
