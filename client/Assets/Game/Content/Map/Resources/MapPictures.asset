@@ -88,7 +88,7 @@ MonoBehaviour:
     - ZoneId: weather-ridge
       Name: Weather Ridge
       Icon: Lightning
-    - ZoneId: coach-camp
+    - ZoneId: safe.coach_camp
       Name: Coach camp
       Icon: Flag
     - ZoneId: south-terminal

@@ -64,7 +64,7 @@ namespace Game.MapUI.Editor
                 Place("breakwater", "Broken Narrows", "Vehicle"), Place("west-light", "West Light", "Star"),
                 Place("alder-air-service", "Fort Kestrel", "GunShop"), Place("cargo-wreck", "Cargo 07", "Ammo"),
                 Place("field-hospital", "Birch triage", "Healing"), Place("coastal-depot", "Tide Yard", "Vehicle"),
-                Place("weather-ridge", "Weather Ridge", "Lightning"), Place("coach-camp", "Coach camp", "Flag"),
+                Place("weather-ridge", "Weather Ridge", "Lightning"), Place("safe.coach_camp", "Coach camp", "Flag") /* the safe zone took the place of the population zone */,
                 Place("south-terminal", "South terminal", "Vehicle"), Place("power-exchange", "Power exchange", "Lightning"),
                 Place("pacific-mall", "Pacific Mall", "Star"), Place("west-harbour", "West Harbour", "Ammo"),
                 Place("north-wood", "North wood", "Flag"), Place("western-pasture", "Western pasture", "Flag"),
