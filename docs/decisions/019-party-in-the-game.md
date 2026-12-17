@@ -228,6 +228,6 @@ Real run on 2026-12-17: the API of `feat/social-api` (1eaefaf) with its own data
 
 Seen and not changed here: the grey connection panel (`NetConnectPanel`) lies over the party list for as long as the mouse is free.
 
-After the API part was merged in, all EditMode tests ran again (1,476 of 1,489 passed, 13 skipped, none failed) and the web page was built and opened. The real run was not repeated: the API's contracts changed in their comments only.
+After the API part was merged in, all EditMode tests ran again (1,476 of 1,489 passed, 13 skipped, none failed) and the web page was built and opened. The real run was not repeated. It used the API of 1eaefaf; since then the contracts changed in their comments only, but the API itself got a fix for calls left over after a join (42d5e47), which the game has not been run against.
 
 Not checked: the mouse going back to the game after P in a browser (the test browser was hidden, and a hidden page may not capture the mouse; that such a refusal shows no error box was seen), the compass (its picture is in another package), the bought HUD and the real map.
