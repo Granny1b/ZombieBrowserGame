@@ -209,7 +209,15 @@ Results are added at the end of this file.
 
 ## Results
 
-**2026-12-16, on the development PC, without a database.** There was no PostgreSQL server on that machine, so V1 to V4 and V6 against a real database **have not run yet**: their tests are written (`backend/Api.Tests/Persistence`, category `Docker`) and must pass before this is merged.
+**2026-12-17, on the development PC, the whole backend suite against a real PostgreSQL 16.16** (a throwaway server, through `ZGZ_TEST_POSTGRES`): **242 passed, 0 failed, 1 skipped**, three times in a row. V1 to V4 and V6 pass.
+
+- **Skipped:** `HealthDatabaseOutageTests` stops its own container and so needs Docker. It, and the suite on the `postgres:18` image that Testcontainers and production use, have not run yet for this change: CI does both.
+- **Races (V3):** the race tests were run 20 times, all passed, without a deadlock or a lock wait of more than a second in the server's log. To see that they notice anything, each `FOR UPDATE` was taken out in turn: five of the seven make a test fail, in three runs out of three. One of those five, making characters, had no race test before this run and got one. The other two change nothing the tests can see, because another lock already covers them: the join ticket (its server's only open run is locked first) and the old run at a restart (ending it updates the same row). They stay, as a second safeguard.
+- **Game rules (V1):** besides the 6 random games in the suite, 60 others were played once through the API and compared with the database: no difference.
+- **Upgrade:** a database with the previous schema and published content went up, down and up again with its content unchanged.
+- The database found no bug in the API.
+
+**2026-12-16, without a database.**
 
 - V5 and V7 pass, and so do the rules of V4 in memory. V7: 20 random games of 1,500 steps with the game's own item rules, including lost answers, repeated batches, crashes and a lowered backpack limit. No batch was refused and no item was doubled or lost.
 - An independent review of the change found no way to duplicate or steal an item. It found 11 other things, all fixed. The two that mattered: a healthy server could be declared lost after a database outage, and a lowered backpack limit made ordinary shooting or healing look like a broken batch, which would have stopped the server.
