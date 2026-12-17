@@ -229,9 +229,9 @@ Status: in progress, plan in [ADR 005](decisions/005-weapons-and-combat.md) (Pro
 - **Milestone:** a 1v1 firefight in the browser, with a weapon tuned entirely through the Weapon Creator.
 
 ### Phase 4 — Inventory & loot (+ Item & Loot editors)
-Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Round 1 done: the engine-free rules and seeded loot rolls. Round 2 done (tested with bots only, not yet playtested by hand): requests, owner snapshot and changes, weapons and ammo from items, ground loot, crates and bodies, 15 s in the world after leaving, carried weapons on other players, first item and loot-table assets, test loot on the grey-box map, F/G as a first way to pick up and drop, looting bots. Next: round 3 (inventory screen), round 4 (editors).
+Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Round 1 done: the engine-free rules and seeded loot rolls. Round 2 done (tested with bots only, not yet playtested by hand): requests, owner snapshot and changes, weapons and ammo from items, ground loot, crates and bodies, 15 s in the world after leaving, carried weapons on other players, first item and loot-table assets, test loot on the grey-box map, F/G as a first way to pick up and drop, looting bots. Round 3 done: the inventory screen (tested in the browser by script, not yet by hand). Vests reduce damage and wear out. Next: round 4 (editors).
 - [x] Item model: `ItemDefinition` (static data) vs. `ItemInstance` (unique ID, durability, ammo count, stack size)
-- [ ] Backpack (slots + weight), equipment slots (primary, secondary, sidearm, melee, armor, helmet, backpack), quickbar
+- [x] Backpack (slots + weight), equipment slots (primary, secondary, sidearm, melee, armor, helmet, backpack), quickbar (the four weapon slots; medicine and food join when they can be used, Phase 7)
 - [x] Ground loot, containers, loot spawn points with respawn timers
 - [x] Loot tables (weighted, tiered by map zone; the zone tier is set per loot spot until Phase 6 has a map)
 - [x] Pickup / drop / move / split / use, **all as server-validated requests** (what using an item does comes in Phase 7)
@@ -251,7 +251,7 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 - **Milestone:** log out with loot, log back in tomorrow, and it's still there; die and it's gone.
 
 ### Phase 6 — Zombie AI (+ Spawn editor)
-Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md) (Proposed): a server-owned crowd of up to 150 zombies that wander, chase and attack, limb loss decided on the server, compressed crowd replication, blood and debris. Not yet played by hand, not on the VM. No NavMesh, hearing, variants or spawn zones yet.
+Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md) (Proposed): a server-owned crowd of up to 150 zombies that wander, chase and attack, limb loss decided on the server, compressed crowd replication, blood and debris. Path-finding and hearing gunfire added ([ADR 009](decisions/009-aim-senses-and-feel.md)). No variants or spawn zones yet.
 - [x] Server-side NavMesh, zombie agents with a simple state machine: idle → wander → investigate (noise) → chase → attack → lose target ([ADR 009](decisions/009-aim-senses-and-feel.md))
 - [ ] Perception: sight cone, hearing (gunshots, sprinting use the weapon noise radius), memory. Gunshots and memory done (ADR 009); sprinting is not heard yet
 - [ ] Variants via data: walker, runner, tank (`ZombieDefinition`)

@@ -15,6 +15,19 @@ namespace Game.Inventory
         private static readonly Dictionary<(Color32, int), Mesh> Meshes = new Dictionary<(Color32, int), Mesh>();
         private static Material _material;
 
+        /// <summary>One colour per kind, on the ground and on the inventory screen.</summary>
+        public static Color ColourOf(ItemCategory category) => category switch
+        {
+            ItemCategory.Weapon => new Color(1f, 0.42f, 0.12f),
+            ItemCategory.Ammo => new Color(1f, 0.85f, 0.25f),
+            ItemCategory.Medical => new Color(1f, 0.3f, 0.35f),
+            ItemCategory.Food => new Color(0.4f, 1f, 0.35f),
+            ItemCategory.Backpack => new Color(0.3f, 0.6f, 1f),
+            ItemCategory.Armor => new Color(0.3f, 0.6f, 1f),
+            ItemCategory.Helmet => new Color(0.3f, 0.6f, 1f),
+            _ => new Color(0.8f, 0.9f, 1f),
+        };
+
         /// <summary>Null without the effect material.</summary>
         public static GameObject Create(Transform parent, Color colour, float height, float radius)
         {

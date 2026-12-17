@@ -24,4 +24,4 @@ MonoBehaviour:
   ExtraCarryGrams: 0
   Usable: 1
   ModelId: 
-  IconId: 
+  IconId: icon.med.bandage

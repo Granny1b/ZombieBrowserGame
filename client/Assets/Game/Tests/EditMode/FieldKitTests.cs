@@ -381,7 +381,7 @@ namespace Game.Tests.EditMode
             Assert.That(name.rectTransform.rect.height,
                 Is.GreaterThanOrEqualTo(name.font.lineHeight * name.resizeTextMaxSize / (float)name.font.fontSize),
                 "a box lower than one line shrinks every weapon name");
-            foreach (var (iconId, _) in LocalHudSetup.WeaponIcons)
+            foreach (var (iconId, _) in LocalHudSetup.WeaponIcons.Concat(LocalHudSetup.ItemIcons))
             {
                 Assert.That(local.TryGet(iconId, out var entry) && entry.Prefab != null && entry.Prefab.GetComponent<Image>().sprite != null,
                     Is.True, iconId);

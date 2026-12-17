@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using Game.Net;
 using Game.Net.Combat;
 using UnityEngine;
 
@@ -64,6 +65,12 @@ namespace Game.Inventory
 
         /// <summary>The player died: everything it carried is on a body from now on.</summary>
         void OnDied(IInventoryPlayer player);
+
+        /// <summary>What the player wears on <paramref name="region"/> stops this share of a hit, permille.</summary>
+        int ArmorPermille(IInventoryPlayer player, HitboxRegion region);
+
+        /// <summary>It stopped this much of one: worn armor lasts as many health points as its durability.</summary>
+        void WearArmor(IInventoryPlayer player, HitboxRegion region, int centiHp);
 
         /// <summary>The object goes. What it still carries leaves the match with it.</summary>
         void RemovePlayer(IInventoryPlayer player);

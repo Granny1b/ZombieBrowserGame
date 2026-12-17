@@ -24,4 +24,4 @@ MonoBehaviour:
   ExtraCarryGrams: 0
   Usable: 0
   ModelId: 
-  IconId: 
+  IconId: icon.helmet.combat

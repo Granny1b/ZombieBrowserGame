@@ -3,8 +3,8 @@ namespace Game.Net.Combat
     /// <summary>
     /// Damage of one hit (ADR 005 W9), integer centi-HP: base x falloff(distance) x region x ammo x
     /// (1 - armor x (1 - penetration)). Each factor is applied in that order and rounded to the nearest centi-HP, so the
-    /// server, the Weapon Creator's graphs and the tests get the same numbers. Armor is 0 in Phase 3 (placeholder tiers
-    /// only feed the TTK graph).
+    /// server, the Weapon Creator's graphs and the tests get the same numbers. The armor is what the player
+    /// wears (<see cref="IArmorSource"/>).
     /// </summary>
     public static class DamageModel
     {
@@ -64,7 +64,7 @@ namespace Game.Net.Combat
         /// <summary>
         /// Damage of one bullet or pellet that hit <paramref name="region"/> at <paramref name="distanceCm"/>, centi-HP.
         /// </summary>
-        /// <param name="armorPermille">Damage the armor absorbs, permille (0 in Phase 3).</param>
+        /// <param name="armorPermille">Damage the armor absorbs, permille.</param>
         public static int HitCentiHp(in WeaponSettings settings, HitboxRegion region, int distanceCm, int armorPermille = 0)
         {
             long damage = settings.DamageCentiHp;

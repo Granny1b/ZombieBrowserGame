@@ -3,8 +3,8 @@ using System.Collections.Generic;
 namespace Game.Inventory
 {
     /// <summary>
-    /// Empties a body or crate with one key press (and for the bots) until round 3 has an inventory screen: opens it, asks
-    /// for one item after the other, and closes it when nothing more fits.
+    /// Empties a body or crate, for the bots and for "take all" on the inventory screen: opens it, asks for one item after
+    /// the other, and closes it when nothing more fits.
     /// </summary>
     public sealed class ContainerLooter
     {
@@ -18,6 +18,7 @@ namespace Game.Inventory
         private float _next;
         private float _giveUp;
         private bool _opened;
+        private bool _keepOpen;
 
         public ContainerLooter(ClientInventory inventory)
         {
@@ -31,22 +32,27 @@ namespace Game.Inventory
         /// <summary>Something did not fit: worth telling the player once.</summary>
         public InventoryReply LastRefusal { get; private set; }
 
-        public void Start(uint handle, float now)
+        /// <summary><paramref name="keepOpen"/>: somebody else opened it and closes it.</summary>
+        public void Start(uint handle, float now, bool keepOpen = false)
         {
-            if (Handle == 0u && _inventory.Request(InventoryRequestKind.Open, handle))
+            var open = _inventory.OpenHandle == handle && !_inventory.IsPending(handle);
+            if (Handle != 0u || !open && !_inventory.Request(InventoryRequestKind.Open, handle))
             {
-                Handle = handle;
-                LastRefusal = InventoryReply.Done;
-                _refused.Clear();
-                _opened = false;
-                _next = now;
-                _giveUp = now + GiveUpSeconds;
+                return;
             }
+
+            Handle = handle;
+            LastRefusal = InventoryReply.Done;
+            _refused.Clear();
+            _opened = open;
+            _keepOpen = keepOpen;
+            _next = now;
+            _giveUp = now + GiveUpSeconds;
         }
 
         public void Stop()
         {
-            if (Handle != 0u && _inventory.OpenHandle == Handle)
+            if (Handle != 0u && !_keepOpen && _inventory.OpenHandle == Handle)
             {
                 _inventory.Request(InventoryRequestKind.Close, Handle);
             }

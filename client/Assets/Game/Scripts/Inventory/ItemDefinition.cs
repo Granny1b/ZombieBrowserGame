@@ -32,7 +32,7 @@ namespace Game.Inventory
         [Min(0), Tooltip("0 = does not wear.")]
         public int MaxDurability;
 
-        [Range(0, 1000), Tooltip("Armor and helmets: damage stopped, permille. Not used by the damage model yet.")]
+        [Range(0, 1000), Tooltip("Armor and helmets: share of a hit stopped, permille. It wears by what it stops (durability = health points).")]
         public int ArmorPermille;
 
         [Min(0), Tooltip("Backpacks: slots on top of the base slots.")]

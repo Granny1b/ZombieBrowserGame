@@ -18,7 +18,14 @@ namespace Game.Inventory
         /// <summary>Move only.</summary>
         public InventoryPlace Place;
 
+        /// <summary>Move only. <see cref="AnySlot"/> = the server chooses.</summary>
         public byte Slot;
+
+        /// <summary>
+        /// Where it fits: worn in a slot that takes it, or in the backpack or open container on stacks of its kind and then a
+        /// free slot. A client that asks twice before the first answer cannot know which slot is still free.
+        /// </summary>
+        public const byte AnySlot = 255;
     }
 
     /// <summary>An item as a client knows it. The handle is valid for this server run only.</summary>

@@ -155,6 +155,16 @@ namespace Game.Net.Combat
         public int BatchMax;
     }
 
+    /// <summary>What players wear against hits, for <see cref="IDamageService"/>. The item server answers it.</summary>
+    public interface IArmorSource
+    {
+        /// <summary>Share of a hit on <paramref name="region"/> that the player's armor stops, permille.</summary>
+        int ArmorPermille(int entityId, HitboxRegion region);
+
+        /// <summary>The armor on <paramref name="region"/> stopped this much of a hit and wears.</summary>
+        void OnStopped(int entityId, HitboxRegion region, int centiHp);
+    }
+
     /// <summary>
     /// Server-only health and damage (ADR 005 W9, W10): integer centi-HP per player, region multipliers and falloff from
     /// the weapon's baked settings (<see cref="DamageModel"/>), every hit of a server tick batched and applied in that
@@ -168,6 +178,9 @@ namespace Game.Net.Combat
         CombatRulesSettings Rules { get; }
 
         void Configure(in CombatRulesSettings rules);
+
+        /// <summary>What players wear; null = nobody wears anything.</summary>
+        IArmorSource Armor { get; set; }
 
         /// <summary>A player spawned (full health, alive). Registering again restores full health.</summary>
         void Register(int entityId, int clientId);

@@ -24,4 +24,4 @@ MonoBehaviour:
   ExtraCarryGrams: 0
   Usable: 0
   ModelId: model.ammo.12g
-  IconId: 
+  IconId: icon.ammo.12g

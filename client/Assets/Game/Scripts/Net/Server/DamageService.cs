@@ -11,7 +11,7 @@ namespace Game.Net.Server
     /// <para>
     /// Every hit of a server tick (<see cref="OnHit"/>: bullets, pellets, projectile chords and melee sweeps, from
     /// <see cref="HitValidationService"/>) is priced at once (<see cref="DamageModel.HitCentiHp"/>: base x falloff on the
-    /// hit's distance x the weapon's region multiplier x ammo; armor 0 in Phase 3) and batched; pellets of one shot on one
+    /// hit's distance x the weapon's region multiplier x ammo x what the armor lets through) and batched; pellets of one shot on one
     /// victim merge into one entry. <see cref="Flush"/> (the adapter's post-tick) applies the batch sorted by attacker,
     /// input tick, victim and arrival, so the outcome does not depend on object or packet order: every victim alive when
     /// the flush starts takes every hit of the tick in that order until it dies (later hits on it are overkill, dropped);
@@ -40,6 +40,10 @@ namespace Game.Net.Server
             public ShotHit Hit;
             public int RawCentiHp;
             public int FinalCentiHp;
+
+            /// <summary>What the helmet stopped; the rest of the difference was the vest.</summary>
+            public int HelmetCentiHp;
+
             public int Hits;
             public int Sequence;
         }
@@ -71,6 +75,8 @@ namespace Game.Net.Server
         public CombatRulesSettings Rules => _rules;
 
         public DamageStats Stats => _stats;
+
+        public IArmorSource Armor { get; set; }
 
         public int Pending => _batch.Count;
 
@@ -108,7 +114,9 @@ namespace Game.Net.Server
         {
             _stats.Hits++;
             var raw = DamageModel.HitCentiHp(weapon, hit.Region, hit.DistanceCm);
-            var final = raw; // armor 0 in Phase 3 (ADR 005 W9): DamageModel's armor factor joins with Phase 4's armor
+            var armor = Armor != null ? Armor.ArmorPermille(hit.VictimId, hit.Region) : 0;
+            var final = armor > 0 ? DamageModel.HitCentiHp(weapon, hit.Region, hit.DistanceCm, armor) : raw;
+            var helmet = hit.Region == HitboxRegion.Head ? raw - final : 0;
             if (final <= 0)
             {
                 _stats.ZeroDamage++;
@@ -134,6 +142,7 @@ namespace Game.Net.Server
 
                     previous.RawCentiHp += raw;
                     previous.FinalCentiHp += final;
+                    previous.HelmetCentiHp += helmet;
                     previous.Hits++;
                     if (RegionRank(hit.Region) > RegionRank(previous.Hit.Region))
                     {
@@ -156,7 +165,7 @@ namespace Game.Net.Server
                 return;
             }
 
-            _batch.Add(new Entry { Hit = hit, RawCentiHp = raw, FinalCentiHp = final, Hits = 1, Sequence = _sequence++ });
+            _batch.Add(new Entry { Hit = hit, RawCentiHp = raw, FinalCentiHp = final, HelmetCentiHp = helmet, Hits = 1, Sequence = _sequence++ });
             if (_batch.Count > _stats.BatchMax)
             {
                 _stats.BatchMax = _batch.Count;
@@ -198,6 +207,16 @@ namespace Game.Net.Server
                 victim.Alive = !killed;
                 _players[hit.VictimId] = victim;
                 _stats.Events++;
+                if (entry.HelmetCentiHp > 0)
+                {
+                    Armor?.OnStopped(hit.VictimId, HitboxRegion.Head, entry.HelmetCentiHp);
+                }
+
+                var vest = entry.RawCentiHp - entry.FinalCentiHp - entry.HelmetCentiHp;
+                if (vest > 0)
+                {
+                    Armor?.OnStopped(hit.VictimId, HitboxRegion.Torso, vest);
+                }
 
                 output?.OnDamaged(new DamageEvent
                 {

@@ -1,5 +1,6 @@
 using Game.Core;
 using Game.Net;
+using Game.Player;
 using UnityEngine;
 
 namespace Game.UI
@@ -48,7 +49,7 @@ namespace Game.UI
             }
 
             // Hide while playing with a captured mouse; Escape frees it and shows the panel again.
-            if (Cursor.lockState == CursorLockMode.Locked)
+            if (Cursor.lockState == CursorLockMode.Locked || PlayerInputSampler.ScreenOpen)
             {
                 return;
             }

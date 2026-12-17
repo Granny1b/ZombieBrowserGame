@@ -203,21 +203,7 @@ namespace Game.Inventory
                 return thing.Kind == GroundKind.Crate ? new Color(1f, 0.78f, 0.3f) : new Color(0.75f, 0.45f, 1f);
             }
 
-            if (_content.WeaponOf(thing.Item) >= 0)
-            {
-                return new Color(1f, 0.42f, 0.12f);
-            }
-
-            return (_content.Catalog.IsItem(thing.Item) ? _content.Catalog[thing.Item].Category : ItemCategory.Misc) switch
-            {
-                ItemCategory.Ammo => new Color(1f, 0.85f, 0.25f),
-                ItemCategory.Medical => new Color(1f, 0.3f, 0.35f),
-                ItemCategory.Food => new Color(0.4f, 1f, 0.35f),
-                ItemCategory.Backpack => new Color(0.3f, 0.6f, 1f),
-                ItemCategory.Armor => new Color(0.3f, 0.6f, 1f),
-                ItemCategory.Helmet => new Color(0.3f, 0.6f, 1f),
-                _ => new Color(0.8f, 0.9f, 1f),
-            };
+            return LootGlow.ColourOf(_content.Catalog.IsItem(thing.Item) ? _content.Catalog[thing.Item].Category : ItemCategory.Misc);
         }
 
         private GameObject BuildItem(int item)

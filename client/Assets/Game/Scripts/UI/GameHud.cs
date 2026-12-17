@@ -7,6 +7,7 @@ using Game.Player;
 using Game.Weapons;
 using UnityEngine;
 using UnityEngine.UI;
+using static Game.UI.HudBuilder;
 
 namespace Game.UI
 {
@@ -129,6 +130,7 @@ namespace Game.UI
 
         // Items in reach (ADR 007)
         private LootPrompt _loot;
+        private InventoryScreen _items;
         private Text _lootPrompt;
         private Text _lootNotice;
 
@@ -172,6 +174,7 @@ namespace Game.UI
             ClientCombatEvents.LocalDied -= OnLocalDied;
             ClientCombatEvents.LocalShot -= OnLocalShot;
             LeaveGuard.Set(false);
+            _items?.Close(false);
             if (_rig != null)
             {
                 _rig.DrawsCrosshair = true;
@@ -229,8 +232,8 @@ namespace Game.UI
             }
 
             var following = alive && _rig != null && _rig.IsFollowing && _camera != null;
-            SetActive(_reticleRoot, following);
-            if (following)
+            SetActive(_reticleRoot, following && !_items.IsOpen);
+            if (following && !_items.IsOpen)
             {
                 UpdateReticle(state);
             }
@@ -616,8 +619,8 @@ namespace Game.UI
             BuildReticle();
             BuildHitMarker();
             BuildKillFeed();
-            BuildDamage();
             BuildLoot();
+            BuildDamage(); // over the inventory screen: the player can be hit while it is open
             BuildDeathScreen();
         }
 
@@ -636,7 +639,13 @@ namespace Game.UI
                 return null;
             }
 
-            var entry = AssetRegistry.Resolve(weapons[weaponIndex].IconId, null, _skins);
+            return Icon(weapons[weaponIndex].IconId);
+        }
+
+        /// <summary>The sprite on the UI prefab mapped to an icon id, or null without one.</summary>
+        private Sprite Icon(string id)
+        {
+            var entry = AssetRegistry.Resolve(id, null, _skins);
             return entry != null && entry.Prefab != null && entry.Prefab.TryGetComponent<Image>(out var image) ? image.sprite : null;
         }
 
@@ -793,15 +802,23 @@ namespace Game.UI
 
         private void UpdateLoot(float now, bool alive)
         {
-            _loot.Update(alive ? _motor : null, _camera, now);
-            if (!ReferenceEquals(_lootPrompt.text, _loot.Prompt))
+            var state = alive ? _motor.State : default;
+            var held = alive && state.Armed
+                ? new HeldWeapon(state.Weapon.Slot, _motor.Loadout.Get(state.Weapon.Slot).WeaponIndex, state.Weapon.Magazine)
+                : HeldWeapon.None;
+            var open = _items.IsOpen;
+            _items.Update(alive, state.Position, HitboxLayout.Eye(state.Position, state.Posture), held, _loot.Notice, now);
+            _loot.Update(alive ? _motor : null, _camera, !open && !_items.IsOpen, now);
+            var prompt = _items.IsOpen ? string.Empty : _loot.Prompt;
+            if (!ReferenceEquals(_lootPrompt.text, prompt))
             {
-                _lootPrompt.text = _loot.Prompt;
+                _lootPrompt.text = prompt;
             }
 
-            if (!ReferenceEquals(_lootNotice.text, _loot.Notice))
+            var notice = _items.IsOpen ? string.Empty : _loot.Notice;
+            if (!ReferenceEquals(_lootNotice.text, notice))
             {
-                _lootNotice.text = _loot.Notice;
+                _lootNotice.text = notice;
             }
         }
 
@@ -812,6 +829,9 @@ namespace Game.UI
             Band(_lootPrompt.rectTransform, -150f, 34f);
             _lootNotice = Label("LootNotice", _root, 22, TextAnchor.MiddleCenter, new Color(1f, 0.75f, 0.35f, 1f));
             Band(_lootNotice.rectTransform, -186f, 32f);
+            _items = new InventoryScreen(ClientInventory.Local, _loot.Looter, _root, _font, Icon);
+            _items.Refused += _loot.Tell;
+            _loot.OpenContainer = _items.OpenContainer;
         }
 
         private void BuildDeathScreen()
@@ -835,59 +855,14 @@ namespace Game.UI
 
         // ---- UI helpers ----
 
-        private static RectTransform Rect(string name, Transform parent, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            var rect = (RectTransform)go.transform;
-            rect.SetParent(parent, false);
-            rect.anchorMin = rect.anchorMax = anchor;
-            rect.pivot = pivot;
-            rect.anchoredPosition = position;
-            rect.sizeDelta = size;
-            return rect;
-        }
-
-        private static Image Img(string name, Transform parent, Color colour)
-        {
-            var rect = Rect(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(4f, 4f));
-            var image = rect.gameObject.AddComponent<Image>();
-            image.color = colour;
-            image.raycastTarget = false;
-            return image;
-        }
-
-        private Text Label(string name, Transform parent, int size, TextAnchor alignment, Color colour)
-        {
-            var rect = Rect(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(100f, 30f));
-            var text = rect.gameObject.AddComponent<Text>();
-            text.font = _font;
-            text.fontSize = size;
-            text.alignment = alignment;
-            text.color = colour;
-            text.raycastTarget = false;
-            text.supportRichText = false;
-            text.horizontalOverflow = HorizontalWrapMode.Overflow;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-            var shadow = rect.gameObject.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.8f);
-            shadow.effectDistance = new Vector2(1.5f, -1.5f);
-            return text;
-        }
+        private Text Label(string name, Transform parent, int size, TextAnchor alignment, Color colour) =>
+            HudBuilder.Label(name, parent, size, alignment, colour, _font);
 
         private static void Outlined(Graphic graphic)
         {
             var outline = graphic.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0f, 0f, 0f, 0.6f);
             outline.effectDistance = new Vector2(1f, -1f);
-        }
-
-        private static void Stretch(RectTransform rect, float inset)
-        {
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.offsetMin = new Vector2(inset, inset);
-            rect.offsetMax = new Vector2(-inset, -inset);
         }
 
         /// <summary>A full-width band <paramref name="height"/> high, its centre <paramref name="y"/> above the screen centre.</summary>

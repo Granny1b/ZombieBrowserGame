@@ -391,6 +391,7 @@ namespace Game.Net.FishNet
                     {
                         DamageCentiHp = damage.Rules.MaxHealthCentiHp, HeadPermille = 1000, TorsoPermille = 1000,
                         LegsPermille = 1000, AmmoDamagePermille = 1000, PelletCount = 1,
+                        ArmorPenetrationPermille = 1000, // no vest helps against water
                     });
                 }
             }

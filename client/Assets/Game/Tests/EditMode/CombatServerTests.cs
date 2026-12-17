@@ -55,6 +55,68 @@ namespace Game.Tests.EditMode
         [TearDown]
         public void RestoreLayout() => HitboxLayout.SetActive(null);
 
+        private sealed class Vest : IArmorSource
+        {
+            public int Permille = 200;
+            public int Stopped;
+
+            public int ArmorPermille(int entityId, HitboxRegion region) => entityId == Target && region == HitboxRegion.Torso ? Permille : 0;
+
+            public void OnStopped(int entityId, HitboxRegion region, int centiHp)
+            {
+                Assert.That(region, Is.EqualTo(HitboxRegion.Torso));
+                Stopped += centiHp;
+            }
+        }
+
+        [Test]
+        public void AVest_StopsItsShareOfAHitOnTheBody_AndWears()
+        {
+            var vest = new Vest();
+            var damage = new DamageService { Armor = vest };
+            damage.Configure(CombatRulesSettings.Default);
+            damage.Register(Target, 2);
+            var output = new RecordingOutput();
+            var weapon = new WeaponSettings
+            {
+                DamageCentiHp = 2000, HeadPermille = 1000, TorsoPermille = 1000, LegsPermille = 1000, AmmoDamagePermille = 1000,
+                PelletCount = 1,
+            };
+            var hit = new ShotHit { AttackerId = Other, VictimId = Target, Region = HitboxRegion.Torso, Kind = ShotKind.Melee };
+            damage.OnHit(hit, weapon);
+            hit.Region = HitboxRegion.Legs;
+            damage.OnHit(hit, weapon);
+            damage.Flush(1, output);
+            Assert.That(output.Damaged[0].FinalCentiHp, Is.EqualTo(1600));
+            Assert.That(output.Damaged[1].FinalCentiHp, Is.EqualTo(2000), "the vest does not cover the legs");
+            Assert.That(vest.Stopped, Is.EqualTo(400));
+
+            // Half goes through the vest's share, all of it with full penetration (water).
+            hit.Region = HitboxRegion.Torso;
+            weapon.ArmorPenetrationPermille = 500;
+            damage.OnHit(hit, weapon);
+            damage.Flush(2, output);
+            Assert.That(output.Damaged[2].FinalCentiHp, Is.EqualTo(1800));
+            weapon.ArmorPenetrationPermille = 1000;
+            damage.OnHit(hit, weapon);
+            damage.Flush(3, output);
+            Assert.That(output.Damaged[3].FinalCentiHp, Is.EqualTo(2000));
+            Assert.That(vest.Stopped, Is.EqualTo(600));
+
+            // Pellets of one shot on head and body become one entry: the vest still pays for its own.
+            weapon.ArmorPenetrationPermille = 0;
+            weapon.DamageCentiHp = 100;
+            hit.Kind = ShotKind.Pellets;
+            hit.InputTick = 9;
+            damage.OnHit(hit, weapon);
+            hit.Region = HitboxRegion.Head;
+            damage.OnHit(hit, weapon);
+            damage.Flush(4, output);
+            Assert.That(output.Damaged[4].Region, Is.EqualTo(HitboxRegion.Head));
+            Assert.That(output.Damaged[4].FinalCentiHp, Is.EqualTo(180));
+            Assert.That(vest.Stopped, Is.EqualTo(620));
+        }
+
         // ------------------------------------------------------------------ helpers
 
         /// <summary>Poses for ticks 1..40: the shooter at the origin, the target at <paramref name="target"/>.</summary>

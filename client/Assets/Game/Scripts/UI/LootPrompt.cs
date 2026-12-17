@@ -1,3 +1,4 @@
+using System;
 using Game.Inventory;
 using Game.Net;
 using Game.Player;
@@ -7,8 +8,8 @@ using UnityEngine.InputSystem;
 namespace Game.UI
 {
     /// <summary>
-    /// The smallest way to use items until the inventory screen of round 3: F picks up what the player looks at or empties
-    /// a body or crate, G throws the weapon in the hands away. Gives the HUD two texts.
+    /// Items without the inventory screen: F picks up what the player looks at or opens a body or crate, G throws the weapon
+    /// in the hands away. Gives the HUD two texts.
     /// </summary>
     public sealed class LootPrompt
     {
@@ -27,13 +28,20 @@ namespace Game.UI
             inventory.Answered += OnAnswered;
         }
 
+        /// <summary>Opens a body or crate on the inventory screen; without one F empties it.</summary>
+        public Action<uint, float> OpenContainer { get; set; }
+
+        /// <summary>Empties bodies and crates; the inventory screen's "take all" uses the same one.</summary>
+        public ContainerLooter Looter => _looter;
+
         /// <summary>What F does now; empty = nothing in reach.</summary>
         public string Prompt { get; private set; } = string.Empty;
 
         /// <summary>The server's last refusal, for a moment.</summary>
         public string Notice { get; private set; } = string.Empty;
 
-        public void Update(IPlayerMotorView motor, Camera camera, float now)
+        /// <summary><paramref name="keys"/> false: the inventory screen has the keys.</summary>
+        public void Update(IPlayerMotorView motor, Camera camera, bool keys, float now)
         {
             if (Notice.Length > 0 && now > _noticeUntil)
             {
@@ -57,7 +65,7 @@ namespace Game.UI
             var look = camera.transform.forward;
             var eye = HitboxLayout.Eye(state.Position, state.Posture);
             var keyboard = Keyboard.current;
-            var active = keyboard != null && Cursor.lockState == CursorLockMode.Locked;
+            var active = keys && keyboard != null && Cursor.lockState == CursorLockMode.Locked;
             if (_inventory.TryFindTarget(state.Position, eye, look, out var target))
             {
                 if (target.Handle != _shownHandle || target.Quantity != _shownQuantity)
@@ -72,6 +80,10 @@ namespace Game.UI
                     if (target.Kind == GroundKind.Item)
                     {
                         _inventory.Request(InventoryRequestKind.Pickup, target.Handle);
+                    }
+                    else if (OpenContainer != null)
+                    {
+                        OpenContainer(target.Handle, now);
                     }
                     else
                     {
@@ -92,8 +104,8 @@ namespace Game.UI
 
         public static string PromptFor(ItemContent content, in GroundView thing) => thing.Kind switch
         {
-            GroundKind.Body => "[F]  Take everything that fits",
-            GroundKind.Crate => thing.Quantity > 0 ? "[F]  Empty the crate" : "The crate is empty",
+            GroundKind.Body => "[F]  Search the body",
+            GroundKind.Crate => thing.Quantity > 0 ? "[F]  Open the crate" : "The crate is empty",
             _ => thing.Quantity > 1 ? $"[F]  {content.NameOf(thing.Item)} x{thing.Quantity}" : $"[F]  {content.NameOf(thing.Item)}",
         };
 
@@ -105,12 +117,19 @@ namespace Game.UI
             InventoryReply.Dead => string.Empty,
             InventoryReply.TooFast => "Not so fast",
             (InventoryReply)InventoryError.TooHeavy => "Too heavy",
-            (InventoryReply)InventoryError.NoSpace => "No room in the backpack",
+            (InventoryReply)InventoryError.NoSpace => "No room for it",
             (InventoryReply)InventoryError.ItemGone => "It is gone",
+            (InventoryReply)InventoryError.WrongSlot => "It does not fit there",
+            (InventoryReply)InventoryError.StackFull => "That stack is full",
+            (InventoryReply)InventoryError.SlotOccupied => "Something is there already",
+            (InventoryReply)InventoryError.NothingToDo => string.Empty,
             _ => "That does not work",
         };
 
-        private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount)
+        private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount) => Tell(reply);
+
+        /// <summary>Shows why something did not work, for a moment.</summary>
+        public void Tell(InventoryReply reply)
         {
             var notice = NoticeFor(reply);
             if (notice.Length > 0)
