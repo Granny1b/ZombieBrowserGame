@@ -1,0 +1,24 @@
+{
+    "name": "Game.Net.FishNet.Admin",
+    "rootNamespace": "Game.Net.FishNet.Admin",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.FishNet",
+        "Game.Player",
+        "Game.Inventory",
+        "Game.Zombies",
+        "Game.Admin",
+        "FishNet.Runtime",
+        "GameKit.Dependencies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
