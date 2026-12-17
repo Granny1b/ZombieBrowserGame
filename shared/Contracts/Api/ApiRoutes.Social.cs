@@ -44,7 +44,7 @@ namespace Game.Contracts.Api
         /// <summary>POST. Ready, or not any more. <see cref="Social.PartyReadyRequest"/>, <see cref="Social.SocialResponse"/>.</summary>
         public const string PartyReady = PartyPrefix + "/ready";
 
-        /// <summary>POST. Leader only, when everybody is ready: all go to one server. <see cref="Social.PartyStartRequest"/>, <see cref="Social.SocialResponse"/>.</summary>
+        /// <summary>POST. Leader only, when every other member who waits in the menu is ready: they all go to one server. <see cref="Social.PartyStartRequest"/>, <see cref="Social.SocialResponse"/>.</summary>
         public const string PartyStart = PartyPrefix + "/start";
 
         // ---- Game servers. Service token; not reachable through the public site.

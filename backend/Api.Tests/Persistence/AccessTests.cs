@@ -1,8 +1,10 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Game.Api.Auth;
 using Game.Contracts.Accounts;
 using Game.Contracts.Api;
 using Game.Contracts.Common;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -23,6 +25,11 @@ public sealed class AccessTests
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.CharacterSelect, Journal.NewId())),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.CharacterJoin, Journal.NewId())),
         (HttpMethod.Get, ApiRoutes.Stash), (HttpMethod.Post, ApiRoutes.StashDeposit), (HttpMethod.Post, ApiRoutes.StashWithdraw),
+        (HttpMethod.Get, ApiRoutes.Social), (HttpMethod.Post, ApiRoutes.SocialFriendRequest), (HttpMethod.Post, ApiRoutes.SocialFriendAnswer),
+        (HttpMethod.Post, ApiRoutes.SocialFriendRemove), (HttpMethod.Post, ApiRoutes.SocialBlock), (HttpMethod.Post, ApiRoutes.SocialUnblock),
+        (HttpMethod.Post, ApiRoutes.PartyInvite), (HttpMethod.Post, ApiRoutes.PartyAnswer), (HttpMethod.Post, ApiRoutes.PartyLeave),
+        (HttpMethod.Post, ApiRoutes.PartyKick), (HttpMethod.Post, ApiRoutes.PartyLeader), (HttpMethod.Post, ApiRoutes.PartyReady),
+        (HttpMethod.Post, ApiRoutes.PartyStart),
     ];
 
     private static readonly (HttpMethod Method, string Route)[] ServerRoutes =
@@ -30,7 +37,11 @@ public sealed class AccessTests
         (HttpMethod.Post, ApiRoutes.GameServerRuns),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerJoins, Journal.NewId())),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerJournal, Journal.NewId())),
+        (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerModeration, Journal.NewId())),
     ];
+
+    /// <summary>Has no body, so it cannot be in the list above.</summary>
+    private static readonly string PlayersRoute = ApiRoutes.WithId(ApiRoutes.GameServerPlayers, Journal.NewId());
 
     private static TestApi Api(Dictionary<string, string?>? settings = null) => new(ContentTestClient.NoDatabase, settings: settings);
 
@@ -58,6 +69,8 @@ public sealed class AccessTests
             {
                 await api.RefusedAsync(HttpStatusCode.Unauthorized, ApiErrorCodes.Unauthorized, method, route, "not even json", token);
             }
+
+            await api.RefusedAsync(HttpStatusCode.Unauthorized, ApiErrorCodes.Unauthorized, HttpMethod.Get, PlayersRoute, null, token);
         }
     }
 
@@ -80,6 +93,41 @@ public sealed class AccessTests
         {
             using var response = await api.SendAsync(method, route, "{", TestApi.ServiceToken, (StaticTokens.PublicSiteHeader, publicSite));
             Assert.Equal(expected, response.StatusCode);
+        }
+
+        if (expected == HttpStatusCode.NotFound)
+        {
+            using var response = await api.SendAsync(HttpMethod.Get, PlayersRoute, null, TestApi.ServiceToken, (StaticTokens.PublicSiteHeader, publicSite));
+            Assert.Equal(expected, response.StatusCode);
+        }
+    }
+
+    /// <summary>
+    /// Every route there is, whoever maps it: without a token it answers 401, except the few that are meant for
+    /// everybody. A new one that forgets its group fails here.
+    /// </summary>
+    [Fact]
+    public async Task EveryRoute_ExceptTheOpenOnes_WantsAToken()
+    {
+        await using var api = Api();
+        string[] open =
+        [
+            ApiRoutes.Health, ApiRoutes.HealthLive, ApiRoutes.ContentVersions, ApiRoutes.ContentVersionsLatest, ApiRoutes.ContentVersionWeapons,
+            ApiRoutes.Accounts, ApiRoutes.AuthLogin, ApiRoutes.AuthRefresh,
+        ];
+        var routes = api.Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Select(e => (Route: Regex.Replace("/" + e.RoutePattern.RawText!.TrimStart('/'), "{id[^}]*}", "{id}"),
+                e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)).ToList();
+        Assert.All(open, o => Assert.Contains(routes, r => r.Route == o));
+        Assert.Contains(routes, r => r.Route == ApiRoutes.GameServerModeration);
+        foreach (var (route, methods) in routes.Where(r => !open.Contains(r.Route)))
+        {
+            foreach (var method in methods)
+            {
+                using var response = await api.SendAsync(
+                    new HttpMethod(method), ApiRoutes.WithId(route, Journal.NewId()), method == "POST" ? "{}" : null);
+                Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{method} {route}: {response.StatusCode}");
+            }
         }
     }
 
@@ -223,10 +271,12 @@ public sealed class AccessTests
     public async Task ServerRoutes_WithAMalformedRunId_Are404WithACode()
     {
         await using var api = Api();
-        foreach (var route in new[] { ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal })
+        foreach (var route in new[] { ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal, ApiRoutes.GameServerModeration })
         {
             await api.RefusedAsync(HttpStatusCode.NotFound, ApiErrorCodes.RunEnded, HttpMethod.Post, ApiRoutes.WithId(route, "nonsense"), "{}", TestApi.ServiceToken);
         }
+
+        await api.RefusedAsync(HttpStatusCode.NotFound, ApiErrorCodes.RunEnded, HttpMethod.Get, ApiRoutes.WithId(ApiRoutes.GameServerPlayers, "nonsense"), null, TestApi.ServiceToken);
     }
 
     /// <summary>While the database cannot be reached, no server can be heard, so none can be lost.</summary>
@@ -266,7 +316,7 @@ public sealed class AccessTests
         foreach (var (route, bytes, refused) in new[]
                  {
                      (ApiRoutes.Accounts, 5_000, true), (ApiRoutes.AuthRefresh, 5_000, true), (ApiRoutes.GameServerRuns, 5_000, true),
-                     (ServerRoutes[1].Route, 5_000, true), (ServerRoutes[2].Route, 5 * 1024 * 1024, true), (ServerRoutes[2].Route, 2 * 1024 * 1024, false),
+                     (ServerRoutes[1].Route, 5_000, true), (ServerRoutes[3].Route, 5_000, true), (ServerRoutes[2].Route, 5 * 1024 * 1024, true), (ServerRoutes[2].Route, 2 * 1024 * 1024, false),
                  })
         {
             using var body = new StringContent(new string(' ', bytes) + "{\"name\":", System.Text.Encoding.UTF8, "application/json");

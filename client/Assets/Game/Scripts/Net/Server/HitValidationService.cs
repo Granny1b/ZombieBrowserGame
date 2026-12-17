@@ -106,6 +106,7 @@ namespace Game.Net.Server
         {
             public HitboxHit Hit;
             public Vector3 VictimFeet;
+            public byte Pellet;
         }
 
         /// <summary>Used by <see cref="NetServices.HitValidation"/> (created by type name): level occlusion by Unity physics.</summary>
@@ -786,7 +787,7 @@ namespace Game.Net.Server
 
                         anyHit = true;
                         _history.TryGetActivePose(hit.EntityId, out var victim);
-                        _pendingHits[_pendingCount++] = new PendingHit { Hit = hit, VictimFeet = victim.Feet };
+                        _pendingHits[_pendingCount++] = new PendingHit { Hit = hit, VictimFeet = victim.Feet, Pellet = (byte)p };
                         if (hit.Distance < nearest)
                         {
                             nearest = hit.Distance;
@@ -862,6 +863,7 @@ namespace Game.Net.Server
                     VictimId = pending.Hit.EntityId,
                     Region = pending.Hit.Region,
                     Part = pending.Hit.Part,
+                    Pellet = pending.Pellet,
                     DistanceCm = Mathf.RoundToInt(pending.Hit.Distance * 100f),
                     Kind = shooter.Kind,
                     InputTick = shooter.InputTick,

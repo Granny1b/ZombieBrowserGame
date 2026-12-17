@@ -26,6 +26,9 @@ namespace Game.Zombies
     {
         public const int Count = 14;
         public const int Styles = 4;
+
+        /// <summary>Two arms and two legs.</summary>
+        public const int Limbs = 4;
         public const LimbLoss All = (LimbLoss)0x3ffe;
         public static LimbLoss Bit(ZombiePart part) =>
             (int)part < Count && part != ZombiePart.Torso ? (LimbLoss)(1 << (int)part) : LimbLoss.None;
@@ -41,6 +44,10 @@ namespace Game.Zombies
             }
             return (LimbLoss)bits;
         }
+
+        /// <summary>Which arm or leg a part belongs to: 0 and 1 the arms, 2 and 3 the legs, -1 for the torso and the head.</summary>
+        public static int Limb(ZombiePart part) =>
+            part < ZombiePart.UpperArmL || (int)part >= Count ? -1 : ((int)part - (int)ZombiePart.UpperArmL) / 3;
 
         public static LimbLoss Sever(LimbLoss current, ZombiePart part) => Normalize(current | Bit(part));
         public static bool Missing(LimbLoss loss, ZombiePart part) => (Normalize(loss) & Bit(part)) != 0;

@@ -1,0 +1,21 @@
+{
+    "name": "Game.Net.FishNet.Chat",
+    "rootNamespace": "Game.Net.FishNet.Chat",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.FishNet",
+        "Game.Chat",
+        "FishNet.Runtime",
+        "GameKit.Dependencies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

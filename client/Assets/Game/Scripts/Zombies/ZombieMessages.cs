@@ -7,13 +7,19 @@ namespace Game.Zombies
 {
     public enum ZombieEventKind : byte
     {
-        /// <summary>A hit that only wounds: a blood burst at the part.</summary>
+        /// <summary>
+        /// A hit that only wounds: a blood burst at the part. With <see cref="ZombieEvent.Data"/> 1 the helmet stopped it
+        /// and holds: sparks, no blood.
+        /// </summary>
         Hit = 0,
         Sever = 1,
 
         /// <summary>An attack starts; <see cref="ZombieEvent.Data"/> picks the animation.</summary>
         Attack = 2,
         Death = 3,
+
+        /// <summary>A shot was stopped by the helmet, which comes off: from now on the head is bare.</summary>
+        HelmetLost = 4,
     }
 
     /// <summary>Something that happened to a zombie in a tick; drawn when the client's view reaches that tick.</summary>
@@ -26,7 +32,7 @@ namespace Game.Zombies
         /// <summary>Where the hit came from, world yaw in 256 steps.</summary>
         public byte Direction;
 
-        /// <summary>Attack: the ordinal of the attack (bit 7 = prefers the left hand).</summary>
+        /// <summary>Attack: the ordinal of the attack (bit 7 = prefers the left hand). Hit: 1 = the helmet stopped it.</summary>
         public byte Data;
 
         /// <summary>This client's own shot: it already showed the puff.</summary>
@@ -46,6 +52,9 @@ namespace Game.Zombies
         public uint Outfit;
         public LimbLoss Loss;
         public bool Dead;
+
+        /// <summary>Its type has a helmet, but this one lost it.</summary>
+        public bool HelmetLost;
         public ZombieKey From;
         public ZombieKey To;
     }
@@ -73,6 +82,9 @@ namespace Game.Zombies
         public int Index;
         public HitboxRegion Region;
         public bool Killed;
+
+        /// <summary>The helmet stopped it.</summary>
+        public bool Blocked;
         public int DamageCentiHp;
     }
 
@@ -121,6 +133,8 @@ namespace Game.Zombies
         public int Deaths;
         public int Hits;
         public int Severed;
+        public int HelmetHits;
+        public int HelmetsLost;
         public int HitsOnGone;
         public int AttacksStarted;
         public int AttacksLanded;

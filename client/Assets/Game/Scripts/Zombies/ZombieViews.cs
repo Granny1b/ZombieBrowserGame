@@ -45,7 +45,7 @@ namespace Game.Zombies
         private readonly Transform _root;
         private readonly Dictionary<int, Stack<IZombieView>> _pool = new Dictionary<int, Stack<IZombieView>>();
         private readonly List<IZombieView> _all = new List<IZombieView>();
-        private readonly Dictionary<int, float> _ownPuffs = new Dictionary<int, float>();
+        private readonly Dictionary<int, (float When, bool Sparks)> _ownPuffs = new Dictionary<int, (float, bool)>();
         private readonly List<float> _ranks = new List<float>();
         private readonly List<float> _sorted = new List<float>();
         private readonly BloodFx _blood;
@@ -116,9 +116,18 @@ namespace Game.Zombies
             var seconds = _catalog.Get(ghost.Definition).Settings.StainMs * 0.001f;
             switch (what.Kind)
             {
+                case ZombieEventKind.HelmetLost:
+                case ZombieEventKind.Hit when what.Data != 0:
+                    // The shooter already saw sparks, unless only the side pellets of a blast met the helmet.
+                    if (!what.Own || !TakeOwnPuff(ghost.Index, true))
+                    {
+                        Clang(ghost, at + toShooter * 0.15f, -toShooter);
+                    }
+
+                    break;
                 case ZombieEventKind.Hit:
                     // The shooter already saw a puff where the shot met the body.
-                    if (!what.Own || !TakeOwnPuff(ghost.Index))
+                    if (!what.Own || !TakeOwnPuff(ghost.Index, false))
                     {
                         _blood.Play(BloodBurst.Burst, at + toShooter * 0.1f, toShooter + Vector3.up * 0.2f, _camera);
                         (ghost.View as IZombieView)?.Flinch(-toShooter, 1f);
@@ -145,14 +154,34 @@ namespace Game.Zombies
 
         public void OwnShot(ZombieGhost ghost, Vector3 point, Vector3 direction)
         {
-            _ownPuffs[ghost.Index] = Time.time;
+            var sparks = HelmetAt(ghost, point, direction);
+            _ownPuffs[ghost.Index] = (Time.time, sparks);
+            if (sparks)
+            {
+                Clang(ghost, point, direction);
+                return;
+            }
+
             _blood.Play(BloodBurst.Graze, point, -direction, _camera);
             (ghost.View as IZombieView)?.Flinch(direction, 1f);
             GameAudio.Play("sfx.impact.flesh", point);
         }
 
-        private bool TakeOwnPuff(int index) =>
-            _ownPuffs.TryGetValue(index, out var when) && Time.time - when < OwnPuffSeconds;
+        private void Clang(ZombieGhost ghost, Vector3 at, Vector3 direction)
+        {
+            _blood.Play(BloodBurst.Sparks, at, Vector3.up * 0.4f - direction, _camera);
+            (ghost.View as IZombieView)?.Flinch(direction, 0.6f);
+            ZombieArmorLook.Clang(at, 1f);
+        }
+
+        /// <summary>Whether a shot that met the body at this point met its helmet, as far as this client knows.</summary>
+        private bool HelmetAt(ZombieGhost ghost, Vector3 point, Vector3 direction) =>
+            !ghost.HelmetLost && _catalog.Get(ghost.Definition).Settings.HelmetHits > 0 &&
+            HitboxLayout.Raycast(ghost.Pose, point - direction * 0.5f, direction, 1f, out HitboxHit hit) &&
+            hit.Part == (byte)ZombiePart.Head;
+
+        private bool TakeOwnPuff(int index, bool sparks) =>
+            _ownPuffs.TryGetValue(index, out var puff) && puff.Sparks == sparks && Time.time - puff.When < OwnPuffSeconds;
 
         private static Vector3 PartCentre(ZombieGhost ghost, ZombiePart part)
         {
@@ -275,11 +304,17 @@ namespace Game.Zombies
         {
             if (_forceGreyBox)
             {
-                return new GreyBoxZombieView(_root, _catalog.Placeholder);
+                return GreyBox(definition);
             }
 
             var entry = AssetRegistry.Resolve(_catalog.Get(definition).AssetId, _catalog.Assets);
-            return ModularZombieView.TryBuild(_catalog, entry, _root) ?? (IZombieView)new GreyBoxZombieView(_root, _catalog.Placeholder);
+            return ModularZombieView.TryBuild(_catalog, entry, _root) ?? (IZombieView)GreyBox(definition);
+        }
+
+        private GreyBoxZombieView GreyBox(int definition)
+        {
+            var settings = _catalog.Get(definition).Settings;
+            return new GreyBoxZombieView(_root, _catalog.Placeholder, settings.HelmetHits > 0, settings.BodyArmorPermille > 0);
         }
     }
 
@@ -316,34 +351,57 @@ namespace Game.Zombies
 
     /// <summary>
     /// The body of a clean clone: one box per hit capsule, so it shows exactly what can be hit. Missing parts are gone, a
-    /// crawler lies down, an attack leans forward and the dead fall over.
+    /// crawler lies down, an attack leans forward and the dead fall over. A helmet and a vest are darker boxes around them.
     /// </summary>
     public sealed class GreyBoxZombieView : IZombieView
     {
         private const float AttackSeconds = 0.7f;
         private const float FallSeconds = 0.45f;
         private static Mesh _box;
+        private static Material _armor; // one for all, so they draw together
 
         private readonly GameObject _root;
         private readonly Transform[] _parts = new Transform[ZombieAnatomy.Count];
         private byte _body;
         private LimbLoss _loss;
+        private readonly Transform _helmet;
+        private readonly Transform _vest;
+        private bool _bare;
         private float _attackAt;
         private float _diedAt;
         private ZombieFlinch _flinch;
 
-        public GreyBoxZombieView(Transform parent, Material material)
+        public GreyBoxZombieView(Transform parent, Material material, bool helmet = false, bool vest = false)
         {
             _root = new GameObject("Zombie (grey box)") { layer = GameLayers.Zombie };
             _root.transform.SetParent(parent, false);
             for (var i = 0; i < _parts.Length; i++)
             {
-                var part = new GameObject(((ZombiePart)i).ToString(), typeof(MeshFilter), typeof(MeshRenderer)) { layer = GameLayers.Zombie };
-                part.GetComponent<MeshFilter>().sharedMesh = Box();
-                part.GetComponent<MeshRenderer>().sharedMaterial = material;
-                _parts[i] = part.transform;
-                _parts[i].SetParent(_root.transform, false);
+                _parts[i] = Box(((ZombiePart)i).ToString(), material);
             }
+
+            if (helmet) _helmet = Box("Helmet", Armor(material));
+            if (vest) _vest = Box("Vest", Armor(material));
+        }
+
+        private Transform Box(string name, Material material)
+        {
+            var part = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer)) { layer = GameLayers.Zombie };
+            part.GetComponent<MeshFilter>().sharedMesh = Box();
+            part.GetComponent<MeshRenderer>().sharedMaterial = material;
+            part.transform.SetParent(_root.transform, false);
+            return part.transform;
+        }
+
+        private static Material Armor(Material material)
+        {
+            if (_armor == null && material != null)
+            {
+                _armor = new Material(material) { name = "Grey box armor", hideFlags = HideFlags.HideAndDontSave };
+                _armor.color = new Color(0.16f, 0.2f, 0.14f);
+            }
+
+            return _armor;
         }
 
         public void Show(ZombieGhost ghost)
@@ -352,7 +410,7 @@ namespace Game.Zombies
             _attackAt = float.NegativeInfinity;
             _diedAt = ghost.Dead ? float.NegativeInfinity : float.PositiveInfinity;
             _root.SetActive(true);
-            Shape(ghost.Pose.Body, ghost.Loss);
+            Shape(ghost.Pose.Body, ghost.Loss, ghost.HelmetLost);
             Place(ghost, 0f, true);
         }
 
@@ -366,9 +424,9 @@ namespace Game.Zombies
 
         public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion)
         {
-            if (ghost.Pose.Body != _body || ghost.Loss != _loss)
+            if (ghost.Pose.Body != _body || ghost.Loss != _loss || ghost.HelmetLost != _bare)
             {
-                Shape(ghost.Pose.Body, ghost.Loss);
+                Shape(ghost.Pose.Body, ghost.Loss, ghost.HelmetLost);
             }
 
             var fallen = Mathf.Clamp01((Time.time - _diedAt) / FallSeconds);
@@ -395,10 +453,11 @@ namespace Game.Zombies
             }
         }
 
-        private void Shape(byte body, LimbLoss loss)
+        private void Shape(byte body, LimbLoss loss, bool bare)
         {
             _body = body;
             _loss = loss;
+            _bare = bare;
             var shapes = HitBodies.Get(body);
             for (var i = 0; i < _parts.Length; i++)
             {
@@ -421,6 +480,23 @@ namespace Game.Zombies
                 part.localScale = new Vector3(width, axis.magnitude + width, width);
                 part.gameObject.SetActive(true);
             }
+
+            Around(_helmet, _parts[(int)ZombiePart.Head], !bare, new Vector3(1.2f, 0.65f, 1.2f), 0.25f);
+            Around(_vest, _parts[(int)ZombiePart.Torso], true, new Vector3(1.12f, 0.6f, 1.25f), 0.12f);
+        }
+
+        /// <summary>A bigger box around a part, moved towards its upper end.</summary>
+        private static void Around(Transform armor, Transform part, bool worn, Vector3 size, float up)
+        {
+            if (armor == null)
+            {
+                return;
+            }
+
+            armor.localRotation = part.localRotation;
+            armor.localScale = Vector3.Scale(part.localScale, size);
+            armor.localPosition = part.localPosition + part.localRotation * Vector3.up * (part.localScale.y * up);
+            armor.gameObject.SetActive(worn && part.gameObject.activeSelf);
         }
 
         /// <summary>A unit cube with flat normals, built in code (no primitive, so no collider module is needed).</summary>
