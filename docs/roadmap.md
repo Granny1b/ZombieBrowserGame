@@ -268,6 +268,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [ ] Map: a town, a military area (high-tier loot), forest, roads, plus 1 safe zone. All but the safe zone: Alder Vale Island ([ADR 008](decisions/008-playable-maps.md)), a local map with paid art; the committed grey box stays for tests
 - [ ] Safe zone rules: no weapons fire, stash access, spawn point
 - [ ] Day/night (optional), basic weather (optional)
+- [ ] Missions at the stations of the map ([ADR 013](decisions/013-missions.md)). First two done (St Brigid, Fort Kestrel), with crates as rewards and the Mission Editor; not yet played by hand. Open: the other 29, a big map with a mission list, special zombies, groups, progress that survives a server restart
 - [ ] Main menu, server browser, character select, settings, death screen
 - **Milestone:** a complete core loop — spawn → loot → survive → extract to the safe zone → stash.
 
@@ -312,6 +313,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 | Firing range + TTK/recoil readouts | Scene | 3 |
 | Item Editor | Unity editor window → API | 4 |
 | Loot Editor (loot lists, odds, loot spots on the map) | Unity editor window | 4 (done, ADR 012; publishing to the API open) |
+| Mission Editor (texts, steps, rewards, waiting time) | Unity editor window | 7 (done, ADR 013) |
 | Content publish/version tool | Editor + API | 5 |
 | Zombie Spawn Editor + heat map | Unity scene tool | 6 |
 | AI debug gizmos (state, perception, path) | Editor + in-game | 6 |

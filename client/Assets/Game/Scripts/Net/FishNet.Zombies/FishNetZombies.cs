@@ -326,6 +326,8 @@ namespace Game.Net.FishNet.Zombies
             _tickSamples++;
         }
 
+        void ICrowdServer.MakeNoise(int entityId, Vector3 place, float metres) => _server?.MakeNoise(entityId, place, metres);
+
         bool ICrowdServer.AnyNear(Vector3 place, float metres) => _server != null && _server.AnyNear(place, metres);
 
         bool ICrowdServer.CanHit(int clientId, int entityId, ViewTime view) =>

@@ -1,0 +1,26 @@
+{
+    "name": "Game.Missions.Editor",
+    "rootNamespace": "Game.Missions.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Missions",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Inventory.Match",
+        "Game.Inventory.Editor",
+        "Game.DevTools.Editor",
+        "Game.Weapons"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

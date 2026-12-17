@@ -148,6 +148,9 @@ namespace Game.Zombies
 
         void ForgetClient(int clientId);
 
+        /// <summary>Something loud at a place on the ground, which everybody within <paramref name="metres"/> hears.</summary>
+        void MakeNoise(int entityId, Vector3 place, float metres);
+
         /// <summary>Whether a living zombie is within <paramref name="metres"/> of a place.</summary>
         bool AnyNear(Vector3 place, float metres);
 
