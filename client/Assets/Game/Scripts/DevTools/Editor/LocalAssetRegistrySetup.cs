@@ -172,6 +172,7 @@ namespace Game.DevTools.Editor
 
             LocalHudSetup.AddTo(registry); // the owner's HUD art, when it is on this PC
             LocalWeaponSetup.AddTo(registry); // the weapon models in the hands
+            LocalSoundSetup.AddTo(registry); // the sounds made from the bought packs
 
             Debug.Log($"{Tag} {RegistryPath}: {AssetRegistry.PlayerCharacterId} -> {character.name} " +
                       $"(trimmed copy {PlayerPrefabPath}, controller {ControllerPath}, avatar {(avatar != null ? avatar.name : "none")}; " +

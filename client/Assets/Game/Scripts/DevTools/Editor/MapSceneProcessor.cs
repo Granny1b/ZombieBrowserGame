@@ -39,6 +39,7 @@ namespace Game.DevTools.Editor
             if (!server)
             {
                 info.GroundPoints = Array.Empty<Vector3>();
+                info.ZombiePaths = null;
                 return;
             }
 

@@ -8,7 +8,7 @@ namespace Game.UI
 {
     /// <summary>
     /// The smallest way to use items until the inventory screen of round 3: F picks up what the player looks at or empties
-    /// a body or crate, G drops the weapon in the hands. Gives the HUD two texts.
+    /// a body or crate, G throws the weapon in the hands away. Gives the HUD two texts.
     /// </summary>
     public sealed class LootPrompt
     {
@@ -67,7 +67,7 @@ namespace Game.UI
                     Prompt = PromptFor(content, target);
                 }
 
-                if (active && keyboard.fKey.wasPressedThisFrame)
+                if (active && keyboard.fKey.wasPressedThisFrame && target.Quantity > 0)
                 {
                     if (target.Kind == GroundKind.Item)
                     {
@@ -93,7 +93,7 @@ namespace Game.UI
         public static string PromptFor(ItemContent content, in GroundView thing) => thing.Kind switch
         {
             GroundKind.Body => "[F]  Take everything that fits",
-            GroundKind.Crate => "[F]  Empty the crate",
+            GroundKind.Crate => thing.Quantity > 0 ? "[F]  Empty the crate" : "The crate is empty",
             _ => thing.Quantity > 1 ? $"[F]  {content.NameOf(thing.Item)} x{thing.Quantity}" : $"[F]  {content.NameOf(thing.Item)}",
         };
 

@@ -230,6 +230,35 @@ namespace Game.UI
             var age = now - StartedAt;
             return age < 0f ? 1f : Mathf.Clamp01(1f - age / duration);
         }
+
+        public const float PopSeconds = 0.11f;
+
+        /// <summary>Its size: it slams in too big and settles within <see cref="PopSeconds"/>. Heads and kills are bigger.</summary>
+        public float Scale(float now)
+        {
+            var left = 1f - Mathf.Clamp01((now - StartedAt) / PopSeconds);
+            var size = Kind == HitMarkerKind.Kill ? 1.6f : Kind == HitMarkerKind.Head ? 1.25f : 1f;
+            return size * (1f + 0.75f * left * left);
+        }
+    }
+
+    /// <summary>The red edge that beats like a heart while the player is nearly dead. Pure.</summary>
+    public static class LowHealth
+    {
+        public const float Below = 0.35f;
+
+        public static float Alpha(float healthShare, float now)
+        {
+            if (healthShare <= 0f || healthShare >= Below)
+            {
+                return 0f;
+            }
+
+            var danger = 1f - healthShare / Below;
+            var beat = Mathf.Repeat(now * Mathf.Lerp(1f, 1.7f, danger), 1f);
+            var pulse = Mathf.Exp(-beat * 7f) + 0.6f * Mathf.Exp(-Mathf.Repeat(beat - 0.22f, 1f) * 8f); // lub-dub
+            return Mathf.Clamp01((0.16f + 0.3f * pulse) * Mathf.Lerp(0.6f, 1.1f, danger));
+        }
     }
 
     /// <summary>

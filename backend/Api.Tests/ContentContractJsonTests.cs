@@ -64,6 +64,7 @@ public sealed class ContentContractJsonTests
                 armorPreviewTiersPermille = [0, 250],
                 pelletHitFractions = [new FalloffKeyDto { distanceCm = 500, multiplierPermille = 1000 }],
                 rangeTargetsRespawnAtOnce = true,
+                headshotsKill = true,
             },
             baseVersionId = 6,
             publishedBy = "sam",
@@ -74,7 +75,7 @@ public sealed class ContentContractJsonTests
         Assert.EndsWith("\"baseVersionId\":6,\"publishedBy\":\"sam\"}", json, StringComparison.Ordinal);
         Assert.Contains("\"rules\":{\"maxHealthCentiHp\":10000,", json, StringComparison.Ordinal);
         Assert.Contains("\"respawnRule\":\"farthest_from_killer\",\"killFeedMode\":\"global\",\"spreadSeedMode\":\"hybrid\"", json, StringComparison.Ordinal);
-        Assert.Contains("\"pelletHitFractions\":[{\"distanceCm\":500,\"multiplierPermille\":1000}],\"rangeTargetsRespawnAtOnce\":true}", json, StringComparison.Ordinal);
+        Assert.Contains("\"pelletHitFractions\":[{\"distanceCm\":500,\"multiplierPermille\":1000}],\"rangeTargetsRespawnAtOnce\":true,\"headshotsKill\":true}", json, StringComparison.Ordinal);
         foreach (var type in new[] { typeof(PublishContentRequest), typeof(CombatRulesDto), typeof(ContentSnapshotResponse) })
         {
             var sample = type == typeof(PublishContentRequest) ? json

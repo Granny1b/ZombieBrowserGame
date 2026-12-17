@@ -133,6 +133,10 @@ namespace Game.Net.FishNet
         private FishNetPlayerCombat _combat;
         private ShotFx _shotFx;
         private TracerPool _tracers;
+        private PlayerAudio _audio;
+
+        /// <summary>The sounds of this player; null on servers and bots.</summary>
+        internal PlayerAudio Audio => _audio;
         private RemoteShotCursor _shotCursor;
         private bool _firedThisTick; // server: this tick's weapon step fired or started a swing (the broadcast's flag)
 
@@ -435,6 +439,10 @@ namespace Game.Net.FishNet
             _combat = GetComponent<FishNetPlayerCombat>();
             _shotFx = GetComponentInChildren<ShotFx>(true);
             _tracers = GetComponentInChildren<TracerPool>(true);
+            if (PlayerAudio.Wanted && _graphics != null)
+            {
+                _audio = _graphics.gameObject.AddComponent<PlayerAudio>();
+            }
 
             // The model (client only) must exist before the renderers are collected for the remote-view hiding.
             if (_visual != null)
@@ -709,6 +717,16 @@ namespace Game.Net.FishNet
                     _firedState, _firedLoadout);
             }
 
+            if (_ownerStepTicked && _ownerStep.DryFire)
+            {
+                _audio?.DryFire();
+            }
+
+            if (_ownerStepTicked && _ownerStep.SwingActive && _ownerStep.SwingActiveIndex == 0 && _fire != null)
+            {
+                _fire.ShowMeleeWall(_state, _loadout.Get(_state.Weapon.Slot).Settings);
+            }
+
             // The crouch toggle follows a stand-up the simulation did for a Jump or Sprint (never a refused one); the
             // weapon presses the prediction consumed bound how many the sampler may queue (2-bit counters).
             if (_sampler != null)
@@ -786,14 +804,35 @@ namespace Game.Net.FishNet
             DriveAnimation();
             ShowWeapon();
             DrawShotFx();
+            Sound();
             ShowDeath();
             if (_rig != null)
             {
                 // The predicted posture's values; the rig smooths the eye height (EyeHeightSmoothTime).
                 _rig.EyeHeight = HitboxLayout.Active.EyeHeight(_state.Posture);
                 _rig.PitchLimits = _settings.Pitch(_state.Posture);
+                ShowRecoil();
             }
         }
+
+        /// <summary>
+        /// The camera shows the recoil the next shot will have: the function the shot itself uses (<see cref="ShotRecoil"/>),
+        /// at the spray index the weapon is at now. So what is under the crosshair is what the next bullet hits.
+        /// </summary>
+        private void ShowRecoil()
+        {
+            int pitch = 0, yaw = 0;
+            if (_state.Armed && !IsDeadView)
+            {
+                RecoilModel.Offset(_loadout.Get(_state.Weapon.Slot).Settings, _state.Weapon.SprayIndex, _state.Aiming,
+                    out pitch, out yaw);
+            }
+
+            _rig.SetRecoil(pitch, yaw);
+        }
+
+        /// <summary>Where the owner's weapon points, degrees (positive down): this frame's mouse look with the recoil the camera shows.</summary>
+        private float OwnerPitch => (_sampler != null ? _sampler.Pitch : _state.Pitch) + (_rig != null ? _rig.Recoil.y : 0f);
 
         private void PlaceView()
         {
@@ -874,6 +913,7 @@ namespace Game.Net.FishNet
                 if (_isRemoteView && _weaponView != null)
                 {
                     _weaponView.Swing(); // a host view follows the simulated swing instead
+                    _audio?.Swing(_combat != null ? _combat.EquippedIndex : -1);
                 }
 
                 return;
@@ -925,8 +965,11 @@ namespace Game.Net.FishNet
                 PhysicsLevelRaycaster.Instance.Raycast(eye, look, range, out var ahead) ? ahead : range);
             if (_shotFx != null)
             {
-                _shotFx.Flash(muzzle, look);
+                _shotFx.Flash(muzzle, look, CameraFeel.ShotStrength(weapon));
             }
+
+            _audio?.Shot(_combat != null ? _combat.EquippedIndex : -1, muzzle, false);
+            EjectCase(weapon);
 
             if (hasWeapon && weapon.Projectile)
             {
@@ -960,9 +1003,69 @@ namespace Game.Net.FishNet
 
                 if (hitLevel && _shotFx != null)
                 {
-                    _shotFx.Impact(end, -direction);
+                    _shotFx.Impact(end, -direction, pellets > 1 ? 0.6f : CameraFeel.ShotStrength(weapon));
                 }
             }
+        }
+
+        /// <summary>Client: an empty case leaves the weapon (not a revolver's or a pump's, which keep theirs for now).</summary>
+        internal void EjectCase(in WeaponSettings weapon)
+        {
+            var fx = CombatFx.Instance;
+            if (fx == null || weapon.Class == WeaponClass.Melee || weapon.PerShellReload || _weaponView == null || !_weaponView.TryGetMuzzle(out var muzzle))
+            {
+                return;
+            }
+
+            var body = Quaternion.Euler(0f, _isRemoteView || _isHostView ? _drawnPose.Yaw : _state.Yaw, 0f);
+            var from = Vector3.Lerp(transform.position + Vector3.up * (muzzle.y - transform.position.y), muzzle, 0.45f);
+            fx.Case(from, body * Vector3.forward, body * Vector3.right, transform.position.y, weapon.Class == WeaponClass.Pistol ? 1f : 1.5f);
+        }
+
+        /// <summary>Client: what this player does, for its sounds.</summary>
+        private void Sound()
+        {
+            if (_audio == null || !IsClientStarted)
+            {
+                return;
+            }
+
+            var now = new PlayerAudioInput { Magazine = -1, Dead = IsDeadView };
+            if (_isRemoteView)
+            {
+                if (!_drawn || !CharacterAnimationMath.SampleRemote(_remoteStates, FishNetRemoteView.Current, NetworkTimings.ServerTickRate,
+                        out var velocity, out var pose))
+                {
+                    return;
+                }
+
+                now.WeaponIndex = _combat != null ? _combat.EquippedIndex : -1;
+                now.Phase = pose.Reloading ? WeaponPhase.Reloading : WeaponPhase.Ready;
+                now.Feet = pose.Feet;
+                now.Speed = new Vector2(velocity.x, velocity.z).magnitude;
+                now.VerticalSpeed = velocity.y;
+                now.Grounded = !pose.Airborne;
+                now.Crouched = pose.Posture == Posture.Crouch;
+                now.Vaulting = pose.Vaulting;
+            }
+            else
+            {
+                var slot = _loadout.Get(_state.Weapon.Slot);
+                now.Local = IsOwner;
+                now.WeaponIndex = _state.Armed && slot.HasWeapon ? slot.WeaponIndex : -1;
+                now.Phase = _state.Weapon.Phase;
+                now.Stage = _state.Weapon.Stage;
+                now.Magazine = _state.Weapon.Magazine;
+                now.Feet = _state.Position;
+                now.Speed = _state.HorizontalVelocity.magnitude;
+                now.VerticalSpeed = _state.VerticalVelocity;
+                now.Grounded = _state.Grounded;
+                now.Crouched = _state.Posture == Posture.Crouch;
+                now.Vaulting = _state.VaultTicksLeft > 0;
+            }
+
+            _audio.Rig = _rig;
+            _audio.Follow(now, Time.deltaTime);
         }
 
         private static ThirdPersonCameraSettings CameraSettings()
@@ -1051,7 +1154,7 @@ namespace Game.Net.FishNet
                     Grounded = _state.Grounded,
                     Posture = _state.Posture,
                     Aiming = _state.Aiming,
-                    AimPitch = -(_sampler != null ? _sampler.Pitch : _state.Pitch),
+                    AimPitch = -OwnerPitch,
                     Vaulting = _state.VaultTicksLeft > 0,
                 };
             }
@@ -1097,7 +1200,7 @@ namespace Game.Net.FishNet
                 var weapon = _state.Weapon;
                 var slot = _loadout.Get(weapon.Slot);
                 input.WeaponIndex = _state.Armed && slot.HasWeapon ? slot.WeaponIndex : -1;
-                input.AimPitch = -(_sampler != null ? _sampler.Pitch : _state.Pitch);
+                input.AimPitch = -OwnerPitch;
                 input.Posture = _state.Posture;
                 input.Anim = new WeaponAnimInput
                 {

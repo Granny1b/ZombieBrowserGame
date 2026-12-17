@@ -192,12 +192,12 @@ namespace Game.Net.Server
                     continue;
                 }
 
+                _stats.DamageCentiHp += Mathf.Min(entry.FinalCentiHp, victim.CentiHp); // a shot in the head deals more than there is
                 victim.CentiHp = Mathf.Max(0, victim.CentiHp - entry.FinalCentiHp);
                 var killed = victim.CentiHp == 0;
                 victim.Alive = !killed;
                 _players[hit.VictimId] = victim;
                 _stats.Events++;
-                _stats.DamageCentiHp += entry.FinalCentiHp;
 
                 output?.OnDamaged(new DamageEvent
                 {

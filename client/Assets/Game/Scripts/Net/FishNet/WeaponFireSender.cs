@@ -212,8 +212,10 @@ namespace Game.Net.FishNet
             if (!melee)
             {
                 ShowShot(eye, state.Yaw, direction, claim.IsHit ? claim.Distance : range, !claim.IsHit && range < rules.MaxRange,
-                    claim.IsHit ? claim.TargetId : -1, state.Armed, state.Armed ? loadout.Get(state.Weapon.Slot).Settings : default);
+                    claim.IsHit ? claim.TargetId : -1, state.Armed, state.Armed ? loadout.Get(state.Weapon.Slot).Settings : default,
+                    state.Armed ? loadout.WeaponIndexAt(state.Weapon.Slot) : -1);
             }
+
             var wire = FireRequestCodec.Pack(request);
             if (_sendClaims)
             {
@@ -235,6 +237,7 @@ namespace Game.Net.FishNet
             public Vector3 Eye, Direction;
             public float Yaw, Distance;
             public bool LevelEnd, Armed;
+            public int WeaponIndex;
             public WeaponSettings Weapon;
         }
 
@@ -247,7 +250,7 @@ namespace Game.Net.FishNet
         /// visual bullet along the shot (it shows its own impact). Visual only.
         /// </summary>
         private void ShowShot(Vector3 eye, float yaw, Vector3 direction, float distance, bool levelEnd, int target,
-            bool armed, in WeaponSettings weapon)
+            bool armed, in WeaponSettings weapon, int weaponIndex)
         {
             if (_motor.Rig == null)
             {
@@ -255,6 +258,9 @@ namespace Game.Net.FishNet
             }
 
             _motor.WeaponView?.Shot();
+            var strength = CameraFeel.ShotStrength(weapon);
+            _motor.Rig.Shot(strength);
+            ClientCombatEvents.RaiseLocalShot(strength);
             if (CrowdIds.IsCrowd(target))
             {
                 CrowdServices.View?.OwnShot(target, eye + direction * distance, direction);
@@ -268,7 +274,7 @@ namespace Game.Net.FishNet
             _shown[_shownCount++] = new ShownShot
             {
                 Eye = eye, Yaw = yaw, Direction = direction, Distance = distance, LevelEnd = levelEnd, Armed = armed,
-                Weapon = weapon,
+                Weapon = weapon, WeaponIndex = weaponIndex,
             };
         }
 
@@ -309,7 +315,10 @@ namespace Game.Net.FishNet
             muzzle = TracerPool.ClearMuzzle(PhysicsLevelRaycaster.Instance, muzzle, eye, direction, shot.Distance);
             if (_shotFx != null)
             {
-                _shotFx.Flash(muzzle, direction);
+                var strength = CameraFeel.ShotStrength(weapon);
+                _shotFx.Flash(muzzle, direction, strength, true);
+                _motor.Audio?.Shot(shot.WeaponIndex, muzzle, true);
+                _motor.EjectCase(weapon);
                 if (shot.Armed && weapon.Projectile)
                 {
                     var range = weapon.MaxRangeCm > 0 ? weapon.MaxRangeCm / 100f : Rules.MaxRange;
@@ -319,15 +328,67 @@ namespace Game.Net.FishNet
                     return;
                 }
 
+                if (shot.Armed && weapon.PelletCount > 1)
+                {
+                    DrawPellets(shot, muzzle, settings);
+                    return;
+                }
+
                 if (shot.LevelEnd)
                 {
-                    _shotFx.Impact(end, -direction);
+                    _shotFx.Impact(end, -direction, strength);
                 }
             }
 
             if (_tracers != null)
             {
                 _tracers.Show(muzzle, end, settings.TracerSeconds, settings.TracerWidth);
+            }
+        }
+
+        /// <summary>The pellets of the own shot: the authored pattern (the server's has its own small jitter on top).</summary>
+        private void DrawPellets(in ShownShot shot, Vector3 muzzle, in ThirdPersonCameraSettings settings)
+        {
+            var weapon = shot.Weapon;
+            var range = weapon.MaxRangeCm > 0 ? weapon.MaxRangeCm / 100f : Rules.MaxRange;
+            var cone = _motor.State.Aiming ? weapon.SpreadAdsMillideg : weapon.SpreadHipMillideg;
+            for (var i = 0; i < weapon.PelletCount; i++)
+            {
+                var direction = shot.Direction;
+                if (weapon.PelletPattern != null && i < weapon.PelletPattern.Length)
+                {
+                    direction = AimMath.Turn(direction, weapon.PelletPattern[i].YPermille * cone / 1000, weapon.PelletPattern[i].XPermille * cone / 1000);
+                }
+
+                var level = PhysicsLevelRaycaster.Instance.Raycast(shot.Eye, direction, range, out var distance);
+                if (NearestDrawnHit(shot.Eye, direction, level ? distance : range, out var body, out _))
+                {
+                    level = false;
+                    distance = body.Distance;
+                }
+
+                var end = shot.Eye + direction * distance;
+                if (level) _shotFx.Impact(end, -direction, 0.6f);
+                if (_tracers != null) _tracers.Show(muzzle, end, settings.TracerSeconds, settings.TracerWidth * 0.7f);
+            }
+        }
+
+        /// <summary>Owner, client only: the axe comes down; on a wall it gives sparks and a knock (bodies are the server's word).</summary>
+        internal void ShowMeleeWall(in MotorState state, in WeaponSettings weapon)
+        {
+            if (_motor.Rig == null)
+            {
+                return;
+            }
+
+            var eye = HitboxLayout.Eye(state.Position, state.Posture);
+            var look = AimMath.Forward(state.Yaw, state.Pitch);
+            var reach = weapon.ReachCm / 100f;
+            if (PhysicsLevelRaycaster.Instance.Raycast(eye, look, reach, out var distance) && !NearestDrawnHit(eye, look, distance, out _, out _))
+            {
+                _shotFx?.Impact(eye + look * distance, -look, 0.8f);
+                _motor.Audio?.MeleeContact(false);
+                _motor.Rig.Shot(GameFeel.Active.MeleeKick * 0.7f);
             }
         }
 
@@ -447,57 +508,45 @@ namespace Game.Net.FishNet
         /// </summary>
         private FireClaim ClaimHit(Vector3 origin, Vector3 direction, float range)
         {
-            var nearest = NearestDrawnHit(origin, direction, range, out var region, out var distance);
-            if (CrowdServices.View != null && CrowdServices.View.Raycast(origin, direction, distance, out var crowdHit, out var pose))
-            {
-                return new FireClaim
-                {
-                    TargetId = crowdHit.EntityId, Region = crowdHit.Region, Distance = crowdHit.Distance, TargetPose = pose,
-                };
-            }
-
-            return nearest != null
-                ? new FireClaim { TargetId = nearest.ObjectId, Region = region, Distance = distance, TargetPose = nearest.VisualPose }
+            return NearestDrawnHit(origin, direction, range, out var hit, out var pose)
+                ? new FireClaim { TargetId = hit.EntityId, Region = hit.Region, Distance = hit.Distance, TargetPose = pose }
                 : FireClaim.Miss;
         }
 
         /// <summary>The drawn hitboxes of the other players and the zombies (the aim point's candidates).</summary>
-        bool IAimTargets.Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit)
+        bool IAimTargets.Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit) =>
+            NearestDrawnHit(origin, direction, maxDistance, out hit, out _);
+
+        bool IAimTargets.ZombieWithin(Vector3 place, float metres) =>
+            CrowdServices.View != null && CrowdServices.View.AnyWithin(place, metres);
+
+        private bool NearestDrawnHit(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit, out HitboxPose pose)
         {
-            var nearest = NearestDrawnHit(origin, direction, maxDistance, out var region, out var distance);
-            if (CrowdServices.View != null && CrowdServices.View.Raycast(origin, direction, distance, out hit, out _))
+            if (CrowdServices.View == null || !CrowdServices.View.Raycast(origin, direction, maxDistance, out hit, out pose))
             {
-                return true;
+                hit = HitboxHit.Miss;
+                pose = default;
             }
 
-            hit = nearest != null
-                ? new HitboxHit { EntityId = nearest.ObjectId, Region = region, Distance = distance }
-                : HitboxHit.Miss;
-            return nearest != null;
-        }
-
-        private FishNetPredictedMotor NearestDrawnHit(Vector3 origin, Vector3 direction, float maxDistance,
-            out HitboxRegion region, out float distance)
-        {
-            FishNetPredictedMotor nearest = null;
-            region = HitboxRegion.None;
-            distance = maxDistance;
-            foreach (var other in FishNetPredictedMotor.Spawned)
+            var players = FishNetPredictedMotor.Spawned;
+            for (var i = 0; i < players.Count; i++) // by index: the aim asks in every frame, and an enumerator is garbage
             {
+                var other = players[i];
                 if (other == _motor || !other.IsDrawn || other.IsDeadView) // hidden (view before its first state) or dead
                 {
                     continue;
                 }
 
-                if (HitboxLayout.Raycast(other.VisualPose, origin, direction, distance, out var r, out var d))
+                if (HitboxLayout.Raycast(other.VisualPose, origin, direction, maxDistance, out HitboxHit candidate) &&
+                    candidate.Beats(hit))
                 {
-                    nearest = other;
-                    region = r;
-                    distance = d;
+                    hit = candidate;
+                    hit.EntityId = other.ObjectId;
+                    pose = other.VisualPose;
                 }
             }
 
-            return nearest;
+            return hit.IsHit;
         }
     }
 }

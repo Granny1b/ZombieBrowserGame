@@ -49,7 +49,7 @@ Not measured: slower computers, real players, and the VM under 20 players.
 
 - CI and clean clones cannot build the map. Only the owner's PC can make a build for the live server.
 - Server and browser game must be built from the same generated scene and deployed together.
-- Zombies walk straight at a player and stop at walls. Path-finding, and waking only the zones near players, are later work.
+- Zombies walked straight at a player and stopped at walls (changed by [ADR 009](009-aim-senses-and-feel.md)). Waking only the zones near players is later work.
 - The whole map is one download. Streaming parts of it (Addressables) is only needed if it grows.
 
 ## Not chosen

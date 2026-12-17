@@ -94,6 +94,7 @@ namespace Game.Zombies.Server
             var part = (ZombiePart)entry.Hit.Part;
             var dealt = entry.DamageCentiHp;
             var severed = false;
+            var left = zombie.Health[(int)(ZombieAnatomy.Missing(zombie.Loss, part) ? ZombiePart.Torso : part)];
             if (part == ZombiePart.Torso)
             {
                 Hurt(ref zombie.Health[(int)ZombiePart.Torso], dealt);
@@ -119,7 +120,7 @@ namespace Game.Zombies.Server
             }
 
             stats.Hits++;
-            stats.DamageCentiHp += dealt;
+            stats.DamageCentiHp += Math.Min(dealt, left); // a shot in the head deals more than there is
             var crawled = ZombieAnatomy.Crawling(zombie.Loss);
             if (severed)
             {
@@ -154,6 +155,12 @@ namespace Game.Zombies.Server
             else if (severed)
             {
                 zombie.Attacking = false; // losing a limb breaks off the attack, as the animation shows
+            }
+
+            if (!killed)
+            {
+                // Whoever hurts it gets its attention, however far away.
+                ZombieBrain.Hear(zombie, entry.Hit.AttackerId, entry.Hit.Origin + Vector3.down * 1.5f, tick, true);
             }
 
             if (!killed && !crawled && ZombieAnatomy.Crawling(zombie.Loss))

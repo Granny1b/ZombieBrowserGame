@@ -281,7 +281,7 @@ namespace Game.DevTools.Editor
                     w.DisplayName = "Light pistol";
                     Pistol(w, "ammo.9mm", 400, 2500, 15, 1500, 2000);
                     w.Falloff = new[] { new FalloffKey(1500, 1000), new FalloffKey(5000, 600) };
-                    Spread(w, 2500, 600, 333, 100, 800);
+                    Spread(w, 0, 0, 0, 0, 0);
                     w.RecoilPattern = new[] { new RecoilKick(800, 200), new RecoilKick(800, -200) };
                     w.RecoveryPerSecond = 12;
                     w.NoiseRadiusCm = 6000;
@@ -291,7 +291,7 @@ namespace Game.DevTools.Editor
                     w.DisplayName = "Heavy pistol";
                     Pistol(w, "ammo.45acp", 200, 4000, 7, 1700, 2300);
                     w.Falloff = new[] { new FalloffKey(2000, 1000), new FalloffKey(6000, 650) };
-                    Spread(w, 3000, 500, 444, 300, 1200);
+                    Spread(w, 0, 0, 0, 0, 0);
                     w.RecoilPattern = new[] { new RecoilKick(2000, 400), new RecoilKick(2000, -400) };
                     w.RecoveryPerSecond = 12;
                     w.NoiseRadiusCm = 7500;
@@ -321,7 +321,7 @@ namespace Game.DevTools.Editor
                     w.ReloadEndMs = 500;
                     w.EquipMs = 700;
                     w.HolsterMs = 500;
-                    Spread(w, 5000, 3500, 444, 0, 0);
+                    Spread(w, 4000, 3000, 0, 0, 0);
                     w.PelletPattern = new[]
                     {
                         new PelletOffset(0, 0), new PelletOffset(700, 0), new PelletOffset(495, 495),
@@ -338,7 +338,7 @@ namespace Game.DevTools.Editor
                     Rifle(w, "ammo.556", 700, 1900, 2200, 2800, 300);
                     w.FireModes = FireModeFlags.Semi | FireModeFlags.Burst | FireModeFlags.Auto;
                     w.Falloff = new[] { new FalloffKey(3000, 1000), new FalloffKey(10000, 700) };
-                    Spread(w, 3000, 250, 556, 150, 1500);
+                    Spread(w, 0, 0, 0, 0, 0);
                     w.RecoilPattern = new[]
                     {
                         // 0.45 degrees for shots 1-5, then 0.30 with a +-0.15 degree drift (research table).
@@ -356,7 +356,7 @@ namespace Game.DevTools.Editor
                     Rifle(w, "ammo.762", 500, 3000, 2400, 3000, 450);
                     w.FireModes = FireModeFlags.Semi | FireModeFlags.Auto;
                     w.Falloff = new[] { new FalloffKey(4000, 1000), new FalloffKey(12000, 750) };
-                    Spread(w, 3500, 350, 667, 250, 2000);
+                    Spread(w, 0, 0, 0, 0, 0);
                     w.RecoilPattern = new[]
                     {
                         new RecoilKick(900, 0), new RecoilKick(900, 250), new RecoilKick(900, -250),
@@ -386,12 +386,12 @@ namespace Game.DevTools.Editor
                     w.ReloadEmptyMs = 3600;
                     w.EquipMs = 1000;
                     w.HolsterMs = 700;
-                    Spread(w, 6000, 50, 1333, 0, 0);
+                    Spread(w, 0, 0, 0, 0, 0);
                     w.RecoilPattern = new[] { new RecoilKick(4000, 0) };
                     w.RecoveryPerSecond = 3;
                     w.Projectile = true;
                     w.MuzzleVelocityCmPerS = 45000;
-                    w.GravityPermille = 1000;
+                    w.GravityPermille = 0; // the crosshair is where the bullet goes; only its flight time is left
                     w.ZeroDistanceCm = 5000;
                     w.MaxFlightMs = 1000;
                     w.NoiseRadiusCm = 18000;
@@ -476,6 +476,8 @@ namespace Game.DevTools.Editor
             w.HolsterMs = 600;
         }
 
+        // True aim (owner decision, 2026-12-16): a gun with one bullet has no random spread, so every shot goes to the
+        // crosshair; the recoil pattern, which the camera shows, is the only thing to control. Pellets keep their cone.
         private static void Spread(WeaponDefinition w, int hip, int ads, int moving, int bloomPerShot, int bloomMax)
         {
             w.SpreadHipMillideg = hip;

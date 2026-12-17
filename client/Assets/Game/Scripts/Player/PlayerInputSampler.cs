@@ -248,6 +248,19 @@ namespace Game.Player
                 SelectSlot(keyboard.digit4Key.wasPressedThisFrame, 3, loadout);
             }
 
+            // Nothing in the hands (thrown away, or the first weapon was just picked up): the best one left comes out.
+            if (_weapons != null && loadout.Armed && !loadout.Has(_slot) && !loadout.Has(_weapons.State.Weapon.Slot))
+            {
+                for (var slot = 0; slot < 4; slot++)
+                {
+                    if (loadout.Has(slot))
+                    {
+                        _slot = (byte)slot;
+                        break;
+                    }
+                }
+            }
+
             var wheel = mouse.scroll.ReadValue().y;
             if (wheel != 0f && loadout.Armed)
             {

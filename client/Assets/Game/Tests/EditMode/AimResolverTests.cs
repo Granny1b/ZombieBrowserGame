@@ -32,18 +32,19 @@ namespace Game.Tests.EditMode
             public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit)
             {
                 hit = HitboxHit.Miss;
-                var nearest = maxDistance;
                 foreach (var pose in _poses)
                 {
-                    if (HitboxLayout.Raycast(pose, origin, direction, nearest, out var region, out var distance))
+                    if (HitboxLayout.Raycast(pose, origin, direction, maxDistance, out HitboxHit candidate) && candidate.Beats(hit))
                     {
-                        nearest = distance;
-                        hit = new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance };
+                        hit = candidate;
                     }
                 }
 
                 return hit.IsHit;
             }
+
+            public bool ZombieWithin(Vector3 place, float metres) =>
+                _poses.Exists(p => CrowdIds.IsCrowd(p.EntityId) && (p.Feet - place).magnitude <= metres);
         }
 
         [Test]
@@ -152,6 +153,90 @@ namespace Game.Tests.EditMode
             Assert.That(Game.Player.ThirdPersonCameraDefinition.ParallaxProblem(camera, ShotRules.Default), Is.Null);
             camera.ShoulderOffset = new Vector2(0.8f, 0.4f);
             Assert.That(Game.Player.ThirdPersonCameraDefinition.ParallaxProblem(camera, ShotRules.Default), Does.Contain("parallax radius"));
+        }
+
+        /// <summary>
+        /// "Standing right in front of a zombie and shooting at it should damage it" (playtest 2026-12-16): a body straight
+        /// ahead of the eye at 0.3-1.1 m is beside the crosshair, or the shot even starts inside it.
+        /// </summary>
+        [Test]
+        public void ABodyRightInFront_IsHit_AndTheServerAllowsTheShot([Values(0.1f, 0.3f, 0.6f, 0.84f, 1.1f, 1.3f)] float ahead,
+            [Values(-20f, 0f, 20f, 45f)] float pitch, [Values(-0.15f, 0f, 0.25f)] float side, [Values(false, true)] bool left)
+        {
+            var pose = new HitboxPose { EntityId = CrowdIds.First, Feet = new Vector3(side, 0f, ahead), Posture = Posture.Stand };
+            var targets = new DrawnPlayers(pose);
+            var forward = AimMath.Forward(0f, pitch);
+            var camera = Eye + new Vector3(left ? -0.6f : 0.6f, 0.3f, 0f) - forward * 4f;
+            var aim = AimResolver.Resolve(camera, forward, Eye, Range, Margin, new FakeLevel(FarWall), targets);
+
+            if ((pitch == -20f && ahead >= 0.6f) || (pitch == 45f && ahead >= 1.3f))
+            {
+                return; // the look passes over the head, or between the feet: nothing to hit there
+            }
+
+            Assert.That(HitboxLayout.Raycast(pose, Eye, aim.Direction, aim.ShotRange, out var region, out var distance), Is.True);
+            Assert.That(HitboxLayout.Raycast(pose, Eye, aim.Direction, aim.ShotRange, out _, out var near, ShotRules.Default.NearMissMargin));
+            Assert.That(near, Is.LessThanOrEqualTo(distance));
+            Assert.That(Vector3.Angle(aim.Direction, forward), Is.LessThan(ShotRules.Default.AllowedDeviationDegrees(near)),
+                "the server's direction check");
+            if (pitch >= 45f && ahead > 0.5f)
+            {
+                Assert.That(region, Is.Not.EqualTo(HitboxRegion.Head), "looking down at the body is not a headshot");
+            }
+        }
+
+        [Test]
+        public void TheCrosshairWins_OverABodyBesideIt_AndABodyFurtherAwayIsNotHelped()
+        {
+            var beside = new HitboxPose { EntityId = CrowdIds.First + 3, Feet = new Vector3(-0.2f, 0f, 1f), Posture = Posture.Stand };
+            var under = new HitboxPose { EntityId = Target, Feet = new Vector3(0.6f, 0.5f, 10f), Posture = Posture.Stand };
+            var aim = AimResolver.Resolve(RightCamera, Vector3.forward, Eye, Range, Margin, new FakeLevel(FarWall), new DrawnPlayers(beside, under));
+            Assert.That(aim.TargetId, Is.EqualTo(Target), "what the crosshair is on");
+
+            var away = new HitboxPose { EntityId = CrowdIds.First + 3, Feet = new Vector3(0f, 0f, 2.5f), Posture = Posture.Stand };
+            aim = AimResolver.Resolve(RightCamera, Vector3.forward, Eye, Range, Margin, new FakeLevel(FarWall), new DrawnPlayers(away));
+            Assert.That(aim.Surface, Is.EqualTo(AimSurface.Level), "true aim: no help once the crosshair can show it");
+
+            var wall = FakeLevel.Box(new Vector3(-5f, 0f, 0.5f), new Vector3(5f, 4f, 0.6f));
+            aim = AimResolver.Resolve(RightCamera, Vector3.forward, Eye, Range, Margin, new FakeLevel(wall), new DrawnPlayers(beside));
+            Assert.That(aim.Surface, Is.EqualTo(AimSurface.Level), "never through a wall");
+        }
+
+        [Test]
+        public void APlayerBesideTheCrosshair_IsNeverAimedAt([Values(-0.3f, 0f, 0.3f, 0.4f)] float side, [Values(0.4f, 0.6f, 0.9f)] float ahead)
+        {
+            var friend = new HitboxPose { EntityId = Target, Feet = new Vector3(side, 0f, ahead), Posture = Posture.Stand };
+            var level = new FakeLevel(FarWall);
+            var alone = AimResolver.Resolve(RightCamera, Vector3.forward, Eye, Range, Margin, level, new DrawnPlayers());
+            var zombie = new HitboxPose { EntityId = CrowdIds.First, Feet = new Vector3(0f, 0f, 2.9f), Posture = Posture.Stand };
+            var aim = AimResolver.Resolve(RightCamera, Vector3.forward, Eye, Range, Margin, level, new DrawnPlayers(friend, zombie));
+            Assert.That(aim.Direction, Is.EqualTo(alone.Direction), "the crosshair alone decides between players");
+        }
+
+        [Test]
+        public void TheShake_NeverMovesTheCrosshair_AndDiesOut()
+        {
+            var feel = default(Game.Player.CameraFeel);
+            var settings = Game.Player.CameraFeelSettings.Default;
+            for (var i = 0; i < 30; i++)
+            {
+                feel.Shot(settings, 1.5f);
+                Assert.That(feel.Dip, Is.EqualTo(0f), "a shot never lifts or drops the camera");
+                feel.Step(1f / 60f);
+                Assert.That(feel.Push, Is.InRange(-0.02f, settings.ShotPush * 2f));
+                Assert.That(Mathf.Abs(feel.Roll), Is.LessThan(6f));
+            }
+
+            for (var i = 0; i < 12; i++) feel.Hurt(settings, 1f, 1f); // a horde, or a tab that comes back
+            feel.Land(settings, 12f);
+            for (var i = 0; i < 60; i++)
+            {
+                feel.Step(1f / 60f);
+                Assert.That(Mathf.Abs(feel.Roll), Is.LessThan(9f));
+                Assert.That(feel.Dip, Is.InRange(-0.2f, 0.1f));
+            }
+
+            Assert.That(Mathf.Abs(feel.Roll) + Mathf.Abs(feel.Dip) + Mathf.Abs(feel.Fov) + Mathf.Abs(feel.Push), Is.LessThan(0.05f));
         }
 
         [Test]

@@ -659,6 +659,7 @@ namespace Game.Net.Server
                 AllowedDegrees = float.NaN,
                 LevelDistance = rules.MaxRange,
                 Kind = shooter.Kind,
+                NoiseRadiusCm = shooter.Weapon.NoiseRadiusCm,
             };
             var view = request.GetViewTime();
             result.AgeTicks = serverTick - view.Value;
@@ -737,7 +738,8 @@ namespace Game.Net.Server
                 // of a shot aimed at a near player that misses it by a little (alignment, a silhouette edge).
                 near = central.IsHit ? central.Distance : range;
                 if (rules.NearMissMargin > 0f &&
-                    _history.Raycast(origin, direction, near, shooterId, out var graze, targets, rules.NearMissMargin))
+                    _history.Raycast(origin, direction, near, shooterId, out var graze, targets, rules.NearMissMargin) &&
+                    graze.Distance > 0f) // an eye inside the margin of a body it does not hit says nothing about the aim
                 {
                     near = graze.Distance;
                 }

@@ -18,6 +18,9 @@ namespace Game.Zombies
         void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion);
 
         void Happened(ZombieGhost ghost, in ZombieEvent what);
+
+        /// <summary>A shot from <paramref name="direction"/> (it flies that way) knocks it back for a moment. Looks only.</summary>
+        void Flinch(Vector3 direction, float strength);
         void Hide();
         void Destroy();
     }
@@ -118,6 +121,8 @@ namespace Game.Zombies
                     if (!what.Own || !TakeOwnPuff(ghost.Index))
                     {
                         _blood.Play(BloodBurst.Burst, at + toShooter * 0.1f, toShooter + Vector3.up * 0.2f, _camera);
+                        (ghost.View as IZombieView)?.Flinch(-toShooter, 1f);
+                        GameAudio.Play("sfx.impact.flesh", at, 0.8f);
                     }
 
                     if (_hits++ % 3 == 0)
@@ -128,6 +133,8 @@ namespace Game.Zombies
                     break;
                 case ZombieEventKind.Sever:
                     _blood.Play(BloodBurst.Sever, at, Vector3.up * 0.6f - toShooter, _camera);
+                    // The body's own sounds have the tearing (ZombieAudio); a head that bursts gets its own crack on top.
+                    if (what.Part == ZombiePart.Head) GameAudio.Play("sfx.impact.head", at);
                     _blood.Mark(BloodStain.Starburst, at, Vector3.down, 3f, seconds, 1f, _camera);
                     break;
                 case ZombieEventKind.Death:
@@ -140,6 +147,8 @@ namespace Game.Zombies
         {
             _ownPuffs[ghost.Index] = Time.time;
             _blood.Play(BloodBurst.Graze, point, -direction, _camera);
+            (ghost.View as IZombieView)?.Flinch(direction, 1f);
+            GameAudio.Play("sfx.impact.flesh", point);
         }
 
         private bool TakeOwnPuff(int index) =>
@@ -274,6 +283,37 @@ namespace Game.Zombies
         }
     }
 
+    /// <summary>The jolt of a hit body: it tips back along the shot about its feet and comes back. Looks only.</summary>
+    public struct ZombieFlinch
+    {
+        private const float Seconds = 0.26f;
+        private const float Degrees = 10f;
+
+        private Vector3 _axis;
+        private float _at;
+        private float _degrees;
+
+        public void Hit(Vector3 direction, float strength)
+        {
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 1e-6f)
+            {
+                return;
+            }
+
+            _axis = Vector3.Cross(Vector3.up, direction.normalized);
+            _at = Time.time;
+            _degrees = Degrees * strength;
+        }
+
+        /// <summary>To put in front of the body's own rotation. At once at its most, so the hit is felt in the same frame.</summary>
+        public Quaternion Turn(float now)
+        {
+            var t = (now - _at) / Seconds;
+            return _degrees <= 0f || t < 0f || t >= 1f ? Quaternion.identity : Quaternion.AngleAxis(_degrees * (1f - t) * (1f - t), _axis);
+        }
+    }
+
     /// <summary>
     /// The body of a clean clone: one box per hit capsule, so it shows exactly what can be hit. Missing parts are gone, a
     /// crawler lies down, an attack leans forward and the dead fall over.
@@ -290,6 +330,7 @@ namespace Game.Zombies
         private LimbLoss _loss;
         private float _attackAt;
         private float _diedAt;
+        private ZombieFlinch _flinch;
 
         public GreyBoxZombieView(Transform parent, Material material)
         {
@@ -307,6 +348,7 @@ namespace Game.Zombies
 
         public void Show(ZombieGhost ghost)
         {
+            _flinch = default;
             _attackAt = float.NegativeInfinity;
             _diedAt = ghost.Dead ? float.NegativeInfinity : float.PositiveInfinity;
             _root.SetActive(true);
@@ -320,6 +362,8 @@ namespace Game.Zombies
             else if (what.Kind == ZombieEventKind.Death) _diedAt = Time.time;
         }
 
+        public void Flinch(Vector3 direction, float strength) => _flinch.Hit(direction, strength);
+
         public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion)
         {
             if (ghost.Pose.Body != _body || ghost.Loss != _loss)
@@ -330,7 +374,7 @@ namespace Game.Zombies
             var fallen = Mathf.Clamp01((Time.time - _diedAt) / FallSeconds);
             var lean = Mathf.Clamp01((Time.time - _attackAt) / AttackSeconds);
             var pitch = ZombieAnatomy.Crawling(ghost.Loss) ? 0f : -88f * fallen + 25f * Mathf.Sin(lean * Mathf.PI) * (1f - fallen);
-            _root.transform.SetPositionAndRotation(ghost.Pose.Feet + Vector3.up * (0.15f * fallen), Quaternion.Euler(pitch, ghost.Pose.Yaw, 0f));
+            _root.transform.SetPositionAndRotation(ghost.Pose.Feet + Vector3.up * (0.15f * fallen), _flinch.Turn(Time.time) * Quaternion.Euler(pitch, ghost.Pose.Yaw, 0f));
             // A crawler already lies down: dead, it sinks flat.
             _root.transform.localScale = new Vector3(1f, ZombieAnatomy.Crawling(ghost.Loss) ? 1f - 0.6f * fallen : 1f, 1f);
         }

@@ -8,6 +8,9 @@ namespace Game.Net.Combat
     /// </summary>
     public static class DamageModel
     {
+        /// <summary>What a head hit deals when <see cref="WeaponSettings.HeadshotsKill"/>: more than any health (16 bits on the wire).</summary>
+        public const int LethalCentiHp = ushort.MaxValue;
+
         /// <summary>
         /// Piecewise-linear falloff, permille: flat before the first key and after the last, linear in between; 1000
         /// without keys.
@@ -71,6 +74,11 @@ namespace Game.Net.Combat
             if (armorPermille > 0)
             {
                 damage = CombatUnits.MulPermille(damage, ArmorFactorPermille(armorPermille, settings.ArmorPenetrationPermille));
+            }
+
+            if (settings.HeadshotsKill && region == HitboxRegion.Head && damage > 0 && damage < LethalCentiHp)
+            {
+                damage = LethalCentiHp;
             }
 
             return (int)(damage < 0 ? 0 : damage > int.MaxValue ? int.MaxValue : damage);

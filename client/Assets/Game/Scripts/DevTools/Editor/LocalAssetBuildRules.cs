@@ -125,11 +125,12 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>
-        /// What a server build of a local map may contain of it (ADR 008, owner's decision): shapes to collide with. Never
+        /// What a server build of a local map may contain of it (ADR 008, owner's decision): shapes to collide with and where zombies can walk. Never
         /// a texture, material, prefab or sound.
         /// </summary>
         public static bool IsMapCollision(string assetPath, Type type, string mapScene) =>
-            mapScene != null && (assetPath == mapScene || type == typeof(Mesh) || type == typeof(TerrainData) || type == typeof(PhysicsMaterial));
+            mapScene != null && (assetPath == mapScene || type == typeof(Mesh) || type == typeof(TerrainData) || type == typeof(PhysicsMaterial) ||
+                                 type == typeof(UnityEngine.AI.NavMeshData));
 
         private static bool StartsWithAny(string assetPath, string[] prefixes)
         {

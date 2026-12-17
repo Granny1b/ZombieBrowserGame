@@ -75,6 +75,7 @@ namespace Game.Tests.Zombies
             public void Show(ZombieGhost ghost) { }
             public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion) => Full = fullMotion;
             public void Happened(ZombieGhost ghost, in ZombieEvent what) { }
+            public void Flinch(Vector3 direction, float strength) { }
             public void Hide() { }
             public void Destroy() { }
         }

@@ -23,6 +23,9 @@ namespace Game.Net
         [Tooltip("Places with room to stand, checked when the map was generated. Server only: client builds do not have them.")]
         public Vector3[] GroundPoints = Array.Empty<Vector3>();
 
+        [Tooltip("Where zombies can walk (a NavMeshData, baked when the map was generated). Server only, like the ground points.")]
+        public UnityEngine.Object ZombiePaths;
+
         /// <summary>The loaded map's, or null.</summary>
         public static MapInfo Active { get; private set; }
 

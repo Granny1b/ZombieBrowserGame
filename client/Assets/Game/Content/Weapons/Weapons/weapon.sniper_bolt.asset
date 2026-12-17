@@ -47,9 +47,9 @@ MonoBehaviour:
   ReloadEndMs: 0
   EquipMs: 1000
   HolsterMs: 700
-  SpreadHipMillideg: 6000
-  SpreadAdsMillideg: 50
-  SpreadMovingMillidegPerMps: 1333
+  SpreadHipMillideg: 0
+  SpreadAdsMillideg: 0
+  SpreadMovingMillidegPerMps: 0
   CrouchSpreadPermille: 800
   BloomPerShotMillideg: 0
   BloomMaxMillideg: 0
@@ -63,7 +63,7 @@ MonoBehaviour:
   AdsRecoilPermille: 700
   Projectile: 1
   MuzzleVelocityCmPerS: 45000
-  GravityPermille: 1000
+  GravityPermille: 0
   ZeroDistanceCm: 5000
   MaxFlightMs: 1000
   WindupMs: 0

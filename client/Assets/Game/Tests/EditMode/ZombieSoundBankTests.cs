@@ -1,19 +1,19 @@
 using System;
 using System.Collections.Generic;
+using Game.Core;
 using Game.Zombies;
 using NUnit.Framework;
-using UnityEditor;
 using UnityEngine;
 
 namespace Game.Tests.EditMode
 {
     public sealed class ZombieSoundBankTests
     {
-        /// <summary>The sound files stay out of git until the owner decides on them (ADR 006).</summary>
+        /// <summary>The sounds are made from bought packs: they exist only in the local registry.</summary>
         private static ZombieSoundBank LoadBank()
         {
-            var bank = AssetDatabase.LoadAssetAtPath<ZombieSoundBank>("Assets/Game/Audio/Infected/InfectedBank.asset");
-            if (!bank) Assert.Ignore("The infected sound bank is not in this checkout.");
+            var bank = AssetRegistry.Resolve(ModularZombieView.SoundBankId, null)?.Data as ZombieSoundBank;
+            if (!bank) Assert.Ignore("No local zombie sounds on this machine (Tools > Setup > Add Sounds To Local Registry).");
             return bank;
         }
 

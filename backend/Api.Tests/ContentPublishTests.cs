@@ -49,7 +49,7 @@ public sealed class ContentPublishTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var version = (await response.ReadAsync<PublishContentResponse>(Ct)).version;
         Assert.True(version.id > 0);
-        Assert.Equal("88c76ead", version.contentHash);
+        Assert.Equal("28e82d55", version.contentHash);
         Assert.Equal("tests", version.publishedBy);
         Assert.Equal("Starter weapons", version.notes);
         Assert.Equal(ApiRoutes.ContentVersionWeaponsFor(version.id), response.Headers.Location?.ToString());

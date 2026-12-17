@@ -39,6 +39,8 @@ namespace Game.UI
         private const float DamageFade = 0.75f;
         private const float DamageRadius = 170f;
         private const float GapSmoothing = 0.04f;
+        private const float ReticleKick = 11f;
+        private const float ReticleKickSeconds = 0.07f;
 
         private static readonly Color Shade = new Color(0f, 0f, 0f, 0.55f);
         private static readonly Color HealthGood = new Color(0.35f, 0.85f, 0.4f, 0.95f);
@@ -98,6 +100,7 @@ namespace Game.UI
         private ReticleShape _shape;
         private float _gap = -1f;
         private float _shownGap = -1f;
+        private float _reticleKick;
         private Color _shownReticleColor;
 
         // Hit marker
@@ -158,6 +161,7 @@ namespace Game.UI
             ClientCombatEvents.Damaged += OnDamaged;
             ClientCombatEvents.KillFeed += OnKillFeed;
             ClientCombatEvents.LocalDied += OnLocalDied;
+            ClientCombatEvents.LocalShot += OnLocalShot;
         }
 
         private void OnDisable()
@@ -166,6 +170,7 @@ namespace Game.UI
             ClientCombatEvents.Damaged -= OnDamaged;
             ClientCombatEvents.KillFeed -= OnKillFeed;
             ClientCombatEvents.LocalDied -= OnLocalDied;
+            ClientCombatEvents.LocalShot -= OnLocalShot;
             LeaveGuard.Set(false);
             if (_rig != null)
             {
@@ -176,6 +181,9 @@ namespace Game.UI
         // ---- events (server messages, main thread) ----
 
         private void OnHitConfirmed(HitConfirmInfo info) => _hit.Trigger(info, Time.unscaledTime);
+
+        /// <summary>The reticle jumps open with every shot and closes again. Only a picture: the bullets go to its middle.</summary>
+        private void OnLocalShot(float strength) => _reticleKick = Mathf.Min(_reticleKick + ReticleKick * strength, ReticleKick * 2f);
 
         private void OnDamaged(DamagedInfo info)
         {
@@ -305,7 +313,8 @@ namespace Game.UI
                 _kit.SetHeading(_camera.transform.eulerAngles.y);
             }
 
-            _kit.SetInjury(alive ? _injury.Alpha(now) : 0f);
+            var share = _maxHealth > 0 ? ClientCombatEvents.LocalHealthCentiHp / (float)_maxHealth : 1f;
+            _kit.SetInjury(alive ? Mathf.Max(_injury.Alpha(now), LowHealth.Alpha(share, now)) : 0f);
         }
 
         private void UpdatePlain(in MotorState state, bool showHealth, bool showWeapon)
@@ -398,10 +407,12 @@ namespace Game.UI
                 : 0;
             var target = ReticleMath.GapUnits(cone, _camera.fieldOfView, ReticleMath.HalfCanvasHeight, _shape.MinGap, _shape.MaxGap);
             _gap = _gap < 0f ? target : Mathf.Lerp(_gap, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime / GapSmoothing));
-            if (Mathf.Abs(_gap - _shownGap) > 0.05f)
+            _reticleKick *= Mathf.Exp(-Time.unscaledDeltaTime / ReticleKickSeconds);
+            var gap = _gap + _reticleKick;
+            if (Mathf.Abs(gap - _shownGap) > 0.05f)
             {
-                _shownGap = _gap;
-                PlaceTicks(_gap);
+                _shownGap = gap;
+                PlaceTicks(gap);
             }
 
             var rigSettings = _rig.Settings;
@@ -504,8 +515,9 @@ namespace Game.UI
                     }
                 }
 
-                _hitRoot.localScale = Vector3.one * (_hit.Kind == HitMarkerKind.Kill ? 1.6f : 1f);
             }
+
+            _hitRoot.localScale = Vector3.one * _hit.Scale(now);
         }
 
         private void UpdateKillFeed(float now)

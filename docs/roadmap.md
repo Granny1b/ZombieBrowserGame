@@ -252,8 +252,8 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 
 ### Phase 6 — Zombie AI (+ Spawn editor)
 Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md) (Proposed): a server-owned crowd of up to 150 zombies that wander, chase and attack, limb loss decided on the server, compressed crowd replication, blood and debris. Not yet played by hand, not on the VM. No NavMesh, hearing, variants or spawn zones yet.
-- [ ] Server-side NavMesh, zombie agents with a simple state machine: idle → wander → investigate (noise) → chase → attack → lose target
-- [ ] Perception: sight cone, hearing (gunshots, sprinting use the weapon noise radius), memory
+- [x] Server-side NavMesh, zombie agents with a simple state machine: idle → wander → investigate (noise) → chase → attack → lose target ([ADR 009](decisions/009-aim-senses-and-feel.md))
+- [ ] Perception: sight cone, hearing (gunshots, sprinting use the weapon noise radius), memory. Gunshots and memory done (ADR 009); sprinting is not heard yet
 - [ ] Variants via data: walker, runner, tank (`ZombieDefinition`)
 - [ ] Spawning: zone-based density, player-proximity activation, despawn when unobserved
 - [ ] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players
@@ -274,7 +274,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [ ] Animation retargeting for Synty characters and zombies; weapon hold poses / IK
 - [x] Map art pass with Synty modular buildings; occlusion culling; LODs (Alder Vale Island, [ADR 008](decisions/008-playable-maps.md))
 - [ ] WebGL performance pass: draw calls, texture compression, Addressables, memory under ~1.5 GB
-- [ ] Audio pass
+- [ ] Audio pass. First set for weapons, zombies, hits, steps and loot done (ADR 009); ambience and music open
 - **Milestone:** the game looks like the real thing and holds a stable 60 fps on desktop and a playable 30+ fps in the browser on mid-range hardware.
 
 ### Phase 9 — Ops & hosting

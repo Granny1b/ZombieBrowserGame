@@ -31,6 +31,26 @@ namespace Game.Zombies.Server
         public Vector3 TargetFeet;
         public uint TargetSeen;
 
+        /// <summary>When it forgets a target it does not see.</summary>
+        public uint GiveUpAt;
+
+        // A sound it will react to: who made it, where, and when it turns its head.
+        public bool Heard;
+        public int HeardFrom;
+        public Vector3 HeardAt;
+        public uint HeardTick;
+
+        /// <summary>The way around the walls it is on: the corners left to walk to.</summary>
+        public readonly Vector3[] Corners = new Vector3[12];
+        public int CornerCount;
+        public int Corner;
+        public Vector3 PathGoal;
+        public uint PathTick;
+
+        /// <summary>When it may ask for a way again, and whether the last one was too long to keep whole.</summary>
+        public uint NextPath;
+        public bool PathCut;
+
         public bool HasGoal;
         public Vector3 Goal;
         public int Stuck;

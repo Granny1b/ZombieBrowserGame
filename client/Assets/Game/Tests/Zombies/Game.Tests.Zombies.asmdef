@@ -10,7 +10,8 @@
         "Game.UI",
         "Game.Zombies",
         "Game.Zombies.Server",
-        "Game.Zombies.Editor"
+        "Game.Zombies.Editor",
+        "Game.DevTools.Editor"
     ],
     "includePlatforms": [
         "Editor"

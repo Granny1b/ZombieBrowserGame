@@ -50,5 +50,8 @@ namespace Game.Contracts.Content
 
         /// <summary>Firing-range target bots respawn at once instead of after the death screen.</summary>
         public bool rangeTargetsRespawnAtOnce;
+
+        /// <summary>Any hit on a head kills, whatever the weapon (players and zombies).</summary>
+        public bool headshotsKill;
     }
 }

@@ -236,6 +236,7 @@ namespace Game.Weapons
                 DamageCentiHp = DamageCentiHp,
                 PelletCount = Clamp(pellets, 1, MaxPellets),
                 HeadPermille = HeadMultiplierPermille,
+                HeadshotsKill = rules.HeadshotsKill,
                 TorsoPermille = TorsoOverridePermille > 0 ? TorsoOverridePermille : rules.TorsoPermille,
                 LegsPermille = LegsOverridePermille > 0 ? LegsOverridePermille : rules.LegsPermille,
                 Falloff = Falloff != null ? (FalloffKey[])Falloff.Clone() : Array.Empty<FalloffKey>(),
@@ -537,7 +538,7 @@ namespace Game.Weapons
 
             // One-shot headshots: only snipers, unless allowed. Judged for weapons authored as single-bullet guns, on the
             // whole shot (every pellet an ammo's override adds hits); a shotgun's pellets are judged by TTK (review content-5).
-            if (PelletCount == 1 && Class != WeaponClass.Sniper && !AllowOneShotHeadshot &&
+            if (!rules.HeadshotsKill && PelletCount == 1 && Class != WeaponClass.Sniper && !AllowOneShotHeadshot &&
                 TtkModel.ShotsToKill(s, health, HitboxRegion.Head, 0) <= 1)
             {
                 p.Add("A headshot kills in one shot; only snipers may (set Allow One Shot Headshot to override).");

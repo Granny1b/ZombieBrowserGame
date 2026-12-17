@@ -42,6 +42,9 @@ namespace Game.Net.Combat
         /// <summary>Firing-range target bots respawn at once instead of after the death screen (W17).</summary>
         public bool RangeTargetsRespawnAtOnce;
 
+        /// <summary>Any hit on a head kills, whatever the weapon (players and zombies).</summary>
+        public bool HeadshotsKill;
+
         public static CombatRulesSettings Default => new CombatRulesSettings
         {
             MaxHealthCentiHp = 10000,
@@ -60,6 +63,7 @@ namespace Game.Net.Combat
                 new FalloffKey(500, 1000), new FalloffKey(1000, 750), new FalloffKey(3000, 200), new FalloffKey(8000, 30),
             },
             RangeTargetsRespawnAtOnce = true,
+            HeadshotsKill = true,
         };
 
         /// <summary>The assumed pellet-hit fraction at <paramref name="distanceCm"/>, permille.</summary>

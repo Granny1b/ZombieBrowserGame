@@ -45,7 +45,10 @@ MonoBehaviour:
     SightCm: 2500
     SightDegrees: 200
     NoticeCm: 300
-    LoseTargetMs: 4000
+    TrackMs: 3000
+    LoseTargetMs: 10000
+    HearingPermille: 400
+    HearingDelayMs: 700
     WanderRadiusCm: 800
     WanderPauseMinMs: 2000
     WanderPauseMaxMs: 7000

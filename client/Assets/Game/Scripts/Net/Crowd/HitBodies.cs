@@ -82,28 +82,8 @@ namespace Game.Net
 
         /// <summary>Nearest present capsule along the ray (<see cref="HitboxLayout.Raycast(in HitboxPose, Vector3, Vector3, float, out HitboxHit, float)"/>).</summary>
         public bool Raycast(in HitboxPose pose, Vector3 origin, Vector3 direction, float maxDistance, float inflate,
-            out HitboxHit hit)
-        {
-            hit = HitboxHit.Miss;
-            if (!NearBound(pose.Feet, origin, direction, maxDistance, inflate))
-            {
-                return false;
-            }
-
-            ToLocal(pose, ref origin, ref direction);
-            var nearest = maxDistance;
-            foreach (var c in _capsules)
-            {
-                if (!IsMissing(pose.Missing, c.Part) &&
-                    HitMath.RaycastCapsule(origin, direction, c.A, c.B, c.Radius + inflate, out var t) && t <= nearest)
-                {
-                    nearest = t;
-                    hit = new HitboxHit { EntityId = pose.EntityId, Region = c.Region, Part = c.Part, Distance = t };
-                }
-            }
-
-            return hit.IsHit;
-        }
+            out HitboxHit hit) =>
+            Sweep(pose, origin, direction, maxDistance, inflate, out hit, out _);
 
         /// <summary>A melee sweep by the same rules as the player layout's (<see cref="CapsuleSweep"/>).</summary>
         public bool Sweep(in HitboxPose pose, Vector3 origin, Vector3 direction, float length, float radius,

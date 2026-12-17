@@ -267,11 +267,11 @@ namespace Game.Inventory
             return true;
         }
 
-        // x and z as centimetres from the middle of the middle cell (14 b each), kind 2 b, more than one 1 b; height; handle.
+        // x and z as centimetres from the middle of the middle cell (14 b each), kind 2 b, not exactly one 1 b; height; handle.
         private static void WriteGround<TWriter>(ref TWriter w, in GroundView g, int cellX, int cellZ) where TWriter : struct, IStateByteWriter
         {
             var isItem = g.Kind == GroundKind.Item;
-            var many = isItem && g.Quantity != 1;
+            var many = g.Quantity != 1; // of a crate only whether there is anything in it: 0 or 1
             var packed = Offset(g.Position.x, cellX) | Offset(g.Position.z, cellZ) << OffsetBits |
                          (uint)g.Kind << (2 * OffsetBits) | (many ? 1u << (2 * OffsetBits + 2) : 0u);
             for (var i = 0; i < 4; i++)

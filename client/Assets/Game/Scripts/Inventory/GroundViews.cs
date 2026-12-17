@@ -24,15 +24,104 @@ namespace Game.Inventory
         private MaterialPropertyBlock _block;
         private int _version = -1;
 
+        // The own thrown weapon flies from the hands to where the server says it lies.
+        private const float FlySeconds = 0.42f;
+        private const float FlyHeight = 0.55f;
+        private uint _thrown;
+        private Transform _flying, _flyingGlow;
+        private Vector3 _flyFrom, _flyTo;
+        private Quaternion _flyTurn;
+        private float _flySince;
+
         public void Begin(ItemContent content, ClientInventory inventory)
         {
             _content = content;
             _inventory = inventory;
             _material = content.PlaceholderMaterial;
             _block = new MaterialPropertyBlock();
+            inventory.Answered += OnAnswered;
         }
 
-        private void LateUpdate() => Draw();
+        private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount)
+        {
+            if (reply != InventoryReply.Done)
+            {
+                return;
+            }
+
+            switch (request.Kind)
+            {
+                case InventoryRequestKind.Drop:
+                    _thrown = request.Handle;
+                    GameAudio.PlayOwn("sfx.loot.drop");
+                    break;
+                case InventoryRequestKind.Open:
+                    GameAudio.PlayOwn("sfx.loot.open");
+                    break;
+                case InventoryRequestKind.Pickup:
+                case InventoryRequestKind.Move:
+                    GameAudio.PlayOwn(IsAmmo(request.Handle) ? "sfx.loot.ammo" : "sfx.loot.pickup");
+                    break;
+            }
+        }
+
+        // What it was: it is already gone from the ground, but its model is still here.
+        private bool IsAmmo(uint handle) => _views.TryGetValue(handle, out var view) && view != null && view.name == AmmoName;
+
+        private const string AmmoName = "Ammo";
+
+        private void LateUpdate()
+        {
+            Draw();
+            Fly();
+        }
+
+        private void Fly()
+        {
+            if (_flying == null)
+            {
+                return;
+            }
+
+            var t = (Time.time - _flySince) / FlySeconds;
+            if (t >= 1f)
+            {
+                Land();
+                return;
+            }
+
+            _flying.position = Vector3.Lerp(_flyFrom, _flyTo, t) + Vector3.up * (FlyHeight * 4f * t * (1f - t));
+            _flying.rotation = _flyTurn * Quaternion.Euler(0f, (1f - t) * -420f, (1f - t) * 160f);
+        }
+
+        private void Land()
+        {
+            _flying.SetPositionAndRotation(_flyTo, _flyTurn);
+            _flying = null;
+            if (_flyingGlow != null) _flyingGlow.gameObject.SetActive(true);
+            GameAudio.Play("sfx.loot.thud", _flyTo);
+        }
+
+        private void Throw(GameObject view, Vector3 to)
+        {
+            var player = NetServices.LocalPlayer;
+            if (player == null || (player.transform.position - to).sqrMagnitude > 36f)
+            {
+                return;
+            }
+
+            if (_flying != null) Land(); // two thrown quickly one after the other
+            _flying = view.transform;
+            _flyingGlow = _flying.Find("Glow");
+            if (_flyingGlow != null) _flyingGlow.gameObject.SetActive(false);
+            _flyTo = to;
+            _flyTurn = _flying.rotation;
+            var way = to - player.transform.position;
+            way.y = 0f;
+            _flyFrom = player.transform.position + Vector3.up * 1.25f + Vector3.ClampMagnitude(way, 0.5f);
+            _flySince = Time.time;
+            Fly();
+        }
 
         /// <summary>The model of a thing, null when none is drawn (tests).</summary>
         internal GameObject ViewOf(uint handle) => _views.TryGetValue(handle, out var view) ? view : null;
@@ -65,16 +154,24 @@ namespace Game.Inventory
                 if (_views.TryGetValue(pair.Key, out var view))
                 {
                     view.transform.position = pair.Value.Position; // taken and dropped again between two frames
+                    var glow = pair.Value.Kind == GroundKind.Crate ? view.transform.Find("Glow") : null;
+                    if (glow != null) glow.gameObject.SetActive(pair.Value.Quantity > 0); // an empty crate does not call anybody
                 }
                 else
                 {
-                    _views.Add(pair.Key, Build(pair.Value));
+                    _views.Add(pair.Key, view = Build(pair.Value));
+                    if (pair.Key == _thrown)
+                    {
+                        _thrown = 0u;
+                        if (_content.WeaponOf(pair.Value.Item) >= 0) Throw(view, pair.Value.Position);
+                    }
                 }
             }
         }
 
         private void OnDestroy()
         {
+            if (_inventory != null) _inventory.Answered -= OnAnswered;
             foreach (var view in _views.Values)
             {
                 Destroy(view);
@@ -92,7 +189,35 @@ namespace Game.Inventory
                 _ => BuildItem(thing.Item),
             };
             view.transform.SetPositionAndRotation(thing.Position, Quaternion.Euler(0f, thing.Handle * 137.5f % 360f, 0f));
+            var big = thing.Kind != GroundKind.Item;
+            var glow = LootGlow.Create(view.transform, GlowOf(thing), big ? 2.3f : 1.5f, big ? 0.85f : 0.42f);
+            if (glow != null) glow.SetActive(thing.Quantity > 0);
             return view;
+        }
+
+        /// <summary>One colour per kind, so one knows from afar whether it is worth the way.</summary>
+        private Color GlowOf(in GroundView thing)
+        {
+            if (thing.Kind != GroundKind.Item)
+            {
+                return thing.Kind == GroundKind.Crate ? new Color(1f, 0.78f, 0.3f) : new Color(0.75f, 0.45f, 1f);
+            }
+
+            if (_content.WeaponOf(thing.Item) >= 0)
+            {
+                return new Color(1f, 0.42f, 0.12f);
+            }
+
+            return (_content.Catalog.IsItem(thing.Item) ? _content.Catalog[thing.Item].Category : ItemCategory.Misc) switch
+            {
+                ItemCategory.Ammo => new Color(1f, 0.85f, 0.25f),
+                ItemCategory.Medical => new Color(1f, 0.3f, 0.35f),
+                ItemCategory.Food => new Color(0.4f, 1f, 0.35f),
+                ItemCategory.Backpack => new Color(0.3f, 0.6f, 1f),
+                ItemCategory.Armor => new Color(0.3f, 0.6f, 1f),
+                ItemCategory.Helmet => new Color(0.3f, 0.6f, 1f),
+                _ => new Color(0.8f, 0.9f, 1f),
+            };
         }
 
         private GameObject BuildItem(int item)
@@ -106,7 +231,7 @@ namespace Game.Inventory
             var category = _content.Catalog.IsItem(item) ? _content.Catalog[item].Category : ItemCategory.Misc;
             return category switch
             {
-                ItemCategory.Ammo => Box(new Vector3(0.18f, 0.1f, 0.12f), new Color(0.85f, 0.7f, 0.2f)),
+                ItemCategory.Ammo => Box(new Vector3(0.18f, 0.1f, 0.12f), new Color(0.85f, 0.7f, 0.2f), AmmoName),
                 ItemCategory.Medical => Box(new Vector3(0.2f, 0.1f, 0.14f), new Color(0.95f, 0.95f, 0.95f)),
                 ItemCategory.Food => Box(new Vector3(0.1f, 0.14f, 0.1f), new Color(0.75f, 0.3f, 0.2f)),
                 ItemCategory.Backpack => Box(new Vector3(0.35f, 0.25f, 0.45f), new Color(0.25f, 0.4f, 0.25f)),
@@ -148,9 +273,9 @@ namespace Game.Inventory
             return root;
         }
 
-        private GameObject Box(Vector3 size, Color colour)
+        private GameObject Box(Vector3 size, Color colour, string name = "Item")
         {
-            var root = new GameObject("Item");
+            var root = new GameObject(name);
             var box = new GameObject("Box");
             box.transform.SetParent(root.transform, false);
             box.transform.localScale = size;

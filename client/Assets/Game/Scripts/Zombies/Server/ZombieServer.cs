@@ -27,9 +27,18 @@ namespace Game.Zombies.Server
         private uint _random = 1u;
         private ZombieServerStats _stats;
 
-        public ZombieServer() : this(new PhysicsZombieLevel())
+        private readonly List<Noise> _noises = new List<Noise>(16);
+        private readonly bool _findsPaths;
+
+        /// <summary>A shot of this tick, as a zombie hears it.</summary>
+        private struct Noise
         {
+            public int EntityId;
+            public Vector3 Place;
+            public float RadiusM;
         }
+
+        public ZombieServer() : this(new PhysicsZombieLevel()) => _findsPaths = true;
 
         public ZombieServer(IZombieLevel level)
         {
@@ -73,7 +82,15 @@ namespace Game.Zombies.Server
             _results.Clear();
             _damage.Clear();
             _interest.Begin(capacity);
+            _noises.Clear();
+            if (_findsPaths)
+            {
+                _brain.Paths = NavMeshZombiePaths.ForLevel(MapInfo.Active);
+            }
         }
+
+        /// <summary>Tests: paths of their own.</summary>
+        internal IZombiePaths Paths { set => _brain.Paths = value; }
 
         public bool TrySpawn(int definition, Vector3 feet, float yaw, uint tick, out int index)
         {
@@ -122,6 +139,10 @@ namespace Game.Zombies.Server
             z.Random = _random ^ unchecked((uint)(index + 1) * 2654435761u);
             z.Target = -1;
             z.HasGoal = false;
+            z.Heard = false;
+            z.CornerCount = 0;
+            z.NextPath = 0u;
+            z.PathCut = false;
             z.Stuck = 0;
             z.PauseUntil = tick + (uint)(z.Next01() * CombatUnits.MsToTicks(settings.WanderPauseMaxMs));
             z.BusyUntil = z.NextAttack = z.AttackImpact = z.DeathTick = 0u;
@@ -132,8 +153,40 @@ namespace Game.Zombies.Server
             return true;
         }
 
+        /// <summary>Every shot that was really fired is heard, whatever it hit.</summary>
         public void OnShotResolved(in FireSubmission submission, in FireResult result)
         {
+            if (result.Verdict == FireVerdict.Evaluated && result.HasOrigin && result.NoiseRadiusCm > 0)
+            {
+                _noises.Add(new Noise
+                {
+                    EntityId = submission.ShooterId, Place = result.Origin, RadiusM = result.NoiseRadiusCm * 0.01f,
+                });
+            }
+        }
+
+        private void HearNoises(uint tick)
+        {
+            foreach (var noise in _noises)
+            {
+                for (var i = 0; i < _used; i++)
+                {
+                    var z = _zombies[i];
+                    if (!z.Alive)
+                    {
+                        continue;
+                    }
+
+                    var radius = noise.RadiusM * z.Settings.HearingPermille * 0.001f;
+                    if ((z.To.Position - noise.Place).sqrMagnitude <= radius * radius)
+                    {
+                        // The origin is the shooter's eye; zombies walk to feet.
+                        ZombieBrain.Hear(z, noise.EntityId, noise.Place + Vector3.down * 1.5f, tick, false);
+                    }
+                }
+            }
+
+            _noises.Clear();
         }
 
         public void OnHit(in ShotHit hit, in WeaponSettings weapon) => _damage.Add(hit, weapon);
@@ -143,8 +196,12 @@ namespace Game.Zombies.Server
             _events.Clear();
             _results.Clear();
             _damage.Apply(_zombies, tick, _events, _results, ref _stats);
-            for (var i = 0; i < _used; i++)
+            HearNoises(tick);
+            _brain.BeginTick();
+            var used = _used;
+            for (var n = 0; n < used; n++)
             {
+                var i = (int)((n + tick * 7u) % (uint)used); // another one first in each tick: the paths of a tick are few
                 var z = _zombies[i];
                 z.Moved = false;
                 if (!z.Active)
@@ -173,8 +230,16 @@ namespace Game.Zombies.Server
                 {
                     _brain.Decide(z, tick, _zombies, _used, players, _events, ref _stats);
                 }
+            }
 
-                history?.RecordPose(new NetTick(tick), ZombieKey.Pose(i, z.DefinitionIndex, z.From, z.To, z.Loss, tick));
+            // In the same order in every tick: the rewind finds a body in two ticks by its place.
+            for (var i = 0; history != null && i < used; i++)
+            {
+                var z = _zombies[i];
+                if (z.Alive)
+                {
+                    history.RecordPose(new NetTick(tick), ZombieKey.Pose(i, z.DefinitionIndex, z.From, z.To, z.Loss, tick));
+                }
             }
         }
 

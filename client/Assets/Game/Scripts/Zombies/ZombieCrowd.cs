@@ -251,20 +251,33 @@ namespace Game.Zombies
         {
             hit = HitboxHit.Miss;
             pose = default;
-            var nearest = maxDistance;
             for (var i = 0; i < _ghosts.Count; i++)
             {
                 var ghost = _ghosts[i];
                 if (ghost.Drawn && ghost.Hittable &&
-                    HitboxLayout.Raycast(ghost.Pose, origin, direction, nearest, out HitboxHit candidate))
+                    HitboxLayout.Raycast(ghost.Pose, origin, direction, maxDistance, out HitboxHit candidate) &&
+                    candidate.Beats(hit))
                 {
-                    nearest = candidate.Distance;
                     hit = candidate;
                     pose = ghost.Pose;
                 }
             }
 
             return hit.IsHit;
+        }
+
+        public bool AnyWithin(Vector3 place, float metres)
+        {
+            for (var i = 0; i < _ghosts.Count; i++)
+            {
+                var ghost = _ghosts[i];
+                if (ghost.Drawn && ghost.Hittable && (ghost.Pose.Feet - place).sqrMagnitude <= metres * metres)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public void OwnShot(int entityId, Vector3 point, Vector3 direction)

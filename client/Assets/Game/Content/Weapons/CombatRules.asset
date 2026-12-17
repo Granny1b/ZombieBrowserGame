@@ -33,3 +33,4 @@ MonoBehaviour:
   - DistanceCm: 8000
     MultiplierPermille: 30
   RangeTargetsRespawnAtOnce: 1
+  HeadshotsKill: 1

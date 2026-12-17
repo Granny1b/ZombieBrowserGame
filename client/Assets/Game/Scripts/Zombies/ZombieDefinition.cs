@@ -72,6 +72,9 @@ namespace Game.Zombies
             Range(s.SightDegrees, 1, 360, nameof(s.SightDegrees));
             Range(s.NoticeCm, 0, s.SightCm, nameof(s.NoticeCm));
             Range(s.LoseTargetMs, 0, 60000, nameof(s.LoseTargetMs));
+            Range(s.TrackMs, 0, s.LoseTargetMs, nameof(s.TrackMs));
+            Range(s.HearingPermille, 0, 2000, nameof(s.HearingPermille));
+            Range(s.HearingDelayMs, 0, 10000, nameof(s.HearingDelayMs));
             Range(s.WanderRadiusCm, 0, 10000, nameof(s.WanderRadiusCm));
             Range(s.WanderPauseMinMs, 0, s.WanderPauseMaxMs, nameof(s.WanderPauseMinMs));
             Attack(s.StandingAttack, "Standing attack");
@@ -135,7 +138,8 @@ namespace Game.Zombies
                          s.LimbBodySharePermille, s.LimbBulletPermille, s.LimbPelletPermille, s.LimbMeleePermille,
                          s.WalkCmPerS, s.RunCmPerS, s.CrawlCmPerS, s.CrawlOneHandCmPerS, s.DragCmPerS, s.TurnDegreesPerS,
                          s.CrawlTurnDegreesPerS, s.DropToCrawlMs, s.BodyRadiusCm, s.BodyHeightCm, s.StepHeightCm,
-                         s.SeparationCm, s.SightCm, s.SightDegrees, s.NoticeCm, s.LoseTargetMs, s.WanderRadiusCm,
+                         s.SeparationCm, s.SightCm, s.SightDegrees, s.NoticeCm, s.TrackMs, s.LoseTargetMs,
+                         s.HearingPermille, s.HearingDelayMs, s.WanderRadiusCm,
                          s.WanderPauseMinMs, s.WanderPauseMaxMs, s.BiteDamagePermille, s.BiteReachPermille, s.CorpseMs,
                          s.DebrisMs, s.StainMs,
                      })

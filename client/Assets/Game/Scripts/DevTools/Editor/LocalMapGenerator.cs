@@ -6,6 +6,7 @@ using Game.Inventory;
 using Game.Net;
 using Game.Net.FishNet.Editor;
 using Game.Player;
+using Game.Zombies.Server;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -104,6 +105,7 @@ namespace Game.DevTools.Editor
             info.MapId = AlderVale;
             info.DrownHeight = DrownHeight;
             info.GroundPoints = FindZombiePoints(world, zones, arrivals);
+            info.ZombiePaths = BakeZombiePaths(world);
             var pipeline = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(LightPipeline);
             if (pipeline == null)
             {
@@ -254,7 +256,7 @@ namespace Game.DevTools.Editor
         {
             var surface = world.GetComponents<MonoBehaviour>().Single(b => b != null && b.GetType().Name == "NavMeshSurface");
             var data = (NavMeshData)new SerializedObject(surface).FindProperty("m_NavMeshData").objectReferenceValue;
-            Object.DestroyImmediate(surface); // only used here: the game has no path-finding yet, and the data is 7 MB
+            Object.DestroyImmediate(surface); // only used here: BakeZombiePaths makes the game's own, for our body size
             var mesh = NavMesh.AddNavMeshData(data);
             try
             {
@@ -305,6 +307,38 @@ namespace Game.DevTools.Editor
             {
                 mesh.Remove();
             }
+        }
+
+        /// <summary>
+        /// Where our zombies can walk, from the same colliders the game has (the map's own mesh is for another body size). Not
+        /// under water.
+        /// </summary>
+        private static NavMeshData BakeZombiePaths(Transform world)
+        {
+            var bounds = new Bounds(world.position, Vector3.zero);
+            foreach (var collider in world.GetComponentsInChildren<Collider>())
+            {
+                if (collider.enabled) bounds.Encapsulate(collider.bounds);
+            }
+
+            var sources = new List<NavMeshBuildSource>();
+            UnityEngine.AI.NavMeshBuilder.CollectSources(bounds, GameLayers.LevelMask, NavMeshCollectGeometry.PhysicsColliders, 0,
+                new List<NavMeshBuildMarkup>(), sources);
+            var depth = SeaLevel - 0.6f - bounds.min.y;
+            sources.Add(new NavMeshBuildSource
+            {
+                shape = NavMeshBuildSourceShape.ModifierBox,
+                size = new Vector3(bounds.size.x, depth, bounds.size.z),
+                transform = Matrix4x4.TRS(new Vector3(bounds.center.x, bounds.min.y + depth * 0.5f, bounds.center.z), Quaternion.identity, Vector3.one),
+                area = 1, // not walkable
+            });
+            var agent = NavMeshZombiePaths.Agent;
+            var data = UnityEngine.AI.NavMeshBuilder.BuildNavMeshData(agent, sources, bounds, Vector3.zero, Quaternion.identity);
+            var path = $"{MapFolder}/{AlderVale}_paths.asset";
+            AssetDatabase.DeleteAsset(path);
+            AssetDatabase.CreateAsset(data, path);
+            Debug.Log($"[Create Map] zombie paths from {sources.Count} shapes, {new FileInfo(path).Length / 1024} kB");
+            return data;
         }
 
         // ---------------------------------------------------------------- the rest

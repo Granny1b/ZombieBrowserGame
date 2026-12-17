@@ -90,6 +90,9 @@ namespace Game.Player
                  "always start at the eye.")]
         public Vector3 MuzzleFallbackOffset;
 
+        [Header("Feel (shake and recoil; client-only)")]
+        public CameraFeelSettings Feel;
+
         public static ThirdPersonCameraSettings Default => new ThirdPersonCameraSettings
         {
             ShoulderOffset = new Vector2(0.6f, 0.3f),
@@ -113,6 +116,7 @@ namespace Game.Player
             TracerSeconds = 0.08f,
             TracerWidth = 0.03f,
             MuzzleFallbackOffset = new Vector3(0.3f, -0.25f, 0.4f),
+            Feel = CameraFeelSettings.Default,
         };
     }
 
@@ -153,6 +157,9 @@ namespace Game.Player
             if (s.BlockedMarkerSize < 0f) problems.Add("Blocked marker size must not be negative.");
             if (s.TracerSeconds < 0f || s.TracerSeconds > 2f) problems.Add($"Tracer time {s.TracerSeconds} s must be in [0, 2].");
             if (s.TracerWidth <= 0f || s.TracerWidth > 0.5f) problems.Add($"Tracer width {s.TracerWidth} m must be in (0, 0.5].");
+            if (!(s.Feel.RecoilFollowTime >= 0f) || s.Feel.RecoilFollowTime > 0.05f) problems.Add($"Recoil follow time {s.Feel.RecoilFollowTime} s must be in [0, 0.05]: slower, and automatic fire leaves the crosshair.");
+            if (s.Feel.ShotFov < 0f || s.Feel.ShotPush < 0f || s.Feel.Dip < 0f) problems.Add("The shake values must not be negative.");
+            if (s.Feel.ShotPush > 0.15f) problems.Add("Shot push above 0.15 m would put the camera into walls.");
             if (s.MuzzleFallbackOffset.magnitude > 2f) problems.Add("Muzzle fallback offset is more than 2 m from the eye.");
             return problems;
         }

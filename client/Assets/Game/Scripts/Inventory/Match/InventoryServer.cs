@@ -281,7 +281,8 @@ namespace Game.Inventory.Match
                 {
                     if (request.Kind == InventoryRequestKind.Drop)
                     {
-                        _dropAt = InFrontOf(character.Player);
+                        var thrown = result.Changes.Count > 0 && _content.WeaponOf(result.Changes[0].After.Item) >= 0;
+                        _dropAt = InFrontOf(character.Player, thrown ? ThrowDistance : 0.6f);
                     }
 
                     OnCommitted(result);

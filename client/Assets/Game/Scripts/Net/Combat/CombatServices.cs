@@ -368,6 +368,11 @@ namespace Game.Net.Combat
             LocalHealthChanged?.Invoke(centiHp);
         }
 
+        /// <summary>The local player's gun fired (prediction): its strength, about 0.4 to 1.6.</summary>
+        public static event System.Action<float> LocalShot;
+
+        public static void RaiseLocalShot(float strength) => LocalShot?.Invoke(strength);
+
         public static void RaiseHitConfirmed(in HitConfirmInfo info) => HitConfirmed?.Invoke(info);
 
         public static void RaiseDamaged(in DamagedInfo info) => Damaged?.Invoke(info);
@@ -391,6 +396,7 @@ namespace Game.Net.Combat
             Damaged = null;
             KillFeed = null;
             LocalDied = null;
+            LocalShot = null;
             LastDeath = default;
             LocalDead = false;
         }

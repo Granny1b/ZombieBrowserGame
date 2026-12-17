@@ -1,7 +1,6 @@
 using System;
 using Game.Core;
 using UnityEngine;
-using UnityEngine.Audio;
 
 namespace Game.Zombies
 {
@@ -10,11 +9,10 @@ namespace Game.Zombies
     public sealed class ZombieAudio : MonoBehaviour
     {
         public ZombieSoundBank bank;
-        public AudioMixerGroup output;
         [Range(0, 1)] public float voiceLevel = .8f;
         [Range(0, 1)] public float bodyLevel = .74f;
         [Range(0, 1)] public float movementLevel = .67f;
-        [Min(2)] public float audibleRange = 24f;
+        [Min(2)] public float audibleRange = 34f;
         public event Action<ZombieSound> Played;
 
         private ModularZombie body;
@@ -24,7 +22,7 @@ namespace Game.Zombies
         private float cursor, nextBreath, voicePitch;
         private System.Random random;
         private int[] previous;
-        private readonly AudioSource[] channels = new AudioSource[4];
+        private readonly GameAudio.Voice[] channels = new GameAudio.Voice[4];
 
         private void Awake()
         {
@@ -57,8 +55,7 @@ namespace Game.Zombies
 
         private void ResetPlayback()
         {
-            foreach (var source in channels)
-                if (source) source.Stop();
+            foreach (var voice in channels) voice.Stop();
             track = null;
             state = waitingFor = 0;
             nextBreath = Time.time + Range(.3f, 2.7f);
@@ -71,7 +68,7 @@ namespace Game.Zombies
             track = bank.Find(state);
             // Snapshots may begin partway through an action or on a settled corpse.
             cursor = normalized > 0 ? normalized : -.001f;
-            if (body.IsDead && channels[0]) channels[0].Stop();
+            if (body.IsDead) channels[0].Stop();
         }
 
         private void LateUpdate()
@@ -115,21 +112,6 @@ namespace Game.Zombies
         public void PlayAlert(bool scream = false) => Emit(scream ? ZombieSound.Scream : ZombieSound.Alert, 1);
         public void PlayPain() => Emit(ZombieSound.Pain, .9f);
 
-        private AudioSource Channel(int index)
-        {
-            if (channels[index]) return channels[index];
-            var child = new GameObject(index == 0 ? "Voice" : index == 1 ? "Ground" : "Body " + (index - 1));
-            child.transform.SetParent(transform, false);
-            var source = channels[index] = child.AddComponent<AudioSource>();
-            source.playOnAwake = false;
-            source.spatialBlend = 1;
-            source.dopplerLevel = 0;
-            source.rolloffMode = AudioRolloffMode.Linear;
-            source.minDistance = 1.35f;
-            source.priority = index == 0 ? 108 : index == 1 ? 180 : 135;
-            return source;
-        }
-
         private void Emit(ZombieSound sound, float gain, int side = 0)
         {
             if (!isActiveAndEnabled || !body || !bank || bank.sheet?.groups == null) return;
@@ -144,7 +126,7 @@ namespace Game.Zombies
             }
             if (sound == ZombieSound.Breath || sound == ZombieSound.Groan)
             {
-                if (Time.time < nextBreath || (channels[0] && channels[0].isPlaying)) return;
+                if (Time.time < nextBreath || channels[0].IsPlaying) return;
                 nextBreath = Time.time + Range(3.1f, 6.7f);
             }
 
@@ -162,15 +144,13 @@ namespace Game.Zombies
 
             // Keep the ground channel free for the long drag beneath each palm contact.
             int index = vocal ? 0 : movement && sound != ZombieSound.Palm ? 1 : 2 + (nextBody++ & 1);
-            var source = Channel(index);
             float height = movement || sound == ZombieSound.Fall ? .12f : body.NeedsCrawl ? .36f : vocal ? 1.47f : .91f;
-            source.transform.localPosition = new Vector3(.16f * side, height, 0);
-            source.outputAudioMixerGroup = output;
-            source.maxDistance = audibleRange * (movement ? .48f : vocal ? 1 : .73f);
-            source.pitch = vocal ? voicePitch * Range(.962f, 1.038f) : Range(.91f, 1.09f);
-            source.volume = gain * (vocal ? voiceLevel : movement ? movementLevel : bodyLevel) * Range(.91f, 1);
-            source.clip = clips[pick];
-            source.Play();
+            channels[index].Stop();
+            bool loud = sound == ZombieSound.Alert || sound == ZombieSound.Scream;
+            channels[index] = GameAudio.PlayClip(clips[pick], transform, new Vector3(.16f * side, height, 0),
+                gain * (vocal ? voiceLevel : movement ? movementLevel : bodyLevel) * Range(.91f, 1),
+                vocal ? voicePitch * Range(.962f, 1.038f) : Range(.91f, 1.09f),
+                1.8f, audibleRange * (movement ? .48f : loud ? 1.4f : vocal ? 1 : .73f), movement ? 1 : index == 0 ? 3 : 2);
             Played?.Invoke(sound);
         }
     }
