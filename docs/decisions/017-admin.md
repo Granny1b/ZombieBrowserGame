@@ -28,7 +28,7 @@ Nothing here was run yet. What is marked *to be measured* is open until the buil
 
 ### A2. Requests and answers
 
-Two messages, both reliable, with our own bytes (`AdminCodec`, tested without the network): `AdminRequestBroadcast` (client → server, only for authenticated clients) and `AdminStateBroadcast` (server → one admin). A message that is too short, too long or has an unknown kind is decoded as "not valid" and dropped; decoding never throws.
+Two messages, both reliable, with our own bytes (`AdminCodec`, tested without the network): `AdminRequestBroadcast` (client → server, only for authenticated clients) and `AdminStateBroadcast` (server → one admin). A message that is too short or has an unknown kind is decoded as "not valid" and dropped; decoding never throws. Bytes behind a complete message are not read.
 
 | Request | Carries | Server checks besides the role |
 |---|---|---|
@@ -46,7 +46,7 @@ Two messages, both reliable, with our own bytes (`AdminCodec`, tested without th
 - **Players are named by their character id**, not by client id. Client ids are given to somebody else as soon as they are free, so a ban confirmed a moment too late would hit the next one who joined. Only admins are sent these ids, and they open nothing.
 - Every request has a small number and gets one answer (done, or why not), shown in the panel. Mute and ban are answered later, when the API has spoken. The server keeps the asking admin's character id with the request, and looks up that character's connection and role again before it sends the answer. Never the old connection: it may be somebody else's by then.
 - At most 5 requests per second with a burst of 10, for each connection, counted before anything else is done. This count and the warning below are cleared when the connection goes.
-- The admin state (god mode, the right to the panel) is sent again after a reconnect and after a new body.
+- God mode belongs to the character, so it is still on after a reconnect, and the server says so again then. A new body changes nothing in it.
 - A request of somebody who is not an admin does nothing and gets no answer. It is counted, and the first one of each connection is one warning in the log. More would let anybody fill the log.
 - The list holds for each player: character id, client id, name, place, health, alive, god mode, admin, muted. It also holds up to 32 accounts that left in the last 10 minutes, for mute and ban only: people who misbehave leave at once. One entry per account, the newest wins, so nobody can push others out of the list by joining and leaving. It is sent to a connection only while that connection is an admin's at that moment.
 
@@ -70,20 +70,20 @@ One line per accepted command, `[Admin] "Anna" (account …) ban "Bob" (account 
 
 #### When
 
-`FishNetPredictedMotor.ServerTeleport(Vector3 feet)` checks the place and only notes it. The noted teleport is carried out by the foundation's hook in `FishNetSession`, once per tick:
+The server queues each request as it arrives (`AdminServer.Receive`) and carries them all out in the foundation's hook `FishNetSession.ServerBeforeStates`, once per tick. `FishNetPredictedMotor.ServerTeleport(Vector3 feet)` moves the player at once, and must only be called there:
 
 ```text
 tick T   inputs of T run (position, weapon, shots)        old place
          hit validation, zombies, damage, deaths          old place
-         HOOK: noted teleports are carried out
+         HOOK: the queued requests are done
          player states sent to the others (tick T)        new place
          each player: reconcile built (tick T)            new place
          each player: pose recorded for rewinds (tick T)  new place
 ```
 
-So the state sent, the state recorded and the state the owner is corrected to are the same one. It never happens inside the simulation step, so a replay never does it again. Somebody who died in this tick is not moved. Two teleports in one tick: the last one counts. A noted teleport is only valid in its own tick and is cleared in every case, so it can never move the next body.
+So the state sent, the state recorded and the state the owner is corrected to are the same one. It never happens inside the simulation step, so a replay never does it again. Somebody who died in this tick is not moved. Two teleports in one tick: the last one counts. The role is looked up again here, so a role that went between the message and the tick does nothing.
 
-What is set: position, both velocities 0, on the ground, no vault, standing; the body is moved with `IMotorBody.Teleport`. Stamina, weapon, magazine, reload and view direction stay. The view direction belongs to the mouse and comes with the next input, so the server cannot turn a player.
+What is set: position, both velocities 0, on the ground, no vault, no sprint; the body is moved with `IMotorBody.Teleport`. Posture, stamina, weapon, magazine, reload and view direction stay. (Every place has room for somebody who stands.) The view direction belongs to the mouse and comes with the next input, so the server cannot turn a player.
 
 #### The player who is moved
 
@@ -128,7 +128,7 @@ Checked by the server every tick or at each request already, so a teleport ends 
 
 - F10 or the key left of 1 opens and closes it, only with `ClientPlayers.LocalRole == Admin`, only while no text field is in use. It is an `IHudPart` and an `IGameScreen` (F8), built with `UiKit` on first use.
 - Left: the players. Right: what can be done with the chosen one, and below for oneself and the place. Kick and ban ask once more. Names are shown without rich text.
-- "Teleport here" is an `IMapAction`, offered to admins only.
+- "Teleport here" is an `IMapAction`, offered to admins only. The panel also has a button for each zone of the map.
 - While god mode is on, a small line in the HUD says so, also with the panel closed.
 - When the role goes, the panel closes.
 
@@ -141,6 +141,8 @@ Checked by the server every tick or at each request already, so a teleport ends 
 | `S/Admin/UI` (`Game.Admin.UI`) | panel, HUD line, map action | client |
 | `S/Net/FishNet.Admin` | messages to and from FishNet, `IAdminWorld` on top of motor, spawner, zombies and items | all |
 | `S/Net/FishNet/FishNetPredictedMotor.Teleport.cs` | A5 | all |
+
+`BotAdmin` (`-botAdmin x,z`) is a bot that sends every request in turn and logs the answers, with or without the role: the player who tries everything.
 
 `SharedContent.Set("admin", …)` covers the message version and the crate list.
 
