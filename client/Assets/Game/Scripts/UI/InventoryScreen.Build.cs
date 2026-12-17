@@ -254,6 +254,10 @@ namespace Game.UI
             slot.Stripe.enabled = false;
             slot.Name = Label("Name", back.transform, 15, TextAnchor.MiddleCenter, Quiet, _font);
             slot.Name.horizontalOverflow = HorizontalWrapMode.Wrap;
+            slot.Name.verticalOverflow = VerticalWrapMode.Truncate; // a long name never runs onto the count
+            slot.Name.resizeTextForBestFit = true;
+            slot.Name.resizeTextMinSize = 10;
+            slot.Name.resizeTextMaxSize = 15;
             Stretch(slot.Name.rectTransform, 4f);
             slot.Count = Label("Count", back.transform, 18, TextAnchor.LowerRight, Color.white, _font);
             Stretch(slot.Count.rectTransform, 6f);

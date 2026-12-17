@@ -96,6 +96,9 @@ namespace Game.UI
 
         internal IReadOnlyList<Slot> Slots => _slots;
 
+        /// <summary>The height at the bottom of a cell that the count (rounds, condition, amount) has to itself.</summary>
+        internal const float CountLine = 28f;
+
         // ------------------------------------------------------------------ open and close
 
         public void Open(float now)
@@ -571,6 +574,14 @@ namespace Game.UI
                 : settings.MaxDurability > 0 ? slot.Spot.Area == ItemArea.Ground ? string.Empty
                     : $"{Mathf.CeilToInt(item.Durability * 100f / settings.MaxDurability)}%"
                 : item.Quantity > 1 ? item.Quantity.ToString() : string.Empty);
+
+            // With a count in the corner the name keeps to the part above it, smaller where it has to.
+            var above = string.IsNullOrEmpty(slot.Count.text) ? 4f : CountLine;
+            if (slot.Name.rectTransform.offsetMin.y != above)
+            {
+                slot.Name.rectTransform.offsetMin = new Vector2(4f, above);
+            }
+
             slot.Stripe.enabled = isItem;
             if (isItem)
             {

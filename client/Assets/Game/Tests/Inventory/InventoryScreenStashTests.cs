@@ -90,6 +90,30 @@ namespace Game.Inventory.Tests
             match.AssertBooksBalance();
         }
 
+        /// <summary>P6 report: a long name ("Light pistol") wrapped onto the round count in the narrow stash cells.</summary>
+        [Test]
+        public void ALongName_NeverRunsOntoTheCount()
+        {
+            using var map = new SafeMap();
+            var now = 0f;
+            var screen = OpenStash(out var match, out var p, out _, ref now);
+            Drag(screen, p, Centre(screen, Worn(EquipSlot.Sidearm)), Centre(screen, Stash(2)), false, ref now);
+            match.Run(20);
+            Step(screen, p, now += 0.1f);
+            var cell = screen.Slots.Single(s => s.Spot.Equals(Stash(2)));
+            Assert.That(cell.Count.text, Does.Contain("/"), "a weapon with its rounds");
+            var name = cell.Name.rectTransform;
+            Assert.That(name.offsetMin.y, Is.GreaterThanOrEqualTo(InventoryScreen.CountLine), "the name stays above the count");
+            Assert.That(cell.Count.rectTransform.offsetMin.y + cell.Count.fontSize * 1.2f, Is.LessThanOrEqualTo(InventoryScreen.CountLine + 1f));
+            Assert.That(cell.Name.verticalOverflow, Is.EqualTo(VerticalWrapMode.Truncate));
+            Assert.That(cell.Name.resizeTextForBestFit, Is.True);
+
+            Drag(screen, p, Centre(screen, Stash(2)), Centre(screen, Worn(EquipSlot.Sidearm)), false, ref now);
+            match.Run(20);
+            Step(screen, p, now += 0.1f);
+            Assert.That(cell.Name.rectTransform.offsetMin.y, Is.EqualTo(4f), "an empty cell centres its words again");
+        }
+
         /// <summary>The player walks on while it drags something into the stash: it must not end on the ground.</summary>
         [Test]
         public void WhenTheStashCloses_WhatWasOnItsWayThere_StaysWithThePlayer()
