@@ -45,7 +45,7 @@ namespace Game.Zombies
         private readonly Transform _root;
         private readonly Dictionary<int, Stack<IZombieView>> _pool = new Dictionary<int, Stack<IZombieView>>();
         private readonly List<IZombieView> _all = new List<IZombieView>();
-        private readonly Dictionary<int, float> _ownPuffs = new Dictionary<int, float>();
+        private readonly Dictionary<int, (float When, bool Sparks)> _ownPuffs = new Dictionary<int, (float, bool)>();
         private readonly List<float> _ranks = new List<float>();
         private readonly List<float> _sorted = new List<float>();
         private readonly BloodFx _blood;
@@ -118,7 +118,8 @@ namespace Game.Zombies
             {
                 case ZombieEventKind.HelmetLost:
                 case ZombieEventKind.Hit when what.Data != 0:
-                    if (!what.Own || !TakeOwnPuff(ghost.Index))
+                    // The shooter already saw sparks, unless only the side pellets of a blast met the helmet.
+                    if (!what.Own || !TakeOwnPuff(ghost.Index, true))
                     {
                         Clang(ghost, at + toShooter * 0.15f, -toShooter);
                     }
@@ -126,7 +127,7 @@ namespace Game.Zombies
                     break;
                 case ZombieEventKind.Hit:
                     // The shooter already saw a puff where the shot met the body.
-                    if (!what.Own || !TakeOwnPuff(ghost.Index))
+                    if (!what.Own || !TakeOwnPuff(ghost.Index, false))
                     {
                         _blood.Play(BloodBurst.Burst, at + toShooter * 0.1f, toShooter + Vector3.up * 0.2f, _camera);
                         (ghost.View as IZombieView)?.Flinch(-toShooter, 1f);
@@ -153,8 +154,9 @@ namespace Game.Zombies
 
         public void OwnShot(ZombieGhost ghost, Vector3 point, Vector3 direction)
         {
-            _ownPuffs[ghost.Index] = Time.time;
-            if (HelmetAt(ghost, point, direction))
+            var sparks = HelmetAt(ghost, point, direction);
+            _ownPuffs[ghost.Index] = (Time.time, sparks);
+            if (sparks)
             {
                 Clang(ghost, point, direction);
                 return;
@@ -178,8 +180,8 @@ namespace Game.Zombies
             HitboxLayout.Raycast(ghost.Pose, point - direction * 0.5f, direction, 1f, out HitboxHit hit) &&
             hit.Part == (byte)ZombiePart.Head;
 
-        private bool TakeOwnPuff(int index) =>
-            _ownPuffs.TryGetValue(index, out var when) && Time.time - when < OwnPuffSeconds;
+        private bool TakeOwnPuff(int index, bool sparks) =>
+            _ownPuffs.TryGetValue(index, out var puff) && puff.Sparks == sparks && Time.time - puff.When < OwnPuffSeconds;
 
         private static Vector3 PartCentre(ZombieGhost ghost, ZombiePart part)
         {

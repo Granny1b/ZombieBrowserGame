@@ -24,7 +24,14 @@ namespace Game.Zombies.Editor
         {
             Directory.CreateDirectory(Folder + "/Resources");
             AssetDatabase.Refresh();
-            var definition = Load<ZombieDefinition>(DefinitionPath);
+            var definition = AssetDatabase.LoadAssetAtPath<ZombieDefinition>(DefinitionPath);
+            if (definition == null)
+            {
+                definition = Load<ZombieDefinition>(DefinitionPath);
+                definition.Settings.OneShotSeversLimbs = true; // ADR 015; the default in code is the old rule
+                EditorUtility.SetDirty(definition);
+            }
+
             var catalog = AssetDatabase.LoadAssetAtPath<ZombieCatalog>(CatalogPath);
             if (catalog == null)
             {
@@ -116,7 +123,7 @@ namespace Game.Zombies.Editor
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.12f, 0.4f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(2.5f, 8f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.026f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.018f, 0.035f);
             main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.72f, 0.3f), new Color(1f, 0.95f, 0.8f));
             main.gravityModifier = 1.4f;
             main.maxParticles = 24;
@@ -131,12 +138,27 @@ namespace Game.Zombies.Editor
             renderer.renderMode = ParticleSystemRenderMode.Stretch;
             renderer.velocityScale = 0.035f;
             renderer.lengthScale = 1.5f;
-            renderer.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Game/Content/Feel/FX_Glow.mat");
+            renderer.sharedMaterial = SparksMaterial();
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             PrefabUtility.SaveAsPrefabAsset(go, path);
             Object.DestroyImmediate(go);
             return path;
+        }
+
+        /// <summary>The glow of the shots' sparks, as bright as <c>CombatFx</c> makes its own.</summary>
+        private static Material SparksMaterial()
+        {
+            const string path = BloodFolder + "/FX/FX_Helmet_Sparks.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(AssetDatabase.LoadAssetAtPath<Material>("Assets/Game/Content/Feel/FX_Glow.mat"));
+                material.SetColor("_BaseColor", new Color(4f, 4f, 4f, 1f));
+                AssetDatabase.CreateAsset(material, path);
+            }
+
+            return material;
         }
 
         /// <summary>

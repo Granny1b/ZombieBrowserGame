@@ -9,7 +9,7 @@ namespace Game.Zombies
     /// the server says it came off. The other plain renderers on the bones (vest, pouches) are only looks and stay on.
     /// While the body is drawn as a baked pose the bones keep moving under it, so the gear is held to the pose that is shown.
     /// </summary>
-    internal sealed class ZombieArmorLook
+    public sealed class ZombieArmorLook
     {
         public const string HelmetName = "Armor_Helmet";
 
@@ -30,6 +30,7 @@ namespace Game.Zombies
         private readonly Transform _root;
         private readonly Transform _helmet;
         private readonly Piece[] _pieces;
+        private readonly Renderer[] _small;
         private int _bake = -1;
 
         public ZombieArmorLook(Transform root)
@@ -39,6 +40,23 @@ namespace Game.Zombies
             var pieces = new List<Piece>();
             Collect(root, pieces);
             _pieces = pieces.ToArray();
+            var small = new List<Renderer>();
+            foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var isHelmet = _helmet != null && renderer.transform.IsChildOf(_helmet);
+                if (!isHelmet && renderer.transform != root && renderer.bounds.size.magnitude < SmallPiece) small.Add(renderer);
+            }
+
+            _small = small.ToArray();
+        }
+
+        /// <summary>Pouches, straps and badges up to this size (the diagonal, metres) are not drawn far away.</summary>
+        private const float SmallPiece = 0.45f;
+
+        /// <summary>Each piece is a draw call of its own, and a horde of soldiers has hundreds.</summary>
+        public void SetDetail(bool near)
+        {
+            foreach (var renderer in _small) renderer.forceRenderingOff = !near;
         }
 
         public bool HasHelmet => _helmet != null;

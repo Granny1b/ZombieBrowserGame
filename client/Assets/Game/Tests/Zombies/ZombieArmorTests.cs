@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Game.Core;
 using Game.Net;
 using Game.Net.Combat;
 using Game.UI;
@@ -298,6 +299,13 @@ namespace Game.Tests.Zombies
             }
 
             Assert.That(HitMarkerState.Duration(HitMarkerKind.Blocked), Is.GreaterThan(0f));
+
+            // A burst that goes on into the body looks like one soon.
+            var burst = default(HitMarkerState);
+            burst.Trigger(blocked, 1f);
+            for (var shot = 1; shot <= 4; shot++) burst.Trigger(body, 1f + shot * 0.086f);
+            Assert.That(burst.Kind, Is.EqualTo(HitMarkerKind.Body));
+            Assert.That(burst.Alpha(1.35f), Is.GreaterThan(0.9f));
         }
 
         [Test]
@@ -355,12 +363,51 @@ namespace Game.Tests.Zombies
                 Assert.That(views.Blood.Live(BloodBurst.Sparks), Is.EqualTo(2));
                 _world.Crowd.OwnShot(CrowdIds.ToEntity(index), thigh + Vector3.back * 0.12f, Vector3.forward);
                 Assert.That(views.Blood.Live(BloodBurst.Graze), Is.EqualTo(1));
+
+                // The centre of a blast met the thigh, side pellets the helmet: the server's word still brings sparks.
+                var before = views.Blood.Live(BloodBurst.Sparks);
+                _world.Hit(index, ZombiePart.Head, 12, kind: ShotKind.Pellets);
+                _world.Step();
+                _world.Crowd.Advance(new ViewTime(_world.Tick, 0f));
+                Assert.That(ghost.HelmetLost, Is.True);
+                Assert.That(views.Blood.Live(BloodBurst.Sparks), Is.EqualTo(before + 1));
             }
             finally
             {
                 _world.Crowd.Listener = null;
                 views.Dispose();
                 Object.DestroyImmediate(catalog);
+            }
+        }
+
+        [Test]
+        public void TheLocalSoldiers_HideTheirSmallGear_FarAway_ButNeverTheHelmet(
+            [Values("zombie.military_sentry", "zombie.military_corpsman", "zombie.military_breacher")] string id)
+        {
+            var prefab = AssetRegistry.Resolve(id, null)?.Prefab;
+            if (prefab == null)
+            {
+                Assert.Ignore("No local soldiers here.");
+            }
+
+            var body = Object.Instantiate(prefab);
+            try
+            {
+                var look = new ZombieArmorLook(body.transform);
+                Assert.That(look.HasHelmet, Is.True);
+                var gear = body.GetComponentsInChildren<MeshRenderer>(true);
+                foreach (var r in gear) TestContext.WriteLine($"{r.name} {r.bounds.size.magnitude:0.00} m, {r.sharedMaterials.Length} material(s)");
+                look.SetDetail(false);
+                var hidden = gear.Where(r => r.forceRenderingOff).ToArray();
+                TestContext.WriteLine($"{id}: {hidden.Length} of {gear.Length} hidden");
+                Assert.That(hidden.Length, Is.GreaterThanOrEqualTo(gear.Length / 2));
+                Assert.That(hidden.Any(r => r.GetComponentInParent<Transform>().name == ZombieArmorLook.HelmetName), Is.False);
+                look.SetDetail(true);
+                Assert.That(gear.Any(r => r.forceRenderingOff), Is.False);
+            }
+            finally
+            {
+                Object.DestroyImmediate(body);
             }
         }
 

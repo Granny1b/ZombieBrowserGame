@@ -208,6 +208,7 @@ namespace Game.Zombies
             }
 
             _far = far;
+            _armor.SetDetail(!far);
             foreach (var skin in _skins)
             {
                 skin.quality = far ? SkinQuality.Bone1 : SkinQuality.Bone2;

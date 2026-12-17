@@ -17,7 +17,16 @@ namespace Game.Zombies.Editor
         private static bool _draw = true;
         private static ZombieStance _stance;
 
-        private void OnEnable() => SceneView.duringSceneGui += OnSceneGui;
+        private ZombieCatalog _catalog;
+        private WeaponCatalog _weapons;
+
+        private void OnEnable()
+        {
+            SceneView.duringSceneGui += OnSceneGui;
+            _catalog = Find<ZombieCatalog>();
+            _weapons = Find<WeaponCatalog>();
+        }
+
         private void OnDisable() => SceneView.duringSceneGui -= OnSceneGui;
 
         public override void OnInspectorGUI()
@@ -39,7 +48,7 @@ namespace Game.Zombies.Editor
                 SceneView.RepaintAll();
             }
 
-            EditorGUILayout.HelpBox(WhereItAppears(definition, Find<ZombieCatalog>()), MessageType.None);
+            EditorGUILayout.HelpBox(WhereItAppears(definition, _catalog), MessageType.None);
             var s = definition.Settings;
             EditorGUILayout.LabelField("What it takes, weapon by weapon", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
@@ -48,7 +57,7 @@ namespace Game.Zombies.Editor
                 (s.OneShotSeversLimbs
                     ? $"One hit of {s.SeverMinCentiHp / 100f:0.#} HP or more takes an arm or a leg off, at most {s.MaxLimbsPerShot} per shot."
                     : "The health of each part decides when it comes off."), MessageType.None);
-            foreach (var line in ShotTable(s))
+            foreach (var line in ShotTable(s, _weapons))
             {
                 EditorGUILayout.LabelField(line, EditorStyles.miniLabel);
             }
@@ -56,10 +65,13 @@ namespace Game.Zombies.Editor
             EditorGUILayout.HelpBox(
                 $"A player with 100 HP survives {Mathf.Max(0, (10000 - 1) / Mathf.Max(1, s.StandingAttack.DamageCentiHp))} standing attacks.",
                 MessageType.None);
-            if (GUILayout.Button("Reset to defaults"))
+            if (GUILayout.Button("Reset to defaults (keeps helmet, vest and the limb rule)"))
             {
                 Undo.RecordObject(definition, "Reset zombie");
-                definition.Settings = new ZombieSettings();
+                definition.Settings = new ZombieSettings
+                {
+                    OneShotSeversLimbs = s.OneShotSeversLimbs, HelmetHits = s.HelmetHits, BodyArmorPermille = s.BodyArmorPermille,
+                };
                 EditorUtility.SetDirty(definition);
             }
         }
@@ -93,18 +105,22 @@ namespace Game.Zombies.Editor
         /// One line per weapon of the game: hits until a forearm, a thigh and the body are gone at each distance. A shotgun's
         /// numbers are pellets.
         /// </summary>
-        public static string[] ShotTable(ZombieSettings zombie)
+        public static string[] ShotTable(ZombieSettings zombie, WeaponCatalog catalog)
         {
-            var catalog = Find<WeaponCatalog>();
             if (catalog == null)
             {
                 return System.Array.Empty<string>();
             }
 
-            var lines = new string[catalog.Weapons.Length + 1];
-            lines[0] = "hits for forearm / thigh / body at " + string.Join(", ", TableMetres) + " m";
+            var lines = new System.Collections.Generic.List<string>();
+            lines.Add("hits for forearm / thigh / body at " + string.Join(", ", TableMetres) + " m");
             for (var w = 0; w < catalog.Weapons.Length; w++)
             {
+                if (catalog.Weapons[w] == null)
+                {
+                    continue; // deleted, but its place in the catalog stays
+                }
+
                 var weapon = catalog.Bake(catalog.Weapons[w]);
                 var line = new StringBuilder(catalog.Weapons[w].DisplayName).Append(weapon.ShotKind == ShotKind.Pellets ? " (pellets):" : ":");
                 foreach (var metres in TableMetres)
@@ -122,10 +138,10 @@ namespace Game.Zombies.Editor
                         .Append(" / ").Append(Count(DamageModel.HitsToKill(zombie.BodyHealthCentiHp, body)));
                 }
 
-                lines[w + 1] = line.ToString();
+                lines.Add(line.ToString());
             }
 
-            return lines;
+            return lines.ToArray();
 
             string Count(int hits) => hits == int.MaxValue ? "-" : hits.ToString();
         }

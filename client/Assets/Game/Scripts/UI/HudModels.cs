@@ -241,6 +241,10 @@ namespace Game.UI
             {
                 Kind = kind;
             }
+            else if (Kind == HitMarkerKind.Blocked)
+            {
+                return; // shown for its own time only: a burst into the body must not look stopped to its end
+            }
 
             StartedAt = now;
         }

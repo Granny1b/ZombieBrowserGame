@@ -287,8 +287,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 0.026
-      minScalar: 0.012
+      scalar: 0.035
+      minScalar: 0.018
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -4840,7 +4840,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f04426f2b0249d34197735a5c1018b11, type: 2}
+  - {fileID: 2100000, guid: 2a7b90f831f045ed92f9767b8671b232, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
