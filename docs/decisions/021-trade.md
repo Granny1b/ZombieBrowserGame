@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed. Built after [ADR 020](020-safe-zone-stash-quest-giver.md) |
+| **Status** | Accepted and built on `feat/trade` (2026-12-18). Built after [ADR 020](020-safe-zone-stash-quest-giver.md) |
 | **Date** | 2026-12-17 |
 | **Deciders** | Project owner. Draft and implementation by Claude Code. |
 | **Roadmap item** | Phase 7: trade. Package P8 of the [master plan](../master-plan.md) |
@@ -29,7 +29,7 @@ A trade has two dangers: an item that exists twice or not at all, and a player w
 
 ### T1. The course of a trade
 
-1. A asks B (in reach, both in the zone, neither in a trade). B sees the question for 20 s and accepts or not. A can have one question open at a time, and after a "no" or no answer cannot ask B again for 30 s. A question blocks nothing for B: B can ask somebody else meanwhile, and can shut out one player until they leave.
+1. A asks B (in reach, both in the zone, neither in a trade). B sees the question for 20 s and accepts or not. A can have one question open at a time, and after a "no" or no answer cannot ask B again for 30 s. A question blocks nothing for B: B can ask somebody else meanwhile, and can shut out a player for as long as this server runs (a respawn does not undo it). Taking back one's own question pauses asking that player again for 5 s; a question overtaken by another trade is answered "busy", without a pause.
 2. Each puts stacks on their own side. Nothing moves and nothing is reserved: an offer is a list of items the server remembers, each with **a full copy of the item as the other one sees it** (kind, quantity, wear, rounds and their kind). The message needs a field for the kind of rounds; the inventory's own view of an item has none.
 3. Both confirm, then the server carries it out. Either can cancel until then.
 
@@ -150,3 +150,19 @@ API (done in the same branch): the reason `trade`, the ring, and `reasons` in th
 ## What the review changed
 
 An independent review of the first draft against the code found no way to double or lose an item, as long as T3 is one commit, but these, all worked in above: a player whose tick came after the end of the trade would have been held for ever; rounds announced before the commit could be loaded and kept; an old API could have been used to stop the server; the API could not see half a trade.
+
+Two reviews of the finished code by independent agents, one looking only for ways to double or lose an item, found none: not in the server's memory, the journal or what the API accepts. What they changed: the API's ring check no longer closes through a neighbouring trade of the same two (it did not matter for what the game sends, but the check should be as strict as this text says), opening another screen no longer makes it flash shut, the backpack list scrolls (a large backpack has 32 slots), notices are shown inside the trade panel, an empty table cannot be confirmed, a player whose question is overtaken by another trade hears "busy" instead of "no" and may ask again at once, taking back a question pauses asking again for 5 s, "never" and the pause hold across a respawn, and the start of a hand-over that cannot begin (a player without input) ends after 5 s instead of waiting.
+
+## Results (2026-12-18)
+
+| # | Result |
+|---|---|
+| V1, V2 | Unity EditMode: `TradeWorldTests` (10), `TradeMatchTests` (15, including a side without input, a reload and the audit while one side is held, an empty table, a start that cannot begin, crossed questions), `InventoryRandomTests` with a trade among the random operations (8 seeds, more than 20 trades each, the books and the rings checked after every step), `InventoryCodecTests` (a broken trade message is refused without reading past the end), `TradeScreenTests`. The whole EditMode suite: 1841 passed, 6 skipped, 1 failed (`IslandMapTests.EveryZoneOfTheIsland_HasAName`: the local Alder Vale copy in this worktree has no Coach camp zone; nothing to do with trade). PlayMode: 8 passed |
+| V3, V4 | `backend/Api.Tests` on the real API and PostgreSQL 16: 377 passed, 1 skipped (needs Docker). `JournalReplay`: a whole trade, half a trade, a half trade next to a whole one, every other reason still refused between players. `SaveLinkTests` play random trades through the real journal and the real API, with crashes and lost answers |
+| V5 | In `TradeMatchTests`, with the weapon step and the owner's prediction checked after every tick: no weapon mismatch, no corrected rounds, no late change |
+| V6 | 6 rounds on the grey box, each ended by killing the server process, with four bots that trade at random (offer, take back, confirm, cancel, walk off, move weapons between hands and backpack during the trade): 25 trades done, 71 trade rows in `item_audit`, 24 different items changed hands, every row's ring correct. After each kill every item had one owner, one place and a history without a gap; each new server left every kept item as it was; in the two rounds in which the bots stood still at the end, what they saw last was stored exactly; the API refused nothing; `problems`, `mismatches` and `internalErrors` stayed 0 |
+
+**Trying it:** F on a player in a safe zone asks; Y, N or Shift + N answers. The bot option `-botTrade S` trades for S seconds, then stays and logs what it has (0 = for ever). Server stats: `items.trades`.
+
+**Not checked:** the look and the feel of it with a person at the screen, the browser build, two people trading on the VM, and the Alder Vale map (the runs used the grey box).
+
