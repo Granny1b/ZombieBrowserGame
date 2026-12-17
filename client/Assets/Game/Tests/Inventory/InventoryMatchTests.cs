@@ -12,6 +12,11 @@ namespace Game.Inventory.Tests
     {
         private static ItemContent Content => TestMatch.Content;
 
+        /// <summary>The owner changes these in the Weapon Creator, so no test may know them by heart (ADR 012 E8).</summary>
+        private static int KitRounds => Content.Weapons.StarterKit.ReserveOf("ammo.9mm");
+
+        private static int PistolMagazine => Content.Catalog[Item("weapon.pistol_light")].MagazineSize;
+
         private static int Item(string id)
         {
             for (var i = 0; i < Content.Catalog.Count; i++)
@@ -40,10 +45,10 @@ namespace Game.Inventory.Tests
 
             Assert.That(p.Inventory.Equipment.Where(i => !i.IsEmpty).Select(i => i.Item),
                 Is.EquivalentTo(new[] { Item("weapon.pistol_light"), Item("weapon.melee_fireaxe") }));
-            Assert.That(p.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(15));
+            Assert.That(p.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(KitRounds));
             Assert.That(p.State.Slot, Is.EqualTo((int)EquipSlot.Sidearm));
-            Assert.That(p.State.Magazine, Is.EqualTo(15));
-            Assert.That(p.Loadout.Get(2).Reserve, Is.EqualTo(15));
+            Assert.That(p.State.Magazine, Is.EqualTo(PistolMagazine));
+            Assert.That(p.Loadout.Get(2).Reserve, Is.EqualTo(KitRounds));
             Assert.That(p.Carried, Is.EqualTo(0xFFFFu | (uint)Content.WeaponOf(Item("weapon.pistol_light")) << 16 |
                                               (uint)Content.WeaponOf(Item("weapon.melee_fireaxe")) << 24));
             match.AssertBooksBalance();
@@ -72,7 +77,7 @@ namespace Game.Inventory.Tests
             // B has no free sidearm slot: the pistol goes to the backpack with the rounds that were in it.
             Assert.That(b.Inventory.Request(InventoryRequestKind.Pickup, OnGround(b, "weapon.pistol_light").Handle));
             match.Run(30);
-            Assert.That(b.Inventory.Backpack.Single(i => !i.IsEmpty && i.Item == Item("weapon.pistol_light")).LoadedRounds, Is.EqualTo(15));
+            Assert.That(b.Inventory.Backpack.Single(i => !i.IsEmpty && i.Item == Item("weapon.pistol_light")).LoadedRounds, Is.EqualTo(PistolMagazine));
             Assert.That(a.Inventory.Ground, Is.Empty);
             Assert.That(a.Mismatches + b.Mismatches, Is.Zero);
             match.AssertBooksBalance();
@@ -158,7 +163,7 @@ namespace Game.Inventory.Tests
 
             Assert.That(b.Inventory.Ground, Is.Empty);
             Assert.That(b.Inventory.OpenHandle, Is.Zero);
-            Assert.That(b.Loadout.Get(2).Reserve, Is.EqualTo(30));
+            Assert.That(b.Loadout.Get(2).Reserve, Is.EqualTo(2 * KitRounds));
             Assert.That(b.ContentsTold, Is.GreaterThan(0));
             Assert.That(other.ContentsTold, Is.Zero);
             match.AssertBooksBalance();

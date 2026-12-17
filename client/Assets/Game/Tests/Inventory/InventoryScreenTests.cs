@@ -33,6 +33,11 @@ namespace Game.Inventory.Tests
 
         private static int Item(string id) => Content.Catalog.IndexOf(id);
 
+        /// <summary>The owner changes these in the Weapon Creator, so no test may know them by heart (ADR 012 E8).</summary>
+        private static int KitRounds => Content.Weapons.StarterKit.ReserveOf("ammo.9mm");
+
+        private static int PistolMagazine => Content.Catalog[Item("weapon.pistol_light")].MagazineSize;
+
         private static ItemView Own(ItemSpot spot, ClientInventory inventory) => InventoryActions.At(inventory, spot);
 
         private static ItemSpot Worn(EquipSlot slot) => new ItemSpot(ItemArea.Equipment, (int)slot);
@@ -81,17 +86,17 @@ namespace Game.Inventory.Tests
             match.Run(10);
             var from = FirstPacked(p.Inventory);
             var ammo = p.Inventory.Backpack[from];
-            Assert.That(ammo.Quantity, Is.EqualTo(15));
+            Assert.That(ammo.Quantity, Is.EqualTo(KitRounds));
 
             Assert.That(InventoryActions.Drag(p.Inventory, Content, Pack(from), ammo, Pack(6), true).Send(p.Inventory));
             match.Run(10);
-            Assert.That(p.Inventory.Backpack[6].Quantity, Is.EqualTo(8));
-            Assert.That(p.Inventory.Backpack[from].Quantity, Is.EqualTo(7));
+            Assert.That(p.Inventory.Backpack[6].Quantity, Is.EqualTo(KitRounds - KitRounds / 2));
+            Assert.That(p.Inventory.Backpack[from].Quantity, Is.EqualTo(KitRounds / 2));
 
             // Back onto the other one: they are one stack again.
             Assert.That(InventoryActions.Drag(p.Inventory, Content, Pack(6), p.Inventory.Backpack[6], Pack(from), false).Send(p.Inventory));
             match.Run(10);
-            Assert.That(p.Inventory.Backpack[from].Quantity, Is.EqualTo(15));
+            Assert.That(p.Inventory.Backpack[from].Quantity, Is.EqualTo(KitRounds));
             Assert.That(p.Inventory.Backpack[6].IsEmpty);
             match.AssertBooksBalance();
         }
@@ -128,11 +133,11 @@ namespace Game.Inventory.Tests
             match.Run(10);
             var from = FirstPacked(p.Inventory);
             var plan = InventoryActions.Drag(p.Inventory, Content, Pack(from), p.Inventory.Backpack[from], new ItemSpot(ItemArea.Ground), true);
-            Assert.That((plan.Kind, plan.Amount), Is.EqualTo((InventoryRequestKind.Drop, 8)));
+            Assert.That((plan.Kind, plan.Amount), Is.EqualTo((InventoryRequestKind.Drop, KitRounds - KitRounds / 2)));
             Assert.That(plan.Send(p.Inventory));
             match.Run(40);
-            Assert.That(p.Inventory.Ground.Values.Single(g => g.Item == Item("ammo.9mm")).Quantity, Is.EqualTo(8));
-            Assert.That(p.Inventory.Backpack[from].Quantity, Is.EqualTo(7));
+            Assert.That(p.Inventory.Ground.Values.Single(g => g.Item == Item("ammo.9mm")).Quantity, Is.EqualTo(KitRounds - KitRounds / 2));
+            Assert.That(p.Inventory.Backpack[from].Quantity, Is.EqualTo(KitRounds / 2));
         }
 
         [Test]
@@ -217,7 +222,7 @@ namespace Game.Inventory.Tests
 
             match.Run(40);
             Assert.That(p.Inventory.Backpack.All(i => i.IsEmpty), "nothing came back");
-            Assert.That(p.Inventory.OpenItems.Single(i => !i.IsEmpty && i.Item == Item("ammo.9mm")).Quantity, Is.EqualTo(30));
+            Assert.That(p.Inventory.OpenItems.Single(i => !i.IsEmpty && i.Item == Item("ammo.9mm")).Quantity, Is.EqualTo(2 * KitRounds));
             match.AssertBooksBalance();
         }
 
@@ -291,7 +296,7 @@ namespace Game.Inventory.Tests
             }
 
             Assert.That(p.Inventory.Ground, Is.Empty);
-            Assert.That(p.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(30));
+            Assert.That(p.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(2 * KitRounds));
             Assert.That(p.Inventory.Backpack.Count(i => !i.IsEmpty), Is.EqualTo(3), "ammo, and the pistol and axe of the other");
             Assert.That(screen.IsOpen);
             screen.Step(Content, f, true, p.Feet, p.Eye, HeldWeapon.None, string.Empty, 9f);
@@ -339,14 +344,14 @@ namespace Game.Inventory.Tests
             var now = 1f;
             Drag(screen, p, Centre(screen, Pack(from)), Centre(screen, Pack(7)), false, ref now);
             match.Run(10);
-            Assert.That(p.Inventory.Backpack[7].Quantity, Is.EqualTo(15));
+            Assert.That(p.Inventory.Backpack[7].Quantity, Is.EqualTo(KitRounds));
 
             // Half of it beside the board: on the ground.
             Step(screen, p, now);
             Drag(screen, p, Centre(screen, Pack(7)), new Vector2(-940f, 500f), true, ref now);
             match.Run(40);
-            Assert.That(p.Inventory.Backpack[7].Quantity, Is.EqualTo(7));
-            Assert.That(p.Inventory.Ground.Values.Single().Quantity, Is.EqualTo(8));
+            Assert.That(p.Inventory.Backpack[7].Quantity, Is.EqualTo(KitRounds / 2));
+            Assert.That(p.Inventory.Ground.Values.Single().Quantity, Is.EqualTo(KitRounds - KitRounds / 2));
 
             // In a gap: nothing.
             Step(screen, p, now);
@@ -450,7 +455,7 @@ namespace Game.Inventory.Tests
             var pistol = p.Inventory.Equipment[(int)EquipSlot.Sidearm].Item;
             screen.Step(Content, default, true, p.Feet, p.Eye, new HeldWeapon((int)EquipSlot.Sidearm, Content.WeaponOf(pistol), 5), string.Empty, 1f);
             Assert.That(screen.Slots.Single(s => s.Spot.Area == ItemArea.Equipment && s.Spot.Slot == (int)EquipSlot.Sidearm).Count.text,
-                Is.EqualTo("5/15"));
+                Is.EqualTo($"5/{PistolMagazine}"));
         }
 
         // ------------------------------------------------------------------ the screen
@@ -468,10 +473,10 @@ namespace Game.Inventory.Tests
 
             var pistol = screen.Slots.Single(s => s.Spot.Area == ItemArea.Equipment && s.Spot.Slot == (int)EquipSlot.Sidearm);
             Assert.That(pistol.Name.text, Is.EqualTo(Content.NameOf(Item("weapon.pistol_light"))), "without an icon the name");
-            Assert.That(pistol.Count.text, Is.EqualTo("15/15"));
+            Assert.That(pistol.Count.text, Is.EqualTo($"{PistolMagazine}/{PistolMagazine}"));
             var pack = screen.Slots.Where(s => s.Spot.Area == ItemArea.Backpack).ToArray();
             Assert.That(pack.Count(s => s.Root.gameObject.activeSelf), Is.EqualTo(Content.Carry.BaseSlots));
-            Assert.That(pack.Single(s => !s.IsEmpty).Count.text, Is.EqualTo("15"));
+            Assert.That(pack.Single(s => !s.IsEmpty).Count.text, Is.EqualTo(KitRounds.ToString()));
 
             screen.Close(false);
             Assert.That(Game.Player.PlayerInputSampler.ScreenOpen, Is.False);
@@ -520,7 +525,7 @@ namespace Game.Inventory.Tests
             var from = FirstPacked(p.Inventory);
             Assert.That(p.Inventory.Request(InventoryRequestKind.Drop, p.Inventory.Backpack[from].Handle, 5));
             match.Run(40);
-            Assert.That(p.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(10));
+            Assert.That(p.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(KitRounds - 5));
 
             var screen = Screen(p.Inventory);
             screen.Open(0f);
@@ -529,7 +534,7 @@ namespace Game.Inventory.Tests
             screen.TakeAll(1f);
             screen.TakeNext(1f);
             match.Run(40);
-            Assert.That(p.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(15));
+            Assert.That(p.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(KitRounds));
             screen.Close(false);
         }
 
@@ -551,9 +556,13 @@ namespace Game.Inventory.Tests
             var ids = Game.DevTools.Editor.LocalHudSetup.WeaponIcons.Concat(Game.DevTools.Editor.LocalHudSetup.ItemIcons)
                 .Select(i => i.IconId).ToArray();
             Assert.That(ids, Is.Unique);
-            for (var i = 0; i < Content.Catalog.Count; i++)
+            var items = Enumerable.Range(0, Content.Catalog.Count).Select(i => Content.Definition(i)).ToArray();
+            // The icons of the owner's weapons are made from their models on the owner's PC; a copy may share one.
+            bool IsOwn(string id) => id.StartsWith("weapon.", System.StringComparison.Ordinal) && !Game.DevTools.Editor.WeaponVisualsGenerator.IsStarter(id);
+            var made = items.Where(d => IsOwn(d.Id)).Select(d => "icon." + d.Id).ToArray();
+            foreach (var item in items)
             {
-                Assert.That(ids, Does.Contain(Content.Definition(i).IconId), Content.Definition(i).Id);
+                Assert.That(IsOwn(item.Id) ? ids.Concat(made) : ids, Does.Contain(item.IconId), item.Id);
             }
         }
 

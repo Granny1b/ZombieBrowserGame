@@ -93,16 +93,20 @@ namespace Game.Tests.EditMode
         public void TheGenerator_StillMakesTheCommittedAsset()
         {
             var made = ScriptableObject.CreateInstance<WeaponVisualDefinition>();
+            var committed = Object.Instantiate(LoadVisuals());
             try
             {
                 WeaponVisualsGenerator.Fill(made);
-                made.name = "WeaponVisuals";
-                Assert.AreEqual(EditorJsonUtility.ToJson(made), EditorJsonUtility.ToJson(LoadVisuals()),
+                made.name = committed.name = "WeaponVisuals";
+                // The other entries are the owner's, made in the Weapon Creator.
+                committed.Entries = Array.FindAll(committed.Entries, e => WeaponVisualsGenerator.IsStarter(e.ModelId));
+                Assert.AreEqual(EditorJsonUtility.ToJson(made), EditorJsonUtility.ToJson(committed),
                     "tuned in the inspector? put the numbers in WeaponVisualsGenerator too");
             }
             finally
             {
                 Object.DestroyImmediate(made);
+                Object.DestroyImmediate(committed);
             }
         }
 
