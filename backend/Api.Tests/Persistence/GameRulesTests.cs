@@ -513,6 +513,7 @@ internal sealed class RandomGame(IStore store, Random random)
     {
         var character = _world.FindCharacter(actor);
         var item = Some(character.Stash.Items.Owner);
+        var above = Above(character.Stash);
         var result = random.Next(5) switch
         {
             0 => _world.Equip(actor, item), // can send the worn one into the stash
@@ -520,6 +521,7 @@ internal sealed class RandomGame(IStore store, Random random)
             2 => _world.Move(actor, item, Place(actor), Amount()),
             _ => _world.Take(actor, item, Amount(), random.Next(2) == 0),
         };
+        OnlyLess(above, Above(character.Stash));
         return Add(_recorder.Take()) && result.Ok;
     }
 
@@ -527,7 +529,19 @@ internal sealed class RandomGame(IStore store, Random random)
     {
         var stash = _world.FindCharacter(actor).Stash;
         var slot = new SlotAddress(stash.Items.Id, random.Next(stash.Items.SlotCount + 1));
-        return _world.Move(actor, Some(stash.Items.Owner), slot, Amount()).Ok && Add(_recorder.Take());
+        var above = Above(stash);
+        var result = _world.Move(actor, Some(stash.Items.Owner), slot, Amount());
+        OnlyLess(above, Above(stash));
+        return result.Ok && Add(_recorder.Take());
+    }
+
+    /// <summary>Above the limit of a stash things only become fewer.</summary>
+    private static void OnlyLess(List<(Guid Id, int Quantity)> before, List<(Guid Id, int Quantity)> after)
+    {
+        for (var i = 0; i < after.Count; i++)
+        {
+            Assert.True(after[i].Quantity == 0 || after[i].Id == before[i].Id && after[i].Quantity <= before[i].Quantity);
+        }
     }
 
     /// <summary>Everything that only the owner may do, and what nobody may do with something in a stash.</summary>
@@ -825,14 +839,10 @@ internal sealed class RandomGame(IStore store, Random random)
         {
             foreach (var change in changes)
             {
-                var entry = Item(change.ItemId.ToString(), Catalog[(change.Created ? change.After : change.Before).Item].Id, change.Reason switch
+                if (JournalEntries.Of(change, World) is { } entry) // as the game server writes it
                 {
-                    ItemChangeReason.LootSpawn => ItemReasons.LootSpawn,
-                    ItemChangeReason.StarterKit => ItemReasons.StarterKit,
-                    var reason => reason.ToString().ToLowerInvariant(),
-                }, Describe(change.Before, change.From, World), Describe(change.After, change.To, World));
-                entry.item.relatedId = change.Related == Guid.Empty ? "" : change.Related.ToString();
-                _entries.Add(entry);
+                    _entries.Add(entry);
+                }
             }
         }
 

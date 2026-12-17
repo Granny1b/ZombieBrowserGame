@@ -64,10 +64,44 @@ namespace Game.Inventory.Tests
             Assert.That(got.Replies, Is.EqualTo(sent.Replies));
         }
 
-        [Test]
-        public void TruncatedOrRandomBytes_NeverThrow()
+        private static InventoryMessage Stash()
         {
-            var bytes = Bytes(Example());
+            var m = new InventoryMessage { HasOpen = true, OpenReset = true, OpenHandle = 4u, OpenSlots = 254, OpenIsStash = true, OpenUsable = 200 };
+            m.Open.Add(new InventoryMessage.OwnSlot
+            {
+                Place = InventoryPlace.Open, Slot = 253, Item = new ItemView { Handle = 9, Item = 1, Quantity = 60 },
+            });
+            foreach (var why in new[] { StashLock.NeedsUpdate, StashLock.NeedsRoom, StashLock.Broken })
+            {
+                m.Open.Add(new InventoryMessage.OwnSlot { Place = InventoryPlace.Open, Slot = (byte)why, Lock = why });
+            }
+
+            m.Open.Add(new InventoryMessage.OwnSlot { Place = InventoryPlace.Open, Slot = 12 });
+            return m;
+        }
+
+        [Test]
+        public void TheStash_ComesBackAsItWas_WithItsLimitAndWhatIsLocked()
+        {
+            var sent = Stash();
+            var reader = new ListReader { Bytes = Bytes(sent) };
+            var got = new InventoryMessage();
+            Assert.That(InventoryCodec.Read(ref reader, got));
+            Assert.That(reader.Remaining, Is.Zero);
+            Assert.That((got.OpenIsStash, got.OpenSlots, got.OpenUsable), Is.EqualTo((true, (byte)254, (byte)200)));
+            Assert.That(got.Open, Is.EqualTo(sent.Open));
+            Assert.That(got.Open.Select(s => s.Lock), Is.EqualTo(sent.Open.Select(s => s.Lock)));
+
+            // Read into the same object, the next message is no stash any more.
+            reader = new ListReader { Bytes = Bytes(Example()) };
+            Assert.That(InventoryCodec.Read(ref reader, got));
+            Assert.That((got.OpenIsStash, got.OpenUsable), Is.EqualTo((false, (byte)0)));
+        }
+
+        [Test]
+        public void TruncatedOrRandomBytes_NeverThrow([Values] bool stash)
+        {
+            var bytes = Bytes(stash ? Stash() : Example());
             for (var length = 0; length < bytes.Length; length++)
             {
                 var reader = new ListReader { Bytes = bytes.Take(length).ToArray() };

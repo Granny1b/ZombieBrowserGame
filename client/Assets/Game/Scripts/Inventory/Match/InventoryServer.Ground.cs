@@ -81,6 +81,11 @@ namespace Game.Inventory.Match
                 }
             }
 
+            if (container.Kind == ContainerKind.Stash)
+            {
+                return; // the player's for as long as it plays, empty or not
+            }
+
             if (container.Kind == ContainerKind.Crate)
             {
                 if (_containers.TryGetValue(container.Id, out var crate) && crate.Quantity != (container.IsEmpty ? 0 : 1))
@@ -237,7 +242,7 @@ namespace Game.Inventory.Match
 
             foreach (var client in _clients.Values)
             {
-                if (client.Open == thing)
+                if (client.Open?.Thing == thing)
                 {
                     CloseOpen(client);
                 }

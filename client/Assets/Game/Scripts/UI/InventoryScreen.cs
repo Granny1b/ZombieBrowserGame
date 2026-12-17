@@ -27,8 +27,8 @@ namespace Game.UI
 
     /// <summary>
     /// The inventory screen (ADR 007 round 3) on the HUD's canvas: what is in reach or in the open body or crate, what is
-    /// worn, and the backpack. Tab opens and closes it, F on a body or crate opens it with the contents. The player can
-    /// still walk, but not look or shoot. It reads <see cref="ClientInventory"/> only and asks through
+    /// worn, and the backpack. Tab opens and closes it, F on a body or crate opens it with the contents, F on a chest opens the
+    /// own stash: there every thing has its own slot, shown in pages. The player can still walk, but not look or shoot. It reads <see cref="ClientInventory"/> only and asks through
     /// <see cref="InventoryActions"/>; nothing moves before the server has answered.
     /// Own pointer handling instead of an EventSystem: the HUD has no raycaster, and there are few slots to test.
     /// How it is built is in <c>InventoryScreen.Build.cs</c>.
@@ -37,6 +37,7 @@ namespace Game.UI
     {
         private const float FadeSeconds = 0.12f;
         private const float PopSeconds = 0.16f;
+        private const float WheelSeconds = 0.15f;
         private const float DragPixels = 6f;
         private const float DoubleClickSeconds = 0.3f;
         private const float OpenSeconds = 2f;
@@ -69,9 +70,13 @@ namespace Game.UI
         private uint _pressedHandle;
         private Vector2 _pressedAt;
         private bool _dragging;
+        private ItemSpot _dragFrom; // not the cell: the page of the stash may have been turned since
+        private int _page;
+        private bool _turned; // another page: what is on it did not just arrive
         private uint _clicked;
         private float _clickedAt;
         private float _nextTake;
+        private float _nextWheel;
         private float _fit = 1f;
 
         public InventoryScreen(ClientInventory inventory, ContainerLooter looter, RectTransform canvas, Font font, Func<string, Sprite> icon)
@@ -128,7 +133,11 @@ namespace Game.UI
 
         private void ShowContainer(uint handle)
         {
+            // The left side becomes another place: what was on its way into the stash must not land on the ground.
+            EndDrag();
+            _pressed = null;
             _container = handle;
+            _page = 0;
             _containerSeen = false;
             _cells.Clear();
             _takeAll.Clear();
@@ -200,6 +209,9 @@ namespace Game.UI
             public bool Up;
             public bool Right;
 
+            /// <summary>Mouse wheel: 1 = down, -1 = up.</summary>
+            public int Wheel;
+
             /// <param name="keys">False while somebody types: then they are letters.</param>
             public static Input Read(bool keys)
             {
@@ -230,6 +242,8 @@ namespace Game.UI
                     input.Held = mouse.leftButton.isPressed;
                     input.Up = mouse.leftButton.wasReleasedThisFrame;
                     input.Right = mouse.rightButton.wasPressedThisFrame;
+                    var wheel = mouse.scroll.ReadValue().y;
+                    input.Wheel = wheel < 0f ? 1 : wheel > 0f ? -1 : 0;
                 }
 
                 return input;
@@ -264,9 +278,9 @@ namespace Game.UI
                 return;
             }
 
-            // F opens a body, F takes everything, F closes: there is nothing left to take.
+            // F opens a body, F takes everything, F closes: there is nothing left to take. The stash is never taken as a whole.
             var pressed = now > _openedAt;
-            if (pressed && (input.Toggle || input.Escape || input.TakeAll && _near.Count == 0 && !IsWaiting))
+            if (pressed && (input.Toggle || input.Escape || input.TakeAll && (_near.Count == 0 || IsStash) && !IsWaiting))
             {
                 Close(true);
                 return;
@@ -295,6 +309,27 @@ namespace Game.UI
 
         /// <summary>Asked to open a body or crate, and not answered yet.</summary>
         private bool IsWaiting => _container != 0u && !_containerSeen;
+
+        /// <summary>The left side shows the own stash.</summary>
+        private bool IsStash => _container != 0u && _containerSeen && _inventory.IsStashOpen;
+
+        internal int Page => _page;
+
+        internal int Pages => IsStash ? Mathf.Max(1, (_inventory.OpenItems.Count + LeftCells - 1) / LeftCells) : 1;
+
+        private bool TurnPage(int by)
+        {
+            var page = Mathf.Clamp(_page + by, 0, Pages - 1);
+            if (page == _page)
+            {
+                return false;
+            }
+
+            _page = page;
+            _turned = true;
+            _shownVersion = -1;
+            return true;
+        }
 
         /// <summary>
         /// Notices when the body or crate is open, and when it is gone: emptied, or too far away. Then the screen shows what
@@ -340,7 +375,11 @@ namespace Game.UI
             _shownVersion = _inventory.Version;
             _shownPending = _inventory.Pending;
             _shownRounds = _held.Rounds;
-            _cells.Show(_near);
+            if (!IsStash)
+            {
+                _cells.Show(_near);
+            }
+
             var usable = InventoryActions.UsableSlots(_inventory, content);
             var packed = 0;
             for (var i = 0; i < _slots.Count; i++)
@@ -351,6 +390,8 @@ namespace Game.UI
                 if (i < LeftCells)
                 {
                     FillLeft(i, slot, out item, out container);
+                    slot.Lock = IsStash ? _inventory.LockOf(slot.Spot.Slot) : StashLock.None;
+                    SetActive(slot.Root.gameObject, !IsStash || !item.IsEmpty || slot.Lock != StashLock.None || slot.Spot.Slot < _inventory.OpenUsable);
                 }
                 else
                 {
@@ -371,6 +412,7 @@ namespace Game.UI
                 Show(content, slot, item, container, now);
             }
 
+            _turned = false;
             ShowTitles(content, packed, usable);
             if (_hover != null)
             {
@@ -382,8 +424,12 @@ namespace Game.UI
         {
             var waiting = IsWaiting;
             var body = _container != 0u && _inventory.Ground.TryGetValue(_container, out var thing) && thing.Kind == GroundKind.Body;
-            SetText(_leftTitle, _container == 0u ? "IN REACH" : waiting ? "OPENING..." : body ? "BODY" : "CRATE");
-            SetText(_leftMore, _cells.Left > 0 ? $"and {_cells.Left} more"
+            var stash = IsStash;
+            SetText(_leftTitle, _container == 0u ? "IN REACH" : waiting ? "OPENING..." : body ? "BODY"
+                : stash ? $"YOUR STASH  {_near.Count} / {_inventory.OpenUsable}" : "CRATE");
+            SetActive(_pageButtons.gameObject, stash && Pages > 1);
+            SetText(_leftMore, stash ? Pages > 1 ? $"Page {_page + 1} of {Pages}" : string.Empty
+                : _cells.Left > 0 ? $"and {_cells.Left} more"
                 : _near.Count > 0 || waiting ? string.Empty
                 : _container == 0u ? "Nothing here" : "Empty");
             SetActive(_takeAllButton.gameObject, _loose > 0);
@@ -421,7 +467,7 @@ namespace Game.UI
 
             foreach (var handle in _near)
             {
-                _loose += _container != 0u || _inventory.Ground[handle].Kind == GroundKind.Item ? 1 : 0;
+                _loose += IsStash ? 0 : _container != 0u || _inventory.Ground[handle].Kind == GroundKind.Item ? 1 : 0;
             }
 
             var same = _near.Count == _nearBefore.Count;
@@ -437,6 +483,13 @@ namespace Game.UI
         {
             item = default;
             container = 0u;
+            if (IsStash)
+            {
+                slot.Spot = new ItemSpot(ItemArea.Open, _page * LeftCells + cell);
+                item = InventoryActions.At(_inventory, slot.Spot);
+                return;
+            }
+
             var handle = _cells[cell];
             slot.Spot = new ItemSpot(_container != 0u ? ItemArea.Open : ItemArea.Ground);
             if (handle == 0u)
@@ -473,14 +526,15 @@ namespace Game.UI
         {
             var before = slot.Item;
             var changed = slot.Handle != (item.IsEmpty ? container : item.Handle) || before.Quantity != item.Quantity || before.Item != item.Item;
-            var again = changed || before.LoadedRounds != item.LoadedRounds || before.Durability != item.Durability || slot.Version < 0;
+            var again = changed || before.LoadedRounds != item.LoadedRounds || before.Durability != item.Durability ||
+                        slot.DrawnLock != slot.Lock || slot.Version < 0;
             slot.Version = _shownVersion;
             slot.Item = item;
             slot.Container = container;
             if (again)
             {
                 Draw(content, slot);
-                if (changed && !slot.IsEmpty && now - _openedAt > FadeSeconds)
+                if (changed && !slot.IsEmpty && now - _openedAt > FadeSeconds && !_turned)
                 {
                     slot.PopAt = now;
                 }
@@ -495,13 +549,20 @@ namespace Game.UI
         {
             var item = slot.Item;
             var isItem = !item.IsEmpty && content.Catalog.IsItem(item.Item);
+            slot.DrawnLock = slot.Lock;
             var settings = isItem ? content.Catalog[item.Item] : null;
             var icon = isItem ? IconOf(content, item.Item) : null;
             slot.Icon.sprite = icon;
             slot.Icon.enabled = icon != null;
             SetText(slot.Name, icon != null ? string.Empty
                 : isItem ? content.NameOf(item.Item)
-                : slot.Container != 0u ? _inventory.Ground[slot.Container].Kind == GroundKind.Body ? "Search\nbody" : "Open\ncrate"
+                : slot.Container != 0u ? _inventory.Ground[slot.Container].Kind switch
+                {
+                    GroundKind.Body => "Search\nbody",
+                    GroundKind.Stash => "Open\nstash",
+                    _ => "Open\ncrate",
+                }
+                : slot.Lock != StashLock.None ? "Locked"
                 : string.Empty);
 
             // What lies on the ground does not tell how many rounds are in it.
@@ -553,6 +614,19 @@ namespace Game.UI
 
             var overTakeAll = _takeAllButton.gameObject.activeSelf && Contains(_takeAllButton, at);
             _takeAllBack.color = overTakeAll ? ButtonHover : Button;
+            var turn = OverPageButton(at);
+            _backBack.color = turn < 0 ? ButtonHover : Button;
+            _nextBack.color = turn > 0 ? ButtonHover : Button;
+            var wheel = now >= _nextWheel ? input.Wheel : 0;
+            if (IsStash && (input.Down && turn != 0 || wheel != 0) && TurnPage(input.Down && turn != 0 ? turn : wheel))
+            {
+                _nextWheel = now + WheelSeconds; // a trackpad goes on scrolling for a while
+                if (!_dragging)
+                {
+                    return; // the cells show something else from the next frame on
+                }
+            }
+
             if (_pressed != null && !input.Held && !input.Up)
             {
                 EndDrag(); // it came up while the window was not in front
@@ -571,7 +645,7 @@ namespace Game.UI
                 }
             }
 
-            if (_pressed != null && _pressed.Handle != _pressedHandle)
+            if (_pressed != null && (_dragging ? Dragged.IsEmpty : _pressed.Handle != _pressedHandle))
             {
                 EndDrag(); // it is not there any more; something else may be
                 _pressed = null;
@@ -610,7 +684,7 @@ namespace Game.UI
         {
             if (_dragging)
             {
-                Send(InventoryActions.Drag(_inventory, content, _pressed.Spot, _pressed.Item, TargetAt(at, slot), shift));
+                Send(InventoryActions.Drag(_inventory, content, _dragFrom, Dragged, TargetAt(at, slot), shift));
             }
             else if (_pressed != null && slot == _pressed)
             {
@@ -671,7 +745,7 @@ namespace Game.UI
         {
             if (_container != 0u)
             {
-                if (_containerSeen)
+                if (_containerSeen && !IsStash)
                 {
                     _looter.Start(_container, now, keepOpen: true);
                 }
@@ -753,9 +827,27 @@ namespace Game.UI
 
         private static bool Contains(RectTransform rect, Vector2 at) => RectTransformUtility.RectangleContainsScreenPoint(rect, at, null);
 
+        /// <summary>What is being dragged as it is now; empty when it is not where it was any more.</summary>
+        private ItemView Dragged
+        {
+            get
+            {
+                var item = _dragFrom.Area != ItemArea.Ground ? InventoryActions.At(_inventory, _dragFrom)
+                    : _inventory.Ground.TryGetValue(_pressedHandle, out var thing)
+                        ? new ItemView { Handle = thing.Handle, Item = thing.Item, Quantity = thing.Quantity }
+                        : default;
+                return item.Handle == _pressedHandle ? item : default;
+            }
+        }
+
+        /// <summary>-1 = back, 1 = next, 0 = neither.</summary>
+        private int OverPageButton(Vector2 at) =>
+            !_pageButtons.gameObject.activeSelf ? 0 : Contains(_backBack.rectTransform, at) ? -1 : Contains(_nextBack.rectTransform, at) ? 1 : 0;
+
         private void BeginDrag(ItemContent content)
         {
             _dragging = true;
+            _dragFrom = _pressed.Spot;
             var icon = IconOf(content, _pressed.Item.Item);
             _ghostIcon.sprite = icon;
             _ghostIcon.enabled = icon != null;
@@ -776,9 +868,9 @@ namespace Game.UI
             foreach (var slot in _slots)
             {
                 var colour = slot == over ? Hover : Plain;
-                if (_dragging && slot != _pressed && (slot == over || slot.Spot.Area == ItemArea.Equipment))
+                if (_dragging && (slot.Spot.Area != _dragFrom.Area || slot.Spot.Slot != _dragFrom.Slot) && (slot == over || slot.Spot.Area == ItemArea.Equipment))
                 {
-                    var plan = InventoryActions.Drag(_inventory, content, _pressed.Spot, _pressed.Item, slot.Spot, shift);
+                    var plan = InventoryActions.Drag(_inventory, content, _dragFrom, Dragged, slot.Spot, shift);
                     colour = plan.Valid ? Good : slot == over && plan.Reason != InventoryError.None ? Bad : colour;
                 }
 
@@ -792,7 +884,15 @@ namespace Game.UI
         private void ShowTip(ItemContent content, Slot slot)
         {
             var show = slot != null && !slot.Item.IsEmpty && !_dragging && content.Catalog.IsItem(slot.Item.Item);
-            SetActive(_tip.gameObject, show);
+            var locked = slot != null && slot.Lock != StashLock.None && !_dragging;
+            SetActive(_tip.gameObject, show || locked);
+            if (locked)
+            {
+                SetText(_tipName, "Something is in here");
+                SetText(_tipText, InventoryActions.Describe(slot.Lock));
+                return;
+            }
+
             if (!show)
             {
                 return;

@@ -39,6 +39,7 @@ namespace Game.Inventory.Tests
         public bool IsDown;
         public bool RefusesJournal;
         public PlayerStandingDto Standing;
+        public int StashSlots = 200;
 
         private static T Wire<T>(T value) => JsonUtility.FromJson<T>(JsonUtility.ToJson(value));
 
@@ -61,6 +62,13 @@ namespace Game.Inventory.Tests
             _items.Add(Guid.NewGuid().ToString(), (new ItemStateDto
             {
                 owner = ItemOwners.Character, ownerId = character, container = container, slot = slot, quantity = 1,
+            }, definition));
+
+        /// <summary>Something in the stash of a character's account.</summary>
+        public void GiveStash(string character, string definition, int slot) =>
+            _items.Add(Guid.NewGuid().ToString(), (new ItemStateDto
+            {
+                owner = ItemOwners.Stash, ownerId = AccountOf(character), container = string.Empty, slot = slot, quantity = 1, durability = 1,
             }, definition));
 
         /// <summary>Another game server process: its journal starts at 1.</summary>
@@ -146,7 +154,7 @@ namespace Game.Inventory.Tests
 
             var found = new RedeemTicketResponse
             {
-                accountId = saved.Account, stash = ItemsOf(saved.Account), stashSlots = 200,
+                accountId = saved.Account, stash = ItemsOf(saved.Account), stashSlots = StashSlots,
                 characterId = request.ticket, characterName = "x", kitDue = saved.KitDue, hasState = saved.State != null,
                 state = saved.State, standing = Standing, items = ItemsOf(request.ticket),
             };
@@ -162,7 +170,7 @@ namespace Game.Inventory.Tests
     }
 
     /// <summary>The match server with saved characters (ADR 011 S3 to S7).</summary>
-    public sealed class SavedCharacterTests
+    public sealed partial class SavedCharacterTests
     {
         private static readonly SaveOptions Options = new SaveOptions { ServerId = "1", MapId = "test", Build = "test" };
 

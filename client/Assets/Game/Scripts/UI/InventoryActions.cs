@@ -11,7 +11,7 @@ namespace Game.UI
         /// <summary>What lies on the ground in reach. Has no slots.</summary>
         Ground,
 
-        /// <summary>The open body or crate.</summary>
+        /// <summary>The open body or crate, or the open stash.</summary>
         Open,
         Equipment,
         Backpack,
@@ -173,11 +173,16 @@ namespace Game.UI
             {
                 ItemArea.Equipment => CarryRules.EquipSlotCount,
                 ItemArea.Backpack => UsableSlots(inventory, content),
-                _ => inventory.OpenItems.Count,
+                _ => inventory.OpenUsable,
             };
             if (to.Slot >= slots)
             {
                 return ItemPlan.Refused(InventoryError.InvalidSlot);
+            }
+
+            if (to.Area == ItemArea.Open && !inventory.CanPutInto(to.Slot))
+            {
+                return ItemPlan.Refused(InventoryError.SlotOccupied); // a locked slot of the stash: something is in it
             }
 
             var there = At(inventory, to);
@@ -203,6 +208,10 @@ namespace Game.UI
                 {
                     return ItemPlan.Refused(InventoryError.WrongSlot); // what lies there cannot be worn in exchange
                 }
+                else if (from.Area == ItemArea.Open && !inventory.CanPutInto(from.Slot))
+                {
+                    return ItemPlan.Refused(InventoryError.SlotOccupied); // above the limit of the stash things only come out
+                }
             }
 
             return ItemPlan.Move(item.Handle, PlaceOf(to.Area), to.Slot, amount);
@@ -215,7 +224,7 @@ namespace Game.UI
         private static ItemPlan Into(ClientInventory inventory, ItemContent content, ItemArea area, in ItemView item, int amount)
         {
             var items = area == ItemArea.Open ? inventory.OpenItems : inventory.Backpack;
-            var count = area == ItemArea.Open ? items.Count : UsableSlots(inventory, content);
+            var count = area == ItemArea.Open ? inventory.OpenUsable : UsableSlots(inventory, content);
             if (area == ItemArea.Backpack && inventory.Equipment[(int)EquipSlot.Backpack].Handle == item.Handle)
             {
                 count = content.Carry.BaseSlots; // taken off: its own slots go with it
@@ -224,6 +233,11 @@ namespace Game.UI
             var max = content.Catalog[item.Item].MaxStack;
             for (var i = 0; i < count; i++)
             {
+                if (area == ItemArea.Open && !inventory.CanPutInto(i))
+                {
+                    continue;
+                }
+
                 var there = Get(items, i);
                 if (there.IsEmpty || max > 1 && there.Item == item.Item && there.Quantity < max && there.Handle != item.Handle)
                 {
@@ -233,6 +247,15 @@ namespace Game.UI
 
             return ItemPlan.Refused(InventoryError.NoSpace);
         }
+
+        /// <summary>Why a slot of the stash cannot be used, for the player. Nothing in it is ever lost.</summary>
+        public static string Describe(StashLock why) => why switch
+        {
+            StashLock.NeedsUpdate => "This version of the game does not know it yet. It is kept and comes back with an update.",
+            StashLock.NeedsRoom => "It has to be split and there was no room. It is kept. Free some slots here, then leave and join again.",
+            StashLock.Broken => "Something is wrong with it. It is kept. Please tell an admin.",
+            _ => string.Empty,
+        };
 
         /// <summary>One line about an item for the player. Empty = it speaks for itself.</summary>
         public static string Describe(ItemContent content, in ItemView item)

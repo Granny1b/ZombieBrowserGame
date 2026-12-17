@@ -13,6 +13,9 @@ namespace Game.Inventory
         /// <summary>The interest grid of everything that is not a player, metres.</summary>
         public const int CellSize = NetInterest.CrowdGridCellSize;
 
+        /// <summary>Raise it when the layout changes: another version is not let in.</summary>
+        public const uint Version = 2u;
+
         private const int MaxList = 4096;
         private const int OffsetBits = 14;
         private const int OffsetMask = (1 << OffsetBits) - 1;
@@ -20,7 +23,7 @@ namespace Game.Inventory
         // Two cells either way of the middle one, in centimetres: an edge item of a neighbouring cell always fits.
         private const int OffsetZero = 1 << (OffsetBits - 1);
 
-        private const byte HasReset = 1, HasOwn = 2, HasWorld = 4, HasOpen = 8, HasReplies = 16, HasOpenReset = 32;
+        private const byte HasReset = 1, HasOwn = 2, HasWorld = 4, HasOpen = 8, HasReplies = 16, HasOpenReset = 32, HasStash = 64;
 
         public static int Cell(float metres) => Mathf.FloorToInt(metres / CellSize);
 
@@ -73,7 +76,8 @@ namespace Game.Inventory
         public static void Write<TWriter>(ref TWriter w, InventoryMessage m) where TWriter : struct, IStateByteWriter
         {
             w.WriteByte((byte)((m.Reset ? HasReset : 0) | (m.Own.Count > 0 ? HasOwn : 0) | (m.HasWorld ? HasWorld : 0) |
-                               (m.HasOpen ? HasOpen : 0) | (m.Replies.Count > 0 ? HasReplies : 0) | (m.OpenReset ? HasOpenReset : 0)));
+                               (m.HasOpen ? HasOpen : 0) | (m.Replies.Count > 0 ? HasReplies : 0) | (m.OpenReset ? HasOpenReset : 0) |
+                               (m.HasOpen && m.OpenIsStash ? HasStash : 0)));
             if (m.Own.Count > 0)
             {
                 WriteSlots(ref w, m.Own);
@@ -100,6 +104,11 @@ namespace Game.Inventory
             {
                 WriteUInt(ref w, m.OpenHandle);
                 w.WriteByte(m.OpenSlots);
+                if (m.OpenIsStash)
+                {
+                    w.WriteByte(m.OpenUsable);
+                }
+
                 WriteSlots(ref w, m.Open);
             }
 
@@ -118,7 +127,7 @@ namespace Game.Inventory
         public static bool Read<TReader>(ref TReader r, InventoryMessage m) where TReader : struct, IStateByteReader
         {
             m.Clear();
-            if (!ReadByte(ref r, out var flags) || flags > 63)
+            if (!ReadByte(ref r, out var flags) || flags > 127 || (flags & HasStash) != 0 && (flags & HasOpen) == 0)
             {
                 return false;
             }
@@ -167,7 +176,9 @@ namespace Game.Inventory
             {
                 m.HasOpen = true;
                 m.OpenReset = (flags & HasOpenReset) != 0;
-                if (!ReadUInt(ref r, out m.OpenHandle) || !ReadByte(ref r, out m.OpenSlots) || !ReadSlots(ref r, m.Open))
+                m.OpenIsStash = (flags & HasStash) != 0;
+                if (!ReadUInt(ref r, out m.OpenHandle) || !ReadByte(ref r, out m.OpenSlots) ||
+                    m.OpenIsStash && (!ReadByte(ref r, out m.OpenUsable) || m.OpenUsable > m.OpenSlots) || !ReadSlots(ref r, m.Open))
                 {
                     return false;
                 }
@@ -194,7 +205,8 @@ namespace Game.Inventory
             return true;
         }
 
-        // Place 2 b, has an item 1 b, more than one 1 b, worn 1 b, loaded 1 b; the slot; then only what the bits say.
+        // Place 2 b, has an item 1 b, more than one 1 b, worn 1 b, loaded 1 b, locked 1 b (instead of an item); the slot; then only
+        // what the bits say.
         private static void WriteSlots<TWriter>(ref TWriter w, List<InventoryMessage.OwnSlot> slots) where TWriter : struct, IStateByteWriter
         {
             WriteUInt(ref w, (uint)slots.Count);
@@ -203,10 +215,16 @@ namespace Game.Inventory
                 var item = slot.Item;
                 var full = !item.IsEmpty;
                 w.WriteByte((byte)((int)slot.Place | (full ? 4 : 0) | (full && item.Quantity != 1 ? 8 : 0) |
-                                   (full && item.Durability > 0 ? 16 : 0) | (full && item.LoadedRounds > 0 ? 32 : 0)));
+                                   (full && item.Durability > 0 ? 16 : 0) | (full && item.LoadedRounds > 0 ? 32 : 0) |
+                                   (!full && slot.Lock != StashLock.None ? 64 : 0)));
                 w.WriteByte(slot.Slot);
                 if (!full)
                 {
+                    if (slot.Lock != StashLock.None)
+                    {
+                        w.WriteByte((byte)slot.Lock);
+                    }
+
                     continue;
                 }
 
@@ -238,13 +256,22 @@ namespace Game.Inventory
 
             for (var i = 0; i < count; i++)
             {
-                if (!ReadByte(ref r, out var bits) || bits > 63 || (bits & 3) > (int)InventoryPlace.Open || !ReadByte(ref r, out var index))
+                if (!ReadByte(ref r, out var bits) || bits > 127 || (bits & 64) != 0 && (bits & 60) != 0 || (bits & 3) > (int)InventoryPlace.Open || !ReadByte(ref r, out var index))
                 {
                     return false;
                 }
 
                 var slot = new InventoryMessage.OwnSlot { Place = (InventoryPlace)(bits & 3), Slot = index };
-                if ((bits & 4) != 0)
+                if ((bits & 64) != 0)
+                {
+                    if (!ReadByte(ref r, out var locked) || locked < (byte)StashLock.NeedsUpdate || locked > (byte)StashLock.Broken)
+                    {
+                        return false;
+                    }
+
+                    slot.Lock = (StashLock)locked;
+                }
+                else if ((bits & 4) != 0)
                 {
                     uint quantity = 1, durability = 0, loaded = 0;
                     if (!ReadUInt(ref r, out var handle) || handle == 0u || !ReadUInt(ref r, out var item) ||
@@ -307,7 +334,7 @@ namespace Game.Inventory
             }
 
             var kind = packed >> (2 * OffsetBits) & 3u;
-            if (kind > (uint)GroundKind.Crate || !ReadInt(ref r, out var y) || !ReadUInt(ref r, out g.Handle) || g.Handle == 0u)
+            if (!ReadInt(ref r, out var y) || !ReadUInt(ref r, out g.Handle) || g.Handle == 0u)
             {
                 return false;
             }

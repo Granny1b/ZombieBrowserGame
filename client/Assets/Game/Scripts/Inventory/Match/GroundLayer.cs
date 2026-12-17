@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Game.Inventory.Match
 {
-    /// <summary>Something lying in the world: an item, a body or a crate.</summary>
+    /// <summary>Something lying in the world: an item, a body or a crate, or a chest for the stash.</summary>
     internal sealed class GroundThing
     {
         public uint Handle;

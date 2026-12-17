@@ -13,7 +13,7 @@ namespace Game.Inventory
         Split = 3,
         Use = 4,
 
-        /// <summary>Show what a body or crate in reach holds, and keep showing it until it is closed or out of reach.</summary>
+        /// <summary>Show what a body or crate in reach holds, or at a chest the own stash, and keep showing it until it is closed or out of reach.</summary>
         Open = 5,
         Close = 6,
     }
@@ -24,7 +24,7 @@ namespace Game.Inventory
         Equipment = 0,
         Backpack = 1,
 
-        /// <summary>The one body or crate the player has open.</summary>
+        /// <summary>The one body, crate or stash the player has open.</summary>
         Open = 2,
     }
 
@@ -43,5 +43,11 @@ namespace Game.Inventory
         TooFast,
         NotOpen,
         BadRequest,
+
+        /// <summary>The stash opens only there.</summary>
+        NotInSafeZone,
+
+        /// <summary>The server cannot save right now, so it does not let anybody believe a thing is safe in there.</summary>
+        StashClosed,
     }
 }
