@@ -39,7 +39,7 @@ public sealed class ContractTests
         { typeof(ItemDto), "itemId definitionId container slot quantity durability loadedAmmoId loadedRounds" },
         { typeof(ItemStateDto), "owner ownerId container slot quantity durability loadedAmmoId loadedRounds" },
         { typeof(StartRunRequest), "serverId mapId build" },
-        { typeof(StartRunResponse), "runId" },
+        { typeof(StartRunResponse), "runId reasons" },
         { typeof(RedeemTicketRequest), "ticket requestId journalSeq" },
         {
             typeof(RedeemTicketResponse),

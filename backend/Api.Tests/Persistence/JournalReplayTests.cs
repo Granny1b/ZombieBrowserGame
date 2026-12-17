@@ -270,6 +270,57 @@ public sealed class JournalReplayTests
         Bad("new owner is not in", Left(Bob), Item(Dropped, Ammo, Pickup, Ground(10), InStash(BobAccount, 0, 10)));
     }
 
+    // ------------------------------------------------------------------ trade (ADR 021 T6, V3)
+
+    private static JournalEntryDto Traded(string id, string definition, ItemStateDto before, ItemStateDto after, string related)
+    {
+        var entry = Item(id, definition, ItemReasons.Trade, before, after);
+        entry.item.relatedId = related;
+        return entry;
+    }
+
+    [Fact]
+    public void ATrade_IsAccepted_AsOneRing()
+    {
+        Good(Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Gun), Traded(Gun, Rifle, Pack(Ann, 1), Pack(Bob, 1), Rounds));
+        Good(Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 3, 30), Rounds)); // a present names itself
+
+        var replay = NewReplay();
+        Assert.Null(Play(replay, Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Rounds)));
+        var row = Assert.Single(replay.Audit);
+        Assert.Equal(ItemReasons.Trade, row.Reason);
+        Assert.Equal(Guid.Parse(Bob), row.ToId);
+    }
+
+    [Fact]
+    public void HalfATrade_IsRefused()
+    {
+        Bad("half a trade", Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Gun)); // the rifle never went
+        Bad("half a trade", Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), ""));
+        Bad("half a trade", Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Gun),
+            Item(Armor, Vest, ItemReasons.Worn, Worn(Ann, 4, 80), Worn(Ann, 4, 70)), // another operation in between
+            Traded(Gun, Rifle, Pack(Ann, 1), Pack(Bob, 1), Rounds));
+        Bad("half a trade", Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Dropped),
+            Item(Dropped, Ammo, Pickup, Ground(10), Pack(Ann, 2, 10)));
+    }
+
+    [Fact]
+    public void ATrade_OnlyFromBackpackToBackpack_Unchanged()
+    {
+        const string why = "a trade goes only from one character's backpack to another's, unchanged";
+        Bad(why, Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 29), Rounds));
+        Bad(why, Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 31), Rounds));
+        Bad(why, Traded(Armor, Vest, Worn(Ann, 4, 80), Pack(Bob, 0, 1, 80), Armor));
+        Bad(why, Traded(Rounds, Ammo, Pack(Ann, 0, 30), Worn(Bob, 0, 0), Rounds));
+        Bad(why, Traded(Rounds, Ammo, Pack(Ann, 0, 30), InStash(BobAccount, 0, 30), Rounds));
+        Bad(why, Traded(Rounds, Ammo, Pack(Ann, 0, 30), InStash(AnnAccount, 0, 30), Rounds));
+        Bad("new owner is not in", Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(NewId(), 0, 30), Rounds));
+        Bad("new owner is not in", Left(Bob), Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Rounds));
+        Bad("", Traded(Dropped, Ammo, Ground(10), Pack(Bob, 0, 10), Dropped)); // not from the ground
+        Bad("", Traded(Rounds, Ammo, Pack(Ann, 0, 30), Ground(30), Rounds));
+        Bad("", Traded(NewId(), Ammo, None, Pack(Bob, 0, 30), Rounds)); // nothing is made by a trade
+    }
+
     [Fact]
     public void TwoThingsInOneSlot_IsRefused()
     {

@@ -72,6 +72,13 @@ namespace Game.Contracts.Items
 
         /// <summary>API only: lay in the world of a game server that stopped.</summary>
         public const string ServerStopped = "server_stopped";
+
+        /// <summary>
+        /// Went from one character's backpack to another's in a trade both agreed to (ADR 021). The traded items of one trade
+        /// name each other in a ring through <c>relatedId</c>. An API that does not know it leaves it out of
+        /// <see cref="GameServer.StartRunResponse.reasons"/>, and then the game server does not trade.
+        /// </summary>
+        public const string Trade = "trade";
     }
 
     /// <summary>An item at one moment: owner, place and amounts. Compared field by field with what the API has.</summary>

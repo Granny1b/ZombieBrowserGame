@@ -37,6 +37,12 @@ namespace Game.Contracts.GameServer
     {
         /// <summary>The run id (UUID), part of the other routes.</summary>
         public string runId;
+
+        /// <summary>
+        /// The reasons of item changes this API accepts beyond the first ones (ADR 021 T6), such as
+        /// <see cref="Items.ItemReasons.Trade"/>. An older API sends none: then the game server uses none of them.
+        /// </summary>
+        public string[] reasons;
     }
 
     /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.GameServerJoins"/>: redeem a join ticket.</summary>
