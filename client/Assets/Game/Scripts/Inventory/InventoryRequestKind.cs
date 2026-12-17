@@ -16,6 +16,26 @@ namespace Game.Inventory
         /// <summary>Show what a body or crate in reach holds, or at a chest the own stash, and keep showing it until it is closed or out of reach.</summary>
         Open = 5,
         Close = 6,
+
+        // ---- Trade between players (ADR 021). Only in a safe zone, and only where the server can save it.
+
+        /// <summary>Ask the player with this client id (<see cref="InventoryRequest.Handle"/>) to trade.</summary>
+        TradeAsk = 7,
+
+        /// <summary>Answer the question of this client id; <see cref="InventoryRequest.Amount"/> is a <see cref="TradeAnswer"/>.</summary>
+        TradeAnswer = 8,
+
+        /// <summary>Put a whole stack of the own backpack on the table (its handle).</summary>
+        TradeOffer = 9,
+
+        /// <summary>Take an own item off the table again.</summary>
+        TradeTakeBack = 10,
+
+        /// <summary>Agree to the offer with this number (<see cref="InventoryRequest.Handle"/>), exactly as it was shown.</summary>
+        TradeConfirm = 11,
+
+        /// <summary>End the trade, or take back the own question.</summary>
+        TradeCancel = 12,
     }
 
     /// <summary>The container a <see cref="InventoryRequestKind.Move"/> puts an item in, as the client names it.</summary>
@@ -49,5 +69,23 @@ namespace Game.Inventory
 
         /// <summary>The server cannot save right now, so it does not let anybody believe a thing is safe in there.</summary>
         StashClosed,
+
+        /// <summary>Trading is off here: the server cannot save it right now, or its API does not know trades yet.</summary>
+        TradeOff,
+
+        /// <summary>One of the two is already trading or asking, or has been asked.</summary>
+        TradeBusy,
+
+        /// <summary>Not both in a safe zone and close together.</summary>
+        TradeNotTogether,
+
+        /// <summary>Asked again too soon after a "no", or shut out.</summary>
+        TradeWait,
+
+        /// <summary>The offer has changed since: look again.</summary>
+        TradeChanged,
+
+        /// <summary>No more items on one side.</summary>
+        TradeFull,
     }
 }

@@ -42,6 +42,9 @@ namespace Game.Inventory.Match
 
             public readonly Queue<InventoryRequest> Queue = new Queue<InventoryRequest>();
             public readonly HashSet<SlotAddress> Dirty = new HashSet<SlotAddress>();
+
+            /// <summary>Its trade, questions and who it said no to (ADR 021).</summary>
+            public readonly TradeState Trade = new TradeState();
         }
 
         private sealed class Client
@@ -267,6 +270,7 @@ namespace Game.Inventory.Match
             _announcements += character.Weapons.Announcements;
             _characters.Remove(player);
             _byId.Remove(character.Id);
+            ForgetTrader(character);
             foreach (var client in _clients.Values)
             {
                 if (client.Character == character)
@@ -279,6 +283,7 @@ namespace Game.Inventory.Match
         /// <summary>Nothing under way happens any more, and every fired round is on record.</summary>
         private void Finish(Character character)
         {
+            EndTrading(character, TradeEnd.Gone); // before anything else happens to its items
             character.Dead = true;
             SyncRounds(character);
             character.Weapons.Close();
@@ -306,6 +311,11 @@ namespace Game.Inventory.Match
             {
                 _sessions.ClientGone(join);
                 _joins.Remove(clientId);
+            }
+
+            if (_clients.TryGetValue(clientId, out var leaving) && leaving.Character != null)
+            {
+                EndTrading(leaving.Character, TradeEnd.Gone); // the body stays, but nobody plays it
             }
 
             if (_clients.Remove(clientId, out var client))
@@ -343,6 +353,10 @@ namespace Game.Inventory.Match
             {
                 Answer(client, request.Id, InventoryReply.Dead, 0);
             }
+            else if (IsTrade(request.Kind))
+            {
+                ReceiveTrade(client, character, request);
+            }
             else if (character.Queue.Count >= MaxQueued)
             {
                 Answer(client, request.Id, InventoryReply.TooFast, 0);
@@ -357,7 +371,7 @@ namespace Game.Inventory.Match
         // One after the other: a request that waits for its weapon change holds the next ones.
         private void Pump(Client client, Character character)
         {
-            while (character.Queue.Count > 0 && !character.Dead && !character.Weapons.HasDeferred &&
+            while (character.Queue.Count > 0 && !character.Dead && !character.Weapons.HasDeferred && !character.Weapons.IsHeld &&
                    character.Player.TryGetChangeTick(out _))
             {
                 var request = character.Queue.Dequeue();
@@ -584,6 +598,8 @@ namespace Game.Inventory.Match
                 Pump(client, client.Character);
             }
 
+            TickTrades();
+
             _spots.Tick(tick, TickRate, IsPlayerNear, PlaceLoot);
             ExpireGround();
             if (_options.Audit && tick % (AuditSeconds * TickRate) == 0u)
@@ -629,6 +645,7 @@ namespace Game.Inventory.Match
 
                 character.Dirty.Clear();
                 _ground.Compose(clientId, character.Player.Feet, m);
+                ComposeTrade(character, m);
             }
 
             if (client.OpenChanged)
@@ -750,6 +767,7 @@ namespace Game.Inventory.Match
             }
 
             json.Append('}');
+            AppendTradeJson(json);
             AppendSaves(json);
         }
     }

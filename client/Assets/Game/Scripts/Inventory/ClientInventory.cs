@@ -67,6 +67,38 @@ namespace Game.Inventory
         /// <summary>The server answered a request.</summary>
         public event Action<InventoryRequest, InventoryReply, int> Answered;
 
+        /// <summary>The trade as the server tells it (ADR 021). <see cref="TradeView.Ended"/> is always None here: see <see cref="TradeEnded"/>.</summary>
+        public TradeView Trade { get; } = new TradeView();
+
+        /// <summary>Goes up whenever <see cref="Trade"/> changed.</summary>
+        public int TradeVersion { get; private set; }
+
+        /// <summary>A trade, question or attempt ended; true = because of the other one's backpack.</summary>
+        public event Action<TradeEnd, bool> TradeEnded;
+
+        /// <summary>
+        /// A trade request (ADR 021). Unlike <see cref="Request"/> the handle may be 0 or a number. False when nothing was sent.
+        /// </summary>
+        public bool RequestTrade(InventoryRequestKind kind, uint handle = 0u, int amount = 0)
+        {
+            if (Link == null || _pending.Count >= MaxPending || kind < InventoryRequestKind.TradeAsk)
+            {
+                return false;
+            }
+
+            do
+            {
+                _lastId++;
+            }
+            while (_pending.ContainsKey(_lastId));
+
+            var request = new InventoryRequest { Id = _lastId, Kind = kind, Handle = handle, Amount = amount };
+            _pending.Add(_lastId, request);
+            Requests++;
+            Link.Send(request);
+            return true;
+        }
+
         public void Clear()
         {
             Array.Clear(Equipment, 0, Equipment.Length);
@@ -74,6 +106,8 @@ namespace Game.Inventory
             _ground.Clear();
             _pending.Clear();
             ShowOpen(0u, 0, false, 0);
+            Trade.Clear();
+            TradeVersion++;
             Version++;
         }
 
@@ -165,6 +199,18 @@ namespace Game.Inventory
                         _open[slot.Slot] = slot.Item;
                         _locks[slot.Slot] = slot.Lock;
                     }
+                }
+            }
+
+            if (m.HasTrade)
+            {
+                var ended = m.Trade.Ended;
+                Trade.CopyFrom(m.Trade);
+                Trade.Ended = TradeEnd.None;
+                TradeVersion++;
+                if (ended != TradeEnd.None)
+                {
+                    TradeEnded?.Invoke(ended, m.Trade.EndedTheirs);
                 }
             }
 
