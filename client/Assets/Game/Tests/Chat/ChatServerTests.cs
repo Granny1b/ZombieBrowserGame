@@ -246,22 +246,22 @@ namespace Game.Chat.Tests
             Assert.That(Write(1, ChatChannel.All, new string('x', 120)), Is.EqualTo(ChatNotice.None));
             Assert.That(_readers, Has.Count.EqualTo(1));
 
-            for (var i = 0; i < 100; i++)
+            for (var i = 0; i < 40; i++)
             {
                 _server.Receive(1, null, _people, _now, _readers);
             }
 
-            Assert.That(_server.Stats.TooFast, Is.GreaterThan(90));
+            Assert.That(_server.Stats.TooFast, Is.GreaterThan(30));
         }
 
         // ------------------------------------------------------------------ limits
 
         [Test]
-        public void FiveLinesAtOnce_ThenOnePerSecond_AndOneAnswerPerSecond()
+        public void SixLinesAtOnce_ThenOnePerSecond_AndOneAnswerPerSecond()
         {
             _people.Add(1);
             _people.Add(2);
-            for (var i = 0; i < 5; i++)
+            for (var i = 0; i < 6; i++) // one more than a client allows itself
             {
                 Assert.That(Write(1, ChatChannel.All), Is.EqualTo(ChatNotice.None));
                 Assert.That(_readers, Is.Not.Empty);
@@ -269,7 +269,7 @@ namespace Game.Chat.Tests
 
             Assert.That(Write(1, ChatChannel.All), Is.EqualTo(ChatNotice.TooFast));
             Assert.That(_readers, Is.Empty);
-            for (var i = 0; i < 50; i++)
+            for (var i = 0; i < 30; i++)
             {
                 Assert.That(Write(1, ChatChannel.All), Is.EqualTo(ChatNotice.None), "answered already");
                 Assert.That(_readers, Is.Empty);
@@ -288,21 +288,53 @@ namespace Game.Chat.Tests
         {
             _people.Add(1);
             var lines = 0;
-            for (var i = 0; i < 3600 * 20; i++)
+            for (var i = 0; i < 3600 * 3; i++)
             {
                 Write(1, ChatChannel.All);
                 lines += _readers.Count;
-                _now += 0.05d;
+                _now += 1d / 3d;
             }
 
-            Assert.That(lines, Is.InRange(3600, 3606));
+            Assert.That(lines, Is.InRange(3600, 3607));
+        }
+
+        [Test]
+        public void AFlood_IsCutOff_HoweverItIsSpread()
+        {
+            _people.Add(1);
+            var sent = 0;
+            while (Write(1, ChatChannel.All) != ChatNotice.Flooding)
+            {
+                sent++;
+            }
+
+            Assert.That(sent, Is.EqualTo(6 + 40));
+            Assert.That(_readers, Is.Empty);
+
+            _people.Add(2);
+            var until = _now + 60d;
+            var answer = ChatNotice.None;
+            while (answer != ChatNotice.Flooding && _now < until)
+            {
+                answer = Write(2, ChatChannel.All);
+                _now += 0.1d;
+            }
+
+            Assert.That(answer, Is.EqualTo(ChatNotice.Flooding), "ten per second for a while");
+
+            _people.Add(3);
+            for (var i = 0; i < 1000; i++)
+            {
+                Assert.That(Write(3, ChatChannel.All), Is.Not.EqualTo(ChatNotice.Flooding), "too fast, but no flood");
+                _now += 0.4d;
+            }
         }
 
         [Test]
         public void ANewConnection_DoesNotRefillTheLimit()
         {
             var writer = _people.Add(1);
-            for (var i = 0; i < 5; i++)
+            for (var i = 0; i < 6; i++)
             {
                 Write(1, ChatChannel.All);
             }
@@ -330,7 +362,7 @@ namespace Game.Chat.Tests
                 }
 
                 _now = sent;
-                arrives = Math.Max(arrives, sent + random.NextDouble() * 0.25d); // in order, as the channel is
+                arrives = Math.Max(arrives, sent + random.NextDouble() * 0.95d); // in order, as the channel is
                 var at = _now;
                 _now = arrives;
                 Assert.That(Write(1, ChatChannel.All), Is.EqualTo(ChatNotice.None), $"line {i}");
@@ -447,6 +479,46 @@ namespace Game.Chat.Tests
             chat.Clear();
             Assert.That(chat.Count, Is.Zero);
             Assert.That(chat.Version, Is.Not.EqualTo(version));
+        }
+
+        [Test]
+        public void LinesToEverybody_DoNotPushOutTheParty_NorTheOtherWayRound()
+        {
+            var chat = new ClientChat();
+            void Add(ChatChannel channel, int count)
+            {
+                var message = new ChatMessage { Channel = channel, Writer = 3 };
+                for (var i = 0; i < count; i++)
+                {
+                    message.SetText(channel + " " + i);
+                    chat.Apply(message, "Bo", 0d);
+                }
+            }
+
+            Add(ChatChannel.Party, 2);
+            Add(ChatChannel.All, 500);
+            Assert.That(chat.Count, Is.EqualTo(ClientChat.Kept));
+            Assert.That(new[] { chat[0].Text, chat[1].Text, chat[2].Text, chat[49].Text }, Is.EqualTo(new[] { "Party 0", "Party 1", "All 452", "All 499" }));
+            Add(ChatChannel.Party, 500);
+            Add(ChatChannel.All, 500);
+            Assert.That(Enumerable.Range(0, chat.Count).Count(i => chat[i].Channel == ChatChannel.Party), Is.EqualTo(ClientChat.Kept / 2));
+            Assert.That(chat[24].Text, Is.EqualTo("Party 499"));
+            Assert.That(chat[49].Text, Is.EqualTo("All 499"));
+        }
+
+        [Test]
+        public void TheSameNoticeAgain_TakesNoOtherLine()
+        {
+            var chat = new ClientChat();
+            for (var i = 0; i < 9; i++)
+            {
+                chat.Tell(ChatNotice.TooFast, i);
+            }
+
+            Assert.That(chat.Count, Is.EqualTo(1));
+            Assert.That(chat[0].At, Is.EqualTo(8d));
+            chat.Tell(ChatNotice.Muted, 9d);
+            Assert.That(chat.Count, Is.EqualTo(2));
         }
 
         [Test]

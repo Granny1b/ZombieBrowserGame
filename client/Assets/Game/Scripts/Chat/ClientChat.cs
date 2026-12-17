@@ -44,7 +44,7 @@ namespace Game.Chat
         private readonly ChatEntry[] _entries = new ChatEntry[Kept];
         private readonly ChatMessage _out = new ChatMessage();
         private ChatLimiter _limit;
-        private int _first;
+        private int _partyLines;
 
         public IChatLink Link;
 
@@ -63,7 +63,7 @@ namespace Game.Chat
                     throw new ArgumentOutOfRangeException(nameof(index));
                 }
 
-                return ref _entries[(_first + index) % Kept];
+                return ref _entries[index];
             }
         }
 
@@ -110,7 +110,7 @@ namespace Game.Chat
         {
             if (message.Notice != ChatNotice.None)
             {
-                Add(new ChatEntry { Notice = message.Notice, Writer = -1, At = now });
+                Tell(message.Notice, now);
             }
             else if (ChatRules.IsKnown(message.Channel) && message.Length > 0)
             {
@@ -118,19 +118,44 @@ namespace Game.Chat
             }
         }
 
+        /// <summary>
+        /// A full chat forgets its oldest line. Party lines stay longer, up to half of the place: whoever writes to everybody
+        /// all the time must not push them out.
+        /// </summary>
         private void Add(in ChatEntry entry)
         {
-            _entries[(_first + Count) % Kept] = entry;
-            if (Count < Kept)
+            if (Count == Kept)
             {
-                Count++;
+                var oldest = 0;
+                while (_partyLines <= Kept / 2 && IsParty(_entries[oldest]))
+                {
+                    oldest++;
+                }
+
+                _partyLines -= IsParty(_entries[oldest]) ? 1 : 0;
+                Count--;
+                Array.Copy(_entries, oldest + 1, _entries, oldest, Count - oldest);
+            }
+
+            _entries[Count++] = entry;
+            _partyLines += IsParty(entry) ? 1 : 0;
+            Version++;
+        }
+
+        private static bool IsParty(in ChatEntry entry) => entry.Notice == ChatNotice.None && entry.Channel == ChatChannel.Party;
+
+        /// <summary>The game says something to this player only. The same thing again does not take another line.</summary>
+        public void Tell(ChatNotice notice, double now)
+        {
+            if (Count > 0 && _entries[Count - 1].Notice == notice)
+            {
+                _entries[Count - 1].At = now;
+                Version++;
             }
             else
             {
-                _first = (_first + 1) % Kept;
+                Add(new ChatEntry { Notice = notice, Writer = -1, At = now });
             }
-
-            Version++;
         }
 
         /// <summary>The names changed: fills in those that were missing, and leaves the others as they were.</summary>
@@ -138,7 +163,7 @@ namespace Game.Chat
         {
             for (var i = 0; i < Count; i++)
             {
-                ref var entry = ref _entries[(_first + i) % Kept];
+                ref var entry = ref _entries[i];
                 if (entry.Notice == ChatNotice.None && entry.Name == null && nameOf(entry.Writer) is { } name)
                 {
                     entry.Name = name;
@@ -151,7 +176,7 @@ namespace Game.Chat
         public void Clear()
         {
             Array.Clear(_entries, 0, Kept);
-            _first = Count = 0;
+            Count = _partyLines = 0;
             _limit = default;
             Version++;
         }

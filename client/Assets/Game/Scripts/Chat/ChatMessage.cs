@@ -25,6 +25,9 @@ namespace Game.Chat
 
         /// <summary>Near needs a living body.</summary>
         NoBody = 4,
+
+        /// <summary>Never sent: the server cuts the connection of a client that goes on far over the limit.</summary>
+        Flooding = 5,
     }
 
     public static class ChatRules

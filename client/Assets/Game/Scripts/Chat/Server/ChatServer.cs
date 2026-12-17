@@ -6,8 +6,12 @@ namespace Game.Chat.Server
     /// <summary>Who may write, and who reads it (ADR 016). No text is kept, and a line allocates nothing.</summary>
     public sealed class ChatServer : IChatServer
     {
-        /// <summary>A client holds itself to the same limit, but its lines may arrive closer together than they were sent.</summary>
-        private const double Slack = 0.3d;
+        /// <summary>One more than a client allows itself: its lines may arrive closer together than they were sent.</summary>
+        private const int Burst = ChatRules.Burst + 1;
+
+        // Our own client holds itself to the limit, so whoever comes near this is not our client.
+        private const int FloodBurst = 40;
+        private const double FloodSeconds = 0.5d;
 
         private const double SecondsPerAnswer = 1d;
         private const int TidyAt = 128;
@@ -15,6 +19,7 @@ namespace Game.Chat.Server
         private struct Writer
         {
             public ChatLimiter Limit;
+            public ChatLimiter Refusals;
             public double NextAnswer;
         }
 
@@ -39,7 +44,7 @@ namespace Game.Chat.Server
 
             _writers.TryGetValue(account, out var writer);
             var notice = Judge(clientId, message, people, muted, now, ref writer, readers);
-            if (notice != ChatNotice.None)
+            if (notice != ChatNotice.None && notice != ChatNotice.Flooding)
             {
                 if (now < writer.NextAnswer)
                 {
@@ -59,10 +64,10 @@ namespace Game.Chat.Server
         private ChatNotice Judge(int clientId, ChatMessage message, IChatPeople people, bool muted, double now, ref Writer writer, List<int> readers)
         {
             // First, so that every attempt costs one (C7).
-            if (!writer.Limit.TryTake(now, Slack))
+            if (!writer.Limit.TryTake(now, Burst))
             {
                 _stats.TooFast++;
-                return ChatNotice.TooFast;
+                return writer.Refusals.TryTake(now, FloodBurst, FloodSeconds) ? ChatNotice.TooFast : ChatNotice.Flooding;
             }
 
             if (message == null || !ChatRules.IsKnown(message.Channel))
@@ -148,7 +153,7 @@ namespace Game.Chat.Server
 
             foreach (var entry in _writers)
             {
-                if (entry.Value.Limit.IsFull(now) && entry.Value.NextAnswer <= now)
+                if (entry.Value.Limit.IsFull(now) && entry.Value.Refusals.IsFull(now) && entry.Value.NextAnswer <= now)
                 {
                     _done.Add(entry.Key);
                 }

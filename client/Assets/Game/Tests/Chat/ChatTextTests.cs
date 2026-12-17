@@ -17,12 +17,13 @@ namespace Game.Chat.Tests
         [TestCase("Привет, мир! Γειά", "Привет, мир! Γειά")]
         [TestCase("100% #1 (a+b) = 5 $ € ~ ^ ` | \\ \"x\"", "100% #1 (a+b) = 5 $ € ~ ^ ` | \\ \"x\"")]
         [TestCase("  a  b  ", "a b")]
-        [TestCase("a\tb\r\nc\u2028d\u2029e\u00A0f\u3000g", "a b c d e f g")]
-        [TestCase("a\u0000\u0007\u001B\u007F\u0085b", "ab")]
+        [TestCase("a\tb\r\nc\u2028d\u2029e\u00A0f\u3000g\u0085h", "a b c d e f g h")]
+        [TestCase("a\u0000\u0007\u001B\u007Fb", "ab")]
         [TestCase("a\u200B\u200C\u200D\u2060\uFEFF\u00ADb", "ab")] // zero width
         [TestCase("a\u202E\u202A\u2066\u2069\u200E\u200F\u061Cb", "ab")] // direction
         [TestCase("\u3164\u115F\u1160\uFFA0\u2800\u034F\uFE0F", "")] // letters that draw nothing
         [TestCase("a\uE000\uFFFD\uFFFCb", "ab")]
+        [TestCase("a\u2588\u25A0\u4F60\uFDFD\uFDFA\u1161\u0E47b", "ab")] // walls, and what the web font cannot draw
         [TestCase("a\uD83D\uDE00b\uD800c\uDC00", "abc")] // pairs and halves
         [TestCase("\u0301\u0301x", "x")] // an accent without a letter would land on the name
         [TestCase("a \u0301b", "a b")]

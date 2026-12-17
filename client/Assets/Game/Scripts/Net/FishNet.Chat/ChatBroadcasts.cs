@@ -38,8 +38,21 @@ namespace Game.Net.FishNet.Chat
         public static ChatSendBroadcast ReadChatSendBroadcast(this Reader reader)
         {
             var bytes = ChatCodec.ReadSend(reader.GetBuffer(), reader.Position, reader.Remaining, ReceivedSend);
-            reader.Skip(bytes);
+            Pass(reader, bytes);
             return new ChatSendBroadcast { Message = bytes > 0 ? ReceivedSend : null };
+        }
+
+        /// <summary>FishNet goes on reading where we stop. After something unreadable that is nowhere.</summary>
+        private static void Pass(Reader reader, int bytes)
+        {
+            if (bytes > 0)
+            {
+                reader.Skip(bytes);
+            }
+            else
+            {
+                reader.Clear();
+            }
         }
 
         public static void WriteChatLineBroadcast(this Writer writer, ChatLineBroadcast value) =>
@@ -48,7 +61,7 @@ namespace Game.Net.FishNet.Chat
         public static ChatLineBroadcast ReadChatLineBroadcast(this Reader reader)
         {
             var bytes = ChatCodec.ReadLine(reader.GetBuffer(), reader.Position, reader.Remaining, ReceivedLine);
-            reader.Skip(bytes);
+            Pass(reader, bytes);
             return new ChatLineBroadcast { Message = bytes > 0 ? ReceivedLine : null };
         }
     }

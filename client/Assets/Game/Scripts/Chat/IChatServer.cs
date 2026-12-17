@@ -48,7 +48,8 @@ namespace Game.Chat
 
         /// <summary>
         /// Decides about one message of a client. With readers, <paramref name="message"/> is the line to send to them,
-        /// cleaned and with its writer. Without, the result is the answer for the writer, or None for silence.
+        /// cleaned and with its writer. Without, the result is the answer for the writer, or None for silence, or
+        /// <see cref="ChatNotice.Flooding"/>: cut the connection.
         /// </summary>
         /// <param name="message">Null when it could not be read.</param>
         /// <param name="now">Seconds of any steady clock.</param>

@@ -73,12 +73,19 @@ namespace Game.Chat
 
         private static Kind KindOf(char c)
         {
-            if (DrawsBadly(c))
+            var category = CharUnicodeInfo.GetUnicodeCategory(c);
+            if (c == '\t' || c == '\n' || c == '\r' || c == '\u0085' || category == UnicodeCategory.SpaceSeparator ||
+                category == UnicodeCategory.LineSeparator || category == UnicodeCategory.ParagraphSeparator)
+            {
+                return Kind.Space;
+            }
+
+            if (!IsKnown(c))
             {
                 return Kind.Nothing;
             }
 
-            switch (CharUnicodeInfo.GetUnicodeCategory(c))
+            switch (category)
             {
                 case UnicodeCategory.UppercaseLetter:
                 case UnicodeCategory.LowercaseLetter:
@@ -86,11 +93,9 @@ namespace Game.Chat
                 case UnicodeCategory.ModifierLetter:
                 case UnicodeCategory.OtherLetter:
                 case UnicodeCategory.DecimalDigitNumber:
-                case UnicodeCategory.LetterNumber:
                 case UnicodeCategory.OtherNumber:
                     return Kind.Letter;
                 case UnicodeCategory.NonSpacingMark:
-                case UnicodeCategory.SpacingCombiningMark:
                     return Kind.Mark;
                 case UnicodeCategory.ConnectorPunctuation:
                 case UnicodeCategory.DashPunctuation:
@@ -104,37 +109,22 @@ namespace Game.Chat
                 case UnicodeCategory.ModifierSymbol:
                 case UnicodeCategory.OtherSymbol:
                     return Kind.Sign;
-                case UnicodeCategory.SpaceSeparator:
-                case UnicodeCategory.LineSeparator:
-                case UnicodeCategory.ParagraphSeparator:
-                    return Kind.Space;
-                case UnicodeCategory.Control:
-                    return c == '\t' || c == '\n' || c == '\r' ? Kind.Space : Kind.Nothing;
                 default:
-                    return Kind.Nothing; // format, surrogate, private use, unassigned
+                    return Kind.Nothing; // control, format, unassigned
             }
         }
 
-        /// <summary>A letter, mark or sign by its category, but it draws nothing, or far more than one character.</summary>
-        private static bool DrawsBadly(char c)
-        {
-            switch (c)
-            {
-                case '\u034F': // combining grapheme joiner
-                case '\u115F': // Hangul fillers
-                case '\u1160':
-                case '\u3164':
-                case '\uFFA0':
-                case '\u17B4': // Khmer inherent vowels
-                case '\u17B5':
-                case '\u2800': // empty braille
-                case '\uFDFD': // a whole sentence in one sign
-                case '\uFFFC': // object placeholder
-                case '\uFFFD': // what broken UTF-8 becomes
-                    return true;
-                default:
-                    return c >= '\u180B' && c <= '\u180F' || c >= '\uFE00' && c <= '\uFE0F'; // variation selectors
-            }
-        }
+        /// <summary>
+        /// The blocks the game's font can draw in a browser, which has no other font to fall back on: Latin, Greek, Cyrillic and
+        /// their signs. A list of what is allowed, because nobody can list all characters that draw nothing or too much.
+        /// </summary>
+        private static bool IsKnown(char c) =>
+            c < '\u0250' ||
+            c >= '\u0300' && c < '\u0530' && c != '\u034F' || // the one accent that draws nothing
+            c >= '\u1E00' && c < '\u1F00' ||
+            c >= '\u2010' && c < '\u2028' ||
+            c >= '\u2030' && c < '\u203B' ||
+            c >= '\u20A0' && c < '\u20C0' ||
+            c == '\u2116' || c == '\u2122';
     }
 }
