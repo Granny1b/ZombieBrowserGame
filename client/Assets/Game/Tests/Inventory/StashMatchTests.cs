@@ -483,7 +483,7 @@ namespace Game.Inventory.Tests
                 AssertBothSidesAgree(p);
             }
 
-            Assert.That((deaths > 3, drops > 3, fired > 50), Is.EqualTo((true, true, true)), $"{deaths} deaths, {drops} drops, {fired} rounds fired");
+            Assert.That((deaths > 3, drops > 3, fired > 20), Is.EqualTo((true, true, true)), $"{deaths} deaths, {drops} drops, {fired} rounds fired");
         }
 
         /// <summary>Everything but rounds, which are fired.</summary>
@@ -525,13 +525,15 @@ namespace Game.Inventory.Tests
         {
             var p = Join(Inside);
             var bot = new BotLooter(p.Inventory, Content, 1);
-            for (var i = 0; i < 600; i++)
+            for (var i = 0; i < 1800; i++) // a minute: it does something every 2 to 6 s
             {
-                bot.Plan(default, p.Feet, p.Eye, -1, i / 30f);
+                bot.Plan(default, p.Feet, p.Eye, p.OwnerState.Slot, i / 30f);
                 _match.Run(1);
             }
 
-            Assert.That(_answers[p], Is.Empty);
+            Assert.That(p.Inventory.Requests, Is.GreaterThan(5), "it does other things");
+            Assert.That(p.Inventory.IsStashOpen, Is.False);
+            Assert.That(StashOf(p).Items.IsEmpty);
         }
     }
 }

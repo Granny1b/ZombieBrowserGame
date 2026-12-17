@@ -79,7 +79,7 @@ namespace Game.SafeZone.Editor
             }
 
             var chest = thing.GetComponent<StashChest>();
-            return chest != null && Physics.Linecast(ground.point + Vector3.up * 1.6f, chest.Place, GameLayers.LevelMask, QueryTriggerInteraction.Ignore)
+            return chest != null && !InventoryReach.InReach(ground.point, ground.point + Vector3.up * 1.6f, chest.Place, InventoryReach.ClientMetres)
                 ? "something hides its lid."
                 : null;
         }

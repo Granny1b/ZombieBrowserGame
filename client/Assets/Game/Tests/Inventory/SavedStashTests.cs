@@ -109,7 +109,8 @@ namespace Game.Inventory.Tests
             Assert.That(player.Inventory.Equipment[2].IsEmpty, Is.False);
             foreach (var slot in new[] { 2, 3 })
             {
-                Assert.That(player.Inventory.Request(InventoryRequestKind.Move, player.Inventory.Equipment[slot].Handle, 0, InventoryPlace.Open));
+                Assert.That(player.Inventory.Request(InventoryRequestKind.Move, player.Inventory.Equipment[slot].Handle, 0, InventoryPlace.Open,
+                    InventoryRequest.AnySlot));
                 Run(60);
             }
 
@@ -208,7 +209,7 @@ namespace Game.Inventory.Tests
             Assert.That(Enumerable.Range(0, InventoryScreen.LeftCells).Where(i => screen.Slots[i].Root.gameObject.activeSelf),
                 Is.EqualTo(new[] { 0, 1, 2, 3, 9 }));
             Assert.That(player.Inventory.Request(InventoryRequestKind.Pickup, player.Inventory.OpenItems[9].Handle));
-            Run(30);
+            Run(60); // it is sent once a second
             Assert.That(_api.Carried(character), Has.Some.StartsWith("helmet.combat"));
             screen.Close(false);
         }

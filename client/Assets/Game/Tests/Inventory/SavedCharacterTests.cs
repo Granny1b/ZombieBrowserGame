@@ -51,7 +51,7 @@ namespace Game.Inventory.Tests
             return id;
         }
 
-        public string AccountOf(string character) => _characters[character].Account;
+        public string AccountOf(string character) => _characters.TryGetValue(character, out var saved) ? saved.Account : string.Empty;
 
         /// <summary>Of a character, or of the account of a stash.</summary>
         public List<string> Carried(string character) => _items.Where(i => i.Value.State.ownerId == character)

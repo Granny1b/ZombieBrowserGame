@@ -49,7 +49,7 @@ namespace Game.Inventory.Tests
             var pack = FirstPacked(p.Inventory);
             var ammo = p.Inventory.Backpack[pack];
             Drag(screen, p, Centre(screen, Pack(pack)), Centre(screen, Stash(3)), false, ref now);
-            match.Run(10);
+            match.Run(20);
             Assert.That(p.Inventory.OpenItems[3].Quantity, Is.EqualTo(ammo.Quantity));
             Step(screen, p, now += 0.1f);
             Assert.That(Shows(screen, "YOUR STASH  1 / 200"));
@@ -119,7 +119,8 @@ namespace Game.Inventory.Tests
             var now = 0f;
             var screen = OpenStash(out var match, out var p, out var chest, ref now);
             Drag(screen, p, Centre(screen, Pack(FirstPacked(p.Inventory))), Centre(screen, Stash(3)), false, ref now);
-            match.Run(10);
+            match.Run(20);
+            Assert.That(p.Inventory.OpenItems[3].IsEmpty, Is.False);
             var f = new InventoryScreen.Input { TakeAll = true };
             Step(screen, p, now += 0.1f, f);
             Assert.That(screen.IsOpen, Is.False);

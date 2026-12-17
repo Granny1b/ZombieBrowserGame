@@ -22,6 +22,7 @@ namespace Game.Tests.SafeZone
         [SetUp]
         public void SetUp()
         {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single); // first: it unloads what nobody holds
             _layout = ScriptableObject.CreateInstance<SafeZoneLayout>();
             _layout.Zones = new[] { Zone() };
         }
@@ -65,7 +66,6 @@ namespace Game.Tests.SafeZone
         [Test]
         public void AMapMadeBeforeAChange_IsFound()
         {
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var go = new GameObject("Map");
             var chest = new GameObject("Chest");
             var giver = new GameObject("Giver");

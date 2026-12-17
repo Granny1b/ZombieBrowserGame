@@ -141,11 +141,13 @@ namespace Game.Tests.SafeZone
             Assert.That(Texts("Text").Take(2), Is.EqualTo(new[] { QuestWords.Follow, QuestWords.StopFollowing }));
             Assert.That(MissionChoice.Find(_missions, far), Is.EqualTo(1));
             Hear(new MissionState { Mission = 0, Step = 1 });
+            _missions.Track(1);
             Assert.That(MissionChoice.Find(_missions, Vector3.zero), Is.EqualTo(1), "also before a nearer one that is started");
             Hear(new MissionState { Mission = 0, Step = 1, Runs = true });
             Assert.That(MissionChoice.Find(_missions, Vector3.zero), Is.EqualTo(0), "but not before the one whose bar fills up");
             Hear(new MissionState { Mission = 0, Step = 1 });
 
+            _screen.Refresh(0f);
             _screen.Choose(1);
             Assert.That(_missions.Tracked, Is.EqualTo(-1), "once more: no longer");
             Assert.That(MissionChoice.Find(_missions, Vector3.zero), Is.Zero);
