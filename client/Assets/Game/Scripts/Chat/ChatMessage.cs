@@ -28,6 +28,9 @@ namespace Game.Chat
 
         /// <summary>Never sent: the server cuts the connection of a client that goes on far over the limit.</summary>
         Flooding = 5,
+
+        /// <summary>Never sent: the client itself says that a line did not leave it.</summary>
+        NotSent = 6,
     }
 
     public static class ChatRules
