@@ -73,17 +73,18 @@ namespace Game.Inventory.Match
         }
 
         /// <summary>What the trade means for one character, for its client's view.</summary>
+        /// <summary>(asker, asked): the asker may not ask again before the tick (after a "no", no answer or taking it back).
+        /// By character id: a respawn is a new object, the same person.</summary>
+        private readonly Dictionary<(Guid, Guid), uint> _tradePauses = new Dictionary<(Guid, Guid), uint>();
+
+        /// <summary>(who said "never", whom): for as long as this server runs.</summary>
+        private readonly HashSet<(Guid, Guid)> _shutOut = new HashSet<(Guid, Guid)>();
+
         private sealed class TradeState
         {
             public TradeDeal Deal;
             public TradeQuestion Asking;
             public TradeQuestion Asked;
-
-            /// <summary>Players this one may not ask again before the tick (after a "no").</summary>
-            public readonly Dictionary<Character, uint> PausedFor = new Dictionary<Character, uint>();
-
-            /// <summary>Players that may not ask this one again until they leave.</summary>
-            public readonly HashSet<Character> ShutOut = new HashSet<Character>();
 
             public bool Dirty;
             public TradeEnd Ended;
@@ -146,6 +147,7 @@ namespace Game.Inventory.Match
                     }
                     else if (mine.Asking != null)
                     {
+                        Pause(character, mine.Asking.To, TradeRules.AskAgainSeconds); // no flashing a question at somebody
                         Drop(mine.Asking, TradeEnd.None, TradeEnd.Declined);
                     }
 
@@ -202,6 +204,11 @@ namespace Game.Inventory.Match
                         return InventoryReply.TradeChanged; // the client shows the new offer
                     }
 
+                    if (deal.A.Offer.Count == 0 && deal.B.Offer.Count == 0)
+                    {
+                        return (InventoryReply)InventoryError.NothingToDo; // an empty table is no trade
+                    }
+
                     side.Confirmed = deal.Number;
                     MarkTrade(deal);
                     return InventoryReply.Done;
@@ -234,8 +241,8 @@ namespace Game.Inventory.Match
                 return InventoryReply.TradeBusy;
             }
 
-            if (other.Trade.ShutOut.Contains(asker) ||
-                asker.Trade.PausedFor.TryGetValue(other, out var until) && _tick < until)
+            if (_shutOut.Contains((other.Id, asker.Id)) ||
+                _tradePauses.TryGetValue((asker.Id, other.Id), out var until) && _tick < until)
             {
                 return InventoryReply.TradeWait;
             }
@@ -279,7 +286,7 @@ namespace Game.Inventory.Match
             {
                 if (answer == TradeAnswer.ShutOut)
                 {
-                    answerer.Trade.ShutOut.Add(question.From);
+                    _shutOut.Add((answerer.Id, question.From.Id));
                 }
 
                 Drop(question, TradeEnd.Declined, TradeEnd.None);
@@ -300,14 +307,17 @@ namespace Game.Inventory.Match
             Drop(question, TradeEnd.None, TradeEnd.None);
             foreach (var busy in new[] { question.From, answerer })
             {
-                if (busy.Trade.Asking != null)
+                // Nobody said no: the others are told that these two trade now, and may ask again later.
+                if (busy.Trade.Asking is { } asking)
                 {
-                    Drop(busy.Trade.Asking, TradeEnd.None, TradeEnd.Declined);
+                    var crossed = asking.To == question.From || asking.To == answerer;
+                    Drop(asking, TradeEnd.None, crossed ? TradeEnd.None : TradeEnd.Busy);
                 }
 
-                if (busy.Trade.Asked != null)
+                if (busy.Trade.Asked is { } asked)
                 {
-                    Drop(busy.Trade.Asked, TradeEnd.Declined, TradeEnd.None);
+                    var crossed = asked.From == question.From || asked.From == answerer;
+                    Drop(asked, crossed ? TradeEnd.None : TradeEnd.Busy, TradeEnd.None);
                 }
             }
 
@@ -318,6 +328,26 @@ namespace Game.Inventory.Match
             _deals.Add(deal);
             MarkTrade(deal);
             return InventoryReply.Done;
+        }
+
+        private void Pause(Character asker, Character asked, float seconds)
+        {
+            var until = _tick + Ticks(seconds);
+            if (!_tradePauses.TryGetValue((asker.Id, asked.Id), out var now) || now < until)
+            {
+                _tradePauses[(asker.Id, asked.Id)] = until;
+            }
+
+            if (_tradePauses.Count > 4096) // a long-running server: forget the pauses that are over
+            {
+                foreach (var key in new List<(Guid, Guid)>(_tradePauses.Keys))
+                {
+                    if (_tradePauses[key] <= _tick)
+                    {
+                        _tradePauses.Remove(key);
+                    }
+                }
+            }
         }
 
         /// <param name="toAsker">What the asker is told.</param>
@@ -337,7 +367,7 @@ namespace Game.Inventory.Match
 
             if (toAsker == TradeEnd.Declined)
             {
-                question.From.Trade.PausedFor[question.To] = _tick + Ticks(TradeRules.PauseSeconds);
+                Pause(question.From, question.To, TradeRules.PauseSeconds);
             }
 
             Tell(question.From, toAsker, false);
@@ -470,6 +500,7 @@ namespace Game.Inventory.Match
             {
                 case TradeStep.Open when deal.A.Confirmed == deal.Number && deal.B.Confirmed == deal.Number:
                     deal.Step = TradeStep.Starting;
+                    deal.AttemptEnds = _tick + Ticks(TradeRules.StartSeconds);
                     MarkTrade(deal);
                     goto case TradeStep.Starting;
 
@@ -477,6 +508,12 @@ namespace Game.Inventory.Match
                     if (IsQuiet(deal.A.Character) && IsQuiet(deal.B.Character))
                     {
                         BeginAttempt(deal);
+                    }
+                    else if (_tick > deal.AttemptEnds)
+                    {
+                        EndAttempt(deal, TradeEnd.NoTick, null); // nothing was announced: both just confirm again
+                        deal.Number = ++_tradeNumbers;
+                        MarkTrade(deal);
                     }
 
                     break;
@@ -703,15 +740,11 @@ namespace Game.Inventory.Match
             }
         }
 
-        /// <summary>The character's object is gone: nobody remembers a "no" to it any more.</summary>
+        /// <summary>The character's object is gone (left, or died before a respawn): its trade ends.</summary>
         private void ForgetTrader(Character gone)
         {
             EndTrading(gone, TradeEnd.Gone);
-            foreach (var character in _characters.Values)
-            {
-                character.Trade.PausedFor.Remove(gone);
-                character.Trade.ShutOut.Remove(gone);
-            }
+            // The pauses and "never" stay: they are by character id, and a respawn is the same person.
         }
 
         // ------------------------------------------------------------------ what a client is shown

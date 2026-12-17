@@ -196,6 +196,77 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void TakingBackAQuestion_PausesAskingAgain_ForAMoment()
+        {
+            Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);
+            Ask(_ann, _bob, InventoryRequestKind.TradeCancel);
+            Assert.That(_bob.Inventory.Trade.AskedBy, Is.EqualTo(-1));
+            Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);
+            Assert.That(LastAnswer(_ann), Is.EqualTo(InventoryReply.TradeWait), "no flashing a question at somebody");
+            _match.Run((int)(TradeRules.AskAgainSeconds * 30) + 5);
+            Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);
+            Assert.That(LastAnswer(_ann), Is.EqualTo(InventoryReply.Done));
+        }
+
+        [Test]
+        public void AcceptingOneQuestion_TellsTheOthers_WithoutAPauseOrANo()
+        {
+            var cid = Join(new Vector3(1f, 0f, 1f));
+            _match.Run(5);
+            Ask(cid, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Ask(_bob, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Assert.That(LastAnswer(_bob), Is.EqualTo(InventoryReply.TradeBusy), "Ann is being asked already");
+            Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);
+            Ask(_bob, _ann, InventoryRequestKind.TradeAnswer, (uint)_ann.ClientId, (int)TradeAnswer.Yes);
+            Assert.That(_ann.Inventory.Trade.Partner, Is.EqualTo(_bob.ClientId));
+            Assert.That(_ends[cid], Is.EqualTo(new[] { TradeEnd.Busy }), "Cid is told Ann trades now, not no");
+            Assert.That(_ends[_ann].Concat(_ends[_bob]), Has.None.EqualTo(TradeEnd.Declined));
+
+            Ask(_ann, _bob, InventoryRequestKind.TradeCancel);
+            Ask(cid, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Assert.That(LastAnswer(cid), Is.EqualTo(InventoryReply.Done), "no pause: nobody said no to Cid");
+        }
+
+        [Test]
+        public void QuestionsAskedOfEachOther_OpenOneTrade_AndNobodyHearsNo()
+        {
+            Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);
+            Ask(_bob, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Ask(_bob, _ann, InventoryRequestKind.TradeAnswer, (uint)_ann.ClientId, (int)TradeAnswer.Yes);
+            Assert.That(_ann.Inventory.Trade.Partner, Is.EqualTo(_bob.ClientId));
+            Assert.That(_ends[_ann].Concat(_ends[_bob]), Is.Empty);
+            Assert.That(_match.Server.TradesDone + _match.Server.TradeAttempts, Is.Zero);
+        }
+
+        [Test]
+        public void AnEmptyTable_CannotBeConfirmed()
+        {
+            Open();
+            Ask(_ann, _bob, InventoryRequestKind.TradeConfirm, _ann.Inventory.Trade.Number);
+            Assert.That(LastAnswer(_ann), Is.EqualTo((InventoryReply)InventoryError.NothingToDo));
+            Assert.That(_bob.Inventory.Trade.TheirsConfirmed, Is.False);
+        }
+
+        [Test]
+        public void BothConfirmed_ButNoTickToAnnounceFor_EndsTheStart_AndTheyConfirmAgain()
+        {
+            Open();
+            Ask(_ann, _bob, InventoryRequestKind.TradeOffer, Packed(_ann).Handle);
+            _bob.NoChangeTick = true;
+            ConfirmBoth();
+            Assert.That(_bob.Inventory.Trade.Carrying, Is.True, "waiting to start");
+            _match.Run((int)(TradeRules.StartSeconds * 30) + 5);
+            Assert.That(_ends[_ann], Does.Contain(TradeEnd.NoTick));
+            Assert.That(_ann.Inventory.Trade.Carrying || _ann.Inventory.Trade.MineConfirmed, Is.False, "not frozen: they confirm again");
+            Assert.That((_match.Server.TradeAttempts, _match.Server.TradesDone), Is.EqualTo((0, 0)), "nothing was announced");
+
+            _bob.NoChangeTick = false;
+            ConfirmBoth();
+            Assert.That(_match.Server.TradesDone, Is.EqualTo(1));
+            AssertSound();
+        }
+
+        [Test]
         public void DeathOrLeaving_EndsTheTrade_AndNothingMoves()
         {
             Open();

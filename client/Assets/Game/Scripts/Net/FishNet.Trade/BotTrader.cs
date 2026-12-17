@@ -20,6 +20,7 @@ namespace Game.Net.FishNet.Trade
         private readonly Vector3 _post;
         private readonly MapZone _zone;
         private readonly System.Random _random;
+        private int _wanted = -1;
         private readonly float _restsAt;
         private readonly Dictionary<string, int> _counts = new Dictionary<string, int>();
         private Vector3 _goal;
@@ -114,6 +115,7 @@ namespace Game.Net.FishNet.Trade
 
             if (!trade.IsTrading)
             {
+                _wanted = -1;
                 if (trade.Asking < 0 && _zone.Contains(feet) && _random.Next(4) == 0 &&
                     _partners.TryFindNearest(feet, 3f, out var other, out _))
                 {
@@ -129,24 +131,37 @@ namespace Game.Net.FishNet.Trade
                 return; // only cancelling would do anything now; that is tried below at random times anyway
             }
 
+            // Every change asks both to confirm again, so a bot first puts what it wants on the table (a present now and
+            // then), then mostly confirms, and only sometimes changes its mind.
+            if (_wanted < 0)
+            {
+                _wanted = _random.Next(5) == 0 ? 0 : 1 + _random.Next(3);
+            }
+
             var roll = _random.Next(100);
             var packed = _inventory.Backpack.Where(i => !i.IsEmpty).ToList();
-            if (roll < 35)
+            var free = packed.Where(i => !trade.Mine.Contains(i.Handle)).ToList();
+            if (trade.Mine.Count < _wanted && free.Count > 0 && roll < 80)
             {
-                var free = packed.Where(i => !trade.Mine.Contains(i.Handle)).ToList();
+                _inventory.RequestTrade(InventoryRequestKind.TradeOffer, free[_random.Next(free.Count)].Handle);
+            }
+            else if (roll < 4)
+            {
                 if (free.Count > 0 && trade.Mine.Count < TradeRules.MaxOffers)
                 {
                     _inventory.RequestTrade(InventoryRequestKind.TradeOffer, free[_random.Next(free.Count)].Handle);
+                    Count("changed mind");
                 }
             }
-            else if (roll < 45)
+            else if (roll < 8)
             {
                 if (trade.Mine.Count > 0)
                 {
                     _inventory.RequestTrade(InventoryRequestKind.TradeTakeBack, trade.Mine[_random.Next(trade.Mine.Count)]);
+                    Count("changed mind");
                 }
             }
-            else if (roll < 85)
+            else if (roll < 88)
             {
                 if (!trade.MineConfirmed && now - _numberSince >= TradeRules.ConfirmDelaySeconds + 0.1f)
                 {
@@ -154,11 +169,11 @@ namespace Game.Net.FishNet.Trade
                     Count("confirmed");
                 }
             }
-            else if (roll < 95)
+            else if (roll < 94)
             {
                 Shuffle(packed); // a weapon into the hands or out of them, while the trade runs
             }
-            else if (roll < 98)
+            else if (roll < 97)
             {
                 _inventory.RequestTrade(InventoryRequestKind.TradeCancel);
                 Count("cancelled");

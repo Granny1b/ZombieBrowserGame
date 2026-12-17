@@ -62,6 +62,9 @@ namespace Game.Inventory.Tests
         /// <summary>The server's loadout changes never arrive (they always do in the game: the channel is reliable).</summary>
         public bool LosesChanges;
 
+        /// <summary>The player has no tick to announce a change for (it has not started, or is gone).</summary>
+        public bool NoChangeTick;
+
         public int ClientId { get; }
         public bool IsAlive { get; set; } = true;
         public int HealthCentiHp { get; set; } = 10000;
@@ -233,7 +236,7 @@ namespace Game.Inventory.Tests
         bool IInventoryPlayer.TryGetChangeTick(out uint tick)
         {
             tick = (uint)(_lastInput + 2 * Delay + Margin);
-            return _lastInput != 0u;
+            return _lastInput != 0u && !NoChangeTick;
         }
 
         void IInventoryPlayer.SendLoadoutChange(byte[] bytes) => _toOwner.Add((_now + Delay, () =>

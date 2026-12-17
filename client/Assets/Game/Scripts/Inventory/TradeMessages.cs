@@ -17,6 +17,12 @@ namespace Game.Inventory
         /// <summary>After a "no" or no answer the same player cannot be asked again for this long.</summary>
         public const float PauseSeconds = 30f;
 
+        /// <summary>After taking back one's own question, the same player cannot be asked again for this long.</summary>
+        public const float AskAgainSeconds = 5f;
+
+        /// <summary>Both confirmed, but the hand-over cannot start (a request still waits for its tick): confirm again after this.</summary>
+        public const float StartSeconds = 5f;
+
         /// <summary>A trade without any input of either player for this long ends.</summary>
         public const float IdleSeconds = 180f;
 
@@ -70,6 +76,9 @@ namespace Game.Inventory
         /// <summary>My backpack has no room or would be too heavy (or the other one's, see <see cref="TradeView.EndedTheirs"/>).</summary>
         NoRoom,
         TooHeavy,
+
+        /// <summary>The other one started a trade with somebody else.</summary>
+        Busy,
     }
 
     /// <summary>One item on the other player's side, exactly as the server will hand it over.</summary>

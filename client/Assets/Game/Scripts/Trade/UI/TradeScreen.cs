@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Game.Core;
 using Game.Inventory;
@@ -42,6 +43,10 @@ namespace Game.Trade.UI
         private Button _confirm;
         private Text _confirmText;
         private Text _line;
+        private Text _panelLine;
+        private Text _backpackTitle;
+        private int _firstRow;
+        private bool _leftOpen;
         private string _prompt = string.Empty;
         private int _near = -1;
         private int _promptedFor = -2;
@@ -124,7 +129,14 @@ namespace Game.Trade.UI
         public void Update(in HudFrame frame)
         {
             var trade = _inventory.Trade;
-            if (trade.IsTrading && !IsOpen && frame.IsAlive)
+            if (!trade.IsTrading)
+            {
+                _leftOpen = false;
+            }
+
+            // Closed by another screen: the cancel is on its way, so the trade is still shown for a round trip. Opening it
+            // again would close the screen the player just opened.
+            if (trade.IsTrading && !IsOpen && !_leftOpen && frame.IsAlive)
             {
                 Open(frame.Now);
             }
@@ -173,9 +185,17 @@ namespace Game.Trade.UI
                 : !IsOpen && trade.AskedBy >= 0 ? TradeWords.Question(PartnerName(trade.AskedBy))
                 : !IsOpen && trade.Asking >= 0 ? TradeWords.Asking(PartnerName(trade.Asking))
                 : string.Empty;
-            if (_line.text != text)
+            // While the panel is open it covers the line: the notice is shown inside the panel then.
+            var under = IsOpen ? string.Empty : text;
+            if (_line.text != under)
             {
-                _line.text = text;
+                _line.text = under;
+            }
+
+            var inside = IsOpen && now < _noticeUntil ? _notice : string.Empty;
+            if (_panelLine.text != inside)
+            {
+                _panelLine.text = inside;
             }
         }
 
@@ -210,6 +230,7 @@ namespace Game.Trade.UI
             _openedAt = now;
             _cancelAsked = _confirmAsked = false;
             _shownVersion = -1;
+            _firstRow = 0;
             _table.Begin(now);
             _canvas.gameObject.SetActive(true);
             UiEvents.Need(this, true);
@@ -221,6 +242,7 @@ namespace Game.Trade.UI
             UiEvents.Need(this, false);
             if (_inventory.Trade.IsTrading)
             {
+                _leftOpen = true;
                 _inventory.RequestTrade(InventoryRequestKind.TradeCancel); // closed by another screen or a death: no trade
             }
         }
@@ -244,6 +266,14 @@ namespace Game.Trade.UI
                 {
                     _inventory.RequestTrade(InventoryRequestKind.TradeConfirm, trade.Number);
                 }
+            }
+
+            var scroll = Mouse.current != null ? Mouse.current.scroll.ReadValue().y : 0f;
+            var page = TradeTable.Scroll(_firstRow, scroll, _offerable.Count, BackpackRows);
+            if (page != _firstRow)
+            {
+                _firstRow = page;
+                _shownVersion = -1;
             }
 
             if (_shownVersion != _inventory.Version)
@@ -283,9 +313,12 @@ namespace Game.Trade.UI
                 }
             }
 
+            _firstRow = TradeTable.Scroll(_firstRow, 0f, _offerable.Count, BackpackRows);
+            _backpackTitle.text = TradeWords.BackpackPage(_firstRow, BackpackRows, _offerable.Count);
             for (var i = 0; i < _backpack.Count; i++)
             {
-                Show(_backpack[i], i < _offerable.Count ? _offerable[i] : 0u, content, string.Empty);
+                var at = _firstRow + i;
+                Show(_backpack[i], at < _offerable.Count ? _offerable[at] : 0u, content, string.Empty);
             }
 
             for (var i = 0; i < _mine.Count; i++)
@@ -369,7 +402,8 @@ namespace Game.Trade.UI
             _title = Text("Title", panel, 30, UiKit.Amber, 24f, 30f, Width - 60f, context.Font);
             _state = Text("State", panel, 20, UiKit.Quiet, 70f, 30f, Width - 60f, context.Font);
             const float column = (Width - 80f) / 3f;
-            Text("Backpack", panel, 18, UiKit.Quiet, 120f, 30f, column, context.Font).text = TradeWords.YourBackpack;
+            _backpackTitle = Text("Backpack", panel, 18, UiKit.Quiet, 120f, 30f, column, context.Font);
+            _backpackTitle.text = TradeWords.YourBackpack;
             Text("Mine", panel, 18, UiKit.Quiet, 120f, 40f + column, column, context.Font).text = TradeWords.YouGive;
             _theirsTitle = Text("TheirsTitle", panel, 18, UiKit.Quiet, 120f, 50f + 2f * column, column, context.Font);
             for (var i = 0; i < BackpackRows; i++)
@@ -394,6 +428,12 @@ namespace Game.Trade.UI
             _confirm = UiKit.Button(TradeWords.Confirm, panel, UiKit.Main, context.Font, AskConfirm);
             UiKit.Place((RectTransform)_confirm.transform, Width * 0.5f - 145f, -Height * 0.5f + 46f, 230f, 50f);
             _confirmText = _confirm.GetComponentInChildren<Text>(true);
+            _panelLine = Label("Notice", panel, 20, TextAnchor.MiddleLeft, UiKit.Amber, context.Font);
+            var notice = _panelLine.rectTransform;
+            notice.anchorMin = notice.anchorMax = notice.pivot = new Vector2(0f, 0f);
+            notice.anchoredPosition = new Vector2(30f, 20f);
+            notice.sizeDelta = new Vector2(Width - 560f, 56f);
+            _panelLine.text = string.Empty;
             var cancel = UiKit.Button(TradeWords.Cancel, panel, UiKit.Plain, context.Font, AskCancel);
             UiKit.Place((RectTransform)cancel.transform, Width * 0.5f - 395f, -Height * 0.5f + 46f, 230f, 50f);
             _canvas.gameObject.SetActive(false);
@@ -503,6 +543,13 @@ namespace Game.Trade.UI
 
         public bool MayConfirm(TradeView trade, float now) =>
             trade.IsTrading && !trade.Carrying && !trade.MineConfirmed && trade.Number == _number &&
-            now - _changedAt >= TradeRules.ConfirmDelaySeconds;
+            trade.Mine.Count + trade.Theirs.Count > 0 && now - _changedAt >= TradeRules.ConfirmDelaySeconds;
+
+        /// <summary>The first backpack row shown after a turn of the wheel (up = earlier), always within the list.</summary>
+        public static int Scroll(int first, float wheel, int count, int rows)
+        {
+            var next = first + (wheel < 0f ? 1 : wheel > 0f ? -1 : 0);
+            return Math.Max(0, Math.Min(next, count - rows));
+        }
     }
 }

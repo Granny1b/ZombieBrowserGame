@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Game.Inventory;
 
@@ -15,6 +16,10 @@ namespace Game.Trade.UI
         public const string Cancel = "Cancel  [Esc]";
         public const string New = "NEW  ";
         public const string Nothing = "Nothing";
+
+        /// <summary>The backpack list when it is longer than the panel.</summary>
+        public static string BackpackPage(int first, int shown, int count) =>
+            count <= shown ? YourBackpack : $"YOUR BACKPACK  {first + 1}-{Math.Min(first + shown, count)} of {count}  (wheel to scroll)";
 
         public static string Prompt(string name) => "[F]  Trade with " + name;
 
@@ -69,6 +74,7 @@ namespace Game.Trade.UI
             TradeEnd.Changed => "Something changed at the last moment. Nothing changed hands: look again and confirm again.",
             TradeEnd.NoRoom => (theirs ? partner + "'s backpack" : "Your backpack") + " has no room for it. Nothing changed hands.",
             TradeEnd.TooHeavy => (theirs ? partner : "You") + " could not carry that much. Nothing changed hands.",
+            TradeEnd.Busy => partner + " is trading with somebody else now.",
             _ => string.Empty,
         };
 

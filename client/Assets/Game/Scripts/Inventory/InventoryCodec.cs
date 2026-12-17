@@ -163,7 +163,7 @@ namespace Game.Inventory
         {
             if (!ReadByte(ref r, out var bits) || bits > 15 || !ReadUInt(ref r, out var askedBy) || !ReadUInt(ref r, out var asking) ||
                 !ReadUInt(ref r, out var partner) || !ReadUInt(ref r, out t.Number) || !ReadByte(ref r, out var ended) ||
-                ended > (byte)TradeEnd.TooHeavy || askedBy > int.MaxValue || asking > int.MaxValue || partner > int.MaxValue ||
+                ended > (byte)TradeEnd.Busy || askedBy > int.MaxValue || asking > int.MaxValue || partner > int.MaxValue ||
                 !ReadCount(ref r, out var mine) || mine > TradeRules.MaxOffers)
             {
                 return false;

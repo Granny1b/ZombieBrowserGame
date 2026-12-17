@@ -52,6 +52,30 @@ namespace Game.Tests.Trade
         }
 
         [Test]
+        public void AnEmptyTable_CannotBeConfirmed()
+        {
+            var table = new TradeTable();
+            table.Begin(0f);
+            var view = Trading(4);
+            table.Look(view, 0f);
+            Assert.That(table.MayConfirm(view, 100f), Is.False, "nothing on either side");
+            view.Mine.Add(17u);
+            Assert.That(table.MayConfirm(view, 100f), Is.True, "a present is fine");
+        }
+
+        [Test]
+        public void TheBackpackList_ScrollsOneRowPerNotch_AndStaysWithinTheList()
+        {
+            Assert.That(TradeTable.Scroll(0, -120f, 30, 12), Is.EqualTo(1), "down shows later rows");
+            Assert.That(TradeTable.Scroll(0, 120f, 30, 12), Is.Zero);
+            Assert.That(TradeTable.Scroll(18, -120f, 30, 12), Is.EqualTo(18), "the last page");
+            Assert.That(TradeTable.Scroll(18, 0f, 20, 12), Is.EqualTo(8), "the list got shorter");
+            Assert.That(TradeTable.Scroll(3, 0f, 5, 12), Is.Zero, "everything fits");
+            Assert.That(TradeWords.BackpackPage(0, 12, 8), Is.EqualTo(TradeWords.YourBackpack));
+            Assert.That(TradeWords.BackpackPage(12, 12, 30), Does.Contain("13-24 of 30"));
+        }
+
+        [Test]
         public void EveryEndAndRefusal_HasPlainWords()
         {
             foreach (TradeEnd end in Enum.GetValues(typeof(TradeEnd)))
