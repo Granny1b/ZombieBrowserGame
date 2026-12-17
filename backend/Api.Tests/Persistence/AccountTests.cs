@@ -103,7 +103,8 @@ public sealed class AccountTests(PostgresFixture postgres)
         Assert.Equal(player.AccountId, second.accountId);
         await api.CharactersAsync(player with { Access = second.accessToken });
 
-        // Somebody uses the old one: whoever has the new one is out as well.
+        // Somebody uses the old one, much later: whoever has the new one is out as well.
+        api.Clock.Advance(61);
         await RefusedRefreshAsync(api, player.Refresh);
         await LoggedOutAsync(api, second.accessToken);
         await RefusedRefreshAsync(api, second.refreshToken);
@@ -113,7 +114,7 @@ public sealed class AccountTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Refresh_SameTokenAtOnce_WorksAtMostOnce()
+    public async Task Refresh_SameTokenAtOnce_GivesEverybodyTheSameNewOne()
     {
         await using var api = await TestApi.CreateAsync(postgres);
         for (var round = 0; round < 10; round++)
@@ -121,9 +122,21 @@ public sealed class AccountTests(PostgresFixture postgres)
             var player = await api.RegisterAsync();
             var tries = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => api.SendAsync(
                 HttpMethod.Post, ApiRoutes.AuthRefresh, new RefreshRequest { refreshToken = player.Refresh })));
-            Assert.True(tries.Count(t => t.StatusCode == HttpStatusCode.OK) <= 1);
-            Assert.All(tries.Where(t => t.StatusCode != HttpStatusCode.OK), t => Assert.Equal(HttpStatusCode.Unauthorized, t.StatusCode));
+            Assert.All(tries, t => Assert.Equal(HttpStatusCode.OK, t.StatusCode));
         }
+
+        var one = await api.RegisterAsync();
+        var first = await RefreshAsync(api, one.Refresh);
+        api.Clock.Advance(59);
+        var again = await RefreshAsync(api, one.Refresh); // its answer was lost
+        Assert.Equal((first.refreshToken, first.refreshTokenExpiresAt), (again.refreshToken, again.refreshTokenExpiresAt));
+        await api.CharactersAsync(one with { Access = first.accessToken });
+        await api.CharactersAsync(one with { Access = again.accessToken });
+
+        // Once the new one was used, the one before it is too old at once.
+        await RefreshAsync(api, again.refreshToken);
+        await RefusedRefreshAsync(api, one.Refresh);
+        await LoggedOutAsync(api, again.accessToken);
     }
 
     [Fact]

@@ -71,6 +71,15 @@ internal sealed class PlayerTokens(IOptionsMonitor<AuthOptions> options, TimePro
     /// </summary>
     public static string NewSecret(Guid id) => Base64UrlEncoder.Encode([.. id.ToByteArray(), .. RandomNumberGenerator.GetBytes(32)]);
 
+    /// <summary>
+    /// The refresh token that follows on this one. Always the same for the same token, so that asking again after a lost
+    /// answer, or from a second tab, gives no second token; and nobody without the key can work it out.
+    /// </summary>
+    public string NextRefresh(Guid loginId, string token) => Base64UrlEncoder.Encode([
+        .. loginId.ToByteArray(),
+        .. HMACSHA256.HashData(Encoding.UTF8.GetBytes(options.CurrentValue.JwtSecret!), Encoding.UTF8.GetBytes("zgz-next-refresh\n" + token)),
+    ]);
+
     /// <summary>The id in <see cref="NewSecret"/>, or null when the text is something else.</summary>
     public static Guid? IdOf(string? secret)
     {

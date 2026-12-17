@@ -33,7 +33,7 @@ namespace Game.Contracts.Accounts
     [Serializable]
     public class RefreshRequest
     {
-        /// <summary>The refresh token of the last answer. It works once.</summary>
+        /// <summary>The refresh token of the last answer. It changes with every use.</summary>
         public string refreshToken;
     }
 
@@ -53,7 +53,7 @@ namespace Game.Contracts.Accounts
         /// <summary>When <see cref="accessToken"/> stops working, ISO-8601 UTC (<see cref="Common.ContractFormats.DateTimeUtc"/>).</summary>
         public string accessTokenExpiresAt;
 
-        /// <summary>Gets the next pair of tokens. Works once; store the new one each time.</summary>
+        /// <summary>Gets the next pair of tokens. Store the new one each time; the old one gives the same answer for one more minute, then it ends the login.</summary>
         public string refreshToken;
 
         /// <summary>When <see cref="refreshToken"/> stops working, ISO-8601 UTC.</summary>

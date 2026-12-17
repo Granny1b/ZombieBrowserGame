@@ -29,6 +29,12 @@ internal sealed partial class AccountService(
 {
     public static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(30);
 
+    /// <summary>
+    /// How long a used refresh token still gets the answer it got before. Its answer can be lost: the page was loaded again
+    /// meanwhile, the connection broke, or a second tab asked at the same moment.
+    /// </summary>
+    public static readonly TimeSpan RefreshRepeat = TimeSpan.FromMinutes(1);
+
     /// <summary>Most logins one account keeps; the oldest go first.</summary>
     private const int MaxLogins = 10;
 
@@ -111,8 +117,8 @@ internal sealed partial class AccountService(
     }
 
     /// <summary>
-    /// New tokens for a refresh token, which is used up by it. A token that was used before ends the login: one of the two
-    /// who have it is not the player (ADR 010 P2).
+    /// New tokens for a refresh token, which is used up by it. The same one again gives the same answer for
+    /// <see cref="RefreshRepeat"/>; after that it ends the login: one of the two who have it is not the player (ADR 010 P2).
     /// </summary>
     public async Task<(AccountOutcome Outcome, AuthResponse? Answer)> RefreshAsync(
         string? refreshToken, CancellationToken cancellationToken)
@@ -124,15 +130,17 @@ internal sealed partial class AccountService(
 
         var now = time.GetUtcNow();
         var oldHash = PlayerTokens.HashOf(refreshToken!);
-        var next = PlayerTokens.NewSecret(loginId);
+        var next = tokens.NextRefresh(loginId, refreshToken!);
         var nextHash = PlayerTokens.HashOf(next);
         var expires = now + RefreshLifetime;
 
         // Looked at first: a ban must not use up the token, or the player is logged out as well when it ends.
+        var usedAfter = expires - RefreshRepeat;
         var account = await (
             from session in db.LoginSessions
             join a in db.Accounts on session.AccountId equals a.Id
-            where session.Id == loginId && session.RefreshHash == oldHash && session.ExpiresAt > now
+            where session.Id == loginId && session.ExpiresAt > now
+                && (session.RefreshHash == oldHash || (session.RefreshHash == nextHash && session.ExpiresAt > usedAfter))
             select a).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (account?.BannedUntil > now)
         {
@@ -146,6 +154,15 @@ internal sealed partial class AccountService(
                 set => set.SetProperty(s => s.RefreshHash, nextHash).SetProperty(s => s.ExpiresAt, expires), cancellationToken);
         if (renewed == 0)
         {
+            // Read again, not what was found above: the other request may have won in between.
+            var given = account is null ? null : await db.LoginSessions.AsNoTracking()
+                .Where(s => s.Id == loginId && s.RefreshHash == nextHash && s.ExpiresAt > usedAfter)
+                .Select(s => (DateTimeOffset?)s.ExpiresAt).SingleOrDefaultAsync(cancellationToken);
+            if (given is { } same)
+            {
+                return (AccountOutcome.Ok, Answer(account!, loginId, next, same));
+            }
+
             if (await db.LoginSessions.Where(s => s.Id == loginId).ExecuteDeleteAsync(cancellationToken) > 0)
             {
                 LogRefreshReused(logger, loginId);
