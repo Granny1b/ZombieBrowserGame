@@ -102,6 +102,11 @@ namespace Game.Admin.UI
                 }
             }
 
+            if (isAdmin != _wasAdmin)
+            {
+                BrowserKey.Keep(isAdmin);
+            }
+
             _wasAdmin = isAdmin;
 
             if (IsOpen)

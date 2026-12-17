@@ -169,7 +169,7 @@ namespace Game.Admin.UI
             Title(on, "Go to", RightX - 480f, y2, 22, UiKit.Quiet);
             var zones = MapInfo.Active != null ? MapInfo.Active.Zones : Array.Empty<MapZone>();
             _zone = ChoiceButton(on, RightX - 150f, y2, 340f, zones.Length, i => zones[i].Name);
-            Button(on, "Teleport", RightX + 150f, y2, 210f, () =>
+            var go = Button(on, "Teleport", RightX + 150f, y2, 210f, () =>
             {
                 if (_zone.Count > 0)
                 {
@@ -177,6 +177,7 @@ namespace Game.Admin.UI
                     Ask("Teleport to " + zone.Name, new AdminRequest { Action = AdminAction.TeleportToPlace, X = zone.Centre.x, Z = zone.Centre.z });
                 }
             });
+            Enable(go, zones.Length > 0);
 
             Title(on, "Zombies", RightX - 480f, y3, 22, UiKit.Quiet);
             _zombie = ChoiceButton(on, RightX - 215f, y3, 210f, Zombies.Length, i => Zombies[i].DisplayName);

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Built on feat/admin, not online |
 | **Date** | 2026-12-17 |
 | **Deciders** | Project owner. Draft and implementation by Claude Code. |
-| **Roadmap item** | Master plan P3 (game side). The API side (role, mute, ban, records) is package B, [ADR 019](019-social.md) and master plan F12 |
+| **Roadmap item** | Master plan P3 (game side). The API side (role, mute, ban, records) is package B, [ADR 019](019-friends-party-lobby.md) and master plan F12 |
 | **Supersedes / superseded by** | none |
 
 ## Context
@@ -14,7 +14,7 @@ The owner wants accounts that are admins. An admin opens a panel in the game and
 
 So there is one rule above all others: **the client only asks. The game server looks up the role of the sender, in its own list, for every single request.** Hiding the panel from other players is only tidiness.
 
-Nothing here was run yet. What is marked *to be measured* is open until the build. One agent attacked the draft by reading the code; see [Review](#review).
+What was run and what was not is under [Validation](#validation). Agents attacked the draft and then the code; see [Review](#review).
 
 ## Design
 
@@ -48,7 +48,7 @@ Two messages, both reliable, with our own bytes (`AdminCodec`, tested without th
 - At most 5 requests per second with a burst of 10, for each connection, counted before anything else is done. This count and the warning below are cleared when the connection goes.
 - God mode belongs to the character, so it is still on after a reconnect, and the server says so again then. A new body changes nothing in it.
 - A request of somebody who is not an admin does nothing and gets no answer. It is counted, and the first one of each connection is one warning in the log. More would let anybody fill the log.
-- The list holds for each player: character id, client id, name, place, health, alive, god mode, admin, muted. It also holds up to 32 accounts that left in the last 10 minutes, for mute and ban only: people who misbehave leave at once. One entry per account, the newest wins, so nobody can push others out of the list by joining and leaving. It is sent to a connection only while that connection is an admin's at that moment.
+- The list holds for each player: character id, client id, name, place, health, alive, god mode, admin, muted. It also holds the characters that left in the last 10 minutes, for mute and ban only: people who misbehave leave at once. Up to 128, and 6 of one account: its first ones stay, so nobody gets rid of a name by coming back as another character. That one is shown as "Bob (now Rob)". It is sent to a connection only while that connection is an admin's at that moment.
 
 ### A3. The log
 
@@ -66,7 +66,7 @@ One line per accepted command, `[Admin] "Anna" (account …) ban "Bob" (account 
 #### Where to
 
 - **A place on the map**: `FishNetPlayerSpawner.TryFindGround(x, z)` (F10): a ray from above, then room for a standing player. On a house that is the roof. Refused: not a number, no ground, no room, or under the drown height.
-- **A player** (teleport to a player, and bring): a place on the ground close to the other one, on the same floor and not through a wall, where a standing player fits. The spawner already finds such a place when somebody stands up again after joining (`TryStandAgain`). Refused with "no room" when there is none: the other one is in a tunnel, in the middle of a vault, high in the air, or below the drown height. So nobody is brought onto the sea bed or into a fall: an admin with god mode can stand where others die.
+- **A player** (teleport to a player, and bring): a place on the ground about 1 m beside the other one, on the same floor and not through a wall, where a standing player fits (`TryStandAgain` of the spawner, in eight directions). Only where it is too narrow for that, the same place; then they push each other apart. Refused with "no room" when there is none: the other one is in a tunnel, in the middle of a vault, high in the air, or below the drown height. So nobody is brought onto the sea bed or into a fall: an admin with god mode can stand where others die.
 
 #### When
 
@@ -119,15 +119,15 @@ Checked by the server every tick or at each request already, so a teleport ends 
 
 - **Kick**: told with `JoinRefusal.Kicked = 9` and disconnected. The client does not come back by itself and the menu says why. Pressing Play works again: it is a warning, not a ban. The body stands for 15 s as for everybody who leaves.
 - **Mute, ban**: the server sends `POST …/moderation` with the admin's account id **from its own directory**. The API checks again that the actor is an admin with an open session in this run and that the target is not an admin, and writes the change and `moderation_log` in one transaction. The game server changes nothing itself; the standing poll brings the result within about 2 s and sends a banned player away.
-- No answer, or a refusal: the panel says so. Nothing is tried again by itself. It can never stop the save journal, which has its own connection (F2).
+- No answer, or a refusal: the panel says so. Without an answer it may have worked all the same, and the panel says that too. Nothing is tried again by itself. It can never stop the save journal, which has its own connection (F2).
 - On a server that does not save there are no accounts: mute and ban answer that.
 - Admins cannot kick, mute or ban each other. One stolen admin login then cannot shut out the owner.
 - A ban can be ended in the panel only while the player is still in the list of those who left. Later it needs a way outside the game; see Consequences.
 
 ### A8. The panel
 
-- F10 or the key left of 1 opens and closes it, only with `ClientPlayers.LocalRole == Admin`, only while no text field is in use. It is an `IHudPart` and an `IGameScreen` (F8), built with `UiKit` on first use.
-- Left: the players. Right: what can be done with the chosen one, and below for oneself and the place. Kick and ban ask once more. Names are shown without rich text.
+- F10 or the key left of 1 opens and closes it (there is no close button: a browser gives the mouse back to the game only with a key), only with `ClientPlayers.LocalRole == Admin`, only while no text field is in use. It is an `IHudPart` and an `IGameScreen` (F8), built with `UiKit` on first use.
+- Left: the players. Right: what can be done with the chosen one, and below for oneself and the place. Kick and ban ask once more; choosing another player ends that question, and a fast double click does not count. Lines keep their place while the panel is open, so none moves away under the mouse. Names are shown without rich text.
 - "Teleport here" is an `IMapAction`, offered to admins only. The panel also has a button for each zone of the map.
 - While god mode is on, a small line in the HUD says so, also with the panel closed.
 - When the role goes, the panel closes.
@@ -195,7 +195,21 @@ Checked by the server every tick or at each request already, so a teleport ends 
 | API does not answer | the panel says so; saving stays `Ready` |
 | A real run: server, real API, admin, normal player; then a browser build | the above; F10 and the other key in Chrome and Firefox |
 
-Results go here.
+### Results, 2026-12-17
+
+| What | Result |
+|---|---|
+| All EditMode tests | 1455 passed, 0 failed, 11 skipped |
+| Windows server, real API and PostgreSQL, a player who sends every request | No answer, nothing happened, one warning for each connection |
+| The same run, an admin | All requests worked and are in the log of the server; mute, ban and kick are in `moderation_log` with the right actor and target. A kicked or banned player does not come back by itself |
+| The role taken away during play | Requests ignored within about 2 s |
+| Teleport at 60 ms each way and 3 % loss, UDP and WebSocket | One correction of the prediction, then none |
+| `-devAdmin` on a server that saves | Ignored |
+| Browser build (greybox map) in a headless Chrome 1600 x 900 | God mode, teleport to a player, zombies, crate and ban by clicking; text in the reason field; an ordinary player gets nothing for either key |
+
+The browser run found that **F10 is the menu key of Chrome**: every second press went to the browser, and the pause menu opened. For an admin the page now keeps that key (`BrowserKey.jslib`); 14 presses in a row were right after that.
+
+**Not tested:** Firefox; a real mouse lock (the headless Chrome had a stand-in for it); the places of "Go to" and "Teleport here" on the real map, because the greybox map has no zones; many zombies behind an admin who teleports; delays of 120 and 250 ms; a teleport in the middle of a vault, a jump or a reload in the real game (the EditMode tests cover the blend and the rewind only).
 
 ## Review
 
@@ -214,3 +228,21 @@ Wrong or missing in the draft, changed above:
 9. Crates had no limit.
 10. The log could still be forged with Unicode line separators.
 11. The way back after a fall out of the world is now the start point of master plan correction 10.
+
+**The code, 2026-12-17.** Two agents, again by reading: one as a player who wants to become an admin, one for mistakes.
+
+The attacker found no way to have a request carried out, to get god mode or to see the list, and no way to crash or fill the server. Tried without success: requests before the login and after the role was gone, a connection number used again, two connections of one account, `-devAdmin`, broken and huge messages, text in names that looks like a log line, coming back with an old ticket during a ban.
+
+Found and changed:
+
+1. Who came back as another character disappeared from the list of those who left, and so escaped a ban from the panel. Now all of them stay, and the list says who it is now.
+2. 32 accounts that come and go could push somebody out of that list. Now 128, with a limit for each account.
+3. "Sure?" stayed when another player was chosen, so one click could ban the wrong one.
+4. "Nothing has changed" after no answer from the API could be wrong.
+5. Who had left never showed as muted.
+6. "Bring" put both on the same spot.
+7. "Done" when only some of the zombies had room; "nobody can stand there" on a server without zombies.
+8. A mistake in one request would have repeated the others every tick.
+9. A wide name ran over the next column; the close button could have opened the pause menu in a browser.
+
+Known and left: names like `Ian` and `lan` look alike, as everywhere in the game. When a player in the list above leaves, the lines below move up; the name beside the buttons is the one that counts.
