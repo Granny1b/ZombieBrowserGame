@@ -1,0 +1,7 @@
+weapon.ar_battle
+weapon.ar_carbine
+weapon.melee_fireaxe
+weapon.pistol_heavy
+weapon.pistol_light
+weapon.shotgun_pump
+weapon.sniper_bolt

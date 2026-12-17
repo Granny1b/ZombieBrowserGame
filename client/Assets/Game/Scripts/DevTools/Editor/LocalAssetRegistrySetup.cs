@@ -264,26 +264,63 @@ namespace Game.DevTools.Editor
             return null;
         }
 
-        internal static T FindByName<T>(string name, string typeFilter, string extension) where T : Object
+        /// <param name="pack">Only in this pack (<see cref="PackOf"/>); empty = the first one found in any.</param>
+        internal static T FindByName<T>(string name, string typeFilter, string extension, string pack = null) where T : Object
         {
+            var path = PathsByName(name, typeFilter, extension).Find(p => string.IsNullOrEmpty(pack) || PackOf(p) == pack);
+            return path != null ? AssetDatabase.LoadAssetAtPath<T>(path) : null;
+        }
+
+        /// <summary>Every paid asset with exactly this file name: packs share names.</summary>
+        internal static List<string> PathsByName(string name, string typeFilter, string extension)
+        {
+            var paths = new List<string>();
             foreach (var guid in AssetDatabase.FindAssets($"{name} {typeFilter}", ExistingPaidFolders()))
             {
                 var path = AssetDatabase.GUIDToAssetPath(guid);
-                if (Path.GetFileName(path) == name + extension)
+                if (Path.GetFileName(path) == name + extension && !paths.Contains(path))
                 {
-                    return AssetDatabase.LoadAssetAtPath<T>(path);
+                    paths.Add(path);
                 }
+            }
+
+            return paths;
+        }
+
+        /// <summary>The pack a paid asset belongs to: the folder directly under the paid root. Null for any other asset.</summary>
+        public static string PackOf(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath))
+            {
+                return null;
+            }
+
+            foreach (var root in LocalAssetBuildRules.PaidAssetRoots)
+            {
+                if (!assetPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                // "Assets/Synty/" holds packs, "Assets/Polygon" is the beginning of a pack's own folder name.
+                var start = root.LastIndexOf('/') + 1;
+                var end = assetPath.IndexOf('/', start);
+                return end < 0 ? null : assetPath.Substring(start, end - start);
             }
 
             return null;
         }
 
+        /// <summary>The paid folders on this PC; none on a clean clone. Only searched, never referenced from committed files.</summary>
+        internal static List<string> PaidFolders()
+        {
+            var projectRoot = Path.GetDirectoryName(Application.dataPath) ?? ".";
+            return LocalAssetBuildRules.ExistingRootFolders(projectRoot, includeLocal: false).FindAll(AssetDatabase.IsValidFolder);
+        }
+
         private static string[] ExistingPaidFolders()
         {
-            // Only searched, never referenced from committed files.
-            var projectRoot = Path.GetDirectoryName(Application.dataPath) ?? ".";
-            var folders = LocalAssetBuildRules.ExistingRootFolders(projectRoot, includeLocal: false)
-                .FindAll(AssetDatabase.IsValidFolder);
+            var folders = PaidFolders();
             if (folders.Count == 0)
             {
                 throw new InvalidOperationException(

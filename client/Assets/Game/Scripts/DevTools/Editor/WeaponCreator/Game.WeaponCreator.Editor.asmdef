@@ -1,0 +1,29 @@
+{
+    "name": "Game.WeaponCreator.Editor",
+    "rootNamespace": "Game.DevTools.WeaponCreator",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Weapons",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Inventory.Server",
+        "Game.Inventory.Match",
+        "Game.Inventory.Editor",
+        "Game.DevTools.Editor",
+        "Game.DevTools.AnimationReview",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

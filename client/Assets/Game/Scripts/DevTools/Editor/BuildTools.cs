@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Game.Core;
+using Game.Weapons;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -72,6 +73,12 @@ namespace Game.DevTools.Editor
 
         /// <summary>A browser download above this is a mistake in the map's size pass, not a choice, bytes.</summary>
         private const long MaxWebMapBytes = 150L * 1024 * 1024;
+
+        /// <summary>
+        /// The id of every weapon that was ever in a server build, one per line. Committed, and it only grows: a player may have
+        /// saved one of them, so the Weapon Creator never deletes them (ADR 012 E5).
+        /// </summary>
+        public const string BuiltWeaponsPath = "Assets/Game/Content/Weapons/BuiltWeapons.txt";
 
         private const string MenuRoot = "Tools/Build/";
 
@@ -262,6 +269,12 @@ namespace Game.DevTools.Editor
                 options = development ? BuildOptions.Development : BuildOptions.None,
             };
 
+            if (job.Server)
+            {
+                // With its cache Unity skips the scene steps when no scene changed, and the loot check is one of them (ADR 012 E4).
+                options.options |= BuildOptions.CleanBuildCache;
+            }
+
             Debug.Log($"{tag} {GameInfo.ProductId} {PlayerSettings.bundleVersion}, " +
                       $"{(development ? "development" : "release")}, scenes: {string.Join(", ", scenes)} → {location}");
 
@@ -304,11 +317,34 @@ namespace Game.DevTools.Editor
                 throw;
             }
 
+            if (job.Server)
+            {
+                var catalog = AssetDatabase.LoadAssetAtPath<WeaponCatalog>(StarterWeaponsGenerator.CatalogPath);
+                if (catalog != null)
+                {
+                    RememberBuilt(BuiltWeaponsPath, catalog.Weapons.Where(w => w != null).Select(w => w.Id));
+                }
+            }
+
             var sizeOnDisk = DirectorySize(outputDir);
             Debug.Log($"{tag} SUCCEEDED in {summary.totalTime:g}: {outputDir} " +
                       $"({FormatBytes(sizeOnDisk)} on disk, report size {FormatBytes((long)summary.totalSize)}, " +
                       $"{summary.totalWarnings} warning(s))");
         }
+
+        /// <summary>Adds ids to the list at <paramref name="path"/> (<see cref="BuiltWeaponsPath"/>); none ever leaves it.</summary>
+        public static void RememberBuilt(string path, IEnumerable<string> ids)
+        {
+            var before = BuiltIds(path);
+            var all = before.Union(ids).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            if (all.Length > before.Length)
+            {
+                File.WriteAllLines(path, all);
+            }
+        }
+
+        /// <summary>The ids in the list at <paramref name="path"/>, empty when there is no list yet.</summary>
+        public static string[] BuiltIds(string path) => File.Exists(path) ? File.ReadAllLines(path) : Array.Empty<string>();
 
         /// <summary>Copies <see cref="LicenseFiles"/> from the installed packages into <c>&lt;output&gt;/licenses/</c>.</summary>
         private static void CopyLicenses(string outputDir, string tag)

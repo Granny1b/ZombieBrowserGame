@@ -323,19 +323,27 @@ namespace Game.Net.FishNet
         /// Bots with <c>-botWeapon</c> (ADR 005 round 2): ask the server, once authenticated (before the start scene
         /// loaded, so it reaches the server before the player is spawned; reliable and ordered), to put that catalog weapon
         /// in this client's starter kit. The server decides (<see cref="FishNetPlayerSpawner"/>, <see cref="DevLoadoutGate"/>:
-        /// only with <c>-allowDevLoadout</c> or on an editor host) and tells the owner with the spawn.
+        /// only with <c>-allowDevLoadout</c> or on an editor host) and tells the owner with the spawn. In the editor the Weapon
+        /// Creator's "Try it" (ADR 012) asks in the same way for the player.
         /// </summary>
         private void RequestBotWeapon()
         {
-            if (_launch.Mode != LaunchMode.Bot || _launch.BotWeapon == null)
+            var weapon = _launch.Mode == LaunchMode.Bot ? _launch.BotWeapon : null;
+#if UNITY_EDITOR
+            if (_launch.Mode != LaunchMode.Bot)
+            {
+                weapon = UnityEditor.SessionState.GetString(LaunchOptions.EditorWeaponKey, string.Empty); // "Try it"
+            }
+#endif
+            if (string.IsNullOrEmpty(weapon))
             {
                 return;
             }
 
-            var index = _weapons != null ? _weapons.IndexOf(_launch.BotWeapon) : -1;
+            var index = _weapons != null ? _weapons.IndexOf(weapon) : -1;
             if (index < 0 || index >= 255)
             {
-                Debug.LogWarning($"[Bot] -botWeapon {_launch.BotWeapon} is not in the weapon catalog; using the plain starter kit");
+                Debug.LogWarning($"[Bot] {weapon} is not in the weapon catalog; using the plain starter kit");
                 return;
             }
 
@@ -343,7 +351,7 @@ namespace Game.Net.FishNet
             if (client != null)
             {
                 client.Broadcast(new DevLoadoutBroadcast { WeaponIndex = (byte)index }, Channel.Reliable);
-                Debug.Log($"[Bot] asked the server for {_launch.BotWeapon} (catalog index {index}) in the starter kit");
+                Debug.Log($"[Bot] asked the server for {weapon} (catalog index {index}) in the starter kit");
             }
         }
 

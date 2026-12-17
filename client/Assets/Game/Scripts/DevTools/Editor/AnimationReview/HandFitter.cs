@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -10,6 +11,8 @@ using Game.Weapons;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 namespace Game.DevTools.AnimationReview
 {
@@ -18,7 +21,9 @@ namespace Game.DevTools.AnimationReview
     /// positions around the authored one, and keeps the hand with the best contact, the least penetration and the smallest
     /// turn. Writes the numbers (no paid data) to <c>WeaponHandFits.cs</c>, which <c>WeaponVisualsGenerator</c> reads. Run it
     /// after adding a weapon or changing a grip: <c>Tools &gt; Animation &gt; Fit Hands</c>, batch
-    /// <c>HandFitter.RunFromCommandLine [-reviewWeapons ar_carbine,...]</c>.
+    /// <c>HandFitter.RunFromCommandLine [-reviewWeapons ar_carbine,...]</c>. A weapon the owner made is fitted only when it is
+    /// named there or with the button in the Weapon Creator (<see cref="FitAndStore"/>), because he may have moved its hands
+    /// since; they go into <c>WeaponVisuals.asset</c> (ADR 012 E6).
     /// </summary>
     public static class HandFitter
     {
@@ -48,7 +53,7 @@ namespace Game.DevTools.AnimationReview
         public static void RunFromCommandLine()
         {
             string[] only = null;
-            var args = System.Environment.GetCommandLineArgs();
+            var args = Environment.GetCommandLineArgs();
             for (var i = 0; i + 1 < args.Length; i++)
             {
                 if (args[i] == "-reviewWeapons")
@@ -62,69 +67,227 @@ namespace Game.DevTools.AnimationReview
 
         private static void Run(string[] only)
         {
-            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            using var bench = Bench.Open(out var problem);
+            if (bench == null)
             {
+                Debug.LogError("[Hand Fit] " + problem);
                 return;
             }
 
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
-            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>("Assets/Game/Content/AssetRegistry.asset");
-            var visuals = ScriptableObject.CreateInstance<WeaponVisualDefinition>();
-            WeaponVisualsGenerator.Fill(visuals, false);
-            var material = AssetDatabase.LoadAssetAtPath<Material>("Assets/Game/Placeholders/Materials/GreyBox_Player.mat");
-            var character = AssetRegistry.Resolve("character.player", registry);
-            if (character == null || character.Prefab == null)
-            {
-                Debug.LogError("[Hand Fit] needs the local character (Tools > Setup > Create Local Asset Registry).");
-                return;
-            }
-
-            var body = Object.Instantiate(character.Prefab);
-            var animator = body.GetComponentInChildren<Animator>();
-            var renderer = body.GetComponentInChildren<SkinnedMeshRenderer>();
-            var right = new HandSkin(animator, renderer, false);
-            var left = new HandSkin(animator, renderer, true);
-            var lines = new SortedDictionary<string, string>(System.StringComparer.Ordinal);
+            // The starter weapons begin at the numbers in the generator and end in WeaponHandFits.cs; the others live in the asset.
+            var starters = ScriptableObject.CreateInstance<WeaponVisualDefinition>();
+            WeaponVisualsGenerator.Fill(starters, false);
+            var asset = WeaponVisualsGenerator.Ensure();
+            var lines = new SortedDictionary<string, string>(StringComparer.Ordinal);
             ReadBack(lines);
-            foreach (var entry in visuals.Entries)
+            try
             {
-                if (only != null && System.Array.IndexOf(only, entry.ModelId.Replace("weapon.", string.Empty)) < 0)
+                foreach (var entry in starters.Entries)
                 {
-                    continue;
+                    if (Wanted(entry) && bench.Hold(starters.FindHold(entry.Hold), entry, null, out var r, out var l) == null)
+                    {
+                        var key = $"{entry.ModelId}|{entry.PrefabName}";
+                        lines[key] = $"            [\"{key}\"] = ({Code(r)},\n                {Code(l)}),";
+                        Report(entry, r, l);
+                    }
                 }
 
-                var asset = AssetRegistry.Resolve(entry.ModelId, registry);
+                foreach (var entry in asset.Entries)
+                {
+                    if (only != null && !WeaponVisualsGenerator.IsStarter(entry.ModelId) && !string.IsNullOrEmpty(entry.PrefabName) && Wanted(entry) &&
+                        bench.Hold(asset.FindHold(entry.Hold), entry, null, out var r, out var l) == null)
+                    {
+                        Store(asset, entry.ModelId, entry.PrefabName, Rounded(r), Rounded(l));
+                        Report(entry, r, l);
+                    }
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(starters);
+            }
+
+            AssetDatabase.SaveAssets();
+            Write(lines);
+            AssetDatabase.ImportAsset(Output);
+
+            bool Wanted(in WeaponVisualDefinition.Entry entry) =>
+                only == null || Array.IndexOf(only, entry.ModelId.Replace("weapon.", string.Empty)) >= 0;
+        }
+
+        private static void Report(in WeaponVisualDefinition.Entry entry, in Fit right, in Fit left) =>
+            Debug.Log($"[Hand Fit] {entry.ModelId}|{entry.PrefabName} right: {right.Report}\n[Hand Fit] {entry.ModelId}|{entry.PrefabName} left: {left.Report}");
+
+        /// <summary>
+        /// Fits both hands to one entry, from where they are in it, without touching the open scene. Shows a progress bar with
+        /// Cancel. Returns null when it worked, else why not, in plain words. The left hand is only filled in when the weapon
+        /// is held with two hands.
+        /// </summary>
+        public static string FitHands(WeaponVisualDefinition visuals, in WeaponVisualDefinition.Entry entry,
+            out WeaponHandFits.Fit right, out WeaponHandFits.Fit left)
+        {
+            right = left = default;
+            using var bench = Bench.Open(out var problem);
+            if (bench == null)
+            {
+                return problem;
+            }
+
+            try
+            {
+                problem = bench.Hold(visuals.FindHold(entry.Hold), entry, share =>
+                {
+                    if (EditorUtility.DisplayCancelableProgressBar("Fit the hands", "Closing the fingers around the weapon...", share))
+                    {
+                        throw new OperationCanceledException();
+                    }
+                }, out var r, out var l);
+                if (problem == null)
+                {
+                    right = Rounded(r);
+                    left = Rounded(l);
+                }
+
+                return problem;
+            }
+            catch (OperationCanceledException)
+            {
+                return "Stopped. The hands are as they were.";
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+        }
+
+        /// <summary>
+        /// Fits the hands of a weapon the owner made and writes them into <paramref name="visuals"/> (Undo works). Returns null
+        /// when it worked, else why not, in plain words.
+        /// </summary>
+        public static string FitAndStore(WeaponVisualDefinition visuals, string modelId, string prefabName)
+        {
+            if (WeaponVisualsGenerator.IsStarter(modelId))
+            {
+                return "The hands of the game's first weapons are part of the game's code. Change them on a copy of the weapon.";
+            }
+
+            if (string.IsNullOrEmpty(prefabName) || !visuals.TryFind(modelId, prefabName, out var entry) || entry.PrefabName != prefabName)
+            {
+                return "This weapon has no model of its own yet.";
+            }
+
+            var problem = FitHands(visuals, entry, out var right, out var left);
+            if (problem == null)
+            {
+                Undo.RecordObject(visuals, "Fit hands");
+                Store(visuals, modelId, prefabName, right, left);
+                AssetDatabase.SaveAssets();
+            }
+
+            return problem;
+        }
+
+        private static void Store(WeaponVisualDefinition visuals, string modelId, string prefabName, in WeaponHandFits.Fit right, in WeaponHandFits.Fit left)
+        {
+            var index = Array.FindIndex(visuals.Entries, e => e.ModelId == modelId && e.PrefabName == prefabName);
+            ref var entry = ref visuals.Entries[index];
+            entry.GripPosition = right.Position;
+            entry.GripEuler = right.Euler;
+            entry.GripShape = right.Shape;
+            if (entry.HasSupportHand)
+            {
+                entry.SupportHandPosition = left.Position;
+                entry.SupportHandEuler = left.Euler;
+                entry.SupportShape = left.Shape;
+            }
+
+            EditorUtility.SetDirty(visuals);
+        }
+
+        /// <summary>The numbers as they are written: tenths of a millimetre and whole degrees.</summary>
+        private static WeaponHandFits.Fit Rounded(in Fit f)
+        {
+            float N(float v) => Mathf.Round(v * 10000f) / 10000f;
+            float A(float v) => Mathf.Round(Mathf.DeltaAngle(0f, v));
+            Vector3 V(Vector3 v) => new Vector3(A(v.x), A(v.y), A(v.z));
+            return new WeaponHandFits.Fit(new Vector3(N(f.Position.x), N(f.Position.y), N(f.Position.z)), V(f.Euler),
+                new HandShape(V(f.Shape.Thumb), V(f.Shape.Index), V(f.Shape.Fingers)));
+        }
+
+        /// <summary>The owner's character and a weapon in a scene of their own, so the open scene stays as it is.</summary>
+        private sealed class Bench : IDisposable
+        {
+            private readonly Scene _scene = EditorSceneManager.NewPreviewScene();
+            private readonly AssetRegistry _registry;
+            private readonly Material _material;
+            private readonly HandSkin _right, _left;
+
+            private Bench(AssetRegistry registry, GameObject character)
+            {
+                _registry = registry;
+                _material = AssetDatabase.LoadAssetAtPath<Material>("Assets/Game/Placeholders/Materials/GreyBox_Player.mat");
+                var body = (GameObject)PrefabUtility.InstantiatePrefab(character, _scene);
+                var animator = body.GetComponentInChildren<Animator>();
+                var renderer = body.GetComponentInChildren<SkinnedMeshRenderer>();
+                _right = new HandSkin(animator, renderer, false);
+                _left = new HandSkin(animator, renderer, true);
+            }
+
+            public static Bench Open(out string problem)
+            {
+                var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>("Assets/Game/Content/AssetRegistry.asset");
+                var character = AssetRegistry.Resolve(AssetRegistry.PlayerCharacterId, registry);
+                problem = character == null || character.Prefab == null
+                    ? "Your character model is needed for this. Run Tools > Setup > Create Local Asset Registry once."
+                    : null;
+                return problem == null ? new Bench(registry, character.Prefab) : null;
+            }
+
+            /// <summary>Null when the hands were fitted, else why not. <paramref name="progress"/> gets 0..1.</summary>
+            public string Hold(WeaponVisualDefinition.HoldProfile hold, in WeaponVisualDefinition.Entry entry, Action<float> progress, out Fit right, out Fit left)
+            {
+                right = left = default;
                 GameObject weapon;
                 if (string.IsNullOrEmpty(entry.PrefabName))
                 {
-                    weapon = PlaceholderWeapon.Create(entry.Hold, material);
-                }
-                else if (asset != null && asset.Prefab != null && asset.Prefab.name == entry.PrefabName)
-                {
-                    weapon = Object.Instantiate(asset.Prefab);
+                    weapon = PlaceholderWeapon.Create(entry.Hold, _material);
+                    SceneManager.MoveGameObjectToScene(weapon, _scene);
                 }
                 else
                 {
-                    continue;
+                    var asset = AssetRegistry.Resolve(entry.ModelId, _registry);
+                    if (asset == null || asset.Prefab == null || asset.Prefab.name != entry.PrefabName)
+                    {
+                        return $"The model {entry.PrefabName} is not ready on this computer. Choose it again first.";
+                    }
+
+                    weapon = (GameObject)PrefabUtility.InstantiatePrefab(asset.Prefab, _scene);
                 }
 
-                weapon.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-                var key = $"{entry.ModelId}|{entry.PrefabName}";
-                right.Use(visuals.FindHold(entry.Hold), entry);
-                var r = Search(right, weapon, entry.GripPosition, entry.GripEuler);
-                left.Use(visuals.FindHold(entry.Hold), entry);
-                var l = entry.HasSupportHand ? Search(left, weapon, entry.SupportHandPosition, entry.SupportHandEuler) : default;
-                lines[key] = $"            [\"{key}\"] = ({Code(r)},\n                {Code(l)}),";
-                Debug.Log($"[Hand Fit] {key} right: {r.Report}\n[Hand Fit] {key} left: {l.Report}");
-                Object.DestroyImmediate(weapon);
+                try
+                {
+                    var share = entry.HasSupportHand ? 0.5f : 1f;
+                    weapon.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                    _right.Use(hold, entry);
+                    right = Search(_right, weapon, entry.GripPosition, entry.GripEuler, t => progress?.Invoke(t * share));
+                    if (entry.HasSupportHand)
+                    {
+                        _left.Use(hold, entry);
+                        left = Search(_left, weapon, entry.SupportHandPosition, entry.SupportHandEuler, t => progress?.Invoke(share + t * share));
+                    }
+
+                    return null;
+                }
+                finally
+                {
+                    Object.DestroyImmediate(weapon);
+                }
             }
 
-            Object.DestroyImmediate(body);
-            Write(lines);
-            AssetDatabase.ImportAsset(Output);
+            public void Dispose() => EditorSceneManager.ClosePreviewScene(_scene);
         }
 
-        private static Fit Search(HandSkin hand, GameObject weapon, Vector3 position, Vector3 euler)
+        private static Fit Search(HandSkin hand, GameObject weapon, Vector3 position, Vector3 euler, Action<float> progress)
         {
             var field = new DistanceField(weapon, position, 0.15f, 0.003f);
             var start = Quaternion.Euler(euler);
@@ -133,6 +296,11 @@ namespace Game.DevTools.AnimationReview
             float Roll() => (float)(random.NextDouble() * 2 - 1);
             for (var i = 0; i < Candidates; i++)
             {
+                if (i % 20 == 0)
+                {
+                    progress((float)i / Candidates);
+                }
+
                 var wide = Mathf.Lerp(1f, 0.08f, (float)i / Candidates);
                 var p = best.Position + new Vector3(Roll(), Roll(), Roll()) * (0.025f * wide);
                 var q = Quaternion.Euler(best.Euler) * Quaternion.Euler(new Vector3(Roll(), Roll(), Roll()) * (22f * wide));
@@ -287,12 +455,12 @@ namespace Game.DevTools.AnimationReview
             }
         }
 
-        private static string Code(in Fit f)
+        private static string Code(in Fit fit)
         {
-            string N(float v) => (Mathf.Round(v * 10000f) / 10000f).ToString("0.####", CultureInfo.InvariantCulture) + "f";
-            string A(float v) => Mathf.Round(Mathf.DeltaAngle(0f, v)).ToString("0", CultureInfo.InvariantCulture) + "f";
-            string V(Vector3 v) => $"V({A(v.x)}, {A(v.y)}, {A(v.z)})";
-            return $"F(V({N(f.Position.x)}, {N(f.Position.y)}, {N(f.Position.z)}), {V(f.Euler)}, {V(f.Shape.Thumb)}, {V(f.Shape.Index)}, {V(f.Shape.Fingers)})";
+            string N(float v) => v.ToString("0.####", CultureInfo.InvariantCulture) + "f";
+            string V(Vector3 v) => $"V({N(v.x)}, {N(v.y)}, {N(v.z)})";
+            var f = Rounded(fit);
+            return $"F({V(f.Position)}, {V(f.Euler)}, {V(f.Shape.Thumb)}, {V(f.Shape.Index)}, {V(f.Shape.Fingers)})";
         }
 
         /// <summary>Entries of weapons that are not refitted keep their lines.</summary>
@@ -306,10 +474,10 @@ namespace Game.DevTools.AnimationReview
             var text = File.ReadAllLines(Output);
             for (var i = 0; i + 1 < text.Length; i++)
             {
-                var from = text[i].IndexOf("[\"weapon.", System.StringComparison.Ordinal);
+                var from = text[i].IndexOf("[\"weapon.", StringComparison.Ordinal);
                 if (from >= 0)
                 {
-                    lines[text[i].Substring(from + 2, text[i].IndexOf("\"]", System.StringComparison.Ordinal) - from - 2)] = text[i] + "\n" + text[i + 1];
+                    lines[text[i].Substring(from + 2, text[i].IndexOf("\"]", StringComparison.Ordinal) - from - 2)] = text[i] + "\n" + text[i + 1];
                 }
             }
         }

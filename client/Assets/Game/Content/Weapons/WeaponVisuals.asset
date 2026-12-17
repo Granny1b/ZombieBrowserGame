@@ -200,6 +200,9 @@ MonoBehaviour:
   Entries:
   - ModelId: weapon.ar_carbine
     PrefabName: SM_Wep_AssaultRifle_03
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 0
     GripPosition: {x: 0.0251, y: -0.0225, z: -0.0334}
     GripEuler: {x: -6, y: 5, z: -109}
@@ -251,6 +254,9 @@ MonoBehaviour:
     ActionHandEuler: {x: -24, y: 83, z: 21}
   - ModelId: weapon.ar_battle
     PrefabName: SM_Wep_AssaultRifle_01
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 0
     GripPosition: {x: 0.0204, y: -0.0282, z: -0.0187}
     GripEuler: {x: -2, y: 7, z: -115}
@@ -302,6 +308,9 @@ MonoBehaviour:
     ActionHandEuler: {x: -10, y: 82, z: 20}
   - ModelId: weapon.pistol_light
     PrefabName: SM_Wep_Pistol_01
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 1
     GripPosition: {x: 0.0236, y: -0.0385, z: -0.0293}
     GripEuler: {x: -1, y: 3, z: -110}
@@ -353,6 +362,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.pistol_heavy
     PrefabName: SM_Wep_Revolver_01
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 1
     GripPosition: {x: 0.0116, y: -0.0364, z: -0.0307}
     GripEuler: {x: -12, y: -6, z: -95}
@@ -404,6 +416,9 @@ MonoBehaviour:
     ActionHandEuler: {x: -25, y: 35, z: 100}
   - ModelId: weapon.shotgun_pump
     PrefabName: SM_Wep_Shotgun_01
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 2
     GripPosition: {x: 0.0187, y: -0.0262, z: -0.0199}
     GripEuler: {x: -4, y: 0, z: -97}
@@ -455,6 +470,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.sniper_bolt
     PrefabName: SM_Wep_HuntingRifle_01
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 0
     GripPosition: {x: 0.0246, y: -0.0247, z: -0.0427}
     GripEuler: {x: 2, y: -3, z: -94}
@@ -506,6 +524,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.melee_fireaxe
     PrefabName: SM_Wep_FireAxe_01
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 3
     GripPosition: {x: 0.0273, y: 0.0058, z: 0.0687}
     GripEuler: {x: 50, y: -28, z: -136}
@@ -557,6 +578,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 0, z: 0}
   - ModelId: weapon.pistol_light
     PrefabName: 
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 1
     GripPosition: {x: 0.0031, y: -0.0356, z: -0.0228}
     GripEuler: {x: -15, y: 5, z: -95}
@@ -608,6 +632,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.pistol_heavy
     PrefabName: 
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 1
     GripPosition: {x: 0.0078, y: -0.0376, z: -0.0388}
     GripEuler: {x: -13, y: 0, z: -99}
@@ -659,6 +686,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.shotgun_pump
     PrefabName: 
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 2
     GripPosition: {x: 0.0219, y: -0.0393, z: -0.0349}
     GripEuler: {x: -2, y: 0, z: -115}
@@ -710,6 +740,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.ar_carbine
     PrefabName: 
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 0
     GripPosition: {x: 0.0214, y: -0.0353, z: -0.0204}
     GripEuler: {x: -4, y: 4, z: -114}
@@ -761,6 +794,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.ar_battle
     PrefabName: 
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 0
     GripPosition: {x: 0.0214, y: -0.0353, z: -0.0204}
     GripEuler: {x: -4, y: 4, z: -114}
@@ -812,6 +848,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.sniper_bolt
     PrefabName: 
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 0
     GripPosition: {x: 0.0214, y: -0.0353, z: -0.0204}
     GripEuler: {x: -4, y: 4, z: -114}
@@ -863,6 +902,9 @@ MonoBehaviour:
     ActionHandEuler: {x: 0, y: 80, z: 20}
   - ModelId: weapon.melee_fireaxe
     PrefabName: 
+    PackName: 
+    ModelOffset: {x: 0, y: 0, z: 0}
+    ModelEuler: {x: 0, y: 0, z: 0}
     Hold: 3
     GripPosition: {x: 0.0105, y: 0.013, z: 0.0657}
     GripEuler: {x: 56, y: -29, z: -125}

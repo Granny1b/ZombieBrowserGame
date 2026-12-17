@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Game.Net.FishNet.Editor;
 using Game.Player;
@@ -13,7 +14,8 @@ namespace Game.DevTools.Editor
     /// <summary>
     /// Creates <c>Assets/Game/Content/Weapons/WeaponVisuals.asset</c> when it is missing: the hold poses, and per starter
     /// weapon the hand points of the placeholder and of the owner's model (its name only). Afterwards the asset is the
-    /// truth: tune it in its inspector while playing.
+    /// truth: tune it in its inspector while playing. Only the starter weapons' entries are ours to write again; those of
+    /// weapons made in the Weapon Creator stay as they are (ADR 012 E6).
     /// </summary>
     public static class WeaponVisualsGenerator
     {
@@ -49,6 +51,9 @@ namespace Game.DevTools.Editor
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssets();
         }
+
+        /// <summary>The entries of this model id come from the numbers below; all others belong to the owner.</summary>
+        public static bool IsStarter(string modelId) => Array.IndexOf(StarterWeaponsGenerator.WeaponIds, modelId) >= 0;
 
         private static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
 
@@ -279,6 +284,7 @@ namespace Game.DevTools.Editor
                 entries[i] = Fitted(entries[i]);
             }
 
+            entries.AddRange(Array.FindAll(asset.Entries ?? Array.Empty<Entry>(), x => !IsStarter(x.ModelId)));
             asset.Entries = entries.ToArray();
         }
 

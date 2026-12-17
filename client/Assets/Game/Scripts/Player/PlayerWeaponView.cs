@@ -34,7 +34,7 @@ namespace Game.Player
     public sealed class PlayerWeaponView : MonoBehaviour
     {
         /// <summary>Without a model: the shoulder below the eye, and to its right.</summary>
-        private static readonly Vector3 CapsuleShoulder = new Vector3(0.28f, -0.22f, 0.12f);
+        public static readonly Vector3 CapsuleShoulder = new Vector3(0.28f, -0.22f, 0.12f);
 
         [Tooltip("The committed registry; the git-ignored local override wins over it.")]
         [SerializeField] private AssetRegistry _registry;

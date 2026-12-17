@@ -42,7 +42,7 @@ namespace Game.Core
             [Tooltip("Travels at the speed of sound: far away it comes after the flash.")]
             public bool Travels;
 
-            [Tooltip("Starts this much later, seconds (a bolt that is worked at the end of a reload).")]
+            [Tooltip("Starts this much later, seconds (a round that goes in once the hand is at the gate).")]
             [Min(0f)] public float Delay;
 
             [NonSerialized] internal int Last = -1;
@@ -54,6 +54,9 @@ namespace Game.Core
         [NonSerialized] private Dictionary<string, Sound> _byId;
 
         private void OnValidate() => _byId = null;
+
+        /// <summary>Call after changing <see cref="Sounds"/> in code, so that <see cref="Find"/> looks again.</summary>
+        public void Changed() => _byId = null;
 
         /// <summary>Null when there is no such sound.</summary>
         public Sound Find(string id)

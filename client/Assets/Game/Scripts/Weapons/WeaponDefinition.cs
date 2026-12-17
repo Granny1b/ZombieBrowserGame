@@ -493,6 +493,16 @@ namespace Game.Weapons
                 return;
             }
 
+            // A bullet that flies is gone after its longest flight, wherever the ranges end.
+            if (s.Projectile)
+            {
+                var flown = (long)s.MuzzleVelocityCmPerS * Math.Max(1, s.MaxFlightTicks) / CombatUnits.TickRate;
+                if (EffectiveRangeCm > flown)
+                {
+                    p.Add($"The bullet flies only {flown / 100f:0.#} m, less than the effective range of {EffectiveRangeCm / 100f:0.#} m.");
+                }
+            }
+
             // TTK floor for every gun, projectile weapons included: TtkModel computes the instant-hit TTK (no flight
             // time), which is what W16/W20 mean by "hitscan torso TTK at 10 m" (review content-4).
             {

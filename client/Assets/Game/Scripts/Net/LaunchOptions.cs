@@ -99,6 +99,14 @@ namespace Game.Net
         /// </summary>
         public string BotWeapon;
 
+#if UNITY_EDITOR
+        /// <summary>
+        /// Key in the editor's <c>SessionState</c>: the weapon id the Weapon Creator's "Try it" wants in the player's hands. The
+        /// same request as <see cref="BotWeapon"/>, sent by the player of the editor instead of a bot.
+        /// </summary>
+        public const string EditorWeaponKey = "ZombieGrandZ.TryWeapon";
+#endif
+
         /// <summary>
         /// Bot only, a test of the server's input step budget (<c>-botSpeedhack</c>, ADR 005 W22): the bot ticks at twice
         /// the tick rate, so it sends two inputs per server tick, as a speed hack would (its own prediction runs at half

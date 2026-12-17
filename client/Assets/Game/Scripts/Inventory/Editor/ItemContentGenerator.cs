@@ -14,7 +14,8 @@ namespace Game.Inventory.Editor
 {
     /// <summary>
     /// Creates the items and loot tables of ADR 007 ("Starting values") when they are missing. An asset that exists keeps
-    /// its values, and an existing catalog only gets the starter items it lacks, at the end. Batch:
+    /// its values (a weapon's item follows its weapon, <see cref="WeaponItemSync"/>), and an existing catalog only gets the
+    /// items it lacks, at the end. Batch:
     /// <c>-executeMethod Game.Inventory.Editor.ItemContentGenerator.CreateFromCommandLine</c>.
     /// </summary>
     public static class ItemContentGenerator
@@ -22,6 +23,9 @@ namespace Game.Inventory.Editor
         public const string Folder = "Assets/Game/Content/Items";
         public const string TableFolder = "Assets/Game/Content/LootTables";
         public const string CatalogPath = Folder + "/Resources/" + ItemCatalogDefinition.ResourcePath + ".asset";
+
+        /// <summary>The tables <see cref="Ensure"/> makes: a deleted one comes back with its first values.</summary>
+        public static readonly string[] StarterTables = { "loot.ammo", "loot.house", "loot.military" };
 
         [MenuItem("Tools/Setup/Create Item Content", priority = 5)]
         public static ItemCatalogDefinition Ensure()
@@ -31,22 +35,20 @@ namespace Game.Inventory.Editor
             AssetDatabase.Refresh();
             var weapons = StarterWeaponsGenerator.Ensure();
             var items = new List<ItemDefinition>();
-            foreach (var weapon in weapons.Weapons)
+            foreach (var weapon in weapons.Weapons.Where(w => w != null))
             {
-                items.Add(Item(weapon.Id, d =>
+                var item = Item(weapon.Id, d =>
                 {
-                    d.DisplayName = weapon.DisplayName;
-                    d.Category = ItemCategory.Weapon;
                     d.WeightGrams = WeaponGrams(weapon.Id);
-                    d.EquipSlots = weapon.Slot switch
-                    {
-                        Game.Net.Combat.WeaponSlot.Sidearm => EquipSlotFlags.Sidearm,
-                        Game.Net.Combat.WeaponSlot.Melee => EquipSlotFlags.Melee,
-                        _ => EquipSlotFlags.LongGun,
-                    };
-                    d.ModelId = weapon.ModelId;
-                    d.IconId = weapon.IconId;
-                }));
+                    WeaponItemSync.Copy(weapon, d);
+                });
+                if (!WeaponItemSync.Matches(weapon, item))
+                {
+                    WeaponItemSync.Copy(weapon, item);
+                    EditorUtility.SetDirty(item);
+                }
+
+                items.Add(item);
             }
 
             foreach (var ammo in weapons.Ammo)
@@ -116,16 +118,36 @@ namespace Game.Inventory.Editor
                 .OrderBy(t => t.Id, StringComparer.Ordinal)
                 .ToArray();
 
-        public static void CreateFromCommandLine()
+        /// <summary>
+        /// Everything wrong with the items and the loot tables, empty = fine. One broken table would leave the whole map
+        /// without loot, so the Loot Editor shows this and a server build stops on it (ADR 012 E4).
+        /// </summary>
+        public static List<string> LootProblems()
         {
-            var catalog = Ensure();
-            var weapons = StarterWeaponsGenerator.Ensure();
+            var (catalog, weapons) = LoadItems();
+            if (catalog == null || weapons == null)
+            {
+                return new List<string> { "The list of items is missing. Use the menu Tools > Setup > Create Item Content." };
+            }
+
             var problems = catalog.Validate(weapons);
             if (problems.Count == 0)
             {
                 problems.AddRange(LootCatalog.Validate(new ItemCatalog(catalog.Bake(weapons)), LootTableDefinition.Bake(FindTables())));
             }
 
+            return problems;
+        }
+
+        /// <summary>The items and weapons as they are saved, without making any. Null when missing.</summary>
+        public static (ItemCatalogDefinition Items, WeaponCatalog Weapons) LoadItems() => (
+            AssetDatabase.LoadAssetAtPath<ItemCatalogDefinition>(CatalogPath),
+            AssetDatabase.LoadAssetAtPath<WeaponCatalog>(StarterWeaponsGenerator.CatalogPath));
+
+        public static void CreateFromCommandLine()
+        {
+            Ensure();
+            var problems = LootProblems();
             foreach (var problem in problems)
             {
                 Debug.LogError("[Inventory] " + problem);
@@ -139,7 +161,8 @@ namespace Game.Inventory.Editor
 
         // ------------------------------------------------------------------ values
 
-        private static int WeaponGrams(string id) => id switch
+        /// <summary>The first weight of a weapon's item; the owner changes it in the Weapon Creator.</summary>
+        internal static int WeaponGrams(string id) => id switch
         {
             "weapon.ar_carbine" => 3200,
             "weapon.ar_battle" => 4300,
@@ -221,14 +244,23 @@ namespace Game.Inventory.Editor
         }
 
         private static void Table(string id, int minRolls, int maxRolls, LootTableDefinition.Vector4Int empty,
-            params LootTableDefinition.Row[] rows) => Create<LootTableDefinition>($"{TableFolder}/{id}.asset", t =>
+            params LootTableDefinition.Row[] rows)
         {
-            t.Id = id;
-            t.MinRolls = minRolls;
-            t.MaxRolls = maxRolls;
-            t.EmptyWeights = empty;
-            t.Rows = rows;
-        });
+            // By id, not by file name: the owner may have kept a copy of the list and deleted the first file.
+            if (FindTables().Any(t => t.Id == id))
+            {
+                return;
+            }
+
+            Create<LootTableDefinition>($"{TableFolder}/{id}.asset", t =>
+            {
+                t.Id = id;
+                t.MinRolls = minRolls;
+                t.MaxRolls = maxRolls;
+                t.EmptyWeights = empty;
+                t.Rows = rows;
+            });
+        }
 
         private static ItemDefinition Item(string id, Action<ItemDefinition> fill) =>
             Create<ItemDefinition>($"{Folder}/{id}.asset", d =>

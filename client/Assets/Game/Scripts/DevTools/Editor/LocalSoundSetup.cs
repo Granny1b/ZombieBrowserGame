@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Core;
+using Game.Weapons;
 using Game.Zombies;
 using UnityEditor;
 using UnityEngine;
@@ -14,12 +15,18 @@ namespace Game.DevTools.Editor
     /// Puts the owner's sounds in the git-ignored local registry: the <see cref="SoundSet"/> of the game
     /// (<see cref="GameAudio.SetId"/>) and the zombies' bank. The clips are made from bought packs by
     /// <c>tools/audio/build_sounds.py</c> and lie in <see cref="SourceFolder"/> as <c>&lt;id&gt;_NN.wav</c>; they never enter git
-    /// and the server build leaves them out like the rest of the local registry. Run it again after making the sounds anew:
-    /// values tuned in the inspector are kept, only new ids get the values below.
+    /// and the server build leaves them out like the rest of the local registry. Clips the owner chose for a weapon
+    /// (<see cref="WeaponSounds"/>) lie in <see cref="OwnFolder"/> under the same kind of name and take the place of all clips
+    /// of that id. Run it again after making the sounds anew: values tuned in the inspector are kept, only new ids get the
+    /// values below.
     /// </summary>
     public static class LocalSoundSetup
     {
         public const string SourceFolder = "Assets/ThirdParty/GrandZ/Sound";
+
+        /// <summary>The owner's own clips. The sound script never writes here.</summary>
+        public const string OwnFolder = SourceFolder + "/Own";
+
         public const string SoundFolder = LocalAssetRegistrySetup.LocalFolder + "/Sound";
         public const string SetPath = SoundFolder + "/GameSounds.asset";
         public const string ZombieBankPath = SoundFolder + "/InfectedBank.asset";
@@ -28,8 +35,10 @@ namespace Game.DevTools.Editor
         public const string ZombieSheetPath = SourceFolder + "/InfectedBank.asset";
 
         private const string ZombiePrefix = "sfx.zombie.";
+        private const string WeaponPrefix = "sfx.weapon.";
         private const string Tag = "[Local sounds]";
         private static readonly Regex Numbered = new Regex(@"^(?<id>.+)_\d+$");
+        private static readonly string[] Extensions = { ".wav", ".ogg", ".mp3", ".aif", ".aiff" };
 
         [MenuItem("Tools/Setup/Add Sounds To Local Registry", priority = 7)]
         public static void CreateFromMenu() => EditorTaskRunner.Run("Add Sounds", Create);
@@ -68,19 +77,8 @@ namespace Game.DevTools.Editor
             LocalAssetRegistrySetup.EnsureFolder(SoundFolder);
 
             var set = LoadOrCreate<SoundSet>(SetPath);
-            foreach (var pair in clips.Where(p => !p.Key.StartsWith(ZombiePrefix, StringComparison.Ordinal)))
-            {
-                var sound = set.Sounds.Find(s => s.Id == pair.Key);
-                if (sound == null)
-                {
-                    set.Sounds.Add(sound = Defaults(pair.Key));
-                }
-
-                sound.Clips = pair.Value;
-            }
-
-            set.Sounds.RemoveAll(s => !clips.ContainsKey(s.Id));
-            set.Sounds.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            Merge(set, clips, IsMeleeSound);
+            Undo.ClearUndo(set); // older steps name places in a list that is another one now
             EditorUtility.SetDirty(set);
             registry.Set(new AssetRegistry.Entry { Id = GameAudio.SetId, Data = set, Scale = 1f });
 
@@ -111,20 +109,98 @@ namespace Game.DevTools.Editor
             return asset;
         }
 
+        /// <summary>The sound set of this PC, or null when the sounds were never added here.</summary>
+        internal static SoundSet LoadSet()
+        {
+            var set = AssetDatabase.LoadAssetAtPath<SoundSet>(SetPath);
+            if (set != null && DropOldDelays(set))
+            {
+                EditorUtility.SetDirty(set);
+                AssetDatabase.SaveAssetIfDirty(set);
+            }
+
+            return set;
+        }
+
+        /// <summary>
+        /// Sets from before ADR 012 start the slide sound late; <see cref="Game.Player.PlayerAudio.RackAt"/> follows each weapon's reload
+        /// instead. True when there was something to change.
+        /// </summary>
+        public static bool DropOldDelays(SoundSet set)
+        {
+            var old = set.Sounds.FindAll(s => s.Delay > 0f && s.Id.StartsWith(WeaponPrefix, StringComparison.Ordinal) &&
+                                              s.Id.EndsWith(".rack", StringComparison.Ordinal));
+            old.ForEach(s => s.Delay = 0f);
+            return old.Count > 0;
+        }
+
+        /// <summary>
+        /// Takes over the clips: known ids keep the values tuned by the owner, new ones get <see cref="Defaults"/>, ids without
+        /// clips go. The zombies' sounds have a bank of their own.
+        /// </summary>
+        public static void Merge(SoundSet set, IReadOnlyDictionary<string, AudioClip[]> clips, Func<string, bool> isMelee)
+        {
+            foreach (var pair in clips.Where(p => !p.Key.StartsWith(ZombiePrefix, StringComparison.Ordinal)))
+            {
+                Put(set, pair.Key, pair.Value, isMelee(pair.Key));
+            }
+
+            set.Sounds.RemoveAll(s => !clips.ContainsKey(s.Id));
+            DropOldDelays(set);
+            Sorted(set);
+        }
+
+        /// <summary>The same for one sound, after its files changed: from the owner's clips, else the made ones, else it goes.</summary>
+        internal static void Refresh(string id, bool melee)
+        {
+            var set = LoadSet();
+            if (FilesById(Files(SourceFolder), Files(OwnFolder)).TryGetValue(id, out var files))
+            {
+                files.ForEach(Import);
+                Put(set, id, Load(files), melee);
+            }
+            else
+            {
+                set.Sounds.RemoveAll(s => s.Id == id);
+            }
+
+            Sorted(set);
+            Undo.ClearUndo(set); // as in AddTo
+            EditorUtility.SetDirty(set);
+            AssetDatabase.SaveAssetIfDirty(set);
+        }
+
+        private static void Put(SoundSet set, string id, AudioClip[] clips, bool melee)
+        {
+            var sound = set.Sounds.Find(s => s.Id == id);
+            if (sound == null)
+            {
+                set.Sounds.Add(sound = Defaults(id, melee));
+            }
+
+            sound.Clips = clips;
+        }
+
+        private static void Sorted(SoundSet set)
+        {
+            set.Sounds.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            set.Changed();
+        }
+
         private static SortedDictionary<string, AudioClip[]> Clips()
         {
             var found = new SortedDictionary<string, AudioClip[]>(StringComparer.Ordinal);
-            if (!Directory.Exists(SourceFolder))
+            var files = FilesById(Files(SourceFolder), Files(OwnFolder));
+            if (files.Count == 0)
             {
                 return found;
             }
 
-            var files = Directory.GetFiles(SourceFolder, "*.wav").Select(f => f.Replace('\\', '/')).OrderBy(f => f, StringComparer.Ordinal).ToList();
             AssetDatabase.Refresh();
             AssetDatabase.StartAssetEditing();
             try
             {
-                foreach (var file in files)
+                foreach (var file in files.Values.SelectMany(f => f))
                 {
                     Import(file);
                 }
@@ -134,15 +210,53 @@ namespace Game.DevTools.Editor
                 AssetDatabase.StopAssetEditing();
             }
 
-            foreach (var group in files.GroupBy(f => IdOf(Path.GetFileNameWithoutExtension(f))))
+            foreach (var pair in files)
             {
-                found.Add(group.Key, group.Select(AssetDatabase.LoadAssetAtPath<AudioClip>).Where(c => c != null).ToArray());
+                found.Add(pair.Key, Load(pair.Value));
+            }
+
+            return found;
+        }
+
+        private static AudioClip[] Load(IEnumerable<string> files) =>
+            files.Select(f => AssetDatabase.LoadAssetAtPath<AudioClip>(f)).Where(c => c != null).ToArray();
+
+        /// <summary>The sound files in a folder, not in the folders below it.</summary>
+        internal static List<string> Files(string folder) =>
+            Directory.Exists(folder)
+                ? Directory.GetFiles(folder).Where(IsSoundFile).Select(f => f.Replace('\\', '/')).ToList()
+                : new List<string>();
+
+        public static bool IsSoundFile(string path) => Extensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+
+        /// <summary>The files of each sound id. An id with a file of the owner's has only those, never a mix with the made ones.</summary>
+        public static SortedDictionary<string, List<string>> FilesById(IEnumerable<string> made, IEnumerable<string> own)
+        {
+            var found = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var files in new[] { made, own })
+            {
+                foreach (var group in files.GroupBy(f => IdOf(Path.GetFileNameWithoutExtension(f))))
+                {
+                    found[group.Key] = group.OrderBy(f => f, StringComparer.Ordinal).ToList();
+                }
             }
 
             return found;
         }
 
         internal static string IdOf(string fileName) => Numbered.Match(fileName) is { Success: true } match ? match.Groups["id"].Value : fileName;
+
+        /// <summary>The weapon a sound belongs to (weapon.ar_carbine for sfx.weapon.ar_carbine.fire), or null.</summary>
+        internal static string WeaponIdOf(string soundId) =>
+            soundId.StartsWith(WeaponPrefix, StringComparison.Ordinal) ? soundId.Substring(4, soundId.LastIndexOf('.') - 4) : null;
+
+        private static bool IsMeleeSound(string soundId)
+        {
+            var id = WeaponIdOf(soundId);
+            var catalog = id != null ? AssetDatabase.LoadAssetAtPath<WeaponCatalog>(StarterWeaponsGenerator.CatalogPath) : null;
+            var weapon = catalog != null ? catalog.FindWeapon(id) : null;
+            return weapon != null && weapon.IsMelee;
+        }
 
         // Ready in memory, so a shot starts in its frame. Small: Vorbis on desktop, AAC in browsers.
         private static void Import(string path)
@@ -177,15 +291,15 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>The first mix. The clips already have their levels to each other; the guns leave room for what is on top.</summary>
-        internal static SoundSet.Sound Defaults(string id)
+        public static SoundSet.Sound Defaults(string id, bool melee)
         {
             var sound = new SoundSet.Sound { Id = id, Volume = 0.9f };
             var last = id.Substring(id.LastIndexOf('.') + 1);
-            if (id.StartsWith("sfx.weapon.", StringComparison.Ordinal))
+            if (id.StartsWith(WeaponPrefix, StringComparison.Ordinal))
             {
                 switch (last)
                 {
-                    case "fire" when id.Contains("melee"):
+                    case "fire" when melee:
                         Set(sound, 0.9f, 0.06f, 1.5f, 18f, 3, 6);
                         break;
                     case "fire":
@@ -209,14 +323,7 @@ namespace Game.DevTools.Editor
                         break;
                 }
 
-                sound.Delay = id switch
-                {
-                    "sfx.weapon.pistol_light.rack" => 1.38f,
-                    "sfx.weapon.ar_carbine.rack" => 1.93f,
-                    "sfx.weapon.ar_battle.rack" => 2.07f,
-                    "sfx.weapon.shotgun_pump.shell" => 0.15f,
-                    _ => 0f,
-                };
+                sound.Delay = last == "shell" ? 0.15f : 0f; // the hand has to get to the gate first
                 return sound;
             }
 

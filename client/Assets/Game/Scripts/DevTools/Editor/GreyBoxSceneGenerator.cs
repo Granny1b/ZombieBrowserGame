@@ -69,17 +69,18 @@ namespace Game.DevTools.Editor
 
                 if (File.Exists(ScenePath) && !EditorUtility.DisplayDialog(
                         "Create Grey-Box Scene",
-                        $"{ScenePath} already exists and will be regenerated (manual edits are lost). Continue?",
+                        $"{ScenePath} already exists and will be regenerated (manual edits are lost, except the loot spots). Continue?",
                         "Regenerate", "Cancel"))
                 {
                     return;
                 }
 
-                Generate();
+                LootLayout.WhileGenerating(Generate);
             });
 
         /// <summary>Batch-mode entry point: no dialogs, overwrites the existing scene.</summary>
-        public static void CreateFromCommandLine() => EditorTaskRunner.Run("Create Grey-Box Scene", Generate);
+        public static void CreateFromCommandLine() =>
+            EditorTaskRunner.Run("Create Grey-Box Scene", () => LootLayout.WhileGenerating(Generate));
 
         private static void Generate()
         {
@@ -252,7 +253,8 @@ namespace Game.DevTools.Editor
 
         /// <summary>
         /// Places with test loot (ADR 007): name, position, table, tier, crate slots (0 = on the ground). The zombie area and
-        /// the spawns lie around them, so players and bots meet there.
+        /// the spawns lie around them, so players and bots meet there. Only until somebody changed them in the Loot Editor:
+        /// then <see cref="LootLayout"/> has them.
         /// </summary>
         private static readonly (string Name, Vector3 Position, string Table, int Tier, int CrateSlots)[] TestLoot =
         {
@@ -268,7 +270,14 @@ namespace Game.DevTools.Editor
 
         private static void BuildLoot()
         {
-            var root = new GameObject("Loot").transform;
+            var layout = LootLayout.Load(LootLayout.GreyBox);
+            if (layout != null)
+            {
+                layout.Build();
+                return;
+            }
+
+            var root = new GameObject(LootLayout.RootName).transform;
             foreach (var (name, position, table, tier, crateSlots) in TestLoot)
             {
                 var spot = new GameObject(name).AddComponent<LootSpot>();

@@ -147,6 +147,15 @@ namespace Game.Weapons
             [Tooltip("Name of the resolved prefab; empty = the committed placeholder.")]
             public string PrefabName;
 
+            [Tooltip("Name of the pack the prefab comes from (a folder of the owner's packs); empty = the first one with that name.")]
+            public string PackName;
+
+            [Tooltip("Moves the model in its local copy, metres, so that its grip is where the hand expects it.")]
+            public Vector3 ModelOffset;
+
+            [Tooltip("Turns the model in its local copy, degrees, so that it points along +Z.")]
+            public Vector3 ModelEuler;
+
             public WeaponHold Hold;
 
             [Header("Hands (weapon space, metres and palm degrees)")]
@@ -310,13 +319,20 @@ namespace Game.Weapons
                     problems.Add($"{e.ModelId} / '{e.PrefabName}': {e.Cycle} needs a bolt child.");
                 }
 
-                if (e.PrefabName != null && (e.PrefabName.Contains("/") || e.PrefabName.Contains("\\")))
+                if (IsPath(e.PrefabName))
                 {
                     problems.Add($"{e.ModelId}: prefab name '{e.PrefabName}' must be a name, not a path.");
+                }
+
+                if (IsPath(e.PackName))
+                {
+                    problems.Add($"{e.ModelId}: pack name '{e.PackName}' must be a name, not a path.");
                 }
             }
 
             return problems;
         }
+
+        private static bool IsPath(string name) => name != null && (name.Contains("/") || name.Contains("\\"));
     }
 }

@@ -56,11 +56,12 @@ namespace Game.DevTools.Editor
         {
             if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
             {
-                Generate();
+                LootLayout.WhileGenerating(Generate);
             }
         });
 
-        public static void CreateFromCommandLine() => EditorTaskRunner.Run("Create Alder Vale Map", Generate);
+        public static void CreateFromCommandLine() =>
+            EditorTaskRunner.Run("Create Alder Vale Map", () => LootLayout.WhileGenerating(Generate));
 
         /// <summary>What a search marker of the map becomes. <paramref name="goods"/> is the marker's kind of goods by name.</summary>
         public static (string Table, int Tier, int CrateSlots) LootFor(string goods, int risk)
@@ -100,7 +101,7 @@ namespace Game.DevTools.Editor
             }
 
             var spawnPoints = AddPlayerStarts(arrivals);
-            AddLoot(searches);
+            var lootSpots = AddLoot(searches);
             var info = new GameObject("Map").AddComponent<MapInfo>();
             info.MapId = AlderVale;
             info.DrownHeight = DrownHeight;
@@ -131,10 +132,16 @@ namespace Game.DevTools.Editor
                 throw new InvalidOperationException($"Could not save {path}.");
             }
 
+            if (LootLayout.Load(AlderVale) != null)
+            {
+                // The ground moved some a little. The scene and its layout must say the same, or a server build stops.
+                LootLayout.Save(AlderVale, LootLayout.Read(LootLayout.SpotsIn(scene)));
+            }
+
             AssetDatabase.SaveAssets();
             var colliders = Object.FindObjectsByType<Collider>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length;
             Debug.Log($"[Create Map] saved {path}: {colliders} active colliders, {spawnPoints.Length} player starts, " +
-                      $"{searches.Count} loot spots, {info.GroundPoints.Length} zombie places in {zones.Count} zones");
+                      $"{lootSpots} loot spots, {info.GroundPoints.Length} zombie places in {zones.Count} zones");
         }
 
         private static Transform Find(Transform world, string name)
@@ -212,9 +219,10 @@ namespace Game.DevTools.Editor
             return markers;
         }
 
-        private static bool Ground(Vector3 near, out Vector3 ground)
+        private static bool Ground(Vector3 near, out Vector3 ground, float above = 1f, float below = 3f)
         {
-            var hit = Physics.Raycast(near + Vector3.up, Vector3.down, out var found, 4f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore);
+            var hit = Physics.Raycast(near + Vector3.up * above, Vector3.down, out var found, above + below, GameLayers.LevelMask,
+                QueryTriggerInteraction.Ignore);
             ground = hit ? found.point : near;
             return hit;
         }
@@ -235,9 +243,17 @@ namespace Game.DevTools.Editor
             }).ToArray();
         }
 
-        private static void AddLoot(List<Marker> searches)
+        /// <summary>The spots of the Loot Editor when there are any (ADR 012 E3), else one for every search marker.</summary>
+        private static int AddLoot(List<Marker> searches)
         {
-            var root = new GameObject("Loot").transform;
+            var layout = LootLayout.Load(AlderVale);
+            if (layout != null)
+            {
+                layout.Build(OnGround);
+                return layout.Spots.Length;
+            }
+
+            var root = new GameObject(LootLayout.RootName).transform;
             foreach (var marker in searches)
             {
                 var spot = new GameObject(marker.Name).AddComponent<LootSpot>();
@@ -246,6 +262,21 @@ namespace Game.DevTools.Editor
                 (spot.TableId, spot.Tier, spot.CrateSlots) = LootFor(marker.Goods, marker.Risk);
                 spot.SpreadM = Mathf.Max(0.1f, marker.Radius);
             }
+
+            return searches.Count;
+        }
+
+        /// <summary>The map may have changed a little under a saved spot. Looks close by first: a spot under a table must not end up on it.</summary>
+        private static Vector3 OnGround(LootLayout.Spot spot)
+        {
+            if (Ground(spot.Position, out var ground, 0.1f, 0.1f) || Ground(spot.Position, out ground))
+            {
+                return ground;
+            }
+
+            Debug.LogWarning($"[Create Map] there is no ground under the loot spot '{spot.Name}' at {spot.Position}. It stays where it was: " +
+                             "check it in Tools > Loot Editor.");
+            return spot.Position;
         }
 
         /// <summary>
