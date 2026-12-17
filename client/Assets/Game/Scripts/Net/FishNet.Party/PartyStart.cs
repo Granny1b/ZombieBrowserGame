@@ -37,9 +37,10 @@ namespace Game.Net.FishNet.Party
 
         public (Vector3 Feet, float Yaw)? Choose(int clientId)
         {
-            if (!_players.TryGetClient(clientId, out var player))
+            if (!_players.TryGetClient(clientId, out var player) ||
+                FishNetInventory.Server != null && FishNetInventory.Server.TryGetPlace(clientId, out _, out _, out _))
             {
-                return null;
+                return null; // who goes on with an old life, only not where it was, does not begin one
             }
 
             _starts.Look(_players, _tick, _feetOf); // the one before may have come in this very tick

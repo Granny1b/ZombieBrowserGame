@@ -307,6 +307,18 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void AClick_IsNotRepeatedAsSomebodyElse()
+        {
+            LogIn();
+            string code = null;
+            _account.Send<CharacterListResponse>(true, "/api/click", null, (_, c) => code = c);
+            _http.Take("/api/click").Answer(401, string.Empty);
+            _http.Take(ApiRoutes.AuthRefresh).Answer(200, Auth("access2", "refresh2", "b1"));
+            Assert.That(code, Is.EqualTo(ApiErrorCodes.Unauthorized));
+            Assert.That(_http.Open, Is.Empty);
+        }
+
+        [Test]
         public void ABot_MakesItsAccountAndCharacter_AndGetsATicket()
         {
             var bot = new BotAccount(_account, "Bot-1", "a long password");

@@ -84,6 +84,7 @@ namespace Game.UI
         private bool _hasAccount; // the player came in through it; the login may end while the game goes on
         private IMenuSide _side;
 
+        private string _of = string.Empty; // whose characters these are
         private string _stashOf = string.Empty;
         private List<ItemDto> _carried; // null = not there yet
         private List<ItemDto> _stashed;
@@ -176,8 +177,9 @@ namespace Game.UI
 
         private void OnChanged()
         {
-            if (_account.State != AccountState.LoggedIn)
+            if (_account.State != AccountState.LoggedIn || _account.AccountId != _of) // also when another tab logged in anew
             {
+                _of = _account.AccountId;
                 _loaded = false;
                 _stashOf = string.Empty;
                 _nextLoad = 0f;

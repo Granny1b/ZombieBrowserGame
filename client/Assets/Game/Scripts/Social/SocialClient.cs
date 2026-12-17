@@ -60,6 +60,7 @@ namespace Game.Social
         private float _next;
         private string _handled = string.Empty; // the start that was answered already
         private float _callEnds;
+        private string _callOf = string.Empty; // the party that called
         private float _nextTry;
         private bool _wentAlone;
         private JoinStep _step;
@@ -157,6 +158,10 @@ namespace Game.Social
                 _wentAlone = true; // or with the party, but then nobody is ready any more
                 SetCalled(false);
             }
+            else if (_step != JoinStep.Idle && step == JoinStep.Idle)
+            {
+                _wentAlone = true; // when that did not get through: nobody has pressed Ready since
+            }
 
             _step = step;
             var account = _account.State == AccountState.LoggedIn || _account.State == AccountState.LoggedOut ? _account.AccountId : _of;
@@ -186,6 +191,7 @@ namespace Game.Social
             _valid = _asked + 1;
             (Now, State, IsBusy, _asking, _failures, _next) = (null, SocialState.Off, false, false, 0, 0f);
             (Problem, IsCalled, _handled, _wentAlone) = (string.Empty, false, string.Empty, false);
+            (_callOf, _callEnds) = (string.Empty, 0f);
             _seen.Clear();
             _invited.Clear();
             Version++;
@@ -253,6 +259,11 @@ namespace Game.Social
             _failures = 0;
             _next = _now() + (answer.pollSeconds > 0 ? answer.pollSeconds : isPlaying ? GamePollSeconds : MenuPollSeconds);
             Now = Whole(answer);
+            foreach (var member in Now.party.members)
+            {
+                _invited.Remove(member.accountId); // came in: should they leave again, they are not "invited" any more
+            }
+
             State = SocialState.On;
             if (changed)
             {
@@ -261,20 +272,30 @@ namespace Game.Social
 
             Notice(isPlaying);
             var party = Now.party;
+            if (_callOf.Length > 0 && party.id != _callOf)
+            {
+                (_callOf, _callEnds) = (string.Empty, 0f); // left it, or was put out: nobody goes anywhere now
+                SetCalled(false);
+            }
+
             var start = party.called && party.startServerId == _account.ServerId ? party.id + "#" + party.startNo : string.Empty;
             if (start.Length > 0 && start != _handled)
             {
                 _handled = start;
-                if (_join.Step == JoinStep.Idle)
-                {
-                    _callEnds = _now() + CallSeconds;
-                    _nextTry = 0f;
-                    SetCalled(true);
-                }
+                BeCalled();
             }
             else if (isFirst && !party.called && !isPlaying && Me != null && Me.ready)
             {
                 SetReady(false); // from before the page was loaded: nobody here has pressed it
+            }
+        }
+
+        private void BeCalled()
+        {
+            if (_join.Step == JoinStep.Idle)
+            {
+                (_callOf, _callEnds, _nextTry) = (Now.party.id, _now() + CallSeconds, 0f);
+                SetCalled(true);
             }
         }
 
@@ -348,7 +369,8 @@ namespace Game.Social
         public void SetReady(bool ready) => Post(ApiRoutes.PartyReady, new PartyReadyRequest { ready = ready });
 
         /// <summary>Calls everybody who waits in the menu, the player too.</summary>
-        public void Start() => Post(ApiRoutes.PartyStart, new PartyStartRequest { serverId = _account.ServerId });
+        /// <remarks>The API does not call who still stands in the world. But who presses Start goes in, so it is not asked.</remarks>
+        public void Start() => Post(ApiRoutes.PartyStart, new PartyStartRequest { serverId = _account.ServerId }, BeCalled);
 
         /// <summary>The player has read <see cref="Problem"/>: something else is done now.</summary>
         public void Forget()

@@ -245,31 +245,36 @@ namespace Game.Missions.Server
         /// </summary>
         private void Share(IReadOnlyList<MissionPlayer> players)
         {
-            foreach (var completion in _completed)
+            try
             {
-                var place = _places.Of(completion.Mission, completion.Step);
-                for (var i = 0; i < players.Count; i++)
+                foreach (var completion in _completed)
                 {
-                    var player = players[i];
-                    var away = player.Feet - place;
-                    if (player.Who == completion.Who || !player.IsAlive ||
-                        away.x * away.x + away.z * away.z > SharedWithinM * SharedWithinM ||
-                        _finished.Contains((player.Who, completion.Mission)) || // else it would begin again at once
-                        !_characters.TryGetValue(player.Who, out var character) || !_world.AreTogether(completion.Who, player.Who))
+                    var place = _places.Of(completion.Mission, completion.Step);
+                    for (var i = 0; i < players.Count; i++)
                     {
-                        continue;
-                    }
+                        var player = players[i];
+                        var away = player.Feet - place;
+                        if (player.Who == completion.Who || !player.IsAlive ||
+                            away.x * away.x + away.z * away.z > SharedWithinM * SharedWithinM ||
+                            _finished.Contains((player.Who, completion.Mission)) || // else it would begin again at once
+                            !_characters.TryGetValue(player.Who, out var character) || !_world.AreTogether(completion.Who, player.Who))
+                        {
+                            continue;
+                        }
 
-                    ref var now = ref character.Missions[completion.Mission];
-                    if (!now.Waits && now.Step <= completion.Step)
-                    {
-                        Complete(character, completion.Mission, completion.Step, player);
+                        ref var now = ref character.Missions[completion.Mission];
+                        if (!now.Waits && now.Step <= completion.Step)
+                        {
+                            Complete(character, completion.Mission, completion.Step, player);
+                        }
                     }
                 }
             }
-
-            _completed.Clear();
-            _finished.Clear();
+            finally
+            {
+                _completed.Clear(); // a reward that went wrong is not given again in every tick
+                _finished.Clear();
+            }
         }
 
         /// <summary>Whoever walked off, or is done, has to press F again.</summary>

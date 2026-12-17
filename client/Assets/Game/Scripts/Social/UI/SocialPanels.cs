@@ -34,6 +34,7 @@ namespace Game.Social.UI
         private readonly Text _friendsSay, _partyTitle, _partySay;
         private readonly RectTransform _friends, _party, _buttons;
 
+        private string _account; // whose panels these are
         private int _version = -1;
         private bool _changed;
         private bool _wasFree, _hadCharacter, _wasPlaying;
@@ -92,6 +93,12 @@ namespace Game.Social.UI
         /// <summary>Every frame while they are shown.</summary>
         public void Update()
         {
+            if (_account != _client.AccountId)
+            {
+                (_account, _own, _asked, _more, _question, _yes) = (_client.AccountId, string.Empty, string.Empty, string.Empty, null, null);
+                (_name.text, _changed) = (string.Empty, true);
+            }
+
             var free = _door != null && _door.IsFree;
             var hasCharacter = _door != null && _door.HasCharacter;
             var playing = _client.IsPartyPlaying;

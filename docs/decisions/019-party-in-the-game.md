@@ -187,7 +187,7 @@ It hangs on `FishNetPlayerSpawner.AddChooser` with order 10, before the safe zon
 
 | Question | Default |
 |---|---|
-| Where does the party appear? | Everybody where they left off. New characters side by side, if G11 gets a yes |
+| Where does the party appear? | Everybody where they left off. New characters side by side, because of G11 |
 | A friend who comes only for the last step | Gets the step and a crate too |
 | Do members see each other's health? | Yes |
 
@@ -205,3 +205,27 @@ Names above heads, one bar for all, chat in the lobby, inviting somebody who is 
 ## The review
 
 One independent agent tried to break the first draft against the code and found 19 points. Changed because of it: the start is decided by the API instead of guessed by the page; late answers are thrown away; the 10 seconds stand still while a connection is lost; joining in a fight; the split is told by the game server; another account in the same browser; the ticks of "Stay" steps and the waiting time 0 in G7; G11 moved out and corrected; a memory for used entity ids removed as not needed. The changed text has not been reviewed a second time.
+
+Two independent agents read the finished code and found 11 points, none of them a way around the protection, a second crate or a position told to a stranger. Ten are put right, with tests for most: the leader goes in too when the own character still stands in the world; leaving the party ends a call; another login in another tab loads the right characters and repeats no click as somebody else; a "not ready" that got lost is said again; the words of the one who logged out are gone; no close button on P, because a browser gives the mouse back at a key only; a saved place that cannot be used is no new beginning; the 10 seconds only for two whom this server saw in the party together, and forgotten after an hour; a reward that goes wrong is not tried again in every tick.
+
+Open, for when the safe zone is joined in: `PartyServer.Allows` remembers a hit as a fight although a later rule may refuse it. Two who shoot at each other across the edge of a safe zone and then join one party are unprotected for up to 10 seconds. Asking the safe zone's rule first avoids it.
+
+## Results
+
+Real run on 2026-12-17: the API of `feat/social-api` (1eaefaf) with its own database, the Linux server (saving, grey box with three test places for T03) and three Windows clients, driven through their own buttons and keys.
+
+| Tried | Result |
+|---|---|
+| Ask, accept, invite, join, ready, start | All through the panels. "Start together" can only be pressed when everybody is ready. The other member's menu goes in by itself |
+| Beginning side by side | Two new characters, 1.5 m apart |
+| Seven pistol hits on a member | Seven refused by the server, no damage |
+| Mission T03 | Step 1 by one, step 2 by the other, step 3 by the first: all counted for both, a crate for each. A stranger beside them: nothing |
+| Stranger | Gets no entry and no marker, shoots a member dead |
+| Connection lost, "Go with them" | Same place, same party; the other one sees "connection lost" meanwhile |
+| Leaving the party | Both are warned for 10 seconds; after that they can kill each other |
+| A player in the browser (WebGL, Chromium) and one on Windows | Login, friend, invite, join, ready; the page goes in by itself when the other one starts; party list and the panels on P |
+| Server | Journal 70 of 70 stored, no problems or errors |
+
+Seen and not changed here: the grey connection panel (`NetConnectPanel`) lies over the party list for as long as the mouse is free.
+
+Not checked: the mouse going back to the game after P in a browser (the test browser was hidden, and a hidden page may not capture the mouse), the compass (its picture is in another package), the bought HUD and the real map.

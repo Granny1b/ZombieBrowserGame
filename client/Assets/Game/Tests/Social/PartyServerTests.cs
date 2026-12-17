@@ -225,6 +225,32 @@ namespace Game.Tests.Social
         }
 
         [Test]
+        public void WhoCameIntoThePartyLater_HasNothingToDoWithWhoHadLeftBefore()
+        {
+            GoAway(_bo);
+            SetParty(_cy, Red);
+            ComeIn(_bo, Blue);
+            AssertProtected(true, "Ann was there with Bo");
+            Assert.That(CanHurt(_bo, _cy), Is.True, "Cy never was");
+            GoAway(_bo);
+            SetParty(_cy, Guid.Empty);
+            ComeIn(_bo, Blue);
+            Assert.That(CanHurt(_cy, _bo), Is.True);
+            Assert.That(CanHurt(_cy, _ann), Is.False, "those two were");
+        }
+
+        [Test]
+        public void ASplit_IsForgotten_WhenSomebodyStaysAway()
+        {
+            GoAway(_bo);
+            ComeIn(_bo, Blue);
+            GoAway(_bo);
+            Run(3600 * NetworkTimings.ServerTickRate + 2);
+            ComeIn(_bo, Blue);
+            AssertProtected(false);
+        }
+
+        [Test]
         public void AnotherCharacterOfTheSamePerson_IsKnownToo()
         {
             GoAway(_bo);

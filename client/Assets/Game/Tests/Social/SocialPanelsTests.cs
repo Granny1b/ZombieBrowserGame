@@ -229,6 +229,24 @@ namespace Game.Tests.Social
         }
 
         [Test]
+        public void SomebodyElseLogsIn_AndReadsNothingOfTheOneBefore()
+        {
+            Show(Alone());
+            _canvas.GetComponentInChildren<UiTextField>().text = "Kalleman";
+            Click("Add");
+            _world.Answer(ApiRoutes.SocialFriendRequest, Alone());
+            _lobby.Update(true);
+            Assert.That(Says("You have asked Kalleman."), Is.True);
+            _canvas.GetComponentInChildren<UiTextField>().text = "Li";
+            _world.LogIn(Lisa);
+            _world.Tick();
+            _world.Answer(ApiRoutes.Social, Alone());
+            _lobby.Update(true);
+            Assert.That(Says("You have asked"), Is.False);
+            Assert.That(_canvas.GetComponentInChildren<UiTextField>().text, Is.Empty);
+        }
+
+        [Test]
         public void InTheGame_ThereIsNoReadyAndNoStart()
         {
             var panels = new SocialPanels(_world.Social, (RectTransform)_canvas.transform, null, null, 0f, 0f, 0f);

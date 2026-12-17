@@ -19,8 +19,14 @@ namespace Game.Social.Server
         /// <summary>So long after a fight two who joined the same party can still hurt each other.</summary>
         public const int FightTicks = 10 * NetworkTimings.ServerTickRate;
 
+        /// <summary>Two who parted are forgotten after an hour without both of them in the game.</summary>
+        private const int ForgetTicks = 3600 * NetworkTimings.ServerTickRate;
+
         private sealed class Pair
         {
+            /// <summary>The tick of the split.</summary>
+            public uint Parted;
+
             /// <summary>Ticks of protection left after a split. They only run while both play.</summary>
             public int SplitLeft;
 
@@ -36,12 +42,18 @@ namespace Game.Social.Server
         }
 
         private readonly Dictionary<Guid, Guid> _party = new Dictionary<Guid, Guid>(); // account -> what its party was last
+
+        // Who was in a party together, as far as this server has seen: numbered, because it can all be in one tick.
+        private readonly Dictionary<Guid, int> _since = new Dictionary<Guid, int>(); // account -> when it came into that party
+        private readonly Dictionary<Guid, int> _gone = new Dictionary<Guid, int>(); // account -> when it left the game
+
         private readonly Dictionary<(Guid, Guid), Pair> _pairs = new Dictionary<(Guid, Guid), Pair>();
         private readonly List<(Guid, Guid)> _over = new List<(Guid, Guid)>();
         private readonly Dictionary<Guid, PlayerRecord> _playing = new Dictionary<Guid, PlayerRecord>();
         private readonly HashSet<int> _told = new HashSet<int>(); // clients whose list is not empty
         private PlayerDirectory _players;
         private uint _tick;
+        private int _number;
 
         public void Begin(PlayerDirectory players)
         {
@@ -49,6 +61,7 @@ namespace Game.Social.Server
             _players = players;
             _players.Joined += OnJoined;
             _players.Changed += OnChanged;
+            _players.Gone += OnGone;
             foreach (var player in _players.All)
             {
                 Follow(player);
@@ -61,10 +74,13 @@ namespace Game.Social.Server
             {
                 _players.Joined -= OnJoined;
                 _players.Changed -= OnChanged;
+                _players.Gone -= OnGone;
                 _players = null;
             }
 
             _party.Clear();
+            _since.Clear();
+            _gone.Clear();
             _pairs.Clear();
             _playing.Clear();
             _told.Clear();
@@ -93,10 +109,26 @@ namespace Game.Social.Server
 
         private void OnChanged(PlayerRecord player) => Follow(player);
 
+        private void OnGone(PlayerRecord player)
+        {
+            foreach (var other in _players.All)
+            {
+                if (other != player && other.Account == player.Account)
+                {
+                    return; // the same person plays on with another character
+                }
+            }
+
+            _gone[player.Account] = ++_number;
+        }
+
         private void Follow(PlayerRecord player)
         {
             var account = player.Account;
             _party.TryGetValue(account, out var before);
+            _since.TryGetValue(account, out var since);
+            var seen = LastSeen(account);
+            _gone.Remove(account);
             var party = player.Standing.Party;
             if (before == party)
             {
@@ -104,6 +136,7 @@ namespace Game.Social.Server
             }
 
             _party[account] = party;
+            _since[account] = ++_number;
             foreach (var other in _party)
             {
                 if (other.Key == account || other.Value == Guid.Empty)
@@ -113,7 +146,10 @@ namespace Game.Social.Server
 
                 if (other.Value == before)
                 {
-                    Part(Of(account, other.Key));
+                    if (since < LastSeen(other.Key) && _since[other.Key] < seen) // else one came when the other had gone
+                    {
+                        Part(Of(account, other.Key));
+                    }
                 }
                 else if (other.Value == party)
                 {
@@ -122,8 +158,11 @@ namespace Game.Social.Server
             }
         }
 
+        private int LastSeen(Guid account) => _gone.TryGetValue(account, out var number) ? number : int.MaxValue;
+
         private void Part(Pair pair)
         {
+            pair.Parted = _tick;
             // Who came into the party in the middle of a fight gets nothing out of going again.
             pair.SplitLeft = pair.IsOpen && IsBefore(_tick, pair.OpenUntil) ? 0 : SplitTicks;
             pair.IsOpen = false;
@@ -167,6 +206,10 @@ namespace Game.Social.Server
                 if (pair.SplitLeft > 0 && _playing.ContainsKey(entry.Key.Item1) && _playing.ContainsKey(entry.Key.Item2))
                 {
                     pair.SplitLeft--;
+                }
+                else if (pair.SplitLeft > 0 && tick - pair.Parted > ForgetTicks)
+                {
+                    pair.SplitLeft = 0;
                 }
 
                 pair.HasFought &= IsBefore(tick, pair.LastHit + FightTicks);

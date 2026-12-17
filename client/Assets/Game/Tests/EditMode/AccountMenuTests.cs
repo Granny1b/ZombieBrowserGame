@@ -134,6 +134,19 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void AnotherTabLoggedInAsSomebodyElse_ThenTheirCharactersAreLoaded()
+        {
+            Characters("c1", null, "c1");
+            _account.LogIn("Kim", "a long password", _ => { });
+            Answer(ApiRoutes.AuthLogin, new AuthResponse { accountId = "a2", name = "Kim", accessToken = "x", refreshToken = "y" });
+            _menu.Step();
+            _menu.Step();
+            Assert.That(Says("Make your first character"), Is.False);
+            Characters("k1", null, "k1");
+            Assert.That(Says("Namek1"), Is.True);
+        }
+
+        [Test]
         public void GoWithThem_IsAnOrdinaryPlay()
         {
             Characters("c1", null, "c1");

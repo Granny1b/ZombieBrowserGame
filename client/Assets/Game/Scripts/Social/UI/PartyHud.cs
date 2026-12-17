@@ -26,7 +26,6 @@ namespace Game.Social.UI
         private Text _notice;
         private GameObject _screen;
         private SocialPanels _panels;
-        private bool _close;
         private int _version = -1;
         private int _news;
         private float _noticeUntil;
@@ -118,7 +117,7 @@ namespace Game.Social.UI
 
             _panels.Update();
             var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
-            if (_close || (pressed || escape) && !PlayerInputSampler.TypedThisFrame)
+            if ((pressed || escape) && !PlayerInputSampler.TypedThisFrame)
             {
                 GameScreens.Close(this, true);
             }
@@ -134,10 +133,12 @@ namespace Game.Social.UI
                 Stretch(shade.rectTransform, 0f);
                 var place = Rect("Place", _screen.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
                 _panels = new SocialPanels(client, place, _context.Font, null, -225f, 225f, 20f);
-                Place((RectTransform)UiKit.Button("Close  [P]", place, Plain, _context.Font, () => _close = true).transform, 0f, -345f, 230f, 52f);
+                // No button: a browser gives the mouse back at a key, but not for a click, and then the pause menu would open.
+                var hint = Label("Hint", place, 20, TextAnchor.MiddleCenter, Color.white, _context.Font);
+                hint.text = "P or Esc: back to the game";
+                Place(hint.rectTransform, 0f, -345f, 500f, 40f);
             }
 
-            _close = false;
             _screen.SetActive(true);
             _panels.Update();
             UiEvents.Need(this, true);

@@ -3,6 +3,7 @@
     "rootNamespace": "Game.Net.FishNet.Party",
     "references": [
         "Game.Core",
+        "Game.Inventory",
         "Game.Net",
         "Game.Net.FishNet",
         "Game.Player",

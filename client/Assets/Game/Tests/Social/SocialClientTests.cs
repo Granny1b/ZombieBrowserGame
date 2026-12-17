@@ -139,6 +139,18 @@ namespace Game.Tests.Social
         }
 
         [Test]
+        public void SomebodyWhoCameAndLeft_IsNotInvitedAnyMore()
+        {
+            _world.Poll(Party(Member(Me)), 0f);
+            Social.Invite(Kalle);
+            _world.Answer(ApiRoutes.PartyInvite, Party(Member(Me)));
+            Assert.That(Social.WasInvited(Kalle), Is.True);
+            _world.Poll(Party(Member(Me), Member(Kalle)));
+            _world.Poll(Party(Member(Me)));
+            Assert.That(Social.WasInvited(Kalle), Is.False);
+        }
+
+        [Test]
         public void EveryButton_SendsWhatItSays()
         {
             _world.Poll(Party(Member(Me), Member(Kalle)), 0f);
@@ -234,6 +246,45 @@ namespace Game.Tests.Social
         }
 
         [Test]
+        public void TheLeader_GoesInToo_AlsoWhileTheCharacterStillStandsThere()
+        {
+            _world.Poll(Party(Member(Me, inWorld: true), Member(Kalle, ready: true)), 0f);
+            Social.Start();
+            Assert.That(Social.WantsToGo, Is.False, "not before the API said yes");
+            _world.Answer(ApiRoutes.PartyStart, Party(Member(Me, inWorld: true), Member(Kalle)));
+            Assert.That(Social.WantsToGo, Is.True);
+            GoIn();
+            _world.Poll(Party(Member(Me, inWorld: true), Member(Kalle)));
+            Assert.That(Social.IsCalled, Is.False);
+        }
+
+        [Test]
+        public void AStartThatWasRefused_CallsNobody()
+        {
+            _world.Poll(Party(Member(Me), Member(Kalle, ready: true)), 0f);
+            Social.Start();
+            _world.Refuse(ApiRoutes.PartyStart, ApiErrorCodes.Blocked);
+            Assert.That(Social.IsCalled, Is.False);
+        }
+
+        [Test]
+        public void LeavingTheParty_EndsTheCall()
+        {
+            _world.Poll(Called(1, Member(Kalle), Member(Me)), 0f);
+            Assert.That(Social.IsCalled, Is.True);
+            Social.LeaveParty();
+            _world.Answer(ApiRoutes.PartyLeave, Alone());
+            Assert.That(Social.IsCalled, Is.False);
+
+            _world = new SocialWorld();
+            _world.Poll(Called(1, Member(Kalle), Member(Me)), 0f);
+            GoIn();
+            _world.Poll(Alone()); // put out while the server still says "in a moment"
+            Refused(JoinRefusal.InWorld);
+            Assert.That(Social.IsCalled, Is.False);
+        }
+
+        [Test]
         public void ACallToAnotherServer_IsNotForThisPage()
         {
             var answer = Called(1, Member(Kalle), Member(Me));
@@ -295,7 +346,14 @@ namespace Game.Tests.Social
             _world.Poll(Party(Member(Kalle), Member(Me)), 0f);
             Social.SetReady(true);
             _world.Answer(ApiRoutes.PartyReady, Party(Member(Kalle), Member(Me, ready: true)));
-            _world.Join.Play(default);
+            GoIn();
+            _world.Tick();
+            var call = _world.Take(ApiRoutes.PartyReady);
+            Assert.That(((PartyReadyRequest)call.Body).ready, Is.False);
+
+            call.Answer(0, string.Empty); // it never got there: said again back in the menu
+            _world.Poll(Party(Member(Kalle), Member(Me, ready: true)), 0f);
+            _world.Join.Leave();
             _world.Tick();
             Assert.That(((PartyReadyRequest)_world.Take(ApiRoutes.PartyReady).Body).ready, Is.False);
         }

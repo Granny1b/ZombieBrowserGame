@@ -267,6 +267,7 @@ namespace Game.Account
         private void Call<T>(bool isPost, string route, object body, Action<T, string> done, bool again = false)
             where T : class
         {
+            var account = AccountId;
             if (_access.Length == 0)
             {
                 RenewThen();
@@ -296,7 +297,11 @@ namespace Game.Account
 
             void RenewThen() => Renew(code =>
             {
-                if (code.Length == 0)
+                if (code.Length == 0 && isPost && account.Length > 0 && account != AccountId)
+                {
+                    done(null, ApiErrorCodes.Unauthorized); // another tab logged in as somebody else, who has not clicked this
+                }
+                else if (code.Length == 0)
                 {
                     Call(isPost, route, body, done, true);
                 }
