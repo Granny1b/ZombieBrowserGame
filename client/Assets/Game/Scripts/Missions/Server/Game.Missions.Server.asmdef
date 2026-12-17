@@ -1,0 +1,20 @@
+{
+    "name": "Game.Missions.Server",
+    "rootNamespace": "Game.Missions.Server",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Missions"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

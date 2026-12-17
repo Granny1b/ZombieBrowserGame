@@ -14,6 +14,8 @@ namespace Game.DevTools.Editor
     /// <summary>
     /// Makes the server's and the clients' version of a generated map while it is built (ADR 008). The server gets the
     /// colliders and nothing to look at, so no art of the packs reaches it. Clients do not get the zombie places.
+    /// Loot spots in a safe zone are left out here and not by the map generator: the scene and its <see cref="LootLayout"/> must
+    /// have the same ones. Runs after the loot's own processor, which compares them.
     /// </summary>
     public sealed class MapSceneProcessor : IProcessSceneWithReport
     {
@@ -23,7 +25,18 @@ namespace Game.DevTools.Editor
         {
             var roots = scene.GetRootGameObjects();
             var info = roots.Select(r => r.GetComponent<MapInfo>()).FirstOrDefault(m => m != null);
-            if (info == null || report == null) // play mode keeps everything
+            if (info == null)
+            {
+                return;
+            }
+
+            var left = LeaveOutLoot(scene, info);
+            if (left > 0)
+            {
+                Debug.Log($"[Build Map] {info.MapId}: {left} loot spots are in a safe zone and give nothing");
+            }
+
+            if (report == null) // play mode keeps everything else
             {
                 return;
             }
@@ -43,7 +56,13 @@ namespace Game.DevTools.Editor
                 return;
             }
 
-            var world = roots.Single(r => r.name == "World").transform;
+            var root = roots.FirstOrDefault(r => r.name == "World");
+            if (root == null)
+            {
+                return; // not made from a bought map, like the grey box: nothing to take away
+            }
+
+            var world = root.transform;
             var before = ActiveColliders(world);
             var terrain = AssetDatabase.LoadAssetAtPath<TerrainData>(LocalMapGenerator.ServerTerrainPath(info.MapId));
             if (terrain == null)
@@ -66,6 +85,19 @@ namespace Game.DevTools.Editor
 
             Debug.Log($"[Build Map] {info.MapId} for the server: {after} colliders on " +
                       $"{world.GetComponentsInChildren<Transform>().Length} objects, no looks");
+        }
+
+        /// <summary>Removes the loot spots in the map's safe zones. Returns how many.</summary>
+        public static int LeaveOutLoot(Scene scene, MapInfo info)
+        {
+            var count = 0;
+            foreach (var spot in LootLayout.SpotsIn(scene).Where(s => info.IsSafeAt(s.transform.position)).Reverse()) // one below another goes first
+            {
+                Object.DestroyImmediate(LootLayout.IsAlone(spot) ? (Object)spot.gameObject : spot);
+                count++;
+            }
+
+            return count;
         }
 
         private static int ActiveColliders(Transform world) => world.GetComponentsInChildren<Collider>().Count(c => c.enabled);

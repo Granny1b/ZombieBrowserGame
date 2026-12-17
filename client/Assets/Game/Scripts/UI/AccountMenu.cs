@@ -111,6 +111,7 @@ namespace Game.UI
             }
 
             PlayerInputSampler.SetScreen(this, false);
+            UiEvents.Need(this, false);
         }
 
         private void OnEnded(JoinRefusal why)
@@ -209,7 +210,7 @@ namespace Game.UI
                 }
             }
             else if (_account.Playing.Length > 0 && _watch.Step(Cursor.lockState == CursorLockMode.Locked, PlayerInputSampler.ScreenOpen,
-                         escape, Time.unscaledDeltaTime))
+                         escape, keyboard != null && keyboard.anyKey.isPressed, Time.unscaledDeltaTime))
             {
                 _paused = true;
             }
@@ -281,12 +282,12 @@ namespace Game.UI
                 var pauses = NetServices.Reconnect;
                 var seconds = pauses != null ? Mathf.CeilToInt(Mathf.Max(0f, pauses.NextAttemptTime - now)) : 0;
                 var why = _join.LastRefusal != JoinRefusal.None ? MenuText.Of(_join.LastRefusal)
-                    : _join.IsAutomatic ? "The connection was lost." : "The game server does not answer.";
+                    : _join.WasIn ? "The connection was lost." : "The game server does not answer.";
                 text = $"{why}\nTrying again in {seconds} s";
             }
             else if (_join.Step != JoinStep.Idle)
             {
-                text = _join.IsAutomatic ? "Connecting again..." : "Connecting...";
+                text = _join.WasIn ? "Connecting again..." : "Connecting...";
             }
             else if (_message.Length > 0)
             {

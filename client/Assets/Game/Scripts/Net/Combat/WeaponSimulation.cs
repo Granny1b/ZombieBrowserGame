@@ -16,7 +16,8 @@ namespace Game.Net.Combat
     /// Presses: a Semi/Burst press waits while the credit or the burst cooldown is not ready (two taps on consecutive ticks
     /// both fire, the second when the rate allows); a press on an empty magazine is a dry fire; presses during a reload,
     /// a switch or a swing are dropped, except that a press during a per-shell reload ends it (the end stage plays, then
-    /// the press fires). Sprinting drops presses (the motor never sprints with Trigger held).
+    /// the press fires). Sprinting drops presses (the motor never sprints with Trigger held). So does a safe zone
+    /// (<see cref="WeaponContext.NoAttack"/>), which also ends a running burst and does not let a press end a reload.
     /// </para>
     /// </summary>
     public static class WeaponSimulation
@@ -179,6 +180,12 @@ namespace Game.Net.Combat
             in WeaponContext context, in WeaponSettings settings)
         {
             var pending = WeaponInput.Pending(state.SeenTriggerSeq, input.TriggerSeq) > 0;
+            if (context.NoAttack)
+            {
+                Drop(ref state, input, pending); // all of them, or the last ones would fire behind the border
+                pending = false;
+            }
+
             if (state.Phase == WeaponPhase.Reloading)
             {
                 if (settings.PerShellReload)
@@ -201,6 +208,16 @@ namespace Game.Net.Combat
             {
                 Drop(ref state, input, pending);
                 return false;
+            }
+
+            if (context.NoAttack)
+            {
+                if (state.Stage > 0)
+                {
+                    EndBurst(ref state, settings);
+                }
+
+                return false; // not even the click of an empty magazine
             }
 
             var cooling = state.PhaseTicks > 0; // burst cooldown
@@ -283,9 +300,9 @@ namespace Game.Net.Combat
                 return false;
             }
 
-            if (state.Phase != WeaponPhase.Ready || context.Sprinting)
+            if (state.Phase != WeaponPhase.Ready || context.Sprinting || context.NoAttack)
             {
-                state.SeenTriggerSeq = WeaponInput.NextSeq(state.SeenTriggerSeq); // dropped mid-swing, switching, sprinting
+                state.SeenTriggerSeq = WeaponInput.NextSeq(state.SeenTriggerSeq); // dropped mid-swing, switching, sprinting, in a safe zone
                 return false;
             }
 
