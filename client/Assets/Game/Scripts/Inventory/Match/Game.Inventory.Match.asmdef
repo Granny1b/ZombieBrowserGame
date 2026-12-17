@@ -2,11 +2,13 @@
     "name": "Game.Inventory.Match",
     "rootNamespace": "Game.Inventory.Match",
     "references": [
+        "Game.Contracts",
         "Game.Core",
         "Game.Net",
         "Game.Inventory",
         "Game.Inventory.Core",
         "Game.Inventory.Server",
+        "Game.Persistence",
         "Game.Weapons"
     ],
     "includePlatforms": [],

@@ -118,7 +118,9 @@ namespace FishNet.Transporting.Bayou.Client
 
         private void _client_onData(ArraySegment<byte> data)
         {
-            if (_client == null || _client.ConnectionState != ClientState.Connected)
+            // ZGZ patch (e): our own state, not the socket's. That one is closed already when the last messages and the close
+            // arrive within one frame (a hidden tab), and they would be lost. The queue is in order, so ours is still Started.
+            if (_client == null || base.GetConnectionState() != LocalConnectionState.Started)
                 return;
 
             Channel channel;

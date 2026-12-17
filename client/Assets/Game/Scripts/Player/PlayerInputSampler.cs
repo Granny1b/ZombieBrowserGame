@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Game.Net;
 using Game.Net.Combat;
 using UnityEngine;
@@ -91,13 +92,45 @@ namespace Game.Player
         public bool LookActive => Cursor.lockState == CursorLockMode.Locked && !ScreenOpen;
 
         /// <summary>
-        /// A screen that needs the pointer is open (the inventory): the player can walk, but not look, shoot or press anything
-        /// else, and a click does not capture the mouse.
+        /// A screen that needs the pointer is open (the inventory, the menu): the player can walk, but not look, shoot or press
+        /// anything else, and a click does not capture the mouse.
         /// </summary>
-        public static bool ScreenOpen { get; set; }
+        public static bool ScreenOpen => Screens.Count > 0;
+
+        private static readonly HashSet<object> Screens = new HashSet<object>();
+        private static int _closedFrame = -1; // the Escape that closed a screen does not free the mouse as well
+
+        /// <summary>Each screen speaks for itself only: one that closes does not give the mouse back under another.</summary>
+        public static void SetScreen(object screen, bool open)
+        {
+            if (open)
+            {
+                Screens.Add(screen);
+            }
+            else if (Screens.Remove(screen))
+            {
+                _closedFrame = Time.frameCount;
+            }
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => ScreenOpen = false;
+        public static void CloseScreens()
+        {
+            Screens.Clear();
+            _closedFrame = -1;
+        }
+
+        /// <summary>
+        /// The browser itself frees the mouse on Escape. Unity would keep saying Locked until the next click; this way it says
+        /// None at once, like on a desktop, and the pause menu sees it.
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void FollowTheBrowsersMouse()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WebGLInput.stickyCursorLock = false;
+#endif
+        }
 
         /// <summary>Right mouse held while the mouse is captured: the Aim button of the input, and the camera's zoom.</summary>
         public bool AimHeld { get; private set; }
@@ -177,7 +210,7 @@ namespace Game.Player
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
 
-            if (!ScreenOpen && keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            if (!ScreenOpen && _closedFrame != Time.frameCount && keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;

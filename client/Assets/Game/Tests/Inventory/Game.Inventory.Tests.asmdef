@@ -7,6 +7,8 @@
         "Game.Inventory.Core",
         "Game.Inventory.Server",
         "Game.Core",
+        "Game.Contracts",
+        "Game.Persistence",
         "Game.Net",
         "Game.Weapons",
         "Game.Inventory",

@@ -36,6 +36,10 @@ namespace Game.Inventory.Match
             public CharacterInventory Items;
             public CharacterWeapons Weapons;
             public bool Dead;
+
+            /// <summary>Null when nothing is saved.</summary>
+            public Game.Persistence.CharacterSession Session;
+
             public readonly Queue<InventoryRequest> Queue = new Queue<InventoryRequest>();
             public readonly HashSet<SlotAddress> Dirty = new HashSet<SlotAddress>();
         }
@@ -80,11 +84,13 @@ namespace Game.Inventory.Match
 
         private static uint TickRate => NetworkTimings.ServerTickRate;
 
-        public void Begin(ItemContent content, InventoryLaunchOptions options)
+        public void Begin(ItemContent content, InventoryLaunchOptions options, SaveOptions saving = null)
         {
             _content = content;
             _options = options;
+            PrepareSaving(saving);
             _world = new InventoryWorld(content.Catalog, content.Carry, _journal);
+            BeginSaving(saving);
             _spots = new LootSpots(_world, content);
             var secret = new byte[8];
             using (var random = RandomNumberGenerator.Create())
@@ -103,9 +109,15 @@ namespace Game.Inventory.Match
 
         public IPlayerItems AddPlayer(IInventoryPlayer player, int kitWeapon, out byte[] spawn)
         {
-            var id = Guid.NewGuid();
-            var items = _world.AddCharacter(id);
-            var character = new Character { Id = id, Player = player, Items = items };
+            var session = _link != null ? SessionOf(player.ClientId) : null;
+            if (_link != null && session == null)
+            {
+                throw new InvalidOperationException($"Client {player.ClientId} has no character. Ask {nameof(MaySpawn)} first.");
+            }
+
+            var id = session?.Character ?? Guid.NewGuid();
+            var items = session != null ? _world.FindCharacter(id) : _world.AddCharacter(id);
+            var character = new Character { Id = id, Player = player, Items = items, Session = session };
             character.Weapons = new CharacterWeapons(_world, _content, player, items) { Committed = OnCommitted };
             _characters.Add(player, character);
             _byId.Add(id, character);
@@ -114,13 +126,27 @@ namespace Game.Inventory.Match
             client.Reset = true;
             CloseOpen(client);
 
-            var kit = _world.GiveKit(id, KitItems.Of(_content, kitWeapon, out var startItem));
-            if (!kit.Ok)
+            var startItem = -1;
+            if (session != null)
             {
-                Debug.LogError($"{LogTag} the starter kit was refused: {kit.Error}");
+                Enter(character);
             }
 
-            OnCommitted(kit);
+            if (session == null || session.KitDue)
+            {
+                var kit = _world.GiveKit(id, KitItems.Of(_content, kitWeapon, out startItem));
+                if (!kit.Ok)
+                {
+                    Debug.LogError($"{LogTag} the starter kit was refused: {kit.Error}");
+                }
+
+                OnCommitted(kit);
+                if (session != null && kit.Changes.Count > 0)
+                {
+                    _sessions.KitGiven(session);
+                }
+            }
+
             var start = 0;
             for (var slot = 0; slot < 4; slot++)
             {
@@ -144,6 +170,18 @@ namespace Game.Inventory.Match
             _deaths++;
             Finish(character);
             var result = _world.MoveToBody(character.Id, out var body);
+            if (character.Session != null)
+            {
+                if (result.Ok)
+                {
+                    _sessions.Died(character.Session, result.Changes.Count > 0); // before any other operation
+                }
+                else
+                {
+                    _link.Fail($"a dead player's items could not be moved to a body: {result.Error}");
+                }
+            }
+
             if (body == null)
             {
                 Debug.LogError($"{LogTag} no body for a dead player: {result.Error}");
@@ -194,10 +232,19 @@ namespace Game.Inventory.Match
                 return;
             }
 
-            if (!character.Dead)
+            var isAlive = !character.Dead;
+            if (isAlive)
             {
-                // Left the match. Until Phase 5 stores characters, what it carries goes with it, on record (ADR 007 Q7).
                 Finish(character);
+            }
+
+            if (character.Session != null)
+            {
+                _sessions.BodyGone(character.Session, isAlive ? PlaceOf(player) : default(Game.Persistence.CharacterPlace?));
+            }
+            else if (isAlive)
+            {
+                // Left the match. Nothing is saved, so what it carries goes with it, on record (ADR 007 Q7).
                 OnCommitted(_world.MoveToBody(character.Id, out var body));
                 if (body != null)
                 {
@@ -205,7 +252,7 @@ namespace Game.Inventory.Match
                 }
             }
 
-            if (!_world.RemoveCharacter(character.Id))
+            if (character.Session == null && !_world.RemoveCharacter(character.Id))
             {
                 Debug.LogError($"{LogTag} character {character.Id} still has items.");
             }
@@ -227,8 +274,7 @@ namespace Game.Inventory.Match
         private void Finish(Character character)
         {
             character.Dead = true;
-            character.Player.ReadWeapons(out var weapon, out var loadout);
-            character.Weapons.SyncRounds(weapon, loadout);
+            SyncRounds(character);
             character.Weapons.Close();
             foreach (var request in character.Queue)
             {
@@ -242,8 +288,20 @@ namespace Game.Inventory.Match
             }
         }
 
+        private static void SyncRounds(Character character)
+        {
+            character.Player.ReadWeapons(out var weapon, out var loadout);
+            character.Weapons.SyncRounds(weapon, loadout);
+        }
+
         public void ForgetClient(int clientId)
         {
+            if (_joins.TryGetValue(clientId, out var join))
+            {
+                _sessions.ClientGone(join);
+                _joins.Remove(clientId);
+            }
+
             _clients.Remove(clientId);
             _ground.Forget(clientId);
         }
@@ -301,8 +359,7 @@ namespace Game.Inventory.Match
                 }
 
                 // Rounds fired so far: the weight and a dropped weapon must be right.
-                character.Player.ReadWeapons(out var weapon, out var loadout);
-                character.Weapons.SyncRounds(weapon, loadout);
+                SyncRounds(character);
                 character.Weapons.Request(operation, result =>
                 {
                     if (request.Kind == InventoryRequestKind.Drop)
@@ -483,6 +540,7 @@ namespace Game.Inventory.Match
         public void Tick(uint tick)
         {
             _tick = tick;
+            TickSaving();
             foreach (var client in _clients.Values)
             {
                 client.Tokens = Mathf.Min(RequestBurst, client.Tokens + (float)RequestsPerSecond / TickRate);
@@ -662,6 +720,7 @@ namespace Game.Inventory.Match
             }
 
             json.Append('}');
+            AppendSaves(json);
         }
     }
 }

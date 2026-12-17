@@ -21,9 +21,9 @@ namespace Game.Net.FishNet
     /// <item>Client: <c>-connect &lt;url&gt;</c>, or a WebGL page (endpoint derived from the page URL).</item>
     /// <item>Interactive: editor/desktop without arguments; the connect panel (Game.UI) starts things.</item>
     /// </list>
-    /// A client that loses its connection reconnects on its own (<see cref="ReconnectBackoff"/>: 1, 2, 4, then every
-    /// 5 s) until it is connected again. Client and bot modes also keep retrying when the first connect fails.
-    /// A local stop (Disconnect button, shutdown) and host mode never reconnect.
+    /// A client that loses its connection reconnects on its own (<see cref="ClientJoin"/>, with the pauses of
+    /// <see cref="ReconnectBackoff"/>: 1, 2, 4, then every 5 s) until the server let it in again. Client and bot modes also
+    /// keep retrying when the first connect fails. A local stop (Disconnect button, shutdown) and host mode never reconnect.
     /// It also installs the shared character definitions: the hitbox layout becomes <see cref="HitboxLayout.Active"/>
     /// (client claims and the server's hit validation), and the character settings hash is logged when the server
     /// starts and when the client connects (<see cref="CharacterSettingsHash"/>), so mismatched builds are visible. The
@@ -101,6 +101,7 @@ namespace Game.Net.FishNet
         }
 
         private FishNetSession _session;
+        private ClientJoin _join;
         private ClientManager _clientManager;
         private LaunchOptions _launch;
         private float _nextBotLogTime;
@@ -136,6 +137,14 @@ namespace Game.Net.FishNet
 
             NetServices.Launch = _launch;
             NetServices.Reconnect = _reconnect;
+            _join = new ClientJoin(_reconnect, endpoint => _session.StartClient(endpoint), () => Time.unscaledTime,
+                BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0)) { KeepsTrying = _launch.IsClientMode };
+            _join.Joined += OnJoined;
+            _join.Ended += OnJoinEnded;
+            NetServices.Join = _join;
+            SharedContent.Set("character", CharacterSettingsHash.Compute(_movement, _hitboxes));
+            SharedContent.Set("weapons", _weapons != null ? _weapons.ComputeHash() : 0u);
+            SharedContent.Set("kit", _weapons != null && _weapons.StarterKit != null ? _weapons.StarterKit.ComputeHash() : 0u);
             Debug.Log($"[Net] {GameInfo.Describe()}, launch: {_launch.Describe()}");
             foreach (var warning in _launch.Warnings)
             {
@@ -162,6 +171,18 @@ namespace Game.Net.FishNet
             switch (_launch.Mode)
             {
                 case LaunchMode.Server:
+                    SaveOptions.FromEnvironment(Environment.GetEnvironmentVariable, out var problem);
+                    if (problem != null)
+                    {
+                        Debug.LogError($"[Net] the server does not start: {problem}. Without an address nothing would be saved.");
+                        if (Application.isBatchMode)
+                        {
+                            Application.Quit(1);
+                        }
+
+                        return;
+                    }
+
                     if (!_session.StartServer(_launch.Server) && Application.isBatchMode)
                     {
                         Application.Quit(1); // let the container restart us
@@ -193,7 +214,7 @@ namespace Game.Net.FishNet
                         }
                     }
 
-                    _session.StartClient(endpoint);
+                    _join.Play(endpoint);
                     break;
             }
         }
@@ -209,6 +230,11 @@ namespace Game.Net.FishNet
             if (_clientManager != null)
             {
                 _clientManager.OnAuthenticated -= RequestBotWeapon;
+            }
+
+            if (NetServices.Join == _join)
+            {
+                NetServices.Join = null;
             }
 
             if (NetServices.Reconnect == _reconnect)
@@ -255,32 +281,41 @@ namespace Game.Net.FishNet
         {
             switch (state)
             {
-                case NetConnectionState.Started:
-                    if (_reconnect.Attempt > 0)
-                    {
-                        Debug.Log($"[Net] reconnected after {_reconnect.Attempt} attempt(s)");
-                    }
-
-                    _reconnect.Reset();
+                case NetConnectionState.Started: // only the socket; the server has not let us in yet
                     LogDefinitions("client");
                     break;
 
-                case NetConnectionState.Starting:
-                    _reconnect.CancelPending(); // a connect (ours or the panel's) is under way
-                    break;
-
                 case NetConnectionState.Stopped:
-                    if (ShouldReconnect())
+                    if (_session.LastDisconnectReason == DisconnectReason.LocalStop)
                     {
-                        var delay = _reconnect.Schedule(Time.unscaledTime);
-                        Debug.Log($"[Net] reconnect attempt {_reconnect.Attempt} in {delay:0}s ({_session.LastDisconnectReason})");
+                        _join.Leave();
+                        break;
                     }
-                    else
+
+                    _join.OnStopped();
+                    if (_join.Step == JoinStep.Waiting)
                     {
-                        _reconnect.Reset();
+                        Debug.Log($"[Net] reconnect attempt {_reconnect.Attempt} in {_reconnect.NextAttemptTime - Time.unscaledTime:0}s " +
+                                  $"({_session.LastDisconnectReason}, {_join.LastRefusal})");
                     }
 
                     break;
+            }
+        }
+
+        private void OnJoined()
+        {
+            if (_reconnect.Attempt > 0)
+            {
+                Debug.Log($"[Net] reconnected after {_reconnect.Attempt} attempt(s)");
+            }
+        }
+
+        private void OnJoinEnded(JoinRefusal why)
+        {
+            if (why != JoinRefusal.None)
+            {
+                Debug.LogWarning($"[Net] not in the game: {why}");
             }
         }
 
@@ -316,28 +351,9 @@ namespace Game.Net.FishNet
         public void LogDefinitions(string side) =>
             Debug.Log($"[Defs] {side}: {CharacterSettingsHash.Describe(_movement, _hitboxes)}; {WeaponCatalog.Describe(_weapons)}");
 
-        private bool ShouldReconnect()
-        {
-            var reason = _session.LastDisconnectReason;
-            if (reason == DisconnectReason.LocalStop || !_session.ClientEndpoint.HasValue ||
-                _session.ServerState != NetConnectionState.Stopped) // host: the local server is gone too
-            {
-                return false;
-            }
-
-            // A lost connection always; a failed connect only when retrying already, or when the launch asked
-            // for a client (a mistyped address in the panel should not retry forever).
-            return reason == DisconnectReason.ConnectionLost || _reconnect.Attempt > 0 || _launch.IsClientMode;
-        }
-
         private void Update()
         {
-            if (_reconnect.TryConsume(Time.unscaledTime) && _session.ClientState == NetConnectionState.Stopped &&
-                _session.ClientEndpoint.HasValue)
-            {
-                _session.StartClient(_session.ClientEndpoint.Value);
-            }
-
+            _join.Tick();
             if (_launch.Mode == LaunchMode.Bot)
             {
                 LogBotStatus();

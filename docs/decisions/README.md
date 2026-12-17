@@ -14,7 +14,9 @@ An ADR records one significant architecture decision: its context, the options w
 | [006](006-zombies-limb-loss.md) | Zombies with limb loss: server-owned crowd, per-limb health, lag-compensated limb hits, crowd replication and presentation | Proposed | 2026-12-15 |
 | [007](007-inventory-and-loot.md) | Inventory and loot: item instances, carry limits, ammo as items, loot tables, bodies | Proposed | 2026-12-15 |
 | [008](008-playable-maps.md) | Playable maps made from paid packs: a generated local scene, collision-only on the server | Proposed | 2026-12-16 |
+| [009](009-aim-senses-and-feel.md) | True aim, one-shot headshots, zombies that hear and find the way, sound and effects | Proposed | 2026-12-16 |
 | [010](010-persistence.md) | Persistence: accounts, characters, stash, join flow, the item journal and crash safety | Proposed | 2026-12-16 |
+| [011](011-saved-characters-in-the-game.md) | The game uses the saved characters: joining, saving, leaving, the menu | Proposed | 2026-12-17 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 

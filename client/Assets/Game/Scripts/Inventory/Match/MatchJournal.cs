@@ -5,8 +5,8 @@ using UnityEngine;
 namespace Game.Inventory.Match
 {
     /// <summary>
-    /// The ordered record of everything that happened to items in this match (ADR 007 I10). Until Phase 5 sends it to the API
-    /// it stays in memory, newest <see cref="Capacity"/> changes; older ones are let go and counted.
+    /// The ordered record of everything that happened to items in this match (ADR 007 I10). A server that saves passes it on
+    /// to the API (<see cref="Next"/>); one that does not keeps the newest <see cref="Capacity"/> changes in memory.
     /// </summary>
     internal sealed class MatchJournal : IItemJournal
     {
@@ -20,8 +20,17 @@ namespace Game.Inventory.Match
 
         public IReadOnlyCollection<ItemChange> Changes => _changes;
 
+        public IItemJournal Next { get; set; }
+
         public void Append(IReadOnlyList<ItemChange> changes)
         {
+            if (Next != null)
+            {
+                Total += changes.Count;
+                Next.Append(changes);
+                return;
+            }
+
             for (var i = 0; i < changes.Count; i++)
             {
                 _changes.Enqueue(changes[i]);
@@ -32,8 +41,7 @@ namespace Game.Inventory.Match
             {
                 if (LetGo++ == 0)
                 {
-                    Debug.LogWarning($"[Inventory] the item journal is longer than {Capacity} changes; the oldest are let go " +
-                                     "(storage comes with Phase 5).");
+                    Debug.LogWarning($"[Inventory] the item journal is longer than {Capacity} changes; the oldest are let go.");
                 }
 
                 _changes.Dequeue();

@@ -46,6 +46,7 @@ namespace Game.Inventory.Tests
 
             var done = Operations.ToDictionary(o => o, _ => 0);
             var refused = new Dictionary<InventoryError, int>();
+            var overweight = Weights();
             for (var step = 0; step < Steps; step++)
             {
                 var operation = Any(Operations);
@@ -68,7 +69,8 @@ namespace Game.Inventory.Tests
                 _everSeen.AddRange(result.Changes.Where(c => c.Created).Select(c => c.ItemId));
                 try
                 {
-                    AssertSound(_world, _journal);
+                    AssertSound(_world, _journal, operation == "kit" ? Weights() : overweight);
+                    overweight = Weights(); // whoever is too heavy never gets heavier by itself
                 }
                 catch (AssertionException e)
                 {
@@ -85,6 +87,8 @@ namespace Game.Inventory.Tests
                 InventoryError.InvalidAmount, InventoryError.UnknownContainer,
             }));
         }
+
+        private Dictionary<Guid, long> Weights() => _world.Characters.ToDictionary(c => c.Id, c => c.CarriedGrams);
 
         private InventoryResult Run(string operation)
         {

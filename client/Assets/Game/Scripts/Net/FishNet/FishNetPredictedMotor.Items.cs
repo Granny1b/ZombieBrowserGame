@@ -63,6 +63,7 @@ namespace Game.Net.FishNet
         Vector3 IInventoryPlayer.Feet => _state.Position;
         Vector3 IInventoryPlayer.Eye => HitboxLayout.Eye(_state.Position, _state.Posture);
         float IInventoryPlayer.Yaw => _state.Yaw;
+        int IInventoryPlayer.HealthCentiHp => _combat != null ? _combat.HealthCentiHp : 0;
 
         void IInventoryPlayer.ReadWeapons(out WeaponState weapon, out WeaponLoadout loadout)
         {
@@ -145,6 +146,7 @@ namespace Game.Net.FishNet
             _clientId = Owner.IsValid ? Owner.ClientId : -1;
             _carried.Value = NothingCarried;
             _spawnLoadout.Value = null;
+            _state.Position = transform.position; // the spawn state is built after this; items may have to go to the ground here
             _items = null;
             _inventory = FishNetInventory.Server;
             if (_inventory != null)

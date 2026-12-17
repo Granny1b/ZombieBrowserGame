@@ -145,6 +145,10 @@ services:
     profiles: [gameserver, bots]
     restart: unless-stopped
     command: ["server"]
+    # Stopped before the API, so that it can still store everybody's last state (ADR 011 S7).
+    depends_on:
+      api:
+        condition: service_healthy
     environment:
       GAMESERVER_ID: "1"
       GAMESERVER_PORT: "7770"
@@ -156,6 +160,10 @@ services:
       GAMESERVER_STATS_INTERVAL: ${GAMESERVER_STATS_INTERVAL:-5}
       # Extra command-line arguments for the server, split on spaces.
       GAMESERVER_ARGS: ${GAMESERVER_ARGS:-}
+      # Saved characters (ADR 011). Empty address = nothing is saved and nobody logs in. With one, the server refuses to
+      # start on a placeholder token. Only here, never in the bots' environment.
+      GAMESERVER_API_URL: ${GAMESERVER_API_URL:-}
+      GAMESERVER_SERVICE_TOKEN: ${GAMESERVER_SERVICE_TOKEN:?set GAMESERVER_SERVICE_TOKEN in infra/.env}
     expose: ["7770"]
     # Latency/loss tests: docker compose exec -u root gameserver-1 tc qdisc add dev eth0 root netem delay 100ms
     cap_add: [NET_ADMIN]

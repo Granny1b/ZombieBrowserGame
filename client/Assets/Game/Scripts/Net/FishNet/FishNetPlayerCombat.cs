@@ -65,6 +65,9 @@ namespace Game.Net.FishNet
         /// <summary>Health, centi-HP: the server's value on the server, the SyncVar's on the owner (0 elsewhere).</summary>
         public int HealthCentiHp => _health.Value;
 
+        /// <summary>Server, before the spawn: the health of a player that comes back, centi-HP. 0 = full.</summary>
+        public int ServerStartHealth { private get; set; }
+
         /// <summary>Server: the damage service killed this player (it stays dead until it despawns).</summary>
         public bool ServerDead { get; private set; }
 
@@ -148,7 +151,8 @@ namespace Game.Net.FishNet
                 return;
             }
 
-            damage.Register(ObjectId, Owner.IsValid ? Owner.ClientId : -1);
+            damage.Register(ObjectId, Owner.IsValid ? Owner.ClientId : -1, ServerStartHealth);
+            ServerStartHealth = 0;
             _health.Value = (ushort)Mathf.Clamp(damage.HealthCentiHp(ObjectId), 0, ushort.MaxValue);
         }
 

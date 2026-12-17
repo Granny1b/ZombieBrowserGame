@@ -111,6 +111,7 @@ namespace Game.Net.FishNet
         private ServerManager _serverManager;
         private ItemContent _content;
         private InventoryLaunchOptions _options;
+        private float _leaveSeconds = LeaveSeconds;
         private IInventoryServer _server;
         private bool _clientRegistered;
         private bool _serverRegistered;
@@ -148,6 +149,7 @@ namespace Game.Net.FishNet
             _client = GetComponent<ClientManager>();
             _serverManager = GetComponent<ServerManager>();
             _content = ItemContent.Active;
+            SharedContent.Set("items", _content != null ? _content.Hash : 0u);
             if (_content == null || _client == null || _serverManager == null)
             {
                 Debug.LogError($"{LogTag} no item catalog or NetworkManager; items are off (Tools > Setup > Create Item Content).");
@@ -242,6 +244,7 @@ namespace Game.Net.FishNet
                 NetServices.Damage.Armor = null;
             }
 
+            _server?.End();
             _server = null;
         }
 
@@ -287,7 +290,8 @@ namespace Game.Net.FishNet
                     return;
                 }
 
-                _server.Begin(_content, _options);
+                _server.Begin(_content, _options, Saving());
+                _leaveSeconds = LeaveSeconds;
                 if (NetServices.Damage != null)
                 {
                     NetServices.Damage.Armor = this;
@@ -296,6 +300,41 @@ namespace Game.Net.FishNet
                 _left = 0;
                 _tickMsSum = _tickMsMax = 0d;
                 _tickSamples = 0;
+            }
+        }
+
+        /// <summary>Null = nothing is saved. The bootstrap has checked the settings before the server started.</summary>
+        private SaveOptions Saving()
+        {
+            var saving = SaveOptions.FromEnvironment(Environment.GetEnvironmentVariable, out var problem);
+            if (saving == null || problem != null)
+            {
+                if (problem != null)
+                {
+                    Debug.LogError($"{LogTag} NOTHING IS SAVED: {problem}");
+                }
+
+                return null;
+            }
+
+            saving.ServerId = (NetServices.Launch?.Server.ServerId ?? 1).ToString(CultureInfo.InvariantCulture);
+            saving.MapId = MapInfo.Active != null && !string.IsNullOrEmpty(MapInfo.Active.MapId) ? MapInfo.Active.MapId : "greybox";
+            saving.Build = GameInfo.Version;
+            return saving;
+        }
+
+        /// <summary>The server ends: who leaves now is gone at once.</summary>
+        internal static void StopWaitingForReturns()
+        {
+            if (_instance != null)
+            {
+                _instance._leaveSeconds = 0f;
+                for (var i = 0; i < _instance._leaving.Count; i++)
+                {
+                    var leaving = _instance._leaving[i];
+                    leaving.Until = 0u;
+                    _instance._leaving[i] = leaving;
+                }
             }
         }
 
@@ -315,12 +354,12 @@ namespace Game.Net.FishNet
                     _leaving.Add(new Leaving
                     {
                         Motor = motor, ObjectId = motor.ObjectId,
-                        Until = motor.TimeManager.Tick + (dead ? 0u : (uint)(LeaveSeconds * NetworkTimings.ServerTickRate)),
+                        Until = motor.TimeManager.Tick + (dead ? 0u : (uint)(_leaveSeconds * NetworkTimings.ServerTickRate)),
                     });
                     if (!dead)
                     {
                         _left++;
-                        Debug.Log($"{LogTag} client {connection.ClientId} left; its player (object {motor.ObjectId}) stays {LeaveSeconds:0} s");
+                        Debug.Log($"{LogTag} client {connection.ClientId} left; its player (object {motor.ObjectId}) stays {_leaveSeconds:0} s");
                     }
                 }
             }

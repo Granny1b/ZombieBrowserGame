@@ -84,6 +84,7 @@ namespace Game.Net.FishNet.Zombies
 
             _catalog.RegisterHitShapes();
             var warnings = new List<string>();
+            SharedContent.Set("zombies", _catalog != null ? _catalog.ComputeHash() : 0u);
             _options = ZombieLaunchOptions.Parse(Environment.GetCommandLineArgs(), Environment.GetEnvironmentVariable, warnings);
 #if UNITY_EDITOR
             if (_options.Count == 0)

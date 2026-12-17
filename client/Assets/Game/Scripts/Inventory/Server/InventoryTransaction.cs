@@ -40,6 +40,11 @@ namespace Game.Inventory.Server
 
         internal Guid ResultItem { get; set; }
 
+        /// <summary>Only for <see cref="InventoryWorld.Repair"/>: what it changes may still be above another limit.</summary>
+        internal bool AllowInvalid { get; set; }
+
+        internal bool IgnoreWeight { get; set; }
+
         internal ItemInstance this[SlotAddress at] => _world.ContainerAt(at)[at.Slot];
 
         internal void Set(SlotAddress at, in ItemInstance item)
@@ -151,7 +156,7 @@ namespace Game.Inventory.Server
                 error = CheckBooks();
             }
 
-            return error == InventoryError.None ? CheckCarryLimits() : error;
+            return error == InventoryError.None && !IgnoreWeight ? CheckCarryLimits() : error;
         }
 
         private List<CharacterInventory> TouchedCharacters()
@@ -220,6 +225,11 @@ namespace Game.Inventory.Server
                 if (!_world.Catalog.IsItem(item.Item))
                 {
                     return InventoryError.Internal;
+                }
+
+                if (AllowInvalid)
+                {
+                    continue;
                 }
 
                 if (_world.ContainerAt(at).Kind == ContainerKind.Equipment &&

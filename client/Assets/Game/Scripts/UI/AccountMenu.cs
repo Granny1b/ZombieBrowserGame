@@ -1,0 +1,540 @@
+using System;
+using System.Collections.Generic;
+using Game.Account;
+using Game.Contracts.Common;
+using Game.Contracts.Items;
+using Game.Core;
+using Game.Net;
+using Game.Net.Combat;
+using Game.Player;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Game.UI
+{
+    /// <summary>
+    /// The menu (ADR 011 S8): log in, the characters, the stash, what happens while the game connects, and the pause menu.
+    /// Only where there is an <see cref="AccountClient"/>. It is open whenever the player is not in the game, so it only ever
+    /// shows what <see cref="ClientJoin"/> and the account say; a page is built anew when something it shows has changed.
+    /// How the pages look is in <c>AccountMenu.Build.cs</c>.
+    /// </summary>
+    public sealed partial class AccountMenu : MonoBehaviour
+    {
+        private const float PollSeconds = 3f;
+        private const float AgainSeconds = 5f;
+
+        private enum Page
+        {
+            None,
+
+            /// <summary>A line of text: connecting, or nobody answers.</summary>
+            Status,
+            Login,
+            Characters,
+            Stash,
+            Pause,
+        }
+
+        private AccountClient _account;
+        private ClientJoin _join;
+        private PauseWatch _watch;
+        private Transform _player;
+        private bool _wasDead;
+        private Page _page;
+        private bool _paused;
+        private bool _ended; // the way into the game ended: the player decides
+        private JoinRefusal _why;
+        private string _message = string.Empty;
+        private bool _busy; // one request of the player at a time
+        private bool _loaded; // the characters have been there once
+        private bool _loading;
+        private bool _changed;
+        private float _nextLoad;
+        private string _name = string.Empty;
+        private string _password = string.Empty;
+        private string _newName = string.Empty;
+
+        private string _stashOf = string.Empty;
+        private List<ItemDto> _carried; // null = not there yet
+        private List<ItemDto> _stashed;
+        private int _stashSlots;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Bootstrap()
+        {
+            if (GameInfo.IsDedicatedServer || Application.isBatchMode)
+            {
+                return;
+            }
+
+            var go = new GameObject(nameof(AccountMenu));
+            DontDestroyOnLoad(go);
+            go.AddComponent<AccountMenu>();
+        }
+
+        private void Start()
+        {
+            if (AccountHost.Active == null || NetServices.Join == null)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            Use(AccountHost.Active, NetServices.Join);
+        }
+
+        internal void Use(AccountClient account, ClientJoin join)
+        {
+            _account = account;
+            _join = join;
+            _join.Ended += OnEnded;
+            _join.Joined += OnJoined;
+            _account.Changed += OnChanged;
+            Build();
+            if (_join.Step == JoinStep.Idle && _join.LastRefusal != JoinRefusal.None)
+            {
+                OnEnded(_join.LastRefusal); // it was quicker than this
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_join != null)
+            {
+                _join.Ended -= OnEnded;
+                _join.Joined -= OnJoined;
+            }
+
+            if (_account != null)
+            {
+                _account.Changed -= OnChanged;
+            }
+
+            PlayerInputSampler.SetScreen(this, false);
+        }
+
+        private void OnEnded(JoinRefusal why)
+        {
+            _ended = true;
+            _why = why;
+            _message = MenuText.Of(why);
+            _paused = false;
+            _stashOf = string.Empty;
+            _account.StopPlaying();
+            _loaded = false;
+            _nextLoad = 0f;
+            _changed = true;
+        }
+
+        private void OnJoined()
+        {
+            _ended = false;
+            _why = JoinRefusal.None;
+            _message = string.Empty;
+            _watch = default;
+        }
+
+        private void OnChanged()
+        {
+            if (_account.State != AccountState.LoggedIn)
+            {
+                _loaded = false;
+                _stashOf = string.Empty;
+                _nextLoad = 0f;
+            }
+
+            _changed = true;
+        }
+
+        private void Say(string code)
+        {
+            _busy = false;
+            _message = MenuText.Of(code);
+            _changed = true;
+        }
+
+        // ------------------------------------------------------------------ every frame
+
+        private Page Wanted()
+        {
+            if (_join.Step == JoinStep.Joined)
+            {
+                return _paused ? Page.Pause : Page.None;
+            }
+
+            if (_join.Step != JoinStep.Idle)
+            {
+                return Page.Status;
+            }
+
+            if (!_ended)
+            {
+                return Page.None; // the editor's host, or the connect panel
+            }
+
+            if (_why == JoinRefusal.OtherVersion)
+            {
+                return Page.Status;
+            }
+
+            return _account.State switch
+            {
+                AccountState.LoggedOut => Page.Login,
+                AccountState.LoggedIn => _stashOf.Length > 0 ? Page.Stash : Page.Characters,
+                _ => Page.Status,
+            };
+        }
+
+        private void Update()
+        {
+            var now = Time.unscaledTime;
+            var keyboard = Keyboard.current;
+            var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
+            var (player, isDead) = (NetServices.LocalPlayer, ClientCombatEvents.LocalDead);
+            if (player != _player || isDead && !_wasDead)
+            {
+                _watch = default; // a death and a new life let go of the mouse too
+            }
+
+            (_player, _wasDead) = (player, isDead);
+            if (_join.Step != JoinStep.Joined)
+            {
+                _paused = false;
+            }
+            else if (_paused)
+            {
+                if (escape)
+                {
+                    Resume();
+                }
+            }
+            else if (_account.Playing.Length > 0 && _watch.Step(Cursor.lockState == CursorLockMode.Locked, PlayerInputSampler.ScreenOpen,
+                         escape, Time.unscaledDeltaTime))
+            {
+                _paused = true;
+            }
+
+            var page = Wanted();
+            if (page != _page)
+            {
+                Show(page);
+            }
+            else if (_changed)
+            {
+                Draw();
+            }
+
+            switch (_page)
+            {
+                case Page.Status:
+                    Status(now);
+                    break;
+                case Page.Login:
+                    if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
+                    {
+                        Enter(false);
+                    }
+                    else if (keyboard != null && keyboard.tabKey.wasPressedThisFrame)
+                    {
+                        FocusNext();
+                    }
+
+                    break;
+                case Page.Characters:
+                    if (!_loading && !_busy && now >= _nextLoad)
+                    {
+                        Load();
+                    }
+
+                    break;
+                case Page.Stash:
+                    if (escape)
+                    {
+                        CloseStash();
+                    }
+
+                    break;
+            }
+        }
+
+        private void Show(Page page)
+        {
+            _page = page;
+            var open = page != Page.None;
+            PlayerInputSampler.SetScreen(this, open);
+            if (open)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+
+            SetOpen(open);
+            _focused = page == Page.Login ? NameField : string.Empty;
+            Draw();
+        }
+
+        private void Status(float now)
+        {
+            string text;
+            if (_join.Step == JoinStep.Waiting)
+            {
+                var pauses = NetServices.Reconnect;
+                var seconds = pauses != null ? Mathf.CeilToInt(Mathf.Max(0f, pauses.NextAttemptTime - now)) : 0;
+                var why = _join.LastRefusal != JoinRefusal.None ? MenuText.Of(_join.LastRefusal)
+                    : _join.IsAutomatic ? "The connection was lost." : "The game server does not answer.";
+                text = $"{why}\nTrying again in {seconds} s";
+            }
+            else if (_join.Step != JoinStep.Idle)
+            {
+                text = _join.IsAutomatic ? "Connecting again..." : "Connecting...";
+            }
+            else if (_message.Length > 0)
+            {
+                text = _message;
+            }
+            else
+            {
+                // The game server wants a login, and the accounts do not answer.
+                text = "The accounts do not answer.\nTrying again...";
+                if (_account.State == AccountState.Off && now >= _nextLoad)
+                {
+                    _nextLoad = now + AgainSeconds;
+                    _account.Check();
+                }
+            }
+
+            SetStatus(text);
+        }
+
+        private void Load()
+        {
+            _loading = true;
+            _nextLoad = float.PositiveInfinity;
+            _account.LoadCharacters(code =>
+            {
+                _loading = false;
+                if (code.Length > 0)
+                {
+                    _nextLoad = Time.unscaledTime + AgainSeconds;
+                    if (!_loaded)
+                    {
+                        _message = MenuText.Of(code);
+                        _changed = true;
+                    }
+
+                    return;
+                }
+
+                _changed |= !_loaded;
+                _loaded = true;
+                if (_account.InWorld != null)
+                {
+                    _nextLoad = Time.unscaledTime + PollSeconds;
+                }
+                else if (_why == JoinRefusal.InWorld)
+                {
+                    _why = JoinRefusal.None; // it has left
+                    _message = string.Empty;
+                    _changed = true;
+                }
+            });
+        }
+
+        // ------------------------------------------------------------------ what the buttons do
+
+        private void Enter(bool isNew)
+        {
+            if (_busy)
+            {
+                return;
+            }
+
+            _message = isNew ? MenuText.NameProblem(_name) : string.Empty;
+            if (_message.Length == 0 && isNew)
+            {
+                _message = MenuText.PasswordProblem(_password);
+            }
+
+            _changed = true;
+            if (_message.Length > 0 || _name.Length == 0 || _password.Length == 0)
+            {
+                return;
+            }
+
+            _busy = true;
+            Action<string> done = code =>
+            {
+                if (code.Length == 0)
+                {
+                    _password = string.Empty;
+                }
+
+                Say(code);
+            };
+            if (isNew)
+            {
+                _account.Register(_name, _password, done);
+            }
+            else
+            {
+                _account.LogIn(_name, _password, done);
+            }
+        }
+
+        private void LogOut()
+        {
+            _message = string.Empty;
+            _why = JoinRefusal.None;
+            _account.LogOut();
+        }
+
+        private void CreateCharacter()
+        {
+            if (_busy)
+            {
+                return;
+            }
+
+            _message = MenuText.NameProblem(_newName);
+            _changed = true;
+            if (_message.Length > 0)
+            {
+                return;
+            }
+
+            _busy = true;
+            _account.CreateCharacter(_newName, code =>
+            {
+                if (code.Length == 0)
+                {
+                    _newName = string.Empty;
+                }
+
+                Say(code);
+            });
+        }
+
+        /// <param name="character">Empty in a game without accounts.</param>
+        private void Play(string character)
+        {
+            if (_busy)
+            {
+                return;
+            }
+
+            if (character.Length > 0)
+            {
+                if (character != _account.Selected)
+                {
+                    _account.Select(character, _ => { });
+                }
+
+                _account.Play(character);
+            }
+
+            _ended = false;
+            _why = JoinRefusal.None;
+            _message = string.Empty;
+            _join.Play(_join.Target);
+        }
+
+        private void Resume()
+        {
+            _paused = false;
+            _watch = default;
+            Cursor.lockState = CursorLockMode.Locked; // a browser may refuse; then a click on the game does it
+            Cursor.visible = false;
+        }
+
+        /// <summary>Out of the game, or no more tries to get in.</summary>
+        private void Leave()
+        {
+            _join.Leave();
+            NetServices.Session?.StopClient();
+        }
+
+        private void OpenStash(string character)
+        {
+            _stashOf = character;
+            _message = string.Empty;
+            _stashScroll = 1f;
+            LoadStash();
+        }
+
+        private void CloseStash()
+        {
+            _stashOf = string.Empty;
+            _message = string.Empty;
+            _nextLoad = 0f;
+            _changed = true;
+        }
+
+        private void LoadStash()
+        {
+            _carried = _stashed = null;
+            var character = _stashOf;
+            _account.LoadItems(character, (answer, code) => Got(answer?.items, code, items => _carried = items));
+            _account.LoadStash((answer, code) =>
+            {
+                _stashSlots = answer?.slots ?? _stashSlots;
+                Got(answer?.items, code, items => _stashed = items);
+            });
+
+            void Got(ItemDto[] items, string code, Action<List<ItemDto>> keep)
+            {
+                if (character != _stashOf)
+                {
+                    return;
+                }
+
+                if (code.Length > 0)
+                {
+                    CloseStash();
+                    _message = MenuText.Of(code);
+                    return;
+                }
+
+                keep(new List<ItemDto>(items ?? Array.Empty<ItemDto>()));
+                _changed = true;
+            }
+        }
+
+        /// <summary>A click on an item: to the other side, whole.</summary>
+        private void MoveItem(ItemDto item, bool deposit)
+        {
+            if (_busy || _carried == null || _stashed == null)
+            {
+                return;
+            }
+
+            _busy = true;
+            var character = _stashOf;
+            _account.MoveItem(character, item.itemId, deposit, (answer, code) =>
+            {
+                _busy = false;
+                if (character != _stashOf)
+                {
+                    return; // the player is on another page
+                }
+
+                _message = MenuText.Of(code);
+                _changed = true;
+                if (code == ApiErrorCodes.InWorld)
+                {
+                    CloseStash();
+                    _message = MenuText.Of(code);
+                }
+                else if (code == AccountClient.NoAnswer || code == ApiErrorCodes.ItemGone || code.Length == 0 && answer.item == null)
+                {
+                    LoadStash(); // whether it moved is not known
+                }
+                else if (code.Length == 0)
+                {
+                    _carried.RemoveAll(i => i.itemId == item.itemId);
+                    _stashed.RemoveAll(i => i.itemId == item.itemId);
+                    (deposit ? _stashed : _carried).Add(answer.item);
+                }
+            });
+        }
+    }
+}

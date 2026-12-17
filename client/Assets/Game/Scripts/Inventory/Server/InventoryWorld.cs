@@ -38,8 +38,8 @@ namespace Game.Inventory.Server
         public ItemCatalog Catalog { get; }
 
         /// <summary>
-        /// The setter is for tests: they lower a limit under a character, the state Phase 5 gets when it loads one that was
-        /// saved under higher limits.
+        /// The setter is for tests: they lower a limit under a character, the state of one that was saved
+        /// under higher limits.
         /// </summary>
         public CarrySettings Carry { get; internal set; }
 
@@ -89,7 +89,7 @@ namespace Game.Inventory.Server
 
         /// <summary>
         /// Removes a character that carries nothing. False when there is none or it still has items: those must go
-        /// somewhere first (a body; from Phase 5 the API), never just disappear.
+        /// somewhere first (a body, or with <see cref="UnloadCharacter"/> back to the API), never just disappear.
         /// </summary>
         public bool RemoveCharacter(Guid id)
         {

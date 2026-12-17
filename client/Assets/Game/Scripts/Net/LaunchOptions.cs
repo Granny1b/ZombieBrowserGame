@@ -47,6 +47,8 @@ namespace Game.Net
     /// -server  -port 7770  -udpPort 7771  -serverId 1  -dummies 50  -statsInterval 5
     /// -connect ws://host:7770/play/1      (client)
     /// -bot -connect ws://gameserver-1:7770 [-strafe] [-botWeapon weapon.sniper_bolt] [-botSpeedhack]
+    /// -api https://host                   (client/bot: the API, when it is not on the host of the /play/ address)
+    /// -account name                       (bot: plays a saved character; password in ZGZ_PASSWORD)
     /// -allowDevLoadout                    (server: honour the bots' -botWeapon requests; off by default, never on a public server)
     /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default hold)
     /// -inputCatchUp auto|on|off|N         (server: run 1 extra queued input per tick while more than N (default 6) waited,
@@ -73,6 +75,17 @@ namespace Game.Net
 
         /// <summary>Client/bot target address (see <see cref="NetEndpoint.TryParse"/>), or null.</summary>
         public string ConnectUrl;
+
+        /// <summary>
+        /// Client/bot (<c>-api https://host</c>): where the accounts are. Null = on the host of a <c>/play/&lt;id&gt;</c> address.
+        /// </summary>
+        public string ApiUrl;
+
+        /// <summary>
+        /// Bot (<c>-account &lt;name&gt;</c>, ADR 011): plays a saved character of this account, which it makes when there is none.
+        /// The password is in the environment (<c>ZGZ_PASSWORD</c>).
+        /// </summary>
+        public string Account;
 
         /// <summary>Bot only: strafe left/right as a shooting target instead of walking around.</summary>
         public bool Strafe;
@@ -169,6 +182,8 @@ namespace Game.Net
             options.BotWeapon = NormalizeWeaponId(Value(args, "-botWeapon"));
             options.BotSpeedhack = HasFlag(args, "-botSpeedhack");
             options.ConnectUrl = Value(args, "-connect") ?? NullIfEmpty(getEnvironment("GAMESERVER_CONNECT"));
+            options.ApiUrl = Value(args, "-api");
+            options.Account = Value(args, "-account");
             var connectArg = Value(args, "-connect") != null;
 
             var s = options.Server;
@@ -271,6 +286,7 @@ namespace Game.Net
                 case LaunchMode.Bot:
                     return $"bot connect={ConnectUrl}{(Strafe ? " strafe" : string.Empty)}" +
                            (BotWeapon != null ? $" botWeapon={BotWeapon}" : string.Empty) +
+                           (Account != null ? $" account={Account}" : string.Empty) +
                            (BotSpeedhack ? " botSpeedhack" : string.Empty);
                 case LaunchMode.Client:
                     return $"client connect={ConnectUrl}";

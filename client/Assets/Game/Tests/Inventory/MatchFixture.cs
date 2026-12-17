@@ -64,6 +64,7 @@ namespace Game.Inventory.Tests
 
         public int ClientId { get; }
         public bool IsAlive { get; set; } = true;
+        public int HealthCentiHp { get; set; } = 10000;
         public Vector3 Feet { get; set; }
         public Vector3 Eye => Feet + Vector3.up * 1.6f;
         public float Yaw { get; set; }
@@ -265,7 +266,11 @@ namespace Game.Inventory.Tests
         public readonly List<TestPlayer> Players = new List<TestPlayer>();
         private readonly InventoryMessage _message = new InventoryMessage();
 
-        public TestMatch() => Server.Begin(TestMatch.Content, new InventoryLaunchOptions { NoLoot = true });
+        public TestMatch(Action<InventoryServer> before = null, SaveOptions saving = null)
+        {
+            before?.Invoke(Server);
+            Server.Begin(Content, new InventoryLaunchOptions { NoLoot = true }, saving);
+        }
 
         public int Now { get; private set; }
 

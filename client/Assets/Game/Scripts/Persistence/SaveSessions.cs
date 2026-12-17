@@ -1,0 +1,348 @@
+using System;
+using System.Collections.Generic;
+using Game.Contracts.Common;
+using Game.Contracts.GameServer;
+using Game.Contracts.Items;
+using Game.Inventory;
+using Game.Inventory.Server;
+
+namespace Game.Persistence
+{
+    /// <summary>Where a character stands and how it is.</summary>
+    public readonly struct CharacterPlace
+    {
+        public readonly float X;
+        public readonly float Y;
+        public readonly float Z;
+        public readonly float Yaw;
+        public readonly int HealthCentiHp;
+
+        public CharacterPlace(float x, float y, float z, float yaw, int healthCentiHp)
+        {
+            X = x;
+            Y = y;
+            Z = z;
+            Yaw = yaw;
+            HealthCentiHp = healthCentiHp;
+        }
+    }
+
+    /// <summary>One client that wants in. An object, not a client id: those are used again.</summary>
+    public sealed class JoinAttempt
+    {
+        /// <param name="page">The same for every connection of one browser tab or program.</param>
+        /// <param name="automatic">It comes back by itself; nobody pressed Play.</param>
+        public JoinAttempt(int clientId, ulong page = 0, bool automatic = false)
+        {
+            ClientId = clientId;
+            Page = page;
+            IsAutomatic = automatic;
+        }
+
+        public int ClientId { get; }
+
+        public ulong Page { get; }
+
+        public bool IsAutomatic { get; }
+
+        /// <summary>The client has gone or was told to go: its answer only opens a session, which then ends again.</summary>
+        public bool GaveUp { get; set; }
+    }
+
+    /// <summary>A character that the API gave into the hands of this run (ADR 011 S5).</summary>
+    public sealed class CharacterSession
+    {
+        internal CharacterSession(Guid character, RedeemTicketResponse answer)
+        {
+            Character = character;
+            Name = answer.characterName;
+            Items = answer.items;
+            KitDue = answer.kitDue;
+            if (answer.hasState && answer.state != null)
+            {
+                Place = new CharacterPlace(answer.state.x, answer.state.y, answer.state.z, answer.state.yaw,
+                    answer.state.healthCentiHp);
+            }
+        }
+
+        public Guid Character { get; }
+
+        public string Name { get; }
+
+        /// <summary>Who plays it; null = nobody any more.</summary>
+        public JoinAttempt Client { get; internal set; }
+
+        /// <summary>Its items are in the <see cref="InventoryWorld"/>.</summary>
+        public bool IsLoaded { get; internal set; }
+
+        /// <summary>Its player object in the world, alive or dead; null = none.</summary>
+        public object Body { get; internal set; }
+
+        /// <summary>A new life begins: it gets the starter kit.</summary>
+        public bool KitDue { get; internal set; }
+
+        /// <summary>Where the next object stands. Null: a spawn point, with full health.</summary>
+        public CharacterPlace? Place { get; internal set; }
+
+        internal ItemDto[] Items { get; set; }
+
+        internal double NextCheckpoint { get; set; }
+    }
+
+    /// <summary>
+    /// Which saved characters are in this world and who plays them (ADR 011 S5). A character has one session, from the redeemed
+    /// ticket to its <c>left</c>, however often its player drops out, comes back or takes it over from another window.
+    /// </summary>
+    public sealed class SaveSessions
+    {
+        public const double CheckpointSeconds = 60d;
+
+        private readonly SaveLink _link;
+        private readonly InventoryWorld _world;
+        private readonly Dictionary<Guid, CharacterSession> _sessions = new Dictionary<Guid, CharacterSession>();
+        private readonly List<CharacterSession> _ending = new List<CharacterSession>();
+        private double _now;
+
+        public SaveSessions(SaveLink link, InventoryWorld world)
+        {
+            _link = link;
+            _world = world;
+        }
+
+        public IReadOnlyCollection<CharacterSession> All => _sessions.Values;
+
+        /// <summary>Another client took this one's character over.</summary>
+        public event Action<JoinAttempt> TakenOver;
+
+        /// <summary>Its items leave the world right after this.</summary>
+        public event Action<CharacterSession> Unloading;
+
+        /// <summary>For the operator.</summary>
+        public event Action<string> Problem;
+
+        // ------------------------------------------------------------------ clients
+
+        /// <summary>
+        /// Redeems the ticket of a client. <paramref name="answer"/> gets the session, or null and the reason: an
+        /// <see cref="ApiErrorCodes"/> value, <see cref="UnknownItems"/> or <see cref="PlayedElsewhere"/>. Nobody is asked when the client gave up.
+        /// </summary>
+        public void Join(JoinAttempt client, string ticket, Action<CharacterSession, string> answer) =>
+            _link.Redeem(ticket, Guid.NewGuid(), redeemed =>
+            {
+                var session = OnRedeemed(client, redeemed, out var code);
+                if (!client.GaveUp)
+                {
+                    answer(session, code);
+                }
+            }, () => !client.GaveUp);
+
+        /// <summary>This build does not know something the character owns.</summary>
+        public const string UnknownItems = "unknown_items";
+
+        /// <summary>
+        /// Somebody plays it from another window, and this one only came back by itself: a forgotten tab must not take the
+        /// character from the one in use.
+        /// </summary>
+        public const string PlayedElsewhere = "played_elsewhere";
+
+        private CharacterSession OnRedeemed(JoinAttempt client, ApiAnswer<RedeemTicketResponse> redeemed, out string code)
+        {
+            code = redeemed.Code;
+            if (!redeemed.Ok)
+            {
+                return null;
+            }
+
+            var answer = redeemed.Value;
+            if (!Guid.TryParse(answer.characterId, out var character))
+            {
+                code = ApiErrorCodes.TicketRefused;
+                return null;
+            }
+
+            // Still here, or an earlier answer opened it: what we have is newer than the API's.
+            if (!_sessions.TryGetValue(character, out var session))
+            {
+                session = new CharacterSession(character, answer);
+                _sessions.Add(character, session);
+            }
+
+            if (client.GaveUp)
+            {
+                return null; // nobody plays it: the session ends by itself when that is so
+            }
+
+            if (session.Client != null && client.IsAutomatic && session.Client.Page != client.Page)
+            {
+                code = PlayedElsewhere;
+                return null;
+            }
+
+            if (!session.IsLoaded && !TryLoad(session))
+            {
+                code = UnknownItems;
+                return null;
+            }
+
+            if (session.Client != null && session.Client != client)
+            {
+                var old = session.Client;
+                session.Client = client;
+                TakenOver?.Invoke(old);
+            }
+
+            session.Client = client;
+            return session;
+        }
+
+        /// <summary>Null when this client plays no saved character.</summary>
+        public CharacterSession Of(JoinAttempt client)
+        {
+            foreach (var session in _sessions.Values)
+            {
+                if (session.Client == client && client != null)
+                {
+                    return session;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The client disconnected, or is made to. Its character stays until its body goes.</summary>
+        public void ClientGone(JoinAttempt client)
+        {
+            if (client == null)
+            {
+                return;
+            }
+
+            client.GaveUp = true;
+            if (Of(client) is { } session)
+            {
+                session.Client = null;
+            }
+        }
+
+        // ------------------------------------------------------------------ bodies
+
+        private bool TryLoad(CharacterSession session)
+        {
+            var items = new List<StoredItem>();
+            if (!JournalEntries.TryRead(session.Items, _world.Catalog, items, out var problem))
+            {
+                Problem?.Invoke($"character {session.Character} cannot be loaded: {problem}");
+                return false;
+            }
+
+            try
+            {
+                _world.LoadCharacter(session.Character, items);
+            }
+            catch (ArgumentException wrong)
+            {
+                Problem?.Invoke($"character {session.Character} cannot be loaded: {wrong.Message}");
+                return false;
+            }
+
+            session.IsLoaded = true;
+            session.Items = null;
+            return true;
+        }
+
+        /// <summary>
+        /// The character gets a player object. Returns what had to be put right on its items (<see cref="InventoryWorld.Repair"/>).
+        /// Give the kit next when <see cref="CharacterSession.KitDue"/>, then call <see cref="KitGiven"/>.
+        /// </summary>
+        public List<InventoryResult> Enter(CharacterSession session, object body)
+        {
+            if (session.Body != null || !session.IsLoaded || !_sessions.ContainsKey(session.Character))
+            {
+                throw new InvalidOperationException($"Character {session.Character} has a body already or is not here.");
+            }
+
+            session.Body = body ?? throw new ArgumentNullException(nameof(body));
+
+            // Spread out: not everybody at once after a restart.
+            session.NextCheckpoint = _now + CheckpointSeconds * (0.5d + 0.5d * ((session.Character.GetHashCode() & 1023) / 1023d));
+            return _world.Repair(session.Character);
+        }
+
+        public void KitGiven(CharacterSession session) => session.KitDue = false;
+
+        /// <summary>
+        /// It died: call it right after its items went to the body. <paramref name="itemsFell"/>: there were any.
+        /// </summary>
+        public void Died(CharacterSession session, bool itemsFell)
+        {
+            _link.Died(session.Character, itemsFell);
+            session.KitDue = true;
+            session.Place = null;
+        }
+
+        /// <summary>The player object goes: <paramref name="place"/> is where it stood, null when it was dead.</summary>
+        public void BodyGone(CharacterSession session, CharacterPlace? place)
+        {
+            session.Body = null;
+            session.Place = place;
+        }
+
+        /// <summary>Is a checkpoint of this one due? Says so once.</summary>
+        public bool IsCheckpointDue(CharacterSession session)
+        {
+            if (_now < session.NextCheckpoint)
+            {
+                return false;
+            }
+
+            session.NextCheckpoint = _now + CheckpointSeconds;
+            return true;
+        }
+
+        public void Checkpoint(CharacterSession session, in CharacterPlace place) =>
+            _link.Checkpoint(session.Character, place.X, place.Y, place.Z, place.Yaw, place.HealthCentiHp);
+
+        // ------------------------------------------------------------------ the end
+
+        /// <summary>
+        /// Ends every session without client and body, the only place where one ends. Not while a ticket is being redeemed:
+        /// the API may have said already that this very character is still here. Call it right before the link's Tick, so it
+        /// gets its turn between two tickets.
+        /// </summary>
+        public void Tick(double now)
+        {
+            _now = now;
+            if (_link.IsRedeeming)
+            {
+                return;
+            }
+
+            foreach (var session in _sessions.Values)
+            {
+                if (session.Client == null && session.Body == null)
+                {
+                    _ending.Add(session);
+                }
+            }
+
+            foreach (var session in _ending)
+            {
+                if (session.IsLoaded)
+                {
+                    if (session.Place is { } place && !session.KitDue)
+                    {
+                        Checkpoint(session, place);
+                    }
+
+                    Unloading?.Invoke(session);
+                    _world.UnloadCharacter(session.Character);
+                }
+
+                _link.Left(session.Character);
+                _sessions.Remove(session.Character);
+            }
+
+            _ending.Clear();
+        }
+    }
+}

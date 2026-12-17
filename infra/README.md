@@ -388,6 +388,20 @@ Every later deploy (`deploy-gameserver.ps1`) or rollback recreates the running `
 `bots` containers by itself. After changing files in `infra/gameserver/` rebuild the image:
 `docker compose up -d --build gameserver-1`.
 
+### Saved characters
+
+With `GAMESERVER_API_URL=http://api:8080` in `.env` the server saves characters through the API (ADR 011), and players
+need an account. `JWT_SECRET` and `GAMESERVER_SERVICE_TOKEN` must be real random values (`openssl rand -hex 32`, all
+different), else the server does not start. Back up the database first (section 4), then
+`docker compose up -d api gameserver-1`. The log shows `[Save]` lines: the run it registered, and everything that fails.
+
+- The server lets nobody in while the API does not answer, and the players in it play on. It sends what it kept as soon
+  as the API is back.
+- When the API refuses its run it sends everybody away and exits; the container starts it again.
+- `docker compose stop gameserver-1` saves everybody first (up to 8 s of the 15 s it has). `kill` does not: then
+  characters come back as they were up to a minute before, with every item as it was about a second before.
+- Empty the variable again to play without accounts. The stored characters stay.
+
 ### Logs and stats lines
 
 ```bash

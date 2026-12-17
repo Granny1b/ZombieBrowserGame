@@ -212,7 +212,8 @@ namespace Game.UI
         {
             var now = Time.unscaledTime;
             var session = NetServices.Session;
-            var connected = session != null && session.ClientState == NetConnectionState.Started;
+            var connected = session != null && session.ClientState == NetConnectionState.Started &&
+                            NetServices.Join?.Step != JoinStep.Connecting; // the socket is there before the server lets us in
             LeaveGuard.Set(connected);
 
             ResolveLocal();

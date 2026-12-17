@@ -1,0 +1,20 @@
+{
+    "name": "Game.Persistence",
+    "rootNamespace": "Game.Persistence",
+    "references": [
+        "Game.Contracts",
+        "Game.Inventory.Core",
+        "Game.Inventory.Server"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

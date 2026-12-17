@@ -222,7 +222,8 @@ namespace Game.Inventory.Tests
         /// The whole contract: the world's own check, a count done here without its index or books, and the journal's
         /// mirror.
         /// </summary>
-        public static void AssertSound(InventoryWorld world, MirrorJournal journal)
+        /// <param name="overweight">What a character above its limit may carry: the starter kit does not ask for weight.</param>
+        public static void AssertSound(InventoryWorld world, MirrorJournal journal, Dictionary<Guid, long> overweight = null)
         {
             var problems = world.FindProblems();
             if (problems.Count > 0)
@@ -276,7 +277,8 @@ namespace Game.Inventory.Tests
 
             foreach (var character in world.Characters)
             {
-                if (character.CarriedGrams > character.LimitGrams)
+                if (character.CarriedGrams > character.LimitGrams &&
+                    !(overweight != null && overweight.TryGetValue(character.Id, out var allowed) && character.CarriedGrams <= allowed))
                 {
                     Assert.Fail($"{character.Id} carries {character.CarriedGrams} g of {character.LimitGrams} g.");
                 }

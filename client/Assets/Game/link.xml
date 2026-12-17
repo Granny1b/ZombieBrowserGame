@@ -1,0 +1,4 @@
+<linker>
+  <!-- Only JsonUtility writes these fields, so the linker could think that nobody needs them. -->
+  <assembly fullname="Game.Contracts" preserve="all"/>
+</linker>

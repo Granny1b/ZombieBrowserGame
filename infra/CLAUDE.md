@@ -32,7 +32,7 @@ Everything runs on one Linux VM with Docker Compose.
 - Keep `API_ENVIRONMENT=Production` in compose: Development turns on the developer exception page.
 - Destructive actions (dropping volumes, deleting backups, resetting the DB) need an explicit OK from Sam first.
 - Never route `/api/admin` or `/api/gameserver` on the public HTTPS site, and keep `X-Public-Site` in the Caddyfile: it is what stops odd spellings of those paths (the API refuses them). A new site must pass `true` or `false` to `zgz_routes`. `CONTENT_ADMIN_TOKEN` may be missing (the API then answers 503 on the admin endpoints), so it has no `:?` in compose; never print it or send it over plain HTTP outside the SSH tunnel.
-- `JWT_SECRET` and `GAMESERVER_SERVICE_TOKEN` (ADR 010): with a placeholder the API starts and answers 503 on the player or game-server routes. The three secrets must all be different.
+- `JWT_SECRET` and `GAMESERVER_SERVICE_TOKEN` (ADR 010): with a placeholder the API starts and answers 503 on the player or game-server routes. The three secrets must all be different. `GAMESERVER_API_URL` (empty = nothing is saved) switches saving on; the game server then gets `GAMESERVER_SERVICE_TOKEN` too, and does not start when it is a placeholder. Never give either to `bots`.
 
 ## Checks after a change
 - `docker compose config --quiet` is valid (also with a VM-like env file: `--env-file <tmp>`, never by editing `infra/.env` for a test); `caddy validate` passes for both a public `PUBLIC_HOST` and `zgz.localhost` (`docker run --rm -e PUBLIC_HOST=... -v <Caddyfile>:/etc/caddy/Caddyfile:ro caddy:2 caddy validate --config /etc/caddy/Caddyfile`); new shell scripts pass `shellcheck`.
