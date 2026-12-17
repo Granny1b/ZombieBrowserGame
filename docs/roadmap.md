@@ -224,7 +224,7 @@ Status: in progress, plan in [ADR 005](decisions/005-weapons-and-combat.md) (Pro
 - [ ] Hitscan for pistol / shotgun (pellets) / AR; simulated projectiles with drop for sniper
 - [ ] Damage model: health, hitboxes (head / torso / limbs), death, kill feed
 - [ ] Starter set: 2 pistols, 1 shotgun, 2 assault rifles, 1 sniper, 1 melee
-- [ ] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned)
+- [ ] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned). The window exists ([ADR 012](decisions/012-content-editors.md), `Tools > Weapon Creator`; not yet used by the owner); open: publishing to the API, TTK vs. armor
 - [ ] **Firing range scene:** targets at set distances, DPS/TTK readout, recoil trace overlay
 - **Milestone:** a 1v1 firefight in the browser, with a weapon tuned entirely through the Weapon Creator.
 
@@ -236,7 +236,8 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 - [x] Loot tables (weighted, tiered by map zone; the zone tier is set per loot spot until Phase 6 has a map)
 - [x] Pickup / drop / move / split / use, **all as server-validated requests** (what using an item does comes in Phase 7)
 - [x] Death → lootable body with backpack + equipment
-- [ ] **Item Editor** and **Loot Table Editor** (weights, simulated drop preview over N rolls)
+- [x] **Loot Table Editor** (`Tools > Loot Editor`, [ADR 012](decisions/012-content-editors.md): percentages, calculated chance per visit instead of simulated rolls, loot spots placed in the scene)
+- [ ] **Item Editor** (weapons are covered by the Weapon Creator)
 - **Milestone:** players loot, fight, and loot each other's bodies.
 
 ### Phase 5 — Persistence (PostgreSQL)
@@ -307,10 +308,10 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 | Bot clients / load tester | CLI + headless Unity | 1 |
 | Character definition inspectors (movement, hitboxes: validation, settings hash, Scene-view capsule/hitbox/eye gizmos) | Unity inspector | 2 (done, ADR 003 S3) |
 | **Character Tuning window** (ticket): edits movement, hitbox, camera and animation definitions live in Play Mode, shows the settings hash, warns that shared values need a server restart | Unity editor window | 2 |
-| **Weapon Creator** | Unity editor window → API | 3 |
+| **Weapon Creator** | Unity editor window → API | 3 (window done, ADR 012; publishing to the API open) |
 | Firing range + TTK/recoil readouts | Scene | 3 |
 | Item Editor | Unity editor window → API | 4 |
-| Loot Table Editor + drop simulator | Unity editor window → API | 4 |
+| Loot Editor (loot lists, odds, loot spots on the map) | Unity editor window | 4 (done, ADR 012; publishing to the API open) |
 | Content publish/version tool | Editor + API | 5 |
 | Zombie Spawn Editor + heat map | Unity scene tool | 6 |
 | AI debug gizmos (state, perception, path) | Editor + in-game | 6 |
