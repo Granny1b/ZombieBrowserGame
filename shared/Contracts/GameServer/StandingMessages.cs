@@ -63,7 +63,7 @@ namespace Game.Contracts.GameServer
         /// <summary>The admin who does it. Has to be in the world of this run.</summary>
         public string actorAccountId;
 
-        /// <summary>The account it is done to; never an admin.</summary>
+        /// <summary>The account it is done to; is or was in this run, and never an admin.</summary>
         public string targetAccountId;
 
         /// <summary>One of <see cref="ModerationActions"/>.</summary>
