@@ -22,8 +22,23 @@ public sealed class Account
     /// <summary>No log in, no play before this time; null = not banned.</summary>
     public DateTimeOffset? BannedUntil { get; set; }
 
+    /// <summary>One of <see cref="AccountRoles"/>. Only the role command changes it (<c>Auth.RoleCommand</c>), no route does.</summary>
+    public string Role { get; set; } = AccountRoles.Player;
+
+    /// <summary>Cannot write in the chat before this time; null = not muted.</summary>
+    public DateTimeOffset? MutedUntil { get; set; }
+
     /// <summary>What the menu shows first.</summary>
     public Guid? SelectedCharacterId { get; set; }
+}
+
+/// <summary>Values of <see cref="Account.Role"/>.</summary>
+public static class AccountRoles
+{
+    public const int MaxLength = 16;
+
+    public const string Player = "player";
+    public const string Admin = "admin";
 }
 
 /// <summary>One login on one device. Table <c>login_sessions</c>. Deleting the row ends the login at once.</summary>
