@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Game.Api.Tests;
 
@@ -10,7 +13,9 @@ namespace Game.Api.Tests;
 /// Hosts the real API in memory. Configuration comes only from the settings passed in, layered on top of
 /// appsettings.json exactly like environment variables are in Docker.
 /// </summary>
-public sealed class ApiFactory(IReadOnlyDictionary<string, string?> settings) : WebApplicationFactory<Program>
+/// <param name="settings">The settings.</param>
+/// <param name="time">The API's clock; null = the real one.</param>
+public sealed class ApiFactory(IReadOnlyDictionary<string, string?> settings, TimeProvider? time = null) : WebApplicationFactory<Program>
 {
     public static ApiFactory WithDatabase(string connectionString, bool? migrateOnStartup)
     {
@@ -41,5 +46,9 @@ public sealed class ApiFactory(IReadOnlyDictionary<string, string?> settings) : 
     {
         builder.UseEnvironment("Testing");
         builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(settings));
+        if (time is not null)
+        {
+            builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton(time)));
+        }
     }
 }

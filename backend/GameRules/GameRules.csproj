@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The game's own item rules (InventoryWorld, ADR 007), compiled from the client's sources for backend/Api.Tests only: the
+    tests let them write a journal and give it to the API. Nothing here goes into the API.
+    The VM has no client/ folder (sparse checkout). This project is then empty and the tests that need it are left out.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Game.Inventory</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <!-- As Unity compiles them. -->
+    <LangVersion>9</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <ItemRules>$(MSBuildThisFileDirectory)..\..\client\Assets\Game\Scripts\Inventory\</ItemRules>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ItemRules)Core\*.cs;$(ItemRules)Server\*.cs" LinkBase="Game" />
+    <InternalsVisibleTo Include="Api.Tests" />
+  </ItemGroup>
+
+</Project>

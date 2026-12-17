@@ -1,0 +1,3 @@
+# Written by "dotnet ef migrations add": analyzer style rules do not apply here (the compiler still checks the code).
+[*.cs]
+generated_code = true

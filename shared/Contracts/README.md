@@ -16,7 +16,11 @@ Directory.Build.props   sends dotnet build output to bin~/ and obj~/
 package.json            UPM manifest (Unity only)
 Game.Contracts.asmdef   Unity assembly: noEngineReferences, autoReferenced
 Api/ApiRoutes.cs        route constants (ApiRoutes.Health = "/api/health", ApiRoutes.HealthLive = "/api/health/live", content routes)
-Common/                 wire-format conventions (ContractFormats)
+Common/                 wire-format conventions (ContractFormats); ApiErrorResponse + ApiErrorCodes, the error body of the ADR 010 routes
+Accounts/, Characters/, Stash/
+                        register, log in, characters, join ticket, stash (ADR 010)
+Items/                  items as the game server and the API exchange them: ItemStateDto, ItemDto, owners, reasons
+GameServer/             runs, redeeming a join ticket, the journal (ADR 010 P4-P6)
 Health/                 HealthResponse, HealthStatus
 Content/                weapon content (ADR 005, schema ContentSchema.Version = 1, not frozen until the first publish):
                         WeaponDefinitionDto, AmmoDefinitionDto, CombatRulesDto, FalloffKeyDto, RecoilKickDto, PelletOffsetDto,
@@ -25,7 +29,7 @@ Content/                weapon content (ADR 005, schema ContentSchema.Version = 
                         body: problems, latestVersionId); string constants
                         WeaponClasses, WeaponSlots, FireModes, AttachmentSlots, RespawnRules, KillFeedModes, SpreadSeedModes.
                         Routes ApiRoutes.ContentVersions*, AdminContentWeapons (API side: backend/Api/Content)
-<Area>/                 one folder per area: Auth/, Characters/, Stash/, ...
+<Area>/                 one folder per area
 ```
 
 Namespaces follow folders: `Game.Contracts.Health`, `Game.Contracts.Api`, and so on.

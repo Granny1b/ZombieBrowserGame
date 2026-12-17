@@ -1,6 +1,3 @@
-using System.Net.Http.Headers;
-using System.Security.Cryptography;
-using System.Text;
 using Game.Contracts.Content;
 using Microsoft.Extensions.Options;
 
@@ -12,7 +9,7 @@ namespace Game.Api.Auth;
 /// <para>
 /// Requests from the public HTTPS site get 404 before any of that. The proxy blocks the plain path itself, but it cleans
 /// paths differently than Kestrel, so it cannot block every spelling that ends up here (<c>/api/x%2Fy/../admin/...</c>).
-/// It therefore marks every request with <see cref="PublicSiteHeader"/> (infra/proxy/Caddyfile), and this filter, which
+/// It therefore marks every request with <see cref="StaticTokens.PublicSiteHeader"/> (infra/proxy/Caddyfile), and this filter, which
 /// runs after routing, has the last word.
 /// </para>
 /// <para>
@@ -23,15 +20,9 @@ namespace Game.Api.Auth;
 internal sealed partial class AdminTokenFilter(IOptionsMonitor<AuthOptions> options, ILogger<AdminTokenFilter> logger)
     : IEndpointFilter
 {
-    /// <summary>Set by the proxy on every request, replacing what the client sent: "true" = the public site, else "false".</summary>
-    public const string PublicSiteHeader = "X-Public-Site";
-
-    private const string BearerScheme = "Bearer";
-
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
-        // Anything but "false" counts as public. No header = no proxy in front (dotnet run, tests).
-        if (context.HttpContext.Request.Headers.TryGetValue(PublicSiteHeader, out var publicSite) && publicSite != "false")
+        if (StaticTokens.IsFromPublicSite(context.HttpContext.Request))
         {
             LogAdminFromPublicSite(logger);
             return TypedResults.NotFound();
@@ -51,31 +42,16 @@ internal sealed partial class AdminTokenFilter(IOptionsMonitor<AuthOptions> opti
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        if (!IsAuthorized(context.HttpContext.Request, auth.ContentAdminToken!))
+        if (!StaticTokens.Matches(context.HttpContext.Request, auth.ContentAdminToken!))
         {
             LogAdminRejected(logger);
-            context.HttpContext.Response.Headers.WWWAuthenticate = BearerScheme;
+            context.HttpContext.Response.Headers.WWWAuthenticate = StaticTokens.BearerScheme;
             return TypedResults.Json(
                 new ContentErrorResponse { error = "Missing or wrong admin token.", problems = [] },
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
         return await next(context);
-    }
-
-    /// <summary>Compares SHA-256 digests in constant time, so neither the content nor the length of the token leaks.</summary>
-    private static bool IsAuthorized(HttpRequest request, string expectedToken)
-    {
-        if (!AuthenticationHeaderValue.TryParse(request.Headers.Authorization.ToString(), out var header)
-            || !string.Equals(header.Scheme, BearerScheme, StringComparison.OrdinalIgnoreCase)
-            || string.IsNullOrEmpty(header.Parameter))
-        {
-            return false;
-        }
-
-        return CryptographicOperations.FixedTimeEquals(
-            SHA256.HashData(Encoding.UTF8.GetBytes(header.Parameter)),
-            SHA256.HashData(Encoding.UTF8.GetBytes(expectedToken)));
     }
 
     [LoggerMessage(Level = LogLevel.Warning,

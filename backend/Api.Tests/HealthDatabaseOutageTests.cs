@@ -17,6 +17,8 @@ public sealed class HealthDatabaseOutageTests
     [Fact]
     public async Task Health_DatabaseStopsAfterStartup_Returns503()
     {
+        Assert.SkipWhen(PostgresFixture.External is not null,
+            $"Needs Docker, and {PostgresFixture.ExternalVariable} is set. HealthDatabaseUnreachableTests covers the same without it.");
         await using var container = new PostgreSqlBuilder(PostgresFixture.Image).Build();
         await container.StartAsync(Ct);
 

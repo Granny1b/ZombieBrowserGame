@@ -1,0 +1,178 @@
+using System;
+using Game.Contracts.Characters;
+using Game.Contracts.Items;
+
+namespace Game.Contracts.GameServer
+{
+    /// <summary>Limits of the game-server routes (ADR 010 P4, P6).</summary>
+    public static class GameServerRules
+    {
+        /// <summary>Most entries in one batch. Never split one inventory operation over two batches.</summary>
+        public const int MaxJournalEntries = 2000;
+
+        /// <summary>A server sends a batch at least this often, an empty one if nothing happened, or it counts as lost in the end.</summary>
+        public const int HeartbeatSeconds = 15;
+    }
+
+    /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.GameServerRuns"/>: a game server starts. Ends its previous run.</summary>
+    [Serializable]
+    public class StartRunRequest
+    {
+        /// <summary>The server's own id (<c>GAMESERVER_ID</c>): lower-case letters, digits, '-' and '_', at most 32.</summary>
+        public string serverId;
+
+        /// <summary>The map it runs. A saved position is only given back on the same map.</summary>
+        public string mapId;
+
+        /// <summary>The build it runs, for the records. May be empty.</summary>
+        public string build;
+    }
+
+    /// <summary>Answer of <c>POST</c> <see cref="Api.ApiRoutes.GameServerRuns"/> (201). The run's journal starts at number 1.</summary>
+    [Serializable]
+    public class StartRunResponse
+    {
+        /// <summary>The run id (UUID), part of the other routes.</summary>
+        public string runId;
+    }
+
+    /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.GameServerJoins"/>: redeem a join ticket.</summary>
+    [Serializable]
+    public class RedeemTicketRequest
+    {
+        /// <summary>The ticket the client handed over.</summary>
+        public string ticket;
+
+        /// <summary>A random UUID the server makes per connecting client. The same one again gives the same answer.</summary>
+        public string requestId;
+
+        /// <summary>The number of the last journal entry the server has made, stored or not.</summary>
+        public long journalSeq;
+    }
+
+    /// <summary>Answer of <c>POST</c> <see cref="Api.ApiRoutes.GameServerJoins"/>: the character, now in the hands of this run.</summary>
+    [Serializable]
+    public class RedeemTicketResponse
+    {
+        /// <summary>
+        /// The character is still standing in this run's world (ADR 007 Q7): give the player that one and ignore the rest
+        /// of this answer. If the server has no such character, an earlier answer never reached it: build the character from
+        /// this answer as usual.
+        /// </summary>
+        public bool resumed;
+
+        /// <summary>The account, owner of the stash.</summary>
+        public string accountId;
+
+        /// <summary>The character id, its <see cref="ItemStateDto.ownerId"/> in the journal.</summary>
+        public string characterId;
+
+        /// <summary>The name other players see.</summary>
+        public string characterName;
+
+        /// <summary>False: no usable saved state (new, died, or another map). Start at a spawn point with full health.</summary>
+        public bool hasState;
+
+        /// <summary>Where it was; only when <see cref="hasState"/>.</summary>
+        public CharacterStateDto state;
+
+        /// <summary>A new life: give the starter kit, with reason <see cref="ItemReasons.StarterKit"/>.</summary>
+        public bool kitDue;
+
+        /// <summary>What it carries. Already stored: do not journal it.</summary>
+        public ItemDto[] items;
+
+        /// <summary>The account's stash, which this run may change as long as the character is here.</summary>
+        public ItemDto[] stash;
+
+        /// <summary>Slots of the stash. The server keeps to it.</summary>
+        public int stashSlots;
+    }
+
+    /// <summary>Values of <see cref="JournalEntryDto.kind"/>.</summary>
+    public static class JournalKinds
+    {
+        /// <summary>An item changed: <see cref="JournalEntryDto.item"/>.</summary>
+        public const string Item = "item";
+
+        /// <summary>A checkpoint: <see cref="JournalEntryDto.characterId"/> and <see cref="JournalEntryDto.state"/>.</summary>
+        public const string State = "state";
+
+        /// <summary>The character died. Comes after its items went to the body, and before the next starter kit.</summary>
+        public const string Died = "died";
+
+        /// <summary>The character left the world. The last entry about it until it joins again.</summary>
+        public const string Left = "left";
+    }
+
+    /// <summary>One <c>ItemChange</c> of the game server's rules (ADR 007 I10).</summary>
+    [Serializable]
+    public class ItemChangeDto
+    {
+        /// <summary>The item's UUID.</summary>
+        public string itemId;
+
+        /// <summary>What it is; never changes.</summary>
+        public string definitionId;
+
+        /// <summary>One of <see cref="ItemReasons"/>.</summary>
+        public string reason;
+
+        /// <summary>The other item of a split, merge, load or unload; empty when there is none.</summary>
+        public string relatedId;
+
+        /// <summary>The item before; owner <see cref="ItemOwners.None"/> when the operation made it.</summary>
+        public ItemStateDto before;
+
+        /// <summary>The item after; owner <see cref="ItemOwners.None"/> when it no longer exists.</summary>
+        public ItemStateDto after;
+    }
+
+    /// <summary>One thing that happened on a game server.</summary>
+    [Serializable]
+    public class JournalEntryDto
+    {
+        /// <summary>One of <see cref="JournalKinds"/>; says which fields below are used.</summary>
+        public string kind;
+
+        /// <summary><see cref="JournalKinds.Item"/> only.</summary>
+        public ItemChangeDto item;
+
+        /// <summary>The character of the other kinds.</summary>
+        public string characterId;
+
+        /// <summary><see cref="JournalKinds.State"/> only.</summary>
+        public CharacterStateDto state;
+    }
+
+    /// <summary>
+    /// Body of <c>POST</c> <see cref="Api.ApiRoutes.GameServerJournal"/>: what happened, in order. The entries are numbered
+    /// without gaps from <see cref="firstSeq"/>. Empty = "still here".
+    /// </summary>
+    [Serializable]
+    public class JournalRequest
+    {
+        /// <summary>Number of the first entry; the first one of a run is 1. With no entries: the number the next one will get.</summary>
+        public long firstSeq;
+
+        /// <summary>The entries. Whole operations only.</summary>
+        public JournalEntryDto[] entries;
+    }
+
+    /// <summary>Answer of <c>POST</c> <see cref="Api.ApiRoutes.GameServerJournal"/>, also when the batch was refused.</summary>
+    [Serializable]
+    public class JournalResponse
+    {
+        /// <summary>The last entry that is stored. Drop everything up to it and go on after it.</summary>
+        public long lastSeq;
+
+        /// <summary>Refused: one of <see cref="Common.ApiErrorCodes"/>; empty when fine.</summary>
+        public string code;
+
+        /// <summary>Refused: why, for the log.</summary>
+        public string error;
+
+        /// <summary>Checkpoints that were skipped because their numbers made no sense.</summary>
+        public int skippedStates;
+    }
+}
