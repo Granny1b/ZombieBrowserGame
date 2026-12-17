@@ -352,6 +352,14 @@ namespace Game.UI
             }
 
             _marks = BuildStrip((RectTransform)_bearing.transform, out _strip, out _tickSpacing, out _markColour);
+            var shade = (RectTransform)root.Find(Bearing + "/Shade");
+            var hangers = NewRect("Markers", _bearing.transform);
+            hangers.anchorMin = hangers.anchorMax = shade.anchorMin;
+            hangers.anchoredPosition = shade.anchoredPosition - new Vector2(0f, shade.sizeDelta.y * 0.5f);
+            CompassStrip.Current = new CompassStrip
+            {
+                Area = hangers, UnitsPerDegree = _tickSpacing / CompassMath.DegreesPerTick, HalfWidth = shade.sizeDelta.x * 0.5f,
+            };
 
             _injury = root.Find("Injury").gameObject;
             _injuryGroup = _injury.TryGetComponent<CanvasGroup>(out var group) ? group : _injury.AddComponent<CanvasGroup>();

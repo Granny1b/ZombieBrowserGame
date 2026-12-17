@@ -25,7 +25,7 @@
 
 ### The screen
 
-1. **We build the look again in code**, as the inventory does: on the HUD's canvas, built the first time M is pressed, with its own handling of the mouse. Frame, screws, stripes, arrow and icons come by ID from the local registry. The fonts are in the game already.
+1. **We build the look again in code**, as the inventory does: on the HUD (in a canvas of its own inside it, so that moving the map does not make the rest of the HUD be drawn anew), built the first time M is pressed, with its own handling of the mouse. Frame, screws, stripes, arrow and icons come by ID from the local registry. The fonts are in the game already.
 2. **M opens it, M or Escape closes it.** It opens only from play: not while typing, not from another screen. The player can still walk, as in the inventory. The background is dark but not black, so somebody coming is seen, and damage arrows are drawn on top.
 3. **The map alone can do everything.** The panel on the right only tells more. In a window narrower than about 3:2 the panel goes away and the map takes the height, instead of both getting too small to read.
 
@@ -88,7 +88,7 @@ The map shows only what the client already has: its own place, the zones of its 
 
 - **The owner's prefab as it is**: see above. Also, one wrong copy of the missions is enough.
 - **A live picture from a camera above the player**: always up to date, but it draws the whole island again.
-- **A small map in the corner**: not asked for, and it makes hiding worthless.
+- **A small map in the corner**: not part of this package. It can use the same picture, formula and pins.
 - **Own marks on the map, a filter for risk, a button to follow a mission.** The first two can come later. Following belongs to the quest giver (P6); the panel keeps the place for its button.
 
 ## Consequences
