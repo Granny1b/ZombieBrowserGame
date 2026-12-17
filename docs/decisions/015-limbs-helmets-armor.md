@@ -58,3 +58,24 @@ The shotgun should easily shoot off limbs. One shot in a leg or an arm should ta
 | New, only sentries | 1.61 / 2.26 ms | 55.5 kbit/s | 250 / 52, 49 helmets lost |
 
 No unreadable messages and no errors, apart from a closed socket while a server was shutting down.
+
+**The finished code** (after the merge with the foundation and one review by two agents):
+
+- The 8-bot run again, only sentries: tick 1.66 to 1.80 / 2.25 to 2.90 ms, 55 to 58 kbit/s per client. On the island map, 300 zombies, bots starting in Alder Crossing: 2.59 / 4.52 ms, 47.8 kbit/s, 17 helmets lost in 100 s, so soldiers do appear there. There is no run of the old code on the island to compare with.
+- Full EditMode suite: 1442 of 1445 passed, 0 failed, 3 skipped.
+
+**Browser**, WebGL build, grey box, headless Chrome with the local art, a player standing still, 150 zombies, 45 s, milliseconds of main thread per frame:
+
+| | Median | 95% | 99% |
+|---|---|---|---|
+| No zombies | 1.5 | 5.0 | 5.7 |
+| Ordinary zombies, whole | 2.9 | 8.8 | 10.2 |
+| Sentries, whole | 2.9 to 4.0 | 10.7 to 20.7 | 11.8 to 23.7 |
+| Ordinary zombies, 8 bots shooting limbs off | 5.4 to 5.7 | 12.6 to 14.5 | 15.7 to 16.8 |
+| Sentries, 8 bots shooting limbs off | 4.1 to 4.9 | 14.6 to 17.0 | 19.9 to 20.0 |
+
+Two numbers are two runs; they differ by up to two times, because other Unity programs ran on the same PC. **The target of ADR 006 (4 ms at 95%) is not shown to be met**: even the empty grey box was above it here. Nor is it shown how much this change costs, because the old browser version was not measured the same way. The rows with bots also hold the cost of eight more players. Measure again on a quiet PC, old against new, before judging.
+
+Seen in the browser pictures: helmets and gear on the soldiers, crawling soldiers without legs, a helmet gone and a head off. Not seen: the sparks on a helmet and the blue marker of a stopped shot. Nobody has played it yet, and sounds were not listened to.
+
+Gear smaller than 0.45 m (5 of 8 pieces on each soldier) is not drawn beyond 25 m, to save draw calls.
