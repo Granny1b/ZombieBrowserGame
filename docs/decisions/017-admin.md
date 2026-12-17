@@ -14,7 +14,7 @@ The owner wants accounts that are admins. An admin opens a panel in the game and
 
 So there is one rule above all others: **the client only asks. The game server looks up the role of the sender, in its own list, for every single request.** Hiding the panel from other players is only tidiness.
 
-Nothing here was run yet. What is marked *to be measured* is open until the build.
+Nothing here was run yet. What is marked *to be measured* is open until the build. One agent attacked the draft by reading the code; see [Review](#review).
 
 ## Design
 
@@ -28,7 +28,7 @@ Nothing here was run yet. What is marked *to be measured* is open until the buil
 
 ### A2. Requests and answers
 
-Two messages, both reliable, with our own bytes (`AdminCodec`, tested without the network): `AdminRequestBroadcast` (client → server, only for authenticated clients) and `AdminStateBroadcast` (server → one admin). A message that is too short, too long or has an unknown kind is dropped.
+Two messages, both reliable, with our own bytes (`AdminCodec`, tested without the network): `AdminRequestBroadcast` (client → server, only for authenticated clients) and `AdminStateBroadcast` (server → one admin). A message that is too short, too long or has an unknown kind is decoded as "not valid" and dropped; decoding never throws.
 
 | Request | Carries | Server checks besides the role |
 |---|---|---|
@@ -39,33 +39,34 @@ Two messages, both reliable, with our own bytes (`AdminCodec`, tested without th
 | Teleport to a player | player | both alive, A5 |
 | Bring a player | player | both alive, the player is still connected, A5 |
 | Spawn zombies | type, 1 to 10 | type exists, zombies are on, room, not in a safe zone |
-| Supply crate | which one | it exists, the admin is alive |
+| Supply crate | which one | it exists, the admin is alive, fewer than 10 admin crates in the last ten minutes |
 | Kick | player | not an admin |
 | Mute, ban | player, minutes (0 = end it), reason | not an admin; then the API decides (A7) |
 
 - **Players are named by their character id**, not by client id. Client ids are given to somebody else as soon as they are free, so a ban confirmed a moment too late would hit the next one who joined. Only admins are sent these ids, and they open nothing.
-- Every request has a small number and gets one answer (done, or why not), shown in the panel.
-- At most 5 requests per second with a burst of 10, for each connection, counted before anything else is done.
+- Every request has a small number and gets one answer (done, or why not), shown in the panel. Mute and ban are answered later, when the API has spoken. The server keeps the asking admin's character id with the request, and looks up that character's connection and role again before it sends the answer. Never the old connection: it may be somebody else's by then.
+- At most 5 requests per second with a burst of 10, for each connection, counted before anything else is done. This count and the warning below are cleared when the connection goes.
+- The admin state (god mode, the right to the panel) is sent again after a reconnect and after a new body.
 - A request of somebody who is not an admin does nothing and gets no answer. It is counted, and the first one of each connection is one warning in the log. More would let anybody fill the log.
-- The list holds for each player: character id, client id, name, place, health, alive, god mode, admin, muted. It also holds up to 16 players who left in the last 10 minutes, for mute and ban only: people who misbehave leave at once. It is sent to a connection only while that connection is an admin's at that moment.
+- The list holds for each player: character id, client id, name, place, health, alive, god mode, admin, muted. It also holds up to 32 accounts that left in the last 10 minutes, for mute and ban only: people who misbehave leave at once. One entry per account, the newest wins, so nobody can push others out of the list by joining and leaving. It is sent to a connection only while that connection is an admin's at that moment.
 
 ### A3. The log
 
-One line per accepted command, `[Admin] "Anna" (account …) ban "Bob" (account …) 60 min: reason`. Mute and ban are written when the API said yes. Names and reasons lose control characters first, so nobody can write a false line. Mute and ban are also in the API's `moderation_log`. Kicks, teleports and crates are only in the server log.
+One line per accepted command, `[Admin] "Anna" (account …) ban "Bob" (account …) 60 min: reason`. Mute and ban are written when the API said yes. Names and reasons first lose control characters, the Unicode line separators and the characters that turn text direction, and quotes are escaped, so nobody can write a false line. Mute and ban are also in the API's `moderation_log`. Kicks, teleports and crates are only in the server log.
 
 ### A4. God mode
 
 - Kept by character id. Only valid while that character's record says admin. It ends when the record goes (15 s after leaving, or at once when the server stops) or the role goes.
 - `IDamageRule.Allows` is false when the victim has god mode: bullets, pellets, projectiles, axe, zombies and drowning all pass through it. `IsPrey` is false, so zombies lose interest.
 - It does not stop the admin from hurting others.
-- **A fall out of the world** would never end, because drowning ends it today. The server remembers the last place where a player with god mode stood on the ground above the drown height. When he is below the drown height and there is no ground under him, he is put back there by a teleport. Without such a place god mode is switched off and he drowns as usual. Walking on the sea bed stays possible.
+- **A fall out of the world** would never end, because drowning ends it today. A player with god mode who is below the drown height with no ground under them is moved to a start point by a teleport. Walking on the sea bed stays possible.
 
 ### A5. Teleport
 
 #### Where to
 
 - **A place on the map**: `FishNetPlayerSpawner.TryFindGround(x, z)` (F10): a ray from above, then room for a standing player. On a house that is the roof. Refused: not a number, no ground, no room, or under the drown height.
-- **A player**: exactly the feet of the other one on the server. Players do not collide, and the soft push (ADR 004) moves two that stand in each other apart within about a second. A place beside him could be behind a wall or in the air. When only a crouched player fits there (a tunnel), the one who arrives is crouched; the normal rules then stand him up as soon as he fits.
+- **A player** (teleport to a player, and bring): a place on the ground close to the other one, on the same floor and not through a wall, where a standing player fits. The spawner already finds such a place when somebody stands up again after joining (`TryStandAgain`). Refused with "no room" when there is none: the other one is in a tunnel, in the middle of a vault, high in the air, or below the drown height. So nobody is brought onto the sea bed or into a fall: an admin with god mode can stand where others die.
 
 #### When
 
@@ -80,34 +81,38 @@ tick T   inputs of T run (position, weapon, shots)        old place
          each player: pose recorded for rewinds (tick T)  new place
 ```
 
-So the state sent, the state recorded and the state the owner is corrected to are the same one. It never happens inside the simulation step, so a replay never does it again. Somebody who died in this tick is not moved. Two teleports in one tick: the last one counts.
+So the state sent, the state recorded and the state the owner is corrected to are the same one. It never happens inside the simulation step, so a replay never does it again. Somebody who died in this tick is not moved. Two teleports in one tick: the last one counts. A noted teleport is only valid in its own tick and is cleared in every case, so it can never move the next body.
 
-What is set: position, both velocities 0, on the ground, no vault, crouched if needed; the body is moved with `IMotorBody.Teleport`. Stamina, weapon, magazine, reload and view direction stay. The view direction belongs to the mouse and comes with the next input, so the server cannot turn a player.
+What is set: position, both velocities 0, on the ground, no vault, standing; the body is moved with `IMotorBody.Teleport`. Stamina, weapon, magazine, reload and view direction stay. The view direction belongs to the mouse and comes with the next input, so the server cannot turn a player.
 
 #### The player who is moved
 
-- He learns it from the ordinary reconcile, which always carries the whole position. FishNet puts him there and plays the inputs he has sent since again, from the new place. No extra message, and nothing to lose: the next reconcile says the same.
-- Until then (one round trip) he still sees the old place. Shots from that time start at the new place on the server, in the direction he aimed. They can only hit somebody his client was already sent and has acknowledged (`SentStateLog`), so never anybody at a far place that he has not seen.
-- **Picture.** `NetworkTickSmoother` would slide the picture, and the camera with it, through the map for one tick. Calling its `Teleport()` during the reconcile does not help: its post-tick puts the picture back where it was before the tick. So every frame after the ticks: when the picture is more than 8 m from the body, the smoother's `Teleport()` is called. Normal play stays under half a metre. The camera has no position smoothing of its own.
+- They learn it from the ordinary reconcile, which always carries the whole position. FishNet puts them there and plays the inputs they have sent since again, from the new place. No extra message, and nothing to lose: the next reconcile says the same.
+- Until then they still see the old place. That is one round trip; below 50 frames per second FishNet sends fewer corrections, and it can take up to about a quarter of a second longer. Shots from that time start at the new place on the server, in the direction they aimed. They can only hit a player their client was already sent and has acknowledged (`SentStateLog`), and a zombie it was sent (`CrowdServices.Server.CanHit`), so never anybody at a far place that they have not seen.
+- A vault ends at once on the server, while the owner still predicts it for that time.
+- **Picture.** `NetworkTickSmoother` would slide the picture, and the camera with it, through the map for one tick. Calling its `Teleport()` during the reconcile does not help: its post-tick puts the picture back where it was before the tick. So every frame, in `Update` (FishNet's ticks run before all other `Update`s): when the picture is more than 8 m from the body, the smoother's `Teleport()` is called. Not in `LateUpdate`: the camera and the motor both work there in no fixed order, and the camera could still use the old picture for one frame. Normal play stays under half a metre. The camera has no position smoothing of its own.
 - It counts as one big correction in F3 and in a bot's `[Bot]` line.
 
-#### What the others see, and shots at him
+#### What the others see, and shots at the moved player
 
-- Between tick T-1 (old place) and T (new place) everybody blends the two. A blend over 900 m would draw the player, and place his hitboxes, somewhere on the line between. `PoseInterpolation.Feet` is the one function that clients and the server's rewind both use. **When the two places are more than 8 m apart it takes the earlier one before half-way and the later one after it**, the same rule as for posture. Both sides get the same numbers from the same received values, so the rewind stays exact.
+- Between tick T-1 (old place) and T (new place) everybody blends the two. A blend over 900 m would draw the player, and place the hitboxes, somewhere on the line between. `PoseInterpolation.Feet` is the one function that clients and the server's rewind both use. **When the two places are more than 8 m apart it takes the earlier one before half-way and the later one after it**, the same rule as for posture. Both sides get the same numbers from the same received values, so the rewind stays exact.
 - 8 m in one tick is 240 m/s. Nobody runs, falls or is pushed that fast. Zombies use the same function over at most 6 ticks, under 1 m.
 - A teleport of 8 m or less is blended over one tick, alike on both sides.
 - `CharacterAnimationMath.SampleRemote` takes the speed from two drawn places. It would see 27,000 m/s for one tick, with a landing sound and wild legs. It gets the same 8 m rule: speed 0.
-- Who is sent whom is refreshed by FishNet within about half a second. In that time old neighbours are still sent his new place, and the new ones do not see him yet. He cannot be hit by somebody who does not see him. Zombies and loot around him come with the next tick.
-- A shot fired at him before he vanished still counts where the shooter saw him, as with any player who runs behind a wall.
+- Who is sent whom is refreshed by FishNet within about half a second. In that time old neighbours are still sent the new place, and the new ones do not see the player yet. A player cannot be hit by somebody who does not see them. A changed client could read the new place in that half second; that is accepted.
+- Loot around the new place comes with the next tick. Zombies come at most 8 every 3 ticks, so 40 of them take about half a second.
+- A shot fired at the player before they vanished still counts where the shooter saw them, as with any player who runs behind a wall.
 
 #### Everything else that looks at the place
 
-Checked by the server every tick or at each request already, so a teleport ends it: an open crate or body (2.5 m), a mission step that is held, later stash and trade. Zombies that chased him still know his place for 3 s and then give up; the cost of their paths over a long way is *to be measured*. The saved place of the character is the new one.
+Checked by the server every tick or at each request already, so a teleport ends it: an open crate or body (2.5 m), a mission step that is held, later stash and trade. The saved place of the character is the new one.
+
+**Zombies.** Left alone, a zombie that chased the player would follow the new place for 3 s and chase on for up to 10 s, with long and costly path searches across the map. So for two seconds after a teleport `IDamageRule.IsPrey` is false for that player. A zombie looks for its target every 3 ticks (6 when far), finds it is no prey, and forgets it. One that is in the middle of a blow decides only when the blow is over, 1 s later; that is why it is two seconds and not one. The time also covers the time in which the zombies at the new place are not on the screen yet. It is no protection: damage still counts, and shots and steps are heard as usual.
 
 ### A6. Zombies and crates
 
 - Zombies: the admin picks a type from the catalog. They appear on the ground 6 m ahead and around that point, through `ICrowdServer.TrySpawn` (F7). They are ordinary zombies and count for the server's number.
-- Crate: `IInventoryServer.DropCrate` (missions). It is a normal crate for anybody, gone when empty or after ten minutes. Items are never put straight on a character. So every item is made by the same code as loot and goes through the journal.
+- Crate: `IInventoryServer.DropCrate` (missions). It is a normal crate for anybody, gone when empty or after ten minutes. At most 10 from admins in ten minutes, so a repeated click cannot fill the map and the save journal. Items are never put straight on a character. So every item is made by the same code as loot and goes through the journal.
 - What is in which crate is data: `Content/Admin/Resources/AdminCrates.asset`, with plain names and an inspector that shows weight and mistakes. A test checks that every item exists.
 
 ### A7. Kick, mute and ban
@@ -143,11 +148,14 @@ Checked by the server every tick or at each request already, so a teleport ends 
 
 | What | From |
 |---|---|
-| The hook of A5: after the damage of the tick, before `FishNetPlayerStates.Send` | foundation |
+| The hook of A5: after `RunCombat` of the tick, before `FishNetPlayerStates.Send` | foundation |
+| `FishNetPlayerSpawner`: `TryStandAgain` public (a standing place near given feet), and a public way to get a start point | foundation |
+| `-devAdmin` is ignored on a server that saves | foundation |
 | `Heal` also changes the health the owner sees (`FishNetPlayerCombat._health`), not only the damage service | foundation |
-| Leave to change `SampleRemote` in `Player/CharacterAnimation.cs` (one condition) | lead |
+| Leave to change `SampleRemote` in `Player/CharacterAnimation.cs` (one condition: speed 0 when the two places are more than 8 m apart) | lead |
 | `DropCrate` | missions |
-| A limit for `minutes`; mute and ban also work on an account that has left the run | social API |
+| An upper limit for `minutes`; mute and ban also work on an account that has left the run | social API |
+| A command beside `role` that ends a ban, and bans somebody who is not in the game. Nobody has this in the plan yet | lead decides, social API |
 
 ## Options that were not taken
 
@@ -163,6 +171,8 @@ Checked by the server every tick or at each request already, so a teleport ends 
 - An admin sees where everybody is and can make any item in the crate list. Both are what the role is for. Crates show in the item records as loot; who made them is only in the server log.
 - Whoever gets into an admin's account has all of this. Admins need a long password of their own.
 - Ending a ban later, or banning somebody who is not in the game, is not possible from the panel. A command beside `role` on the API's machine would do it.
+- A ban is for the account. A new account gets around it, as long as anybody can make one.
+- A kick allows an immediate return.
 
 ## Validation
 
@@ -172,12 +182,33 @@ Checked by the server every tick or at each request already, so a teleport ends 
 | The role is taken away while the panel is open and god mode is on | within 5 s requests do nothing, god mode is off, the list stops |
 | A client id is used again by somebody else | no right and no god mode comes with it |
 | God mode against bullet, pellets, projectile, axe, zombie, water, a fall out of the world | no damage; back on the ground |
-| Teleport at 0, 60, 120 and 250 ms with loss, while running, jumping, vaulting, crouched, reloading | one correction, then none; weapon comparison without a difference; the same place on both sides |
+| Teleport at 0, 60, 120 and 250 ms with loss, while running, jumping, vaulting, crouched, reloading | one correction, then none; from one round trip after it (0.25 s more at low frame rates) the weapon comparison shows no difference; the same place on both sides |
 | Blend across a teleport: client and server for the same view time | bit-identical, never between the two places |
-| A shot at the old place before, at and after T | hits only where the shooter saw him |
+| Bring and teleport to somebody on the sea bed, in the air, in a tunnel, in a vault | "no room", or solid ground on the same floor |
+| A teleport away from 20 zombies that chase | all have forgotten the player within 6 ticks, those in the middle of a blow when it is over; server tick time without a jump |
+| An admin leaves while a ban is on its way, and the connection number is given to somebody else | the other one gets no answer |
+| A shot at the old place before, at and after T | hits only where the shooter saw them |
 | Kick | no return by itself; Play works |
 | A made-up actor, a target that is admin, sent to the real API | refused, nothing written |
 | API does not answer | the panel says so; saving stays `Ready` |
 | A real run: server, real API, admin, normal player; then a browser build | the above; F10 and the other key in Chrome and Firefox |
 
 Results go here.
+
+## Review
+
+**The draft, 2026-12-17.** One agent tried to break the draft against the code, by reading only. It found no way for an ordinary client to become admin, as long as three things stay true: the sender is found only by connection, the messages need an authenticated client, and `-devAdmin` is ignored on a server that saves. The order of the tick, the reconcile, the rewind, the 8 m rule and the saved place agreed with the code.
+
+Wrong or missing in the draft, changed above:
+
+1. "Bring" could put a player on the sea bed or under the map, where the admin survives and the other one drowns. Now a checked place on the ground.
+2. Teleport to somebody in the air set "on the ground" in mid-air. Same change.
+3. Zombies chase 10 s, not 3 s, with costly paths. Now they forget at their next decision.
+4. A late mute or ban answer could reach whoever got the connection next.
+5. The list of those who left could be flooded.
+6. The picture has to be moved in `Update`, not just "every frame".
+7. Zombies at the new place need about half a second, not one tick.
+8. The weapon comparison cannot agree during the first round trip.
+9. Crates had no limit.
+10. The log could still be forged with Unicode line separators.
+11. The way back after a fall out of the world is now the start point of master plan correction 10.
