@@ -17,7 +17,7 @@ Alder Vale Island is a finished map: 1.6 x 1.6 km with five towns, a mall, an ai
 1. **The game's scene is generated.** `LocalMapGenerator` copies the map's scene to `Assets/AssetRegistry/Local/Maps/<id>.unity` (git-ignored) and adds what the grey box has: NetworkManager, camera, player starts, loot spots. The source scene is never saved. Code knows the map by path and marker name only. Without the map everything still builds and runs in the grey box.
 2. **One scene per build.** `-map aldervale` builds the local map alone; without it the grey box is built. No scene is loaded over the network.
 3. **The server gets shapes, not looks.** While a server is built, `MapSceneProcessor` removes everything except active colliders and swaps the terrain for a copy that holds only heights. `LocalAssetBuildRules` then accepts meshes, terrain data, physics materials and the scene itself, and only in a map build. Textures, materials, prefabs and sounds still fail the build. The build also fails when the number of colliders changes. **This is a trade-off for the owner:** the server build on the private VM holds collision geometry made from paid packs. It is not offered for download.
-4. **Places come from the map's markers.** 22 arrivals become player starts, 101 search markers become loot spots (`LocalMapGenerator.LootFor`), 31 population zones become about 900 checked places for zombies (`MapInfo.GroundPoints`, server only): on the ground, with room to stand, on a path to the zone's centre, at least 45 m from a player start. Since [ADR 012](012-content-editors.md) E3 loot spots are placed by hand and kept in a layout file; the markers count only while a map has no such file.
+4. **Places come from the map's markers.** 22 arrivals become player starts, 104 search markers become loot spots (`LocalMapGenerator.LootFor`), 31 population zones become about 900 checked places for zombies (`MapInfo.GroundPoints`, server only): on the ground, with room to stand, on a path to the zone's centre, at least 45 m from a player start. Since [ADR 012](012-content-editors.md) E3 loot spots are placed by hand and kept in a layout file; the markers count only while a map has no such file.
 5. **Rules the grey box did not need:** a player whose feet are more than 1.7 m under the sea for 3 s drowns; players come back at a random start instead of the one farthest from the killer; zombies appear at least 45 m from players.
 6. **The player follows slopes downhill.** On the ground the motor now pushes down as fast as the player moves forward. Before, a sprint down a slope of 20 degrees was in the air for 54 of 80 ticks, where a player can neither jump nor start to sprint. Leaving an edge still starts a fall from rest.
 
@@ -26,7 +26,7 @@ Alder Vale Island is a finished map: 1.6 x 1.6 km with five towns, a mall, an ai
 Two scripts in the map's folder had to be changed on the owner's PC. Copying the map again undoes this:
 
 - `ValeWalk.cs` must implement all of `IMotorBody` (`SetShape`, `CanOccupy`, `Raycast`, `Teleport`), or the project does not compile.
-- `Editor/ValeWeb.cs`, the map's size pass for the browser, must also accept the generated scene. `BuildTools` fails a browser build of the map in which that pass did not run, or that is larger than 150 MB.
+- `Editor/ValeWeb.cs`, the map's size pass for the browser, must also accept the generated scene, and its list of scenery groups must name every group of the map with fixed models (last added: `Water`, `District stations`); a group it does not know packs its textures a second time in full size. `BuildTools` fails a browser build of the map in which that pass did not run, or that is larger than 150 MB.
 
 ## Results (2026-12-16, owner's PC)
 
@@ -40,6 +40,8 @@ Two scripts in the map's folder had to be changed on the owner's PC. Copying the
 | Traffic, same run | 68 kbit/s per client (target 64; all 20 players in one town) |
 | Same colliders | 16,061 on the server and in the browser |
 | Steps on the map | 36,000 steps at random places: 33 differ when repeated, all at one place, by 1 mm (`MapWalkTests`) |
+
+**Update 2026-12-17**, island with mission stations and Fort Kestrel: browser build 75.6 MB, 16,410 colliders on both sides, 104 loot spots, 906 zombie places; 1 of 36,000 repeated steps differs; 12 bots and 150 zombies on the owner's PC: worst p99 4.65 ms, corrections only at deaths. The stations are models only: their missions are not in the game.
 
 Corrections in the bot runs come from bots pushing each other and from deaths, as in the grey box. Eight bots far apart had none in 65 s.
 

@@ -36,7 +36,9 @@ namespace Game.DevTools.Editor
         private const string Source = "Assets/ThirdParty/GrandZ/FieldArt/AlderVale/AlderValeIsland.unity";
         private const string LightPipeline = "Assets/ThirdParty/GrandZ/FieldArt/AlderVale/IslandBuilt/Alder survey.asset";
         private const string MarkerType = "AlderVale.ValeMarker";
-        private const int Arrivals = 22, Searches = 101, Zones = 31;
+
+        /// <summary>What the map had on 2026-12-17. It may grow; with fewer, something of it got lost.</summary>
+        private const int MinArrivals = 22, MinSearches = 104, MinZones = 31;
         private const float SeaLevel = 12f;
 
         /// <summary>Feet this deep is a player with its head under water.</summary>
@@ -94,10 +96,10 @@ namespace Game.DevTools.Editor
             var arrivals = markers.Where(m => m.Kind == "Arrival").ToList();
             var searches = markers.Where(m => m.Kind == "Search").ToList();
             var zones = markers.Where(m => m.Kind == "Population").ToList();
-            if (arrivals.Count != Arrivals || searches.Count != Searches || zones.Count != Zones)
+            if (arrivals.Count < MinArrivals || searches.Count < MinSearches || zones.Count < MinZones)
             {
-                throw new InvalidOperationException($"Expected {Arrivals} arrivals, {Searches} searches and {Zones} zones, found " +
-                                                    $"{arrivals.Count}, {searches.Count} and {zones.Count}. The map changed: check the rules here first.");
+                throw new InvalidOperationException($"Expected at least {MinArrivals} arrivals, {MinSearches} searches and {MinZones} zones, found " +
+                                                    $"{arrivals.Count}, {searches.Count} and {zones.Count}. Parts of the map are missing.");
             }
 
             var spawnPoints = AddPlayerStarts(arrivals);
