@@ -300,6 +300,9 @@ public sealed class JournalReplayTests
         Bad("half a trade", Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Gun),
             Item(Armor, Vest, ItemReasons.Worn, Worn(Ann, 4, 80), Worn(Ann, 4, 70)), // another operation in between
             Traded(Gun, Rifle, Pack(Ann, 1), Pack(Bob, 1), Rounds));
+        // Review finding: a half trade right next to a whole one of the same two names an item of that one.
+        Bad("half a trade", Traded(Gun, Rifle, Pack(Ann, 1), Pack(Bob, 1), Gun), Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Gun));
+        Good(Traded(Gun, Rifle, Pack(Ann, 1), Pack(Bob, 1), Gun), Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Rounds));
         Bad("half a trade", Traded(Rounds, Ammo, Pack(Ann, 0, 30), Pack(Bob, 0, 30), Dropped),
             Item(Dropped, Ammo, Pickup, Ground(10), Pack(Ann, 2, 10)));
     }

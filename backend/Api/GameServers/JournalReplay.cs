@@ -134,25 +134,67 @@ internal sealed class JournalReplay
     /// </summary>
     private string? CheckRings()
     {
+        // The same item can change hands twice in one batch (and back): keep every entry of it.
+        var byId = new Dictionary<Guid, List<Traded>>();
         foreach (var traded in _traded)
         {
-            var found = false;
-            foreach (var other in _traded)
+            if (!byId.TryGetValue(traded.ItemId, out var list))
             {
-                if (other.ItemId == traded.Related && other.Pair == traded.Pair && InOneRun(traded.Seq, other.Seq))
-                {
-                    found = true;
-                    break;
-                }
+                byId[traded.ItemId] = list = [];
             }
 
-            if (!found)
+            list.Add(traded);
+        }
+
+        foreach (var traded in _traded)
+        {
+            if (!ClosesRing(traded, byId))
             {
                 return $"item {traded.ItemId} was traded, but {traded.Related?.ToString() ?? "nothing"} did not change hands with it: half a trade";
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Following the names from this entry comes back to it, every step between the same two characters in one unbroken
+    /// run of trade entries. Naming an item of a neighbouring trade never closes the ring. Every way is tried, so a real
+    /// trade is never refused because its item also changed hands in another trade of the batch.
+    /// </summary>
+    private bool ClosesRing(Traded start, Dictionary<Guid, List<Traded>> byId)
+    {
+        var seen = new HashSet<long>();
+        var open = new Stack<Traded>();
+        open.Push(start);
+        while (open.Count > 0)
+        {
+            var at = open.Pop();
+            if (at.Related is not { } next || !byId.TryGetValue(next, out var candidates))
+            {
+                continue;
+            }
+
+            foreach (var other in candidates)
+            {
+                if (other.Pair != start.Pair || !InOneRun(at.Seq, other.Seq))
+                {
+                    continue;
+                }
+
+                if (other.Seq == start.Seq)
+                {
+                    return true;
+                }
+
+                if (seen.Add(other.Seq))
+                {
+                    open.Push(other);
+                }
+            }
+        }
+
+        return false;
     }
 
     private bool InOneRun(long a, long b)
