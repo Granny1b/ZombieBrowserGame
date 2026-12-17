@@ -36,6 +36,10 @@ namespace Game.Api.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTimeOffset?>("MutedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("muted_until");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -54,6 +58,14 @@ namespace Game.Api.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("password_hash");
 
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("player")
+                        .HasColumnName("role");
+
                     b.Property<Guid?>("SelectedCharacterId")
                         .HasColumnType("uuid")
                         .HasColumnName("selected_character_id");
@@ -68,7 +80,44 @@ namespace Game.Api.Migrations
                     b.HasIndex("SelectedCharacterId")
                         .HasDatabaseName("ix_accounts_selected_character_id");
 
-                    b.ToTable("accounts", (string)null);
+                    b.ToTable("accounts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_accounts_role", "role IN ('player', 'admin')");
+                        });
+                });
+
+            modelBuilder.Entity("Game.Api.Data.AccountRelation", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid>("OtherAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("other_account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.HasKey("AccountId", "OtherAccountId")
+                        .HasName("pk_account_relations");
+
+                    b.HasIndex("OtherAccountId")
+                        .HasDatabaseName("ix_account_relations_other_account_id");
+
+                    b.ToTable("account_relations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_account_relations_kind", "kind IN ('requested', 'friend', 'blocked')");
+
+                            t.HasCheckConstraint("ck_account_relations_other", "account_id <> other_account_id");
+                        });
                 });
 
             modelBuilder.Entity("Game.Api.Data.Character", b =>
@@ -612,6 +661,142 @@ namespace Game.Api.Migrations
                     b.ToTable("login_sessions", (string)null);
                 });
 
+            modelBuilder.Entity("Game.Api.Data.ModerationLogEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid?>("ActorAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_account_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TargetAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_account_id");
+
+                    b.Property<DateTimeOffset?>("Until")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("until");
+
+                    b.HasKey("Id")
+                        .HasName("pk_moderation_log");
+
+                    b.ToTable("moderation_log", (string)null);
+                });
+
+            modelBuilder.Entity("Game.Api.Data.Party", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("LeaderAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("leader_account_id");
+
+                    b.Property<int>("StartNo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("start_no");
+
+                    b.Property<string>("StartServerId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("start_server_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_parties");
+
+                    b.HasIndex("LeaderAccountId")
+                        .HasDatabaseName("ix_parties_leader_account_id");
+
+                    b.ToTable("parties", (string)null);
+                });
+
+            modelBuilder.Entity("Game.Api.Data.PartyInvite", b =>
+                {
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("party_id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("InvitedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invited_by");
+
+                    b.HasKey("PartyId", "AccountId")
+                        .HasName("pk_party_invites");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_party_invites_account_id");
+
+                    b.HasIndex("InvitedBy")
+                        .HasDatabaseName("ix_party_invites_invited_by");
+
+                    b.ToTable("party_invites", (string)null);
+                });
+
+            modelBuilder.Entity("Game.Api.Data.PartyMember", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("JoinedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("joined_at");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("party_id");
+
+                    b.Property<bool>("Ready")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("ready");
+
+                    b.HasKey("AccountId")
+                        .HasName("pk_party_members");
+
+                    b.HasIndex("PartyId")
+                        .HasDatabaseName("ix_party_members_party_id");
+
+                    b.ToTable("party_members", (string)null);
+                });
+
             modelBuilder.Entity("Game.Api.Data.WorldSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -667,6 +852,23 @@ namespace Game.Api.Migrations
                         .HasForeignKey("SelectedCharacterId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_accounts_characters_selected_character_id");
+                });
+
+            modelBuilder.Entity("Game.Api.Data.AccountRelation", b =>
+                {
+                    b.HasOne("Game.Api.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_account_relations_accounts_account_id");
+
+                    b.HasOne("Game.Api.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("OtherAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_account_relations_accounts_other_account_id");
                 });
 
             modelBuilder.Entity("Game.Api.Data.Character", b =>
@@ -758,6 +960,57 @@ namespace Game.Api.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_login_sessions_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Game.Api.Data.Party", b =>
+                {
+                    b.HasOne("Game.Api.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("LeaderAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_parties_accounts_leader_account_id");
+                });
+
+            modelBuilder.Entity("Game.Api.Data.PartyInvite", b =>
+                {
+                    b.HasOne("Game.Api.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_party_invites_accounts_account_id");
+
+                    b.HasOne("Game.Api.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("InvitedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_party_invites_accounts_invited_by");
+
+                    b.HasOne("Game.Api.Data.Party", null)
+                        .WithMany()
+                        .HasForeignKey("PartyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_party_invites_parties_party_id");
+                });
+
+            modelBuilder.Entity("Game.Api.Data.PartyMember", b =>
+                {
+                    b.HasOne("Game.Api.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_party_members_accounts_account_id");
+
+                    b.HasOne("Game.Api.Data.Party", null)
+                        .WithMany()
+                        .HasForeignKey("PartyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_party_members_parties_party_id");
                 });
 
             modelBuilder.Entity("Game.Api.Data.WorldSession", b =>
