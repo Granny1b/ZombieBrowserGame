@@ -55,7 +55,7 @@ public sealed class ContractTests
         { typeof(ModerationResponse), "targetAccountId mutedUntil bannedUntil" },
         { typeof(FriendDto), "accountId characterName online inWorld" },
         { typeof(PartyMemberDto), "accountId characterName online inWorld ready" },
-        { typeof(PartyDto), "id leaderAccountId members startNo startServerId maxMembers" },
+        { typeof(PartyDto), "id leaderAccountId members startNo startServerId called maxMembers" },
         { typeof(PartyInviteDto), "partyId fromName expiresAt" },
         { typeof(SocialResponse), "friends requests sent blocked party invites pollSeconds" },
         { typeof(SocialNameRequest), "characterName" },

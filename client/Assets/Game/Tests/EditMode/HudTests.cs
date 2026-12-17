@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Game.Net;
 using Game.Net.Combat;
 using Game.UI;
@@ -75,6 +76,19 @@ namespace Game.Tests.EditMode
             Assert.That(feed.Count, Is.EqualTo(0));
             feed.Add(Line(5, 6), 0f);
             Assert.That(feed.Get(0).KillerClientId, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void KillFeed_KeepsWhatALineSaid()
+        {
+            var feed = new KillFeedRing(2);
+            feed.Add(Line(1, 2), 0f, "a");
+            feed.Add(Line(3, 4), 1f, "b");
+            feed.Add(Line(5, 6), 2f, "c");
+            Assert.That(feed.TextOf(0), Is.EqualTo("c"));
+            Assert.That(feed.TextOf(1), Is.EqualTo("b"));
+            feed.Add(Line(7, 8), 3f);
+            Assert.That(feed.TextOf(0), Is.Empty, "not the text of the line that was there before");
         }
 
         // ---- damage direction ----
@@ -176,6 +190,14 @@ namespace Game.Tests.EditMode
             marker.Trigger(body, 5f);
             Assert.That(marker.Kind, Is.EqualTo(HitMarkerKind.Body), "after the kill marker faded a body hit is a body marker");
             Assert.That(marker.Alpha(5f + HitMarkerState.HitSeconds), Is.EqualTo(0f).Within(1e-4f));
+        }
+
+        [Test]
+        public void HitMarker_OnlyABodyHitIsWhite()
+        {
+            Assert.That(HitMarkerState.ColourOf(HitMarkerKind.Body), Is.EqualTo(Color.white));
+            Assert.That(HitMarkerState.ColourOf(HitMarkerKind.Head), Is.EqualTo(new Color(1f, 0.25f, 0.2f, 1f)));
+            Assert.That(HitMarkerState.ColourOf(HitMarkerKind.Kill), Is.EqualTo(HitMarkerState.ColourOf(HitMarkerKind.Head)));
         }
 
         // ---- class reticle ----
@@ -313,6 +335,27 @@ namespace Game.Tests.EditMode
             };
             Assert.That(HudText.DeathLine(death, "Carbine"), Is.EqualTo("Killed by Player 2 with Carbine (Torso, 30.0 m)"));
             Assert.That(HudText.DeathLine(death), Is.EqualTo("Killed by Player 2 with weapon.ar_carbine (Torso, 30.0 m)"));
+        }
+
+        [Test]
+        public void Texts_UseTheNamesTheServerSent()
+        {
+            ClientPlayers.Clear();
+            try
+            {
+                ClientPlayers.Apply(new List<RosterEntry> { new RosterEntry { ClientId = 3, Name = "Asa" } });
+                var line = new KillFeedLine { KillerClientId = 3, VictimClientId = 5, DistanceMetres = 23f };
+                Assert.That(HudText.KillFeedText(line, -1, "Carbine"), Is.EqualTo("Asa  [Carbine]  Player 5  23 m"), "5 is not known");
+                Assert.That(HudText.KillFeedText(line, 3, "Carbine"), Does.StartWith("You  "), "the own name is not news");
+                line = new KillFeedLine { KillerClientId = KillFeed.ZombieClientId, VictimClientId = 3 };
+                Assert.That(HudText.KillFeedText(line, -1, null), Is.EqualTo("Zombie killed Asa"));
+                var death = new LocalDeathInfo { KillerClientId = 3, Region = HitboxRegion.Torso, DistanceMetres = 30f };
+                Assert.That(HudText.DeathLine(death, "Carbine"), Is.EqualTo("Killed by Asa with Carbine (Torso, 30.0 m)"));
+            }
+            finally
+            {
+                ClientPlayers.Clear();
+            }
         }
 
         [Test]

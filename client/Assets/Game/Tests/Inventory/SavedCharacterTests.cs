@@ -37,6 +37,10 @@ namespace Game.Inventory.Tests
         public readonly List<string> Kinds = new List<string>();
         public bool IsDown;
         public bool RefusesJournal;
+        public PlayerStandingDto Standing;
+
+        /// <summary>Everybody here plays with the same account.</summary>
+        public readonly string Account = Guid.NewGuid().ToString();
 
         private static T Wire<T>(T value) => JsonUtility.FromJson<T>(JsonUtility.ToJson(value));
 
@@ -141,8 +145,8 @@ namespace Game.Inventory.Tests
 
             var found = new RedeemTicketResponse
             {
-                characterId = request.ticket, characterName = "x", kitDue = saved.KitDue, hasState = saved.State != null,
-                state = saved.State,
+                accountId = Account, characterId = request.ticket, characterName = "x", kitDue = saved.KitDue,
+                hasState = saved.State != null, state = saved.State, standing = Standing,
                 items = _items.Where(i => i.Value.State.ownerId == request.ticket).Select(i => new ItemDto
                 {
                     itemId = i.Key, definitionId = i.Value.Definition, container = i.Value.State.container, slot = i.Value.State.slot,

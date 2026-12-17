@@ -95,6 +95,18 @@ namespace Game.Tests.EditMode
             Assert.That(entry.Avatar, Is.Null);
         }
 
+        [TestCase("zombie.military_sentry")]
+        [TestCase("zombie.military_corpsman")]
+        [TestCase("zombie.military_breacher")]
+        [TestCase("npc.quest_giver")]
+        [TestCase("prop.stash")]
+        public void CommittedRegistry_ReservesTheIdsOfComingLooks(string id)
+        {
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(CommittedRegistryPath);
+            Assert.That(registry.TryGet(id, out var entry), Is.True);
+            Assert.That(entry.Prefab, Is.Null, "bought art is only in the local override");
+        }
+
         [Test]
         public void PlayerPrefab_HasTheVisualAndDriver_OnItsGraphics()
         {

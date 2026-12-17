@@ -33,7 +33,7 @@ namespace Game.UI
     /// Own pointer handling instead of an EventSystem: the HUD has no raycaster, and there are few slots to test.
     /// How it is built is in <c>InventoryScreen.Build.cs</c>.
     /// </summary>
-    public sealed partial class InventoryScreen
+    public sealed partial class InventoryScreen : IGameScreen
     {
         private const float FadeSeconds = 0.12f;
         private const float PopSeconds = 0.16f;
@@ -84,7 +84,7 @@ namespace Game.UI
             Build();
         }
 
-        public bool IsOpen { get; private set; }
+        public bool IsOpen => ReferenceEquals(GameScreens.Current, this);
 
         /// <summary>Something cannot be done, found without asking the server.</summary>
         public event Action<InventoryReply> Refused;
@@ -100,10 +100,7 @@ namespace Game.UI
                 return;
             }
 
-            IsOpen = true;
-            PlayerInputSampler.SetScreen(this, true);
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
+            GameScreens.Open(this);
             _openedAt = now;
             _cells.Clear();
             _takeAll.Clear();
@@ -138,15 +135,10 @@ namespace Game.UI
             _shownVersion = -1;
         }
 
-        public void Close(bool capture)
-        {
-            if (!IsOpen)
-            {
-                return;
-            }
+        public void Close(bool capture) => GameScreens.Close(this, capture);
 
-            IsOpen = false;
-            PlayerInputSampler.SetScreen(this, false);
+        void IGameScreen.OnClosed()
+        {
             EndDrag();
             _pressed = _hover = null;
             _clicked = 0u;
@@ -163,14 +155,6 @@ namespace Game.UI
                 _closing = _container;
                 _container = 0u;
                 LetGo();
-            }
-
-            if (capture)
-            {
-                // A browser does this at the next key or button event, so only close this way on a key press: the key
-                // coming up is that event.
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
             }
         }
 
@@ -216,10 +200,11 @@ namespace Game.UI
             public bool Up;
             public bool Right;
 
-            public static Input Read()
+            /// <param name="keys">False while somebody types: then they are letters.</param>
+            public static Input Read(bool keys)
             {
                 var input = default(Input);
-                var keyboard = Keyboard.current;
+                var keyboard = keys ? Keyboard.current : null;
                 if (keyboard != null)
                 {
                     input.Toggle = keyboard.tabKey.wasPressedThisFrame || keyboard.iKey.wasPressedThisFrame;
@@ -255,7 +240,7 @@ namespace Game.UI
         public void Update(bool alive, Vector3 feet, Vector3 eye, in HeldWeapon held, string notice, float now)
         {
             // With a free pointer Tab belongs to whatever else is on the screen.
-            var input = Input.Read();
+            var input = Input.Read(!PlayerInputSampler.TypedThisFrame);
             input.Toggle &= IsOpen || Cursor.lockState == CursorLockMode.Locked;
             Step(ItemContent.Active, input, alive, feet, eye, held, notice, now);
         }

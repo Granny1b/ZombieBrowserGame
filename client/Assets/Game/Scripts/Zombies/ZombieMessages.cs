@@ -108,6 +108,9 @@ namespace Game.Zombies
         public int EntityId;
         public Vector3 Feet;
         public bool Crouched;
+
+        /// <summary>It is there and sees them, but they do not notice it (<see cref="DamageRules.IsPrey"/>).</summary>
+        public bool Ignored;
     }
 
     public struct ZombieServerStats

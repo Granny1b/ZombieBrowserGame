@@ -28,6 +28,12 @@ namespace Game.Net
         /// </summary>
         void Tick(uint serverTick);
 
+        /// <summary>
+        /// Puts one more of a type somewhere, e.g. <c>zombie.infected</c>. False when there is no room in the crowd, no ground,
+        /// no such type, or the place is in a safe zone. It counts like any other, so the server replaces fewer dead ones meanwhile.
+        /// </summary>
+        bool TrySpawn(string zombieId, Vector3 feet, float yaw, out int entityId);
+
         /// <summary>Whether a living crowd member is within <paramref name="metres"/> of a place.</summary>
         bool AnyNear(Vector3 place, float metres);
 

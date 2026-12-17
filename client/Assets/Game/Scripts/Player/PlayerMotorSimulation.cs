@@ -371,7 +371,8 @@ namespace Game.Player
             weapon = default;
             if (state.Armed && WeaponSimulation.Runs(alive, inputReceived, IsVaultTick(state, next)))
             {
-                var context = new WeaponContext { Sprinting = next.Sprinting };
+                // Where the tick began: the owner, its replays and the server have exactly that position.
+                var context = new WeaponContext { Sprinting = next.Sprinting, NoAttack = MapInfo.IsSafe(state.Position) };
                 weapon = WeaponSimulation.Step(ref next.Weapon, input.WeaponInput, loadout, context);
             }
 

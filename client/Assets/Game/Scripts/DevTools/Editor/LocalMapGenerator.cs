@@ -90,6 +90,17 @@ namespace Game.DevTools.Editor
 
             RemoveSurveyTools(world);
             AddRoadColliders(world);
+            // Below the world until the loot is in: LootLayout takes a map with its rules at the root for a finished one.
+            var info = new GameObject("Map").AddComponent<MapInfo>();
+            info.transform.SetParent(world, false);
+            info.MapId = AlderVale;
+            info.DrownHeight = DrownHeight;
+            foreach (var step in Steps())
+            {
+                step.Add(world, info);
+                Debug.Log($"[Create Map] {step.GetType().Name} done");
+            }
+
             Physics.SyncTransforms();
 
             var markers = ReadMarkers(world);
@@ -104,11 +115,9 @@ namespace Game.DevTools.Editor
 
             var spawnPoints = AddPlayerStarts(arrivals);
             var lootSpots = AddLoot(searches);
-            var info = new GameObject("Map").AddComponent<MapInfo>();
-            info.MapId = AlderVale;
-            info.DrownHeight = DrownHeight;
-            info.GroundPoints = FindZombiePoints(world, zones, arrivals);
-            info.ZombiePaths = BakeZombiePaths(world);
+            info.transform.SetParent(null, false);
+            (info.GroundPoints, info.Zones) = FindZombiePoints(world, zones, arrivals, info);
+            info.ZombiePaths = BakeZombiePaths(world, info);
             var pipeline = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(LightPipeline);
             if (pipeline == null)
             {
@@ -145,6 +154,11 @@ namespace Game.DevTools.Editor
             Debug.Log($"[Create Map] saved {path}: {colliders} active colliders, {spawnPoints.Length} player starts, " +
                       $"{lootSpots} loot spots, {info.GroundPoints.Length} zombie places in {zones.Count} zones");
         }
+
+        /// <summary>What the features add to the map, in the order they ask for.</summary>
+        public static IEnumerable<IMapStep> Steps() => TypeCache.GetTypesDerivedFrom<IMapStep>().Where(t => !t.IsAbstract)
+            .Select(t => (IMapStep)Activator.CreateInstance(t))
+            .OrderBy(s => s.Order).ThenBy(s => s.GetType().FullName, StringComparer.Ordinal);
 
         private static Transform Find(Transform world, string name)
         {
@@ -283,10 +297,14 @@ namespace Game.DevTools.Editor
 
         /// <summary>
         /// Places in the zones where a zombie can stand and from where it can walk to the zone's centre (so never a roof or a
-        /// closed yard), not near a player start. A bigger and denser zone gets more of them, and so more zombies.
+        /// closed yard), not near a player start. A bigger and denser zone gets more of them, and so more zombies. With them the
+        /// zones of the game: those the map steps made and one for each of these. A zone whose centre is in a safe zone is left
+        /// out whole, and so is every place in a safe zone.
         /// </summary>
-        private static Vector3[] FindZombiePoints(Transform world, List<Marker> zones, List<Marker> arrivals)
+        private static (Vector3[] Points, MapZone[] Zones) FindZombiePoints(Transform world, List<Marker> zones, List<Marker> arrivals, MapInfo info)
         {
+            zones = zones.Where(z => !info.IsSafeAt(z.Position)).ToList();
+            var made = info.Zones.ToList();
             var surface = world.GetComponents<MonoBehaviour>().Single(b => b != null && b.GetType().Name == "NavMeshSurface");
             var data = (NavMeshData)new SerializedObject(surface).FindProperty("m_NavMeshData").objectReferenceValue;
             Object.DestroyImmediate(surface); // only used here: BakeZombiePaths makes the game's own, for our body size
@@ -313,7 +331,7 @@ namespace Game.DevTools.Editor
                         // From a height within the zone's hills; the walk to the centre sorts out the wrong floors.
                         var at = zone.Position + new Vector3(Mathf.Cos(angle) * away, ((float)random.NextDouble() - 0.5f) * 12f, Mathf.Sin(angle) * away);
                         if (!NavMesh.SamplePosition(at, out var hit, 6f, NavMesh.AllAreas) || !Ground(hit.position, out var feet) ||
-                            feet.y < SeaLevel + 0.3f ||
+                            feet.y < SeaLevel + 0.3f || info.IsSafeAt(feet) ||
                             Physics.CheckCapsule(feet + Vector3.up * 0.7f, feet + Vector3.up * 1.6f, 0.5f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore) ||
                             mine.Any(p => (p - feet).sqrMagnitude < 9f) ||
                             arrivals.Any(a => (a.Position - feet).sqrMagnitude < ZombiesFromArrivals * ZombiesFromArrivals) ||
@@ -331,10 +349,15 @@ namespace Game.DevTools.Editor
                     }
 
                     Debug.Log($"[Create Map] zone '{zone.Name}': {mine.Count} of {wanted} zombie places");
+                    made.Add(new MapZone
+                    {
+                        Id = zone.Name.ToLowerInvariant().Replace(' ', '-'), Name = zone.Name, Centre = zone.Position, Radius = zone.Radius,
+                        Tier = zone.Risk, FirstPoint = all.Count, PointCount = mine.Count,
+                    });
                     all.AddRange(mine);
                 }
 
-                return all.ToArray();
+                return (all.ToArray(), made.ToArray());
             }
             finally
             {
@@ -344,9 +367,9 @@ namespace Game.DevTools.Editor
 
         /// <summary>
         /// Where our zombies can walk, from the same colliders the game has (the map's own mesh is for another body size). Not
-        /// under water.
+        /// under water and not in safe zones.
         /// </summary>
-        private static NavMeshData BakeZombiePaths(Transform world)
+        private static NavMeshData BakeZombiePaths(Transform world, MapInfo info)
         {
             var bounds = new Bounds(world.position, Vector3.zero);
             foreach (var collider in world.GetComponentsInChildren<Collider>())
@@ -365,6 +388,7 @@ namespace Game.DevTools.Editor
                 transform = Matrix4x4.TRS(new Vector3(bounds.center.x, bounds.min.y + depth * 0.5f, bounds.center.z), Quaternion.identity, Vector3.one),
                 area = 1, // not walkable
             });
+            NavMeshZombiePaths.AddSafeZones(sources, info, bounds);
             var agent = NavMeshZombiePaths.Agent;
             var data = UnityEngine.AI.NavMeshBuilder.BuildNavMeshData(agent, sources, bounds, Vector3.zero, Quaternion.identity);
             var path = $"{MapFolder}/{AlderVale}_paths.asset";

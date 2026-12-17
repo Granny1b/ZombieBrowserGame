@@ -21,6 +21,8 @@ namespace Game.Inventory.Match
         private ISaveApi _api;
         private SaveLink _link;
         private SaveSessions _sessions;
+        private HttpRunApi _runApi;
+        private StandingPoll _standings;
         private bool _stopping;
 
         /// <summary>Tests put their own here before <see cref="Begin"/>.</summary>
@@ -51,7 +53,12 @@ namespace Game.Inventory.Match
                 return;
             }
 
-            _api ??= new HttpSaveApi(saving);
+            if (_api == null)
+            {
+                _api = new HttpSaveApi(saving);
+                PlayerServices.RunApi = _runApi = new HttpRunApi(saving, () => _link?.RunId);
+            }
+
             _link = new SaveLink(_api);
             _link.Log += line =>
             {
@@ -85,6 +92,12 @@ namespace Game.Inventory.Match
                 SendAway?.Invoke(old.ClientId, JoinRefusal.TakenOver);
             };
             _sessions.Unloading += ForgetHandles;
+            if (PlayerServices.RunApi != null)
+            {
+                _standings = new StandingPoll(PlayerServices.RunApi, PlayerServices.Directory,
+                    clientId => SendAway?.Invoke(clientId, JoinRefusal.Banned));
+            }
+
             _link.Begin(saving.ServerId, saving.MapId, saving.Build, Clock());
             Debug.Log($"{SaveTag} characters are saved at {saving.ApiUrl} (server {saving.ServerId}, map {saving.MapId})");
         }
@@ -97,7 +110,13 @@ namespace Game.Inventory.Match
             }
 
             (_api as HttpSaveApi)?.Tick();
+            _runApi?.Tick();
             var now = Clock();
+            if (!_stopping)
+            {
+                _standings?.Tick(now);
+            }
+
             foreach (var character in _characters.Values)
             {
                 if (!character.Dead && _sessions.IsCheckpointDue(character.Session))
@@ -155,6 +174,15 @@ namespace Game.Inventory.Match
 
         private CharacterSession SessionOf(int clientId) =>
             _joins.TryGetValue(clientId, out var client) ? _sessions.Of(client) : null;
+
+        public bool TryGetIdentity(int clientId, out PlayerIdentity who)
+        {
+            var session = SessionOf(clientId);
+            who = session != null
+                ? new PlayerIdentity(session.Account, session.Character, session.Name, StandingPoll.Read(session.Standing))
+                : default;
+            return session != null;
+        }
 
         public bool MaySpawn(int clientId) => _link == null || SessionOf(clientId) != null;
 
@@ -239,6 +267,17 @@ namespace Game.Inventory.Match
         {
             (_api as HttpSaveApi)?.Close();
             _api = null;
+            _standings = null;
+            if (_runApi != null)
+            {
+                _runApi.Close();
+                if (ReferenceEquals(PlayerServices.RunApi, _runApi))
+                {
+                    PlayerServices.RunApi = null;
+                }
+
+                _runApi = null;
+            }
         }
 
         private void AppendSaves(StringBuilder json)
