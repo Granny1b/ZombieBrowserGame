@@ -45,6 +45,9 @@ namespace Game.Inventory.Server
 
         internal bool IgnoreWeight { get; set; }
 
+        /// <summary>Whose limit refused the result (<see cref="InventoryError.NoSpace"/>, <see cref="InventoryError.TooHeavy"/>).</summary>
+        internal Guid Refused { get; private set; }
+
         internal ItemInstance this[SlotAddress at] => _world.ContainerAt(at)[at.Slot];
 
         internal void Set(SlotAddress at, in ItemInstance item)
@@ -201,6 +204,7 @@ namespace Game.Inventory.Server
                             continue;
                         }
 
+                        Refused = character.Id;
                         return InventoryError.NoSpace;
                     }
 
@@ -334,6 +338,7 @@ namespace Game.Inventory.Server
                 if (grams > gramsBefore ||
                     limit < CarryRules.LimitGrams(_world.Catalog, _world.Carry, WornPackBefore(character)))
                 {
+                    Refused = character.Id;
                     return InventoryError.TooHeavy;
                 }
             }

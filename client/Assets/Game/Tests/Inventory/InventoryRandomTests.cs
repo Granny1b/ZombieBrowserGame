@@ -18,7 +18,7 @@ namespace Game.Inventory.Tests
         private static readonly string[] Operations =
         {
             "pickup", "drop", "move", "split", "equip", "use", "load", "unload", "fire", "wear", "spawn", "kit", "death",
-            "expire", "remove",
+            "expire", "remove", "trade",
         };
 
         private InventoryWorld _world;
@@ -49,7 +49,7 @@ namespace Game.Inventory.Tests
             var overweight = Weights();
             for (var step = 0; step < Steps; step++)
             {
-                var operation = Any(Operations);
+                var operation = Below(10) == 0 ? "trade" : Any(Operations); // trades need two ready players: more tries
                 var before = Snapshot(_world);
                 var changesBefore = _journal.All.Count;
                 var result = Run(operation);
@@ -109,6 +109,7 @@ namespace Game.Inventory.Tests
                 case "kit": return _world.GiveKit(actor, SomeSpecs());
                 case "death": return Below(7) == 0 ? Die(actor) : _world.Drop(actor, Guid.Empty);
                 case "expire": return Below(2) == 0 ? _world.Expire(SomeItem(actor, mine: false)) : _world.Expire(Guid.Empty);
+                case "trade": return Trade(actor);
                 default: return RemoveBody();
             }
         }
@@ -125,6 +126,46 @@ namespace Game.Inventory.Tests
             }
 
             return _world.Move(actor, item, to, SomeAmount());
+        }
+
+        /// <summary>ADR 021 V2: offers of both, now and then a copy that is no longer true, a stranger's item or one twice.</summary>
+        private InventoryResult Trade(Guid actor)
+        {
+            var other = Any(_players);
+            var result = _world.Trade(actor, Offer(actor), other, Offer(other));
+            if (result.Ok)
+            {
+                var traded = result.Changes.Where(c => !c.FromOwner.Equals(c.ToOwner)).Select(c => c.ItemId).ToList();
+                Assert.That(result.Changes.Select(c => c.Related), Is.EquivalentTo(traded), "the traded items form a ring");
+            }
+
+            return result;
+        }
+
+        private List<ItemInstance> Offer(Guid who)
+        {
+            var offer = new List<ItemInstance>();
+            for (var i = Below(3); i > 0; i--)
+            {
+                var backpack = _world.FindCharacter(who).Backpack;
+                var packed = Enumerable.Range(0, backpack.SlotCount).Select(slot => backpack[slot]).Where(item => !item.IsEmpty).ToList();
+                var id = Below(8) > 0 && packed.Count > 0 ? Any(packed).Id : SomeItem(who);
+                if (_world.TryFind(id, out _, out var item))
+                {
+                    offer.Add(Below(25) == 0 ? item.WithQuantity(item.Quantity + 1) : item);
+                }
+                else if (Below(2) == 0)
+                {
+                    offer.Add(new ItemInstance(id, 0, 1));
+                }
+            }
+
+            if (offer.Count > 0 && Below(15) == 0)
+            {
+                offer.Add(offer[0]);
+            }
+
+            return offer;
         }
 
         private InventoryResult Load(Guid actor)
