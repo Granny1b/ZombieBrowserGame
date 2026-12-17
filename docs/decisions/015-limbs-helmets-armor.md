@@ -61,7 +61,7 @@ No unreadable messages and no errors, apart from a closed socket while a server 
 
 **The finished code** (after the merge with the foundation and one review by two agents):
 
-- The 8-bot run again, only sentries: tick 1.66 to 1.80 / 2.25 to 2.90 ms, 55 to 58 kbit/s per client. On the island map, 300 zombies, bots starting in Alder Crossing: 2.59 / 4.52 ms, 47.8 kbit/s, 17 helmets lost in 100 s, so soldiers do appear there. There is no run of the old code on the island to compare with.
+- The 8-bot run again, only sentries: tick 1.66 to 1.80 / 2.25 to 2.90 ms, 55 to 60 kbit/s per client. On the island map, 300 zombies, bots starting in Alder Crossing: 2.59 / 4.52 ms, 47.8 kbit/s, 17 helmets lost in 100 s, so soldiers do appear there. There is no run of the old code on the island to compare with.
 - Full EditMode suite: 1442 of 1445 passed, 0 failed, 3 skipped.
 
 **Browser**, WebGL build, grey box, headless Chrome with the local art, a player standing still, 150 zombies, 45 s, milliseconds of main thread per frame:
