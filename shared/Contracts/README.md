@@ -20,7 +20,9 @@ Common/                 wire-format conventions (ContractFormats); ApiErrorRespo
 Accounts/, Characters/, Stash/
                         register, log in, characters, join ticket, stash (ADR 010)
 Items/                  items as the game server and the API exchange them: ItemStateDto, ItemDto, owners, reasons
-GameServer/             runs, redeeming a join ticket, the journal (ADR 010 P4-P6)
+GameServer/             runs, redeeming a join ticket, the journal (ADR 010 P4-P6); standing (role, party, mute, ban) and
+                        moderation (ADR 014)
+Social/                 friends, party and lobby: SocialResponse is the answer of every player route (ApiRoutes.Social.cs)
 Health/                 HealthResponse, HealthStatus
 Content/                weapon content (ADR 005, schema ContentSchema.Version = 1, not frozen until the first publish):
                         WeaponDefinitionDto, AmmoDefinitionDto, CombatRulesDto, FalloffKeyDto, RecoilKickDto, PelletOffsetDto,

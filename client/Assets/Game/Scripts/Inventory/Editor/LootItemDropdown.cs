@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Game.Inventory.Editor
 {
     /// <summary>The "Add..." list of a loot table, with a search field: items by kind, and other tables.</summary>
-    internal sealed class LootItemDropdown : AdvancedDropdown
+    public sealed class LootItemDropdown : AdvancedDropdown
     {
         private sealed class Choice : AdvancedDropdownItem
         {

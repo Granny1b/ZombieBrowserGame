@@ -56,10 +56,11 @@ namespace Game.Persistence
         {
             Character = character;
             Name = answer.characterName;
-            Items = answer.items;
             Account = Guid.TryParse(answer.accountId, out var account) ? account : Guid.Empty;
+            Standing = answer.standing;
             Stash = answer.stash;
             StashSlots = answer.stashSlots;
+            Items = answer.items;
             KitDue = answer.kitDue;
             if (answer.hasState && answer.state != null)
             {
@@ -73,6 +74,9 @@ namespace Game.Persistence
         public string Name { get; }
 
         public Guid Account { get; }
+
+        /// <summary>Role, party, mute and ban as the API said with the last ticket. Null from an API that does not know them.</summary>
+        public PlayerStandingDto Standing { get; internal set; }
 
         /// <summary>How many slots the stash may use today.</summary>
         public int StashSlots { get; }
@@ -179,6 +183,8 @@ namespace Game.Persistence
                 session = new CharacterSession(character, answer);
                 _sessions.Add(character, session);
             }
+
+            session.Standing = answer.standing; // this is the API's to say, also about one that is here already
 
             if (client.GaveUp)
             {

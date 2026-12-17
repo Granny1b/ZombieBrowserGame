@@ -78,5 +78,23 @@ namespace Game.Contracts.Common
 
         /// <summary>400 or 409. The batch can never be accepted (ADR 010 P7). Do not skip it and do not repeat it.</summary>
         public const string JournalInvalid = "journal_invalid";
+
+        /// <summary>404. Nobody has a character with this name, or there is no such account.</summary>
+        public const string UnknownPlayer = "unknown_player";
+
+        /// <summary>409. One of the two has blocked the other.</summary>
+        public const string Blocked = "blocked";
+
+        /// <summary>409. The party has as many members as it may have.</summary>
+        public const string PartyFull = "party_full";
+
+        /// <summary>403. Only the party's leader may do this.</summary>
+        public const string NotLeader = "not_leader";
+
+        /// <summary>409. Somebody in the party is not ready.</summary>
+        public const string NotReady = "not_ready";
+
+        /// <summary>403. This account may not do this, for example moderate without being an admin.</summary>
+        public const string NotAllowed = "not_allowed";
     }
 }

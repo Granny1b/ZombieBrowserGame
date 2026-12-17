@@ -1,0 +1,32 @@
+{
+    "name": "Game.Tests.Missions",
+    "rootNamespace": "Game.Tests.Missions",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.Core",
+        "Game.Net",
+        "Game.Missions",
+        "Game.Missions.Server",
+        "Game.Missions.Editor",
+        "Game.Inventory",
+        "Game.Player",
+        "Game.DevTools.Editor",
+        "Game.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

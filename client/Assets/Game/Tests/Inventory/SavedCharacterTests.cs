@@ -38,6 +38,7 @@ namespace Game.Inventory.Tests
         public readonly List<string> Kinds = new List<string>();
         public bool IsDown;
         public bool RefusesJournal;
+        public PlayerStandingDto Standing;
 
         private static T Wire<T>(T value) => JsonUtility.FromJson<T>(JsonUtility.ToJson(value));
 
@@ -147,8 +148,7 @@ namespace Game.Inventory.Tests
             {
                 accountId = saved.Account, stash = ItemsOf(saved.Account), stashSlots = 200,
                 characterId = request.ticket, characterName = "x", kitDue = saved.KitDue, hasState = saved.State != null,
-                state = saved.State,
-                items = ItemsOf(request.ticket),
+                state = saved.State, standing = Standing, items = ItemsOf(request.ticket),
             };
             _answers.Enqueue(() => answer(new ApiAnswer<RedeemTicketResponse>(200, Wire(found))));
         }
@@ -301,6 +301,24 @@ namespace Game.Inventory.Tests
             }
 
             Assert.That(player.State.Magazine, Is.EqualTo(loaded - shots));
+        }
+
+        [Test]
+        public void AMissionsCrate_GoesThroughTheSameBooks_AndWhatIsTakenIsSaved()
+        {
+            var character = _api.NewCharacter();
+            var player = Join(character);
+            Assert.That(_match.Server.CharacterOf(player.ClientId), Is.EqualTo(Guid.Parse(character)));
+            Assert.That(_match.Server.CharacterOf(player.ClientId + 1), Is.EqualTo(Guid.Empty));
+            Assert.That(_match.Server.DropCrate(player, new[] { ("helmet.combat", 1) }));
+            Run(60);
+            Assert.That(_api.Carried(character), Has.None.StartsWith("helmet.combat"));
+            player.Inventory.Request(InventoryRequestKind.Open, player.Inventory.Ground.Values.Single().Handle);
+            Run(10);
+            player.Inventory.Request(InventoryRequestKind.Pickup, player.Inventory.OpenItems.First(i => !i.IsEmpty).Handle);
+            Run(60);
+            Assert.That(_api.Carried(character), Has.Some.StartsWith("helmet.combat"));
+            _match.AssertBooksBalance();
         }
 
         [Test]

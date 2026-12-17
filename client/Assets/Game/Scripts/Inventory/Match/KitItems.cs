@@ -56,15 +56,21 @@ namespace Game.Inventory.Match
             return items;
         }
 
-        private static void AddRounds(ItemContent content, List<ItemSpec> items, string ammoId, int rounds)
+        private static void AddRounds(ItemContent content, List<ItemSpec> items, string ammoId, int rounds) =>
+            Add(content, items, ammoId, rounds);
+
+        /// <summary>Full stacks first. False when there is no such item.</summary>
+        internal static bool Add(ItemContent content, List<ItemSpec> items, string id, int amount)
         {
-            var item = content.Catalog.IndexOf(ammoId);
-            while (item >= 0 && rounds > 0)
+            var item = content.Catalog.IndexOf(id);
+            while (item >= 0 && amount > 0)
             {
-                var stack = Math.Min(rounds, content.Catalog[item].MaxStack);
-                items.Add(new ItemSpec(item, stack));
-                rounds -= stack;
+                var stack = Math.Min(amount, content.Catalog[item].MaxStack);
+                items.Add(new ItemSpec(item, stack, content.Catalog[item].MagazineSize));
+                amount -= stack;
             }
+
+            return item >= 0;
         }
     }
 }

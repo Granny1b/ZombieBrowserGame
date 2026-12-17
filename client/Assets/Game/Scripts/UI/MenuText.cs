@@ -75,7 +75,8 @@ namespace Game.UI
 
     /// <summary>
     /// Opens the pause menu when the player lets go of the mouse. A browser takes Escape for itself, so the only sign is that
-    /// the mouse is free. One that was caught for a moment only does not count: a browser refuses right after Escape.
+    /// the mouse is free. One that was caught for a moment only does not count: a browser refuses right after Escape. After
+    /// another screen the mouse comes back when the key that closed it comes up, so the time until then does not count either.
     /// </summary>
     public struct PauseWatch
     {
@@ -84,14 +85,23 @@ namespace Game.UI
 
         private float _caught;
         private float _free;
+        private bool _closing;
 
         /// <param name="otherScreen">A screen that needs the mouse is open, so it is free for that.</param>
+        /// <param name="keyDown">Any key is held.</param>
         /// <returns>True once: open the menu.</returns>
-        public bool Step(bool locked, bool otherScreen, bool escape, float seconds)
+        public bool Step(bool locked, bool otherScreen, bool escape, bool keyDown, float seconds)
         {
             if (otherScreen)
             {
                 _free = 0f;
+                _closing = true;
+                return false;
+            }
+
+            _closing &= keyDown && !locked;
+            if (_closing && !escape)
+            {
                 return false;
             }
 
