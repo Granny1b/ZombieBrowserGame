@@ -1,5 +1,6 @@
 using System.Net;
 using Game.Contracts.Api;
+using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Contracts.Stash;
@@ -68,6 +69,43 @@ public sealed class ConcurrencyTests(PostgresFixture postgres)
 
             Assert.Equal(1, codes.Count(c => c == "ok"));
             Assert.Equal(4, codes.Count(c => c == ApiErrorCodes.TicketRefused));
+        }
+    }
+
+    /// <summary>A game server that asks again before the first answer came: the same answer each time, and one session.</summary>
+    [Fact]
+    public async Task OneTicket_SameRequestManyTimesAtOnce_IsOneJoin()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var server = await api.StartServerAsync();
+        for (var i = 0; i < Tries; i++)
+        {
+            var player = await api.RegisterAsync();
+            var ticket = await api.TicketAsync(player, await api.CreateCharacterAsync(player));
+            var request = NewId();
+
+            var codes = await CodesAsync([.. Enumerable.Range(0, 5).Select(_ => server.RedeemAsync(ticket, request))]);
+
+            Assert.All(codes, c => Assert.Equal("ok", c));
+        }
+
+        Assert.Equal(Tries, await api.DbAsync(db => db.WorldSessions.CountAsync(Ct)));
+    }
+
+    [Fact]
+    public async Task ManyCharacters_MadeAtOnce_StopAtTheLimit()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        for (var i = 0; i < Tries; i++)
+        {
+            var player = await api.RegisterAsync();
+
+            var codes = await CodesAsync([.. Enumerable.Range(0, 6).Select(_ => api.SendAsync(
+                HttpMethod.Post, ApiRoutes.Characters, new CreateCharacterRequest { name = TestApi.NewName() }, player.Access))]);
+
+            Assert.Equal(3, codes.Count(c => c == "ok"));
+            Assert.Equal(3, codes.Count(c => c == ApiErrorCodes.TooManyCharacters));
+            Assert.Equal(3, (await api.CharactersAsync(player)).characters.Length);
         }
     }
 
