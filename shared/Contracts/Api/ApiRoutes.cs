@@ -5,7 +5,7 @@ namespace Game.Contracts.Api
     /// Paths are absolute from the API origin (the reverse proxy forwards /api/* to the API).
     /// Clients combine them with the base URL from their EnvironmentConfig, never a hard-coded host.
     /// </summary>
-    public static class ApiRoutes
+    public static partial class ApiRoutes
     {
         /// <summary>Common prefix of every API route.</summary>
         public const string Prefix = "/api";
