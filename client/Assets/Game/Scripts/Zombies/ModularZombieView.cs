@@ -35,6 +35,7 @@ namespace Game.Zombies
         private float _nextPose;
         private int _corpseFrames;
         private readonly ZombieAudio _audio;
+        private readonly ZombieArmorLook _armor;
         private ZombieFlinch _flinch;
         private bool _alert;
 
@@ -51,6 +52,7 @@ namespace Game.Zombies
                 child.gameObject.layer = GameLayers.Zombie;
             }
 
+            _armor = new ZombieArmorLook(root.transform);
             // The prefabs animate off-screen too; a crowd cannot afford that.
             _animator = root.GetComponent<Animator>();
             _audio = Voice(root);
@@ -115,6 +117,7 @@ namespace Game.Zombies
             _corpseFrames = 0;
             SetFar(false);
             _body.SetFrozen(false);
+            _armor.Show(_catalog.Get(ghost.Definition).Settings.HelmetHits > 0 && !ghost.HelmetLost);
             _nextPose = Time.time + Beat(ghost) / FarPosesPerSecond;
             _body.FragmentSeconds = _catalog.Get(ghost.Definition).Settings.DebrisMs * 0.001f;
             Move(ghost);
@@ -172,6 +175,8 @@ namespace Game.Zombies
                 _nextPose = Mathf.Max(_nextPose + interval, Time.time + interval * (0.5f + 0.5f * Beat(ghost)));
                 _body.Rebake();
             }
+
+            _armor.Follow(_body);
         }
 
         /// <summary>A corpse that lies still becomes plain meshes, once, and its Animator stops.</summary>
@@ -187,6 +192,11 @@ namespace Game.Zombies
             {
                 _body.Rebake();
                 _animator.enabled = false;
+                _armor.Release(); // the bones stay as they were baked
+            }
+            else
+            {
+                _armor.Follow(_body);
             }
         }
 
@@ -198,6 +208,7 @@ namespace Game.Zombies
             }
 
             _far = far;
+            _armor.SetDetail(!far);
             foreach (var skin in _skins)
             {
                 skin.quality = far ? SkinQuality.Bone1 : SkinQuality.Bone2;
@@ -217,6 +228,10 @@ namespace Game.Zombies
                     break;
                 case ZombieEventKind.Death:
                     _body.Die();
+                    break;
+                case ZombieEventKind.HelmetLost:
+                    _armor.Drop(Quaternion.Euler(0f, ZombieKey.UnpackYaw(what.Direction), 0f) * Vector3.back,
+                        _body.FragmentSeconds, _cameraDistance < BloodFx.MaxDistance);
                     break;
             }
         }

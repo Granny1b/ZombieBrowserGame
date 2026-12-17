@@ -17,6 +17,8 @@ namespace Game.Zombies
         private static readonly List<DetachedZombiePart> Alive = new List<DetachedZombiePart>(MaxAlive);
 
         private Mesh _owned;
+        private Bounds _bounds;
+        private bool _bleeds;
         private Vector3 _velocity;
         private float _floor;
         private float _remaining;
@@ -48,6 +50,38 @@ namespace Game.Zombies
         public void Begin(Mesh mesh, float floor, Vector3 velocity, Vector3 spin, float seconds)
         {
             _owned = mesh;
+            Begin(mesh.bounds, floor, velocity, spin, seconds);
+            _bleeds = true;
+        }
+
+        /// <summary>A copy of a piece of gear flies off; it leaves no blood. The original is not touched.</summary>
+        public static void Throw(Transform gear, float floor, Vector3 velocity, Vector3 spin, float seconds)
+        {
+            var bounds = new Bounds();
+            var any = false;
+            foreach (var renderer in gear.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (any) bounds.Encapsulate(renderer.bounds);
+                else bounds = renderer.bounds;
+                any = true;
+            }
+
+            if (!any)
+            {
+                return;
+            }
+
+            // It turns about its middle, so the copy hangs in an object that is there.
+            var holder = new GameObject("Detached gear");
+            holder.transform.position = bounds.center;
+            var copy = Instantiate(gear.gameObject, gear.position, gear.rotation, holder.transform);
+            copy.transform.localScale = gear.lossyScale;
+            holder.AddComponent<DetachedZombiePart>().Begin(new Bounds(Vector3.zero, bounds.size), floor, velocity, spin, seconds);
+        }
+
+        private void Begin(Bounds bounds, float floor, Vector3 velocity, Vector3 spin, float seconds)
+        {
+            _bounds = bounds;
             _velocity = velocity;
             _spin = spin;
             _floor = floor;
@@ -71,7 +105,7 @@ namespace Game.Zombies
 
             var position = transform.position;
             var sideways = new Vector3(_velocity.x, 0f, _velocity.z);
-            var b = _owned.bounds;
+            var b = _bounds;
             if (sideways != Vector3.zero && Physics.Raycast(position, sideways.normalized, sideways.magnitude * dt + b.extents.magnitude * 0.5f,
                     GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
             {
@@ -93,7 +127,8 @@ namespace Game.Zombies
             {
                 transform.position += Vector3.up * penetration;
                 _velocity = Vector3.zero;
-                Landed?.Invoke(transform.position);
+                if (_bleeds) Landed?.Invoke(transform.position);
+                else ZombieArmorLook.Clang(transform.position, 0.5f);
             }
         }
 

@@ -35,6 +35,18 @@ namespace Game.Zombies
             return 0;
         }
 
+        /// <summary>The part of the zombies at a place of this tier that are this type, 0 to 1 (for the inspector).</summary>
+        public static float Share(ZombieDefinition[] definitions, ZombieDefinition definition, int tier)
+        {
+            var total = 0;
+            foreach (var other in definitions)
+            {
+                total += Weight(other, tier);
+            }
+
+            return total > 0 ? Weight(definition, tier) / (float)total : definitions.Length > 0 && definitions[0] == definition ? 1f : 0f;
+        }
+
         private static int Weight(ZombieDefinition definition, int tier) =>
             definition != null && tier >= definition.SpawnMinTier && tier <= definition.SpawnMaxTier
                 ? Mathf.Max(0, definition.SpawnWeight)

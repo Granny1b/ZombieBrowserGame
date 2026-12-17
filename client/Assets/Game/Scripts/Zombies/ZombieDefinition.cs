@@ -59,6 +59,11 @@ namespace Game.Zombies
             Range(s.LimbBulletPermille, 0, 10000, nameof(s.LimbBulletPermille));
             Range(s.LimbPelletPermille, 0, 10000, nameof(s.LimbPelletPermille));
             Range(s.LimbMeleePermille, 0, 10000, nameof(s.LimbMeleePermille));
+            Range(s.SeverMinCentiHp, 1, 100000, nameof(s.SeverMinCentiHp));
+            Range(s.PelletsToSeverLimb, 1, 32, nameof(s.PelletsToSeverLimb));
+            Range(s.MaxLimbsPerShot, 1, ZombieAnatomy.Limbs, nameof(s.MaxLimbsPerShot));
+            Range(s.HelmetHits, 0, 100, nameof(s.HelmetHits));
+            Range(s.BodyArmorPermille, 0, 900, nameof(s.BodyArmorPermille));
             foreach (var (speed, name) in new[]
                      {
                          (s.WalkCmPerS, "Walk"), (s.RunCmPerS, "Run"), (s.CrawlCmPerS, "Crawl"),
@@ -148,6 +153,8 @@ namespace Game.Zombies
                          s.BodyHealthCentiHp, s.HeadHealthCentiHp, s.UpperArmHealthCentiHp, s.ForearmHealthCentiHp,
                          s.HandHealthCentiHp, s.ThighHealthCentiHp, s.ShinHealthCentiHp, s.FootHealthCentiHp,
                          s.LimbBodySharePermille, s.LimbBulletPermille, s.LimbPelletPermille, s.LimbMeleePermille,
+                         s.OneShotSeversLimbs ? 1 : 0, s.SeverMinCentiHp, s.PelletsToSeverLimb, s.MaxLimbsPerShot,
+                         s.HelmetHits, s.BodyArmorPermille,
                          s.WalkCmPerS, s.RunCmPerS, s.CrawlCmPerS, s.CrawlOneHandCmPerS, s.DragCmPerS, s.TurnDegreesPerS,
                          s.CrawlTurnDegreesPerS, s.DropToCrawlMs, s.BodyRadiusCm, s.BodyHeightCm, s.StepHeightCm,
                          s.SeparationCm, s.SightCm, s.SightDegrees, s.NoticeCm, s.TrackMs, s.LoseTargetMs,

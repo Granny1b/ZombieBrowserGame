@@ -6,7 +6,11 @@ using Object = UnityEngine.Object;
 
 namespace Game.Zombies
 {
-    public enum BloodBurst { Graze, Burst, Sever, Dribble, Splash }
+    public enum BloodBurst { Graze, Burst, Sever, Dribble, Splash,
+
+        /// <summary>A shot on a helmet: no blood at all.</summary>
+        Sparks,
+    }
 
     public enum BloodStain { Pool, Starburst, CastOff, Runoff, Drips }
 
@@ -86,6 +90,14 @@ namespace Game.Zombies
                 foreach (var burst in _bursts) live += burst.Root.activeSelf ? 1 : 0;
                 return live;
             }
+        }
+
+        /// <summary>Bursts of one kind that are playing (tests).</summary>
+        public int Live(BloodBurst kind)
+        {
+            var live = 0;
+            foreach (var burst in _bursts) live += burst.Root.activeSelf && burst.Kind == kind ? 1 : 0;
+            return live;
         }
 
         public int LiveStains

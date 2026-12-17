@@ -17,6 +17,9 @@ namespace Game.Net.Combat
         /// <summary>Crowd victims (ADR 006): the body part that was hit; 0 for players.</summary>
         public byte Part;
 
+        /// <summary>Which ray of the shot: 0 = the only one, or a shotgun's centre pellet.</summary>
+        public byte Pellet;
+
         /// <summary>From the shot's origin to the hit, centimetres (the travelled path for a projectile).</summary>
         public int DistanceCm;
 
@@ -313,6 +316,9 @@ namespace Game.Net.Combat
         public int DamageCentiHp;
 
         public bool Killed;
+
+        /// <summary>A zombie's helmet stopped it: the head took nothing (ADR 015).</summary>
+        public bool Blocked;
     }
 
     /// <summary>The victim's notice of damage taken (ADR 005 W12): amount and the direction it came from.</summary>

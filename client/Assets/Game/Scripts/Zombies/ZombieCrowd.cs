@@ -24,6 +24,9 @@ namespace Game.Zombies
         public LimbLoss Loss { get; internal set; }
         public bool Dead { get; internal set; }
 
+        /// <summary>The helmet it spawned with is gone (always false for a type without one).</summary>
+        public bool HelmetLost { get; internal set; }
+
         /// <summary>The view has reached the tick it entered at; before that it is not shown and cannot be hit.</summary>
         public bool Drawn { get; internal set; }
 
@@ -43,6 +46,7 @@ namespace Game.Zombies
             Outfit = enter.Outfit;
             Loss = enter.Loss;
             Dead = enter.Dead;
+            HelmetLost = enter.HelmetLost;
             EnterTick = tick;
             Drawn = Hittable = false;
             Pending.Clear();
@@ -369,6 +373,9 @@ namespace Game.Zombies
                     return true;
                 case ZombieEventKind.Death:
                     ghost.Dead = true;
+                    return true;
+                case ZombieEventKind.HelmetLost:
+                    ghost.HelmetLost = true;
                     return true;
                 default:
                     return false;

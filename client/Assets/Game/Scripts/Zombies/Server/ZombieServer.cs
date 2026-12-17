@@ -129,6 +129,7 @@ namespace Game.Zombies.Server
                 z.Health[i] = settings.PartHealthCentiHp((ZombiePart)i);
             }
 
+            z.Helmet = settings.HelmetHits;
             z.State = ZombieState.Idle;
             z.Yaw = Mathf.Repeat(yaw, 360f);
             z.To = new ZombieKey { Tick = tick, Feet = PoseQuantization.ToGrid(feet), Yaw = ZombieKey.PackYaw(yaw) };
@@ -193,7 +194,12 @@ namespace Game.Zombies.Server
             _noises.Clear();
         }
 
-        public void OnHit(in ShotHit hit, in WeaponSettings weapon) => _damage.Add(hit, weapon);
+        public void OnHit(in ShotHit hit, in WeaponSettings weapon)
+        {
+            var index = CrowdIds.ToIndex(hit.VictimId);
+            var vest = (uint)index < (uint)_zombies.Length && _zombies[index].Active ? _zombies[index].Settings.BodyArmorPermille : 0;
+            _damage.Add(hit, weapon, vest);
+        }
 
         public void Step(uint tick, List<ZombiePrey> players, IHitValidationService history, IShotResultSink playerDamage)
         {

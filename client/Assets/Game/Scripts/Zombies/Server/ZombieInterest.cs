@@ -102,7 +102,7 @@ namespace Game.Zombies.Server
                     m.Enters.Add(new ZombieEnter
                     {
                         Index = index, Definition = (byte)z.DefinitionIndex, Outfit = z.Outfit, Loss = z.Loss,
-                        Dead = z.State == ZombieState.Dead, From = z.From, To = z.To,
+                        Dead = z.State == ZombieState.Dead, HelmetLost = z.HelmetLost, From = z.From, To = z.To,
                     });
                 }
                 else if (z.Moved)
