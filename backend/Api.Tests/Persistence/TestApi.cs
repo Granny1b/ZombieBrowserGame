@@ -11,6 +11,7 @@ using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Contracts.Items;
+using Game.Contracts.Social;
 using Game.Contracts.Stash;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +20,15 @@ namespace Game.Api.Tests.Persistence;
 
 /// <summary>A logged-in player.</summary>
 internal sealed record Player(string AccountId, string Name, string Access, string Refresh);
+
+/// <summary>A logged-in player with a character.</summary>
+internal sealed record Person(Player Player, string Character, string Name)
+{
+    public string Id => Player.AccountId;
+
+    /// <summary>The body of the routes about one other account.</summary>
+    public SocialAccountRequest Account => new() { accountId = Id };
+}
 
 /// <summary>The API with usable secrets and a clock the test moves, and short ways to call it.</summary>
 internal sealed class TestApi : IAsyncDisposable
@@ -47,6 +57,7 @@ internal sealed class TestApi : IAsyncDisposable
             ["RateLimits:LoginPerNamePerQuarter"] = "100000",
             ["RateLimits:RefreshPerMinute"] = "100000",
             ["RateLimits:PlayerPerMinute"] = "100000",
+            ["RateLimits:FriendRequestPerMinute"] = "100000",
         };
         foreach (var (key, value) in settings ?? [])
         {
@@ -147,6 +158,86 @@ internal sealed class TestApi : IAsyncDisposable
     public async Task<string> TicketAsync(Player player, string character, string server = "1") =>
         (await OkAsync<JoinTicketResponse>(HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.CharacterJoin, character),
             new JoinTicketRequest { serverId = server }, player.Access)).ticket;
+
+    // ------------------------------------------------------------------ friends and party
+
+    /// <summary>Somebody with a character, under a name that shares nothing with the account's.</summary>
+    public async Task<Person> PersonAsync(string? characterName = null)
+    {
+        var player = await RegisterAsync("login_" + NewName());
+        var name = characterName ?? "hero_" + NewName();
+        return new Person(player, await CreateCharacterAsync(player, name), name);
+    }
+
+    /// <summary>So many people, all friends of the first.</summary>
+    public async Task<Person[]> FriendsAsync(int count)
+    {
+        var people = new Person[count];
+        for (var i = 0; i < count; i++)
+        {
+            people[i] = await PersonAsync();
+            if (i > 0)
+            {
+                await BefriendAsync(people[0], people[i]);
+            }
+        }
+
+        return people;
+    }
+
+    public async Task BefriendAsync(Person one, Person two)
+    {
+        await SocialAsync(one, ApiRoutes.SocialFriendRequest, new SocialNameRequest { characterName = two.Name });
+        await SocialAsync(two, ApiRoutes.SocialFriendRequest, new SocialNameRequest { characterName = one.Name });
+    }
+
+    /// <summary>So many people in one party, in the order in which they joined; the first leads.</summary>
+    public async Task<Person[]> PartyAsync(int count)
+    {
+        var people = await FriendsAsync(count);
+        foreach (var other in people.Skip(1))
+        {
+            var party = (await SocialAsync(people[0], ApiRoutes.PartyInvite, other.Account)).party;
+            Clock.Advance(1);
+            await SocialAsync(other, ApiRoutes.PartyAnswer, new PartyAnswerRequest { partyId = party.id, accept = true });
+        }
+
+        return people;
+    }
+
+    public Task<SocialResponse> SocialAsync(Person person) =>
+        OkAsync<SocialResponse>(HttpMethod.Get, ApiRoutes.Social, null, person.Player.Access);
+
+    public Task<SocialResponse> SocialAsync(Person person, string route, object? body = null) =>
+        OkAsync<SocialResponse>(HttpMethod.Post, route, body, person.Player.Access);
+
+    public Task RefusedAsync(HttpStatusCode status, string code, Person person, string route, object? body = null) =>
+        RefusedAsync(status, code, HttpMethod.Post, route, body, person.Player.Access);
+
+    /// <summary>
+    /// What must hold whenever nothing is going on (ADR 019): every party has members, a leader among them, and not too many;
+    /// only members have invited; a friendship is there from both sides and nothing else is between friends.
+    /// </summary>
+    public async Task AssertSocialIsWholeAsync()
+    {
+        var (parties, members, invites, relations) = await DbAsync(async db => (
+            await db.Parties.AsNoTracking().ToListAsync(Ct), await db.PartyMembers.AsNoTracking().ToListAsync(Ct),
+            await db.PartyInvites.AsNoTracking().ToListAsync(Ct), await db.AccountRelations.AsNoTracking().ToListAsync(Ct)));
+        Assert.All(parties, p =>
+        {
+            var own = members.Where(m => m.PartyId == p.Id).Select(m => m.AccountId).ToList();
+            Assert.InRange(own.Count, 1, 4);
+            Assert.Contains(p.LeaderAccountId, own);
+        });
+        Assert.All(invites, i => Assert.Contains(members, m => m.AccountId == i.InvitedBy && m.PartyId == i.PartyId));
+        var kinds = relations.ToDictionary(r => (r.AccountId, r.OtherAccountId), r => r.Kind);
+        Assert.All(kinds, r =>
+        {
+            var back = kinds.GetValueOrDefault((r.Key.OtherAccountId, r.Key.AccountId));
+            Assert.True(r.Value switch { "friend" => back == "friend", "requested" => back is null, _ => back is null or "blocked" },
+                $"{r.Value} one way, {back ?? "nothing"} the other");
+        });
+    }
 
     // ------------------------------------------------------------------ game servers
 
