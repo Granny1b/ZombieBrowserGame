@@ -45,6 +45,24 @@ namespace Game.Inventory
         Item = 0,
         Body = 1,
         Crate = 2,
+
+        /// <summary>A chest that opens the player's own stash (ADR 020). It holds nothing itself.</summary>
+        Stash = 3,
+    }
+
+    /// <summary>Why a slot of the stash cannot be used in the game (ADR 020 Z3).</summary>
+    public enum StashLock : byte
+    {
+        None = 0,
+
+        /// <summary>This version does not have the item in it. It comes back with an update.</summary>
+        NeedsUpdate = 1,
+
+        /// <summary>It has to be split and there were not enough free slots when the player joined.</summary>
+        NeedsRoom = 2,
+
+        /// <summary>Something is wrong with it. The item is kept.</summary>
+        Broken = 3,
     }
 
     /// <summary>Something lying in the world.</summary>
@@ -68,6 +86,9 @@ namespace Game.Inventory
             public InventoryPlace Place;
             public byte Slot;
             public ItemView Item;
+
+            /// <summary>The stash only: then there is no <see cref="Item"/>.</summary>
+            public StashLock Lock;
         }
 
         public struct Reply
@@ -95,6 +116,13 @@ namespace Game.Inventory
         public bool OpenReset;
         public uint OpenHandle;
         public byte OpenSlots;
+
+        /// <summary>What is open is the player's own stash.</summary>
+        public bool OpenIsStash;
+
+        /// <summary>The stash only: from this slot on things only come out.</summary>
+        public byte OpenUsable;
+
         public readonly List<OwnSlot> Open = new List<OwnSlot>();
 
         public readonly List<Reply> Replies = new List<Reply>();
@@ -103,9 +131,9 @@ namespace Game.Inventory
 
         public void Clear()
         {
-            Reset = HasWorld = HasOpen = OpenReset = false;
+            Reset = HasWorld = HasOpen = OpenReset = OpenIsStash = false;
             OpenHandle = 0u;
-            OpenSlots = 0;
+            OpenSlots = OpenUsable = 0;
             CellX = CellZ = 0;
             Own.Clear();
             Enters.Clear();

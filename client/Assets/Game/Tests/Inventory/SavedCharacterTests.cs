@@ -25,6 +25,7 @@ namespace Game.Inventory.Tests
         {
             public bool KitDue = true;
             public CharacterStateDto State;
+            public readonly string Account = Guid.NewGuid().ToString();
         }
 
         private readonly Dictionary<string, Saved> _characters = new Dictionary<string, Saved>();
@@ -38,9 +39,7 @@ namespace Game.Inventory.Tests
         public bool IsDown;
         public bool RefusesJournal;
         public PlayerStandingDto Standing;
-
-        /// <summary>Everybody here plays with the same account.</summary>
-        public readonly string Account = Guid.NewGuid().ToString();
+        public int StashSlots = 200;
 
         private static T Wire<T>(T value) => JsonUtility.FromJson<T>(JsonUtility.ToJson(value));
 
@@ -52,6 +51,9 @@ namespace Game.Inventory.Tests
             return id;
         }
 
+        public string AccountOf(string character) => _characters.TryGetValue(character, out var saved) ? saved.Account : string.Empty;
+
+        /// <summary>Of a character, or of the account of a stash.</summary>
         public List<string> Carried(string character) => _items.Where(i => i.Value.State.ownerId == character)
             .Select(i => $"{i.Value.Definition} {i.Value.State.container} {i.Value.State.slot} x{i.Value.State.quantity} " +
                          $"{i.Value.State.durability} {i.Value.State.loadedAmmoId} {i.Value.State.loadedRounds}").OrderBy(s => s).ToList();
@@ -60,6 +62,13 @@ namespace Game.Inventory.Tests
             _items.Add(Guid.NewGuid().ToString(), (new ItemStateDto
             {
                 owner = ItemOwners.Character, ownerId = character, container = container, slot = slot, quantity = 1,
+            }, definition));
+
+        /// <summary>Something in the stash of a character's account.</summary>
+        public void GiveStash(string character, string definition, int slot) =>
+            _items.Add(Guid.NewGuid().ToString(), (new ItemStateDto
+            {
+                owner = ItemOwners.Stash, ownerId = AccountOf(character), container = string.Empty, slot = slot, quantity = 1, durability = 1,
             }, definition));
 
         /// <summary>Another game server process: its journal starts at 1.</summary>
@@ -145,21 +154,23 @@ namespace Game.Inventory.Tests
 
             var found = new RedeemTicketResponse
             {
-                accountId = Account, characterId = request.ticket, characterName = "x", kitDue = saved.KitDue,
-                hasState = saved.State != null, state = saved.State, standing = Standing,
-                items = _items.Where(i => i.Value.State.ownerId == request.ticket).Select(i => new ItemDto
-                {
-                    itemId = i.Key, definitionId = i.Value.Definition, container = i.Value.State.container, slot = i.Value.State.slot,
-                    quantity = i.Value.State.quantity, durability = i.Value.State.durability,
-                    loadedAmmoId = i.Value.State.loadedAmmoId, loadedRounds = i.Value.State.loadedRounds,
-                }).ToArray(),
+                accountId = saved.Account, stash = ItemsOf(saved.Account), stashSlots = StashSlots,
+                characterId = request.ticket, characterName = "x", kitDue = saved.KitDue, hasState = saved.State != null,
+                state = saved.State, standing = Standing, items = ItemsOf(request.ticket),
             };
             _answers.Enqueue(() => answer(new ApiAnswer<RedeemTicketResponse>(200, Wire(found))));
         }
+
+        private ItemDto[] ItemsOf(string owner) => _items.Where(i => i.Value.State.ownerId == owner).Select(i => new ItemDto
+        {
+            itemId = i.Key, definitionId = i.Value.Definition, container = i.Value.State.container, slot = i.Value.State.slot,
+            quantity = i.Value.State.quantity, durability = i.Value.State.durability,
+            loadedAmmoId = i.Value.State.loadedAmmoId, loadedRounds = i.Value.State.loadedRounds,
+        }).ToArray();
     }
 
     /// <summary>The match server with saved characters (ADR 011 S3 to S7).</summary>
-    public sealed class SavedCharacterTests
+    public sealed partial class SavedCharacterTests
     {
         private static readonly SaveOptions Options = new SaveOptions { ServerId = "1", MapId = "test", Build = "test" };
 

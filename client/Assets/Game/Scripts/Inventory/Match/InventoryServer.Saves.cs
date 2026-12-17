@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Game.Contracts.Common;
+using Game.Inventory.Server;
 using Game.Net;
 using Game.Persistence;
 using UnityEngine;
@@ -231,10 +232,14 @@ namespace Game.Inventory.Match
 
         private void ForgetHandles(CharacterSession session)
         {
-            var items = _world.FindCharacter(session.Character);
-            foreach (var container in new[] { items.Equipment, items.Backpack })
+            ForgetHandles(_world.FindCharacter(session.Character));
+        }
+
+        private void ForgetHandles(CharacterInventory items)
+        {
+            foreach (var container in new[] { items.Equipment, items.Backpack, items.Stash?.Items })
             {
-                for (var slot = 0; slot < container.SlotCount; slot++)
+                for (var slot = 0; container != null && slot < container.SlotCount; slot++)
                 {
                     if (!container[slot].IsEmpty && _handles.Remove(container[slot].Id, out var handle))
                     {

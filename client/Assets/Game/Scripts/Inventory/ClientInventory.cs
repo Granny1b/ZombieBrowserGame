@@ -23,6 +23,7 @@ namespace Game.Inventory
         private readonly List<uint> _gone = new List<uint>();
         private ItemView[] _backpack = Array.Empty<ItemView>();
         private ItemView[] _open = Array.Empty<ItemView>();
+        private StashLock[] _locks = Array.Empty<StashLock>();
         private byte _lastId;
 
         /// <summary>The local player's inventory of this process (also on a host).</summary>
@@ -37,8 +38,19 @@ namespace Game.Inventory
 
         public IReadOnlyDictionary<uint, GroundView> Ground => _ground;
 
-        /// <summary>The open body or crate, 0 = none.</summary>
+        /// <summary>The open body or crate, or the chest of the open stash; 0 = none.</summary>
         public uint OpenHandle { get; private set; }
+
+        /// <summary>What is open is the own stash: its slots stay where they are, and some may be locked.</summary>
+        public bool IsStashOpen { get; private set; }
+
+        /// <summary>Things can be put into the open container below this slot; above it they only come out.</summary>
+        public int OpenUsable { get; private set; }
+
+        public StashLock LockOf(int openSlot) => openSlot >= 0 && openSlot < _locks.Length ? _locks[openSlot] : StashLock.None;
+
+        /// <summary>The server may take a thing into this slot of the open container.</summary>
+        public bool CanPutInto(int openSlot) => openSlot >= 0 && openSlot < OpenUsable && LockOf(openSlot) == StashLock.None;
 
         public IReadOnlyList<ItemView> OpenItems => _open;
 
@@ -59,10 +71,9 @@ namespace Game.Inventory
         {
             Array.Clear(Equipment, 0, Equipment.Length);
             _backpack = Array.Empty<ItemView>();
-            _open = Array.Empty<ItemView>();
             _ground.Clear();
             _pending.Clear();
-            OpenHandle = 0u;
+            ShowOpen(0u, 0, false, 0);
             Version++;
         }
 
@@ -111,9 +122,8 @@ namespace Game.Inventory
             {
                 Array.Clear(Equipment, 0, Equipment.Length);
                 _backpack = Array.Empty<ItemView>();
-                _open = Array.Empty<ItemView>();
                 _pending.Clear();
-                OpenHandle = 0u;
+                ShowOpen(0u, 0, false, 0);
             }
 
             foreach (var slot in m.Own)
@@ -145,8 +155,7 @@ namespace Game.Inventory
             {
                 if (m.OpenReset || m.OpenHandle != OpenHandle)
                 {
-                    OpenHandle = m.OpenHandle;
-                    _open = OpenHandle != 0u ? new ItemView[m.OpenSlots] : Array.Empty<ItemView>();
+                    ShowOpen(m.OpenHandle, m.OpenSlots, m.OpenIsStash, m.OpenUsable);
                 }
 
                 foreach (var slot in m.Open)
@@ -154,6 +163,7 @@ namespace Game.Inventory
                     if (slot.Slot < _open.Length)
                     {
                         _open[slot.Slot] = slot.Item;
+                        _locks[slot.Slot] = slot.Lock;
                     }
                 }
             }
@@ -176,6 +186,16 @@ namespace Game.Inventory
 
                 Answered?.Invoke(request, reply.Result, reply.Amount);
             }
+        }
+
+        private void ShowOpen(uint handle, int slots, bool isStash, int usable)
+        {
+            slots = handle != 0u ? slots : 0;
+            OpenHandle = handle;
+            IsStashOpen = handle != 0u && isStash;
+            OpenUsable = IsStashOpen ? usable : slots;
+            _open = slots > 0 ? new ItemView[slots] : Array.Empty<ItemView>();
+            _locks = slots > 0 ? new StashLock[slots] : Array.Empty<StashLock>();
         }
 
         private void ApplyWorld(InventoryMessage m)

@@ -96,7 +96,7 @@ namespace Game.Inventory
             foreach (var thing in _inventory.Ground.Values)
             {
                 var distance = (thing.Position - feet).sqrMagnitude;
-                if (distance < best && (!_ignored.TryGetValue(thing.Handle, out var until) || until < now))
+                if (distance < best && thing.Kind != GroundKind.Stash && (!_ignored.TryGetValue(thing.Handle, out var until) || until < now))
                 {
                     best = distance;
                     _target = thing.Handle;

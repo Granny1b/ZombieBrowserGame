@@ -5,6 +5,7 @@ using Game.Inventory;
 using Game.Net;
 using Game.Net.FishNet.Editor;
 using Game.Player;
+using Game.SafeZone.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -25,7 +26,7 @@ namespace Game.DevTools.Editor
     /// Level geometry is on the Level layer (<see cref="GameLayers"/>), so camera collision and later level probes
     /// never see players; the main camera gets a <see cref="ThirdPersonCameraRig"/> with the third-person camera
     /// definition (<see cref="CameraDefinitionPath"/>, created with the defaults when missing) and its field of view.
-    /// Its <see cref="MapInfo"/> only says which map it is: no places for zombies, no zones, and paths built at the start.
+    /// Its <see cref="MapInfo"/> only says which map it is: no places for zombies, one safe zone (ADR 020), and paths built at the start.
     /// Running it again regenerates the scene and updates the generated assets in place (same GUIDs).
     ///
     /// Command line (exit code 0 = success, 1 = failure):
@@ -294,6 +295,8 @@ namespace Game.DevTools.Editor
             var info = new GameObject("Map").AddComponent<MapInfo>();
             info.MapId = LootLayout.GreyBox;
             info.RandomRespawn = false;
+            SafeZoneContentGenerator.Ensure();
+            SafeZoneBuilder.Add(info);
         }
 
         /// <summary>The vault lane runs along +X at this z (feet level), from <see cref="VaultLaneStartX"/>.</summary>

@@ -204,7 +204,8 @@ public sealed class SaveLinkWithoutDatabaseTests
         Assert.Equal((5, 50), (now.LoadedRounds, now.Durability));
         Assert.True(world.TryFind(wrongAmmo.Id, out _, out now));
         Assert.Equal((0, 50), (now.LoadedRounds, now.Durability));
-        Assert.Equal(34, world.Containers.Sum(c => Enumerable.Range(0, c.SlotCount).Where(s => !c[s].IsEmpty && c[s].Item == 0).Sum(s => c[s].Quantity)));
+        int Units(int item) => world.Containers.Sum(c => Enumerable.Range(0, c.SlotCount).Where(s => !c[s].IsEmpty && c[s].Item == item).Sum(s => c[s].Quantity));
+        Assert.Equal((34 + 4, 3), (Units(0), Units(1))); // and five in the gun: no round is gone
         Assert.Empty(world.Repair(id));
 
         Assert.True(world.UnloadCharacter(id));
@@ -260,7 +261,7 @@ internal interface ISaves
 
     Task<ApiAnswer<RedeemTicketResponse>> RedeemAsync(string runId, RedeemTicketRequest request);
 
-    /// <summary>What the API says this character carries.</summary>
+    /// <summary>What the API says this character carries and its account has in the stash.</summary>
     Task<List<Seen>> CarriedAsync(string character);
 
     /// <summary>The characters that are in a run's world.</summary>
@@ -313,7 +314,8 @@ internal sealed class RealSaves(TestApi api) : ISaves
     }
 
     public async Task<List<Seen>> CarriedAsync(string character) =>
-        [.. (await api.ItemsAsync(_players[character], character)).Select(i => Seen.Of(i, ItemOwners.Character, character))];
+        [.. (await api.ItemsAsync(_players[character], character)).Select(i => Seen.Of(i, ItemOwners.Character, character)),
+         .. (await api.StashAsync(_players[character])).Select(i => Seen.Of(i, ItemOwners.Stash, _players[character].AccountId))];
 
     public Task<HashSet<string>> InWorldAsync() => api.DbAsync(async db =>
         (await db.WorldSessions.Where(s => s.EndedAt == null).Select(s => s.CharacterId).ToListAsync(Ct)).Select(id => id.ToString()).ToHashSet());
@@ -326,7 +328,14 @@ internal sealed class MemorySaves : ISaves
     private readonly Dictionary<string, (string Character, string? Request, Guid Run)> _tickets = [];
     private Guid _run;
 
-    public async Task<string> NewCharacterAsync() => (await _store.NewPlayerAsync()).Character;
+    private readonly Dictionary<string, string> _accounts = [];
+
+    public async Task<string> NewCharacterAsync()
+    {
+        var (player, character) = await _store.NewPlayerAsync();
+        _accounts.Add(character, player.AccountId);
+        return character;
+    }
 
     public Task<string?> TicketAsync(string character)
     {
@@ -388,8 +397,8 @@ internal sealed class MemorySaves : ISaves
     }
 
     public async Task<List<Seen>> CarriedAsync(string character) =>
-        [.. (await _store.ItemsAsync()).Where(i => i.CharacterId == Guid.Parse(character)).Select(i => new Seen(
-            i.DefinitionId, ItemOwners.Character, character, i.Container ?? "", i.Slot ?? 0, i.Quantity, i.Durability, i.LoadedAmmoId ?? "", i.LoadedRounds))];
+        [.. (await _store.ItemsAsync()).Where(i => i.CharacterId == Guid.Parse(character) || i.StashAccountId == Guid.Parse(_accounts[character])).Select(i => new Seen(
+            i.DefinitionId, i.CharacterId is null ? ItemOwners.Stash : ItemOwners.Character, i.CharacterId is null ? _accounts[character] : character, i.Container ?? "", i.Slot ?? 0, i.Quantity, i.Durability, i.LoadedAmmoId ?? "", i.LoadedRounds))];
 
     public Task<HashSet<string>> InWorldAsync() => Task.FromResult(_store.Present());
 }
@@ -402,7 +411,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
     private static readonly string[] Operations =
     [
         "connect", "connect", "connect", "connect", "drop out", "drop out", "take over", "stayed out", "spawn", "spawn", "spawn", "body goes", "body goes",
-        "death", "respawn", "pickup", "pickup", "pickup", "drop", "move", "move", "load", "fire", "loot", "loot", "checkpoint",
+        "death", "respawn", "pickup", "pickup", "pickup", "drop", "move", "move", "stash in", "stash in", "stash out", "load", "fire", "loot", "loot", "checkpoint",
         "deliver", "deliver", "deliver", "deliver", "deliver", "deliver", "request lost", "answer lost", "answer lost", "crash",
     ];
 
@@ -699,9 +708,10 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
                 _sessions.Checkpoint(body.Session, new CharacterPlace(random.Next(10) == 0 ? float.NaN : 1, 2, 3, 4, 5000));
                 return true;
             default:
-                var mine = random.Next(2) == 0 ? ContainerKind.Equipment : ContainerKind.Backpack;
+                var character = _world.FindCharacter(actor);
+                var mine = operation == "stash out" ? ContainerKind.Stash : random.Next(2) == 0 ? ContainerKind.Equipment : ContainerKind.Backpack;
                 var from = operation == "pickup" ? _world.Containers.Where(c => c.Owner.Kind == OwnerKind.World)
-                    : _world.Containers.Where(c => c.Owner.IsCharacter(actor) && c.Kind == mine);
+                    : new[] { character.Equipment, character.Backpack, character.Stash.Items }.Where(c => c.Kind == mine);
                 var items = from.SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(s => c[s])).Where(i => !i.IsEmpty).ToList();
                 if (items.Count == 0)
                 {
@@ -714,8 +724,10 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
                     "pickup" => _world.Pickup(actor, item.Id, random.Next(1, 80)),
                     "drop" => _world.Drop(actor, item.Id, random.Next(1, 80)),
                     "load" => _world.Load(actor, item.Id, 0, random.Next(1, 31)),
+                    "stash in" => _world.Put(actor, item.Id, character.Stash.Items.Id, random.Next(1, 80)),
+                    "stash out" => _world.Take(actor, item.Id, random.Next(1, 80)),
                     "fire" => _world.SetLoadedRounds(item.Id, item.LoadedRounds / 2),
-                    _ => _world.Move(actor, item.Id, new SlotAddress(_world.FindCharacter(actor).Backpack.Id, random.Next(6)), random.Next(1, 80)),
+                    _ => _world.Move(actor, item.Id, new SlotAddress(character.Backpack.Id, random.Next(6)), random.Next(1, 80)),
                 };
                 return result.Ok && result.Changes.Count > 0;
         }
@@ -734,14 +746,14 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
     {
         var items = new List<Seen>();
         var c = _world.FindCharacter(character);
-        foreach (var (container, name) in new[] { (c.Equipment, ItemContainers.Equipment), (c.Backpack, ItemContainers.Backpack) })
+        foreach (var (container, name) in new[] { (c.Equipment, ItemContainers.Equipment), (c.Backpack, ItemContainers.Backpack), (c.Stash.Items, "") })
         {
             for (var slot = 0; slot < container.SlotCount; slot++)
             {
                 var item = container[slot];
                 if (!item.IsEmpty)
                 {
-                    items.Add(new Seen(Catalog[item.Item].Id, ItemOwners.Character, character.ToString(), name, slot, item.Quantity,
+                    items.Add(new Seen(Catalog[item.Item].Id, name.Length > 0 ? ItemOwners.Character : ItemOwners.Stash, container.Owner.Id.ToString(), name, slot, item.Quantity,
                         item.Durability, item.LoadedRounds > 0 ? Catalog[item.LoadedAmmo].Id : "", item.LoadedRounds));
                 }
             }

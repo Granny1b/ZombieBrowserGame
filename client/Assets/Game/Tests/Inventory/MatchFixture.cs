@@ -89,6 +89,9 @@ namespace Game.Inventory.Tests
         /// <summary>Messages that told it what a body or crate holds.</summary>
         public int ContentsTold { get; private set; }
 
+        /// <summary>The server's last answer by request id, also to what was sent past the client's own list.</summary>
+        public readonly Dictionary<byte, InventoryReply> Heard = new Dictionary<byte, InventoryReply>();
+
         /// <summary>A new life; what is still under way for the old one is gone with its object.</summary>
         public void Spawn(int kitWeapon = -1)
         {
@@ -137,6 +140,11 @@ namespace Game.Inventory.Tests
             }
 
             ContentsTold += message.Open.Count > 0 ? 1 : 0;
+            foreach (var reply in message.Replies)
+            {
+                Heard[reply.Id] = reply.Result;
+            }
+
             var bytes = new List<byte>();
             var writer = new ListWriter { Bytes = bytes };
             InventoryCodec.Write(ref writer, message);
@@ -274,9 +282,11 @@ namespace Game.Inventory.Tests
 
         public int Now { get; private set; }
 
+        private int _joined; // a client id is never used twice: somebody may have left
+
         public TestPlayer Join(Vector3 feet = default, int kitWeapon = -1)
         {
-            var player = new TestPlayer(Server, Players.Count + 1, kitWeapon) { Feet = feet };
+            var player = new TestPlayer(Server, ++_joined, kitWeapon) { Feet = feet };
             Players.Add(player);
             return player;
         }

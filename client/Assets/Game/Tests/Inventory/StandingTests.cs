@@ -102,7 +102,7 @@ namespace Game.Inventory.Tests
         }
 
         private PlayerStandingDto Says(string character, string role = PlayerRoles.Player, string party = "", string banned = "") =>
-            new PlayerStandingDto { accountId = _api.Account, characterId = character, role = role, partyId = party, bannedUntil = banned };
+            new PlayerStandingDto { accountId = _api.AccountOf(character), characterId = character, role = role, partyId = party, bannedUntil = banned };
 
         private static string InAnHour => DateTime.UtcNow.AddHours(1).ToString("o");
 
@@ -115,7 +115,7 @@ namespace Game.Inventory.Tests
             Assert.That(_match.Server.TryGetIdentity(3, out _), Is.False, "nobody is in");
             Assert.That(Ask(3, character), Is.EqualTo(JoinRefusal.None));
             Assert.That(_match.Server.TryGetIdentity(3, out var who));
-            Assert.That((who.Account, who.Character, who.Name), Is.EqualTo((new Guid(_api.Account), new Guid(character), "x")));
+            Assert.That((who.Account, who.Character, who.Name), Is.EqualTo((new Guid(_api.AccountOf(character)), new Guid(character), "x")));
             Assert.That(who.Standing, Is.EqualTo(new PlayerStanding { Role = PlayerRole.Admin, Party = Party }));
         }
 

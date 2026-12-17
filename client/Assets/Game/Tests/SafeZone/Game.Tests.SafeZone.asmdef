@@ -1,0 +1,36 @@
+{
+    "name": "Game.Tests.SafeZone",
+    "rootNamespace": "Game.Tests.SafeZone",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.Server",
+        "Game.Player",
+        "Game.Inventory",
+        "Game.Missions",
+        "Game.SafeZone",
+        "Game.SafeZone.Server",
+        "Game.SafeZone.Editor",
+        "Game.SafeZone.UI",
+        "Game.DevTools.Editor",
+        "Game.UI",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

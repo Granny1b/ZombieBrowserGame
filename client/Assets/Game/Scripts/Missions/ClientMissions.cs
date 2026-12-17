@@ -31,6 +31,12 @@ namespace Game.Missions
         /// <summary>The mission F is held for, -1 = none.</summary>
         public int Holding { get; private set; } = -1;
 
+        /// <summary>
+        /// The mission the player follows, shown before all others; -1 = none. Doing a step of another one changes to that. Only
+        /// this client knows.
+        /// </summary>
+        public int Tracked { get; private set; } = -1;
+
         /// <summary>The server said that a step is done: mission, and whether it was the last.</summary>
         public event Action<int, bool> StepDone;
 
@@ -46,8 +52,11 @@ namespace Game.Missions
             var count = Places != null ? Places.Count : 0;
             _states = new MissionState[count];
             _heardAt = new float[count];
-            Holding = -1;
+            Holding = Tracked = -1;
         }
+
+        /// <summary>Follows a mission of this map; anything else = none.</summary>
+        public void Track(int mission) => Tracked = Places != null && Places.Has(mission) ? mission : -1;
 
         public bool IsStarted(int mission) => _states[mission].Step > 0;
 
@@ -98,6 +107,12 @@ namespace Game.Missions
                 if (Holding == state.Mission)
                 {
                     Holding = -1; // the next step needs F pressed again
+                }
+
+                if (Tracked >= 0)
+                {
+                    // Done, or the player has turned to another one.
+                    Tracked = !state.IsFinished ? state.Mission : Tracked == state.Mission ? -1 : Tracked;
                 }
 
                 StepDone?.Invoke(state.Mission, state.IsFinished);

@@ -26,11 +26,15 @@ namespace Game.Inventory.Server
                 return Refuse(InventoryError.ItemGone);
             }
 
-            if (ContainerAt(from).Owner.Kind != OwnerKind.World)
-            {
-                return Refuse(InventoryError.NotYours);
-            }
+            return ContainerAt(from).Owner.Kind != OwnerKind.World
+                ? Refuse(InventoryError.NotYours)
+                : TakeUp(character, from, source, amount, autoEquip, ItemChangeReason.Pickup);
+        }
 
+        /// <summary>From a place the character may take from: worn, or as much as fits in the backpack.</summary>
+        private InventoryResult TakeUp(CharacterInventory character, SlotAddress from, in ItemInstance source, int amount,
+            bool autoEquip, ItemChangeReason reason)
+        {
             if (amount < 1)
             {
                 return Refuse(InventoryError.InvalidAmount);
@@ -43,7 +47,7 @@ namespace Game.Inventory.Server
                 var slot = FindEquipSlot(character, settings, emptyOnly: true);
                 if (slot >= 0)
                 {
-                    return Run(ItemChangeReason.Pickup,
+                    return Run(reason,
                         tx => Relocate(tx, from, new SlotAddress(character.Equipment.Id, slot), amount));
                 }
             }
@@ -57,7 +61,7 @@ namespace Game.Inventory.Server
 
             return amount == 0
                 ? Refuse(InventoryError.TooHeavy)
-                : Run(ItemChangeReason.Pickup, tx => Store(tx, from, character.Backpack, character.UsableSlots, amount));
+                : Run(reason, tx => Store(tx, from, character.Backpack, character.UsableSlots, amount));
         }
 
         /// <summary>
@@ -79,7 +83,7 @@ namespace Game.Inventory.Server
         }
 
         /// <summary>
-        /// Moves an item between slots of the character and of world containers. Depending on the target this is a plain
+        /// Moves an item between slots of the character, of its stash and of world containers. Depending on the target this is a plain
         /// move, a split (part of a stack to an empty slot), a merge (onto a stack of the same kind, as much as fits) or a
         /// swap (onto something else). Equipping and unequipping are moves too. Putting something on the ground is
         /// <see cref="Drop"/>, because it needs a position.
@@ -108,8 +112,7 @@ namespace Game.Inventory.Server
                 return Refuse(InventoryError.NotYours);
             }
 
-            var usable = target == character.Backpack ? character.UsableSlots : target.SlotCount;
-            if (target == Ground || to.Slot < 0 || to.Slot >= usable)
+            if (target == Ground || to.Slot < 0 || to.Slot >= UsableSlots(character, target) || target.IsLocked(to.Slot))
             {
                 return Refuse(InventoryError.InvalidSlot);
             }
@@ -146,6 +149,12 @@ namespace Game.Inventory.Server
                 return Refuse(InventoryError.SlotOccupied);
             }
 
+            // Above the limit of the stash things only come out.
+            if (from.Container == character.Stash?.Items.Id && from.Slot >= character.Stash.UsableSlots)
+            {
+                return Refuse(InventoryError.NoSpace);
+            }
+
             return Run(ItemChangeReason.Move, tx =>
             {
                 tx.Set(to, source);
@@ -157,7 +166,7 @@ namespace Game.Inventory.Server
         }
 
         /// <summary>
-        /// Puts an item, or part of a stack, in the character's backpack or a world container without naming a slot: onto
+        /// Puts an item, or part of a stack, in the character's backpack, its stash or a world container without naming a slot: onto
         /// stacks of its kind, then a free slot. Takes what fits, at least one unit, and never swaps.
         /// </summary>
         public InventoryResult Put(Guid actor, Guid item, int container, int amount = All)
@@ -195,7 +204,7 @@ namespace Game.Inventory.Server
             }
 
             // A backpack that is taken off takes its own slots with it.
-            var usable = target != character.Backpack ? target.SlotCount
+            var usable = target != character.Backpack ? UsableSlots(character, target)
                 : from.Equals(new SlotAddress(character.Equipment.Id, (int)EquipSlot.Backpack)) ? Carry.BaseSlots
                 : character.UsableSlots;
             return Run(ItemChangeReason.Move, tx => Store(tx, from, target, usable, Math.Min(amount, source.Quantity)));
@@ -577,8 +586,14 @@ namespace Game.Inventory.Server
 
         // ------------------------------------------------------------------ steps inside a transaction
 
-        private static bool MayUse(Guid actor, ItemContainer container) =>
-            container.Owner.Kind == OwnerKind.World || container.Owner.IsCharacter(actor);
+        private bool MayUse(Guid actor, ItemContainer container) =>
+            container.Owner.Kind == OwnerKind.World || container.Owner.IsCharacter(actor) ||
+            container == FindCharacter(actor)?.Stash?.Items;
+
+        private static int UsableSlots(CharacterInventory character, ItemContainer container) =>
+            container == character.Backpack ? character.UsableSlots
+            : container == character.Stash?.Items ? character.Stash.UsableSlots
+            : container.SlotCount;
 
         private InventoryError FindOwn(Guid actor, Guid item, out CharacterInventory character, out SlotAddress at,
             out ItemInstance value)

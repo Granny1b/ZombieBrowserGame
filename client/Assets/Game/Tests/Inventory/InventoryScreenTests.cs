@@ -10,7 +10,7 @@ using UnityEngine.UI;
 namespace Game.Inventory.Tests
 {
     /// <summary>The inventory screen (ADR 007 round 3) against a real match server: what a gesture asks for, and what is shown.</summary>
-    public sealed class InventoryScreenTests
+    public sealed partial class InventoryScreenTests
     {
         private readonly List<Object> _created = new List<Object>();
 

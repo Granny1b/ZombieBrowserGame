@@ -53,6 +53,9 @@ namespace Game.UI
         private RectTransform _packPanel;
         private RectTransform _takeAllButton;
         private Image _takeAllBack;
+        private RectTransform _pageButtons;
+        private Image _backBack;
+        private Image _nextBack;
         private Text _leftTitle;
         private Text _leftMore;
         private Text _packTitle;
@@ -82,6 +85,10 @@ namespace Game.UI
             /// <summary>A body or crate on the ground, to be opened.</summary>
             public uint Container;
 
+            /// <summary>The stash: why nothing can be done with it.</summary>
+            public StashLock Lock;
+
+            public StashLock DrawnLock;
             public int Version = -1;
             public float PopAt = -1f;
 
@@ -151,6 +158,21 @@ namespace Game.UI
             var text = Label("Text", _takeAllButton, 18, TextAnchor.MiddleCenter, Color.white, _font);
             Stretch(text.rectTransform, 0f);
             text.text = "Take all  [F]";
+
+            _pageButtons = Rect("Pages", _leftPanel, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-Pad, 12f), new Vector2(150f, 34f));
+            _backBack = PageButton("Back", 0f, "<");
+            _nextBack = PageButton("Next", 78f, ">");
+            _pageButtons.gameObject.SetActive(false);
+        }
+
+        private Image PageButton(string name, float x, string sign)
+        {
+            var back = Img(name, _pageButtons, Button);
+            TopLeft(back.rectTransform, new Vector2(x, 0f), new Vector2(72f, 34f));
+            var text = Label("Text", back.transform, 20, TextAnchor.MiddleCenter, Color.white, _font);
+            Stretch(text.rectTransform, 0f);
+            text.text = sign;
+            return back;
         }
 
         private void BuildWorn(float x, float width, float height)

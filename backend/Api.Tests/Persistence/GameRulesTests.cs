@@ -9,6 +9,7 @@ using Game.Contracts.Items;
 using Game.Contracts.Stash;
 using Game.Inventory;
 using Game.Inventory.Server;
+using Game.Persistence;
 using Microsoft.EntityFrameworkCore;
 using static Game.Api.Tests.Persistence.Journal;
 using GameItem = Game.Inventory.ItemInstance;
@@ -227,6 +228,7 @@ internal sealed class MemoryStore : IStore
             kitDue = _characters[id].KitDue,
             items = _items.Values.Where(i => i.CharacterId == id).ToDtos(),
             stash = _items.Values.Where(i => i.StashAccountId == _characters[id].AccountId).ToDtos(),
+            stashSlots = 200,
         });
     }
 
@@ -248,6 +250,8 @@ internal sealed class MemoryStore : IStore
             characterName = "x",
             kitDue = _characters[id].KitDue,
             items = _items.Values.Where(i => i.CharacterId == id).ToDtos(),
+            stash = _items.Values.Where(i => i.StashAccountId == _characters[id].AccountId).ToDtos(),
+            stashSlots = 200,
         };
     }
 
@@ -297,25 +301,35 @@ internal sealed class RandomGame(IStore store, Random random)
     {
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join(", ", done.OrderBy(d => d.Key).Select(d => $"{d.Key} {d.Value}")));
         Assert.DoesNotContain(Operations, o => done.GetValueOrDefault(o) < 10);
+        Assert.DoesNotContain(Rare, o => !done.ContainsKey(o));
     }
+
+    /// <summary>Not operations, but a game without them proves less.</summary>
+    private static readonly string[] Rare = ["repair", "held back: " + HeldBackReason.UnknownItem, "held back: " + HeldBackReason.NoRoomToRepair];
+
     /// <summary>The ones that are there more often are picked more often.</summary>
     public static readonly string[] Operations =
     [
         "pickup", "pickup", "pickup", "drop", "move", "move", "split", "equip", "use", "load", "load", "unload", "fire", "fire", "wear",
-        "spawn", "spawn", "refill", "death", "expire", "body gone", "state", "stash in", "stash out",
+        "spawn", "spawn", "refill", "death", "expire", "body gone", "state", "stash in", "stash in", "stash out", "stash tidy", "steal",
         "send", "send", "send", "send", "answer lost", "answer lost", "send again", "leave", "crash",
     ];
 
-    private static readonly ItemCatalog Catalog = new(
+    private static readonly ItemCatalog Catalog = Content(60, 30, 100, Ammo, "ammo.556_ap");
+
+    /// <summary>The same items after a designer was busy: what is stored breaks half of these limits.</summary>
+    private static readonly ItemCatalog Stricter = Content(25, 20, 60, Ammo);
+
+    private static ItemCatalog Content(int ammoStack, int magazine, int vest, params string[] ammo) => new(
     [
-        new ItemSettings { Id = Ammo, Category = ItemCategory.Ammo, MaxStack = 60 },
-        new ItemSettings { Id = "ammo.556_ap", Category = ItemCategory.Ammo, MaxStack = 60 },
+        new ItemSettings { Id = Ammo, Category = ItemCategory.Ammo, MaxStack = ammoStack },
+        new ItemSettings { Id = "ammo.556_ap", Category = ItemCategory.Ammo, MaxStack = ammoStack },
         new ItemSettings
         {
-            Id = Rifle, Category = ItemCategory.Weapon, EquipSlots = EquipSlotFlags.LongGun, MagazineSize = 30, AmmoIds = [Ammo, "ammo.556_ap"],
+            Id = Rifle, Category = ItemCategory.Weapon, EquipSlots = EquipSlotFlags.LongGun, MagazineSize = magazine, AmmoIds = ammo,
         },
         new ItemSettings { Id = "weapon.axe", Category = ItemCategory.Weapon, EquipSlots = EquipSlotFlags.Melee },
-        new ItemSettings { Id = Vest, Category = ItemCategory.Armor, EquipSlots = EquipSlotFlags.Armor, MaxDurability = 100, ArmorPermille = 250 },
+        new ItemSettings { Id = Vest, Category = ItemCategory.Armor, EquipSlots = EquipSlotFlags.Armor, MaxDurability = vest, ArmorPermille = 250 },
         new ItemSettings { Id = "backpack.small", Category = ItemCategory.Backpack, EquipSlots = EquipSlotFlags.Backpack, ExtraSlots = 4 },
         new ItemSettings { Id = "med.bandage", Category = ItemCategory.Medical, MaxStack = 5, Usable = true },
     ]);
@@ -335,6 +349,7 @@ internal sealed class RandomGame(IStore store, Random random)
     private readonly List<ItemContainer> _bodies = [];
     private readonly Recorder _recorder = new();
     private InventoryWorld _world = null!;
+    private int _stashSlots;
     private ItemContainer _crate = null!;
     private long _confirmed;
     private long _followed;
@@ -364,19 +379,26 @@ internal sealed class RandomGame(IStore store, Random random)
             "send again" => await SendAgainAsync(),
             "leave" => random.Next(4) == 0 && await LeaveAndReturnAsync(player, character),
             "crash" => random.Next(8) == 0 && await CrashAsync(),
-            "stash in" => StashIn(player, character),
-            "stash out" => StashOut(player, character),
+            "stash in" => StashIn(Guid.Parse(character)),
+            "stash out" => StashOut(Guid.Parse(character)),
+            "stash tidy" => StashTidy(Guid.Parse(character)),
+            "steal" => Steal(Guid.Parse(character)),
             "death" => random.Next(5) == 0 && Die(character),
             "state" => Add(State(character, random.Next(1000))),
             _ => Play(operation, Guid.Parse(character)),
         };
         if (happened)
         {
-            Done[operation] = Done.GetValueOrDefault(operation) + 1;
+            Count(operation);
         }
 
         Assert.Equal(0, _world.InternalErrors);
+
+        // More in the backpack than today's limit allows may stay there (ADR 007 I3).
+        Assert.DoesNotContain(_world.FindProblems(), p => !p.Contains("uses backpack slot"));
     }
+
+    private void Count(string what) => Done[what] = Done.GetValueOrDefault(what) + 1;
 
     // ------------------------------------------------------------------ playing
 
@@ -463,107 +485,95 @@ internal sealed class RandomGame(IStore store, Random random)
     private ItemSpec Spec()
     {
         var item = random.Next(Catalog.Count);
-        var settings = Catalog[item];
+        var settings = _world.Catalog[item];
         return new ItemSpec(item, settings.MaxStack > 1 ? random.Next(1, settings.MaxStack + 1) : 1,
-            settings.MagazineSize > 0 ? random.Next(settings.MagazineSize + 1) : 0, settings.MaxDurability > 0 ? random.Next(1, 101) : -1);
+            settings.MagazineSize > 0 ? random.Next(settings.MagazineSize + 1) : 0, settings.MaxDurability > 0 ? random.Next(1, settings.MaxDurability + 1) : -1);
     }
 
     private int Amount() => random.Next(2) == 0 ? InventoryWorld.All : random.Next(1, 40);
 
     private T Any<T>(IReadOnlyList<T> list) => list[random.Next(list.Count)];
 
-    // ------------------------------------------------------------------ the stash, which InventoryWorld does not know yet
+    // ------------------------------------------------------------------ the stash
 
-    private bool StashIn(Player player, string character)
+    private bool StashIn(Guid actor)
     {
-        var id = Some(ItemOwner.Character(Guid.Parse(character)));
-        if (!_world.TryFind(id, out var at, out var item) || _world.FindContainer(at.Container).Kind != ContainerKind.Backpack)
+        var stash = _world.FindCharacter(actor).Stash;
+
+        // Above the limit nothing may go in, and nothing may change places with what is there.
+        var slot = new SlotAddress(stash.Items.Id, random.Next(stash.Items.SlotCount + 1));
+        var before = Above(stash);
+        var item = random.Next(3) == 0 ? Some(ItemOwner.World) : Some(ItemOwner.Character(actor));
+        var result = random.Next(2) == 0 ? _world.Put(actor, item, stash.Items.Id, Amount()) : _world.Move(actor, item, slot, Amount());
+        Assert.Equal(before, Above(stash));
+        return Add(_recorder.Take()) && result.Ok;
+    }
+
+    private bool StashOut(Guid actor)
+    {
+        var character = _world.FindCharacter(actor);
+        var item = Some(character.Stash.Items.Owner);
+        var above = Above(character.Stash);
+        var result = random.Next(5) switch
+        {
+            0 => _world.Equip(actor, item), // can send the worn one into the stash
+            1 => _world.Put(actor, item, random.Next(2) == 0 ? character.Backpack.Id : _crate.Id, Amount()),
+            2 => _world.Move(actor, item, Place(actor), Amount()),
+            _ => _world.Take(actor, item, Amount(), random.Next(2) == 0),
+        };
+        OnlyLess(above, Above(character.Stash));
+        return Add(_recorder.Take()) && result.Ok;
+    }
+
+    private bool StashTidy(Guid actor)
+    {
+        var stash = _world.FindCharacter(actor).Stash;
+        var slot = new SlotAddress(stash.Items.Id, random.Next(stash.Items.SlotCount + 1));
+        var above = Above(stash);
+        var result = _world.Move(actor, Some(stash.Items.Owner), slot, Amount());
+        OnlyLess(above, Above(stash));
+        return result.Ok && Add(_recorder.Take());
+    }
+
+    /// <summary>Above the limit of a stash things only become fewer.</summary>
+    private static void OnlyLess(List<(Guid Id, int Quantity)> before, List<(Guid Id, int Quantity)> after)
+    {
+        for (var i = 0; i < after.Count; i++)
+        {
+            Assert.True(after[i].Quantity == 0 || after[i].Id == before[i].Id && after[i].Quantity <= before[i].Quantity);
+        }
+    }
+
+    /// <summary>Everything that only the owner may do, and what nobody may do with something in a stash.</summary>
+    private bool Steal(Guid actor)
+    {
+        var stash = _world.FindCharacter(actor).Stash;
+        var other = _world.Characters.Where(c => c.Id != actor).Select(c => c.Stash).OrderBy(_ => random.Next()).First();
+        var (theirs, mine, own) = (Some(other.Items.Owner), Some(stash.Items.Owner), Some(ItemOwner.Character(actor)));
+        if (theirs == Guid.Empty || mine == Guid.Empty || own == Guid.Empty)
         {
             return false;
         }
 
-        var slot = Enumerable.Range(0, 200).First(s => !_stash.ContainsKey((player.AccountId, s)));
-        Remove(at);
-        _stash.Add((player.AccountId, slot), item);
-        return Add(Item(id.ToString(), Catalog[item.Item].Id, ItemReasons.Move,
-            Recorder.Describe(item, at, _world), InStash(player.AccountId, slot, item)));
-    }
-
-    private bool StashOut(Player player, string character)
-    {
-        var mine = _stash.Where(s => s.Key.Account == player.AccountId).ToList();
-        var backpack = _world.FindCharacter(Guid.Parse(character)).Backpack;
-        var free = Enumerable.Range(0, _world.FindCharacter(Guid.Parse(character)).UsableSlots).Where(s => backpack[s].IsEmpty).ToList();
-        if (mine.Count == 0 || free.Count == 0)
+        var to = new SlotAddress(other.Items.Id, random.Next(other.Items.SlotCount));
+        Assert.All(new[]
         {
-            return false;
-        }
-
-        var ((account, slot), item) = Any(mine);
-        var at = new SlotAddress(backpack.Id, Any(free));
-        _stash.Remove((account, slot));
-        Put(at, item);
-        return Add(Item(item.Id.ToString(), Catalog[item.Item].Id, ItemReasons.Move,
-            InStash(account, slot, item), Recorder.Describe(item, at, _world)));
+            _world.Take(actor, theirs), _world.Equip(actor, theirs), _world.Pickup(actor, theirs), _world.Drop(actor, theirs),
+            _world.Put(actor, theirs, stash.Items.Id), _world.Move(actor, theirs, Place(actor)), _world.Put(actor, own, other.Items.Id),
+            _world.Pickup(actor, mine), _world.Drop(actor, mine), _world.Split(actor, mine, 1), _world.Use(actor, mine),
+            _world.Load(actor, mine, 0, 1), _world.Unload(actor, mine), _world.Expire(mine), _world.Take(actor, own),
+            _world.Move(actor, own, to),
+        }, refused => Assert.True(refused.Error is InventoryError.NotYours or InventoryError.WrongSlot or InventoryError.InvalidSlot, refused.ToString()));
+        Assert.Empty(_recorder.Take());
+        return true;
     }
 
-    private readonly Dictionary<(string Account, int Slot), GameItem> _stash = [];
+    /// <summary>The units in each slot above the limit; only taking out may change them.</summary>
+    private static List<(Guid, int)> Above(CharacterStash stash) =>
+        [.. Enumerable.Range(0, stash.Items.SlotCount).Skip(stash.UsableSlots).Select(s => (stash.Items[s].Id, stash.Items[s].Quantity))];
 
-    private static ItemStateDto InStash(string account, int slot, in GameItem item)
-    {
-        var state = Journal.InStash(account, slot, item.Quantity, item.Durability);
-        state.loadedAmmoId = item.LoadedRounds > 0 ? Catalog[item.LoadedAmmo].Id : "";
-        state.loadedRounds = item.LoadedRounds;
-        return state;
-    }
-
-    // ------------------------------------------------------------------ in and out of InventoryWorld without a journal
-
-    /// <summary>Exactly where the API has it. With the limits of the day the game would tidy up without telling the journal.</summary>
-    private void Put(SlotAddress at, GameItem item)
-    {
-        var carry = _world.Carry;
-        _world.Carry = Roomy;
-        _recorder.Muted = true;
-        _recorder.NextId = item.Id;
-        var result = _world.Run(ItemChangeReason.LootSpawn, tx =>
-        {
-            tx.Mint();
-            tx.Create(item.Item, item.Quantity);
-            if (item.LoadedRounds > 0)
-            {
-                tx.Create(item.LoadedAmmo, item.LoadedRounds);
-            }
-
-            tx.Set(at, item);
-            return InventoryError.None;
-        });
-        _recorder.Muted = false;
-        _world.Carry = carry;
-        Assert.True(result.Ok, result.ToString());
-    }
-
-    private void Remove(SlotAddress at)
-    {
-        var carry = _world.Carry;
-        _world.Carry = Roomy;
-        _recorder.Muted = true;
-        var result = _world.Run(ItemChangeReason.Used, tx =>
-        {
-            var item = tx[at];
-            tx.Use(item.Item, item.Quantity);
-            if (item.LoadedRounds > 0)
-            {
-                tx.Use(item.LoadedAmmo, item.LoadedRounds);
-            }
-
-            tx.Set(at, default);
-            return InventoryError.None;
-        });
-        _recorder.Muted = false;
-        _world.Carry = carry;
-        Assert.True(result.Ok, result.ToString());
-    }
+    /// <summary>What the API has in a stash and the game left there, by item.</summary>
+    private readonly Dictionary<string, Seen> _heldBack = [];
 
     // ------------------------------------------------------------------ the journal
 
@@ -667,12 +677,16 @@ internal sealed class RandomGame(IStore store, Random random)
     private async Task RestartAsync()
     {
         await store.StartServerAsync();
-        _world = new InventoryWorld(Catalog, Roomy, _recorder, _recorder);
+        _world = new InventoryWorld(random.Next(2) == 0 ? Stricter : Catalog, Roomy, _recorder);
+
+        // A designer lowered it since the last start: some have more in their backpack or stash than may be in it now.
+        _world.Carry = random.Next(2) == 0 ? Roomy : new CarrySettings(5, Roomy.BaseCarryGrams);
+        _stashSlots = Any([200, 30, 12, 5, 3]);
         _recorder.World = _world;
         _crate = _world.AddCrate(6);
         _waiting.Clear();
         _bodies.Clear();
-        _stash.Clear();
+        _heldBack.Clear();
         (_confirmed, _followed, _lastSent) = (0, 0, (1, []));
         foreach (var lost in _stored.Where(s => s.Value.Owner == ItemOwners.World).Select(s => s.Key).ToList())
         {
@@ -684,8 +698,6 @@ internal sealed class RandomGame(IStore store, Random random)
             await EnterAsync(player, character);
         }
 
-        // A designer lowered it since the last start: some have more in their backpack than may be in it now.
-        _world.Carry = random.Next(2) == 0 ? Roomy : new CarrySettings(5, Roomy.BaseCarryGrams);
         await CompareAsync();
     }
 
@@ -694,21 +706,35 @@ internal sealed class RandomGame(IStore store, Random random)
         var loaded = await store.JoinAsync(player, character, _confirmed);
         Assert.False(loaded.resumed);
 
-        // Room for every slot that is in use, also when the limit is lower now.
-        var carry = _world.Carry;
-        _world.Carry = Roomy;
-        var inventory = _world.AddCharacter(Guid.Parse(character));
-        _world.Carry = carry;
+        var id = Guid.Parse(character);
+        var items = new List<StoredItem>();
+        Assert.True(JournalEntries.TryRead(loaded.items, _world.Catalog, items, out var problem), problem);
+        _world.LoadCharacter(id, items);
 
-        // The worn backpack first: it makes the slots that others lie in.
-        foreach (var item in loaded.items.OrderBy(i => i.container == ItemContainers.Equipment ? 0 : 1))
+        // Some of it is unknown to this build.
+        var heldBack = new List<HeldBackItem>();
+        JournalEntries.ReadStash(loaded.stash, _world.Catalog, items, heldBack);
+        Assert.Empty(heldBack);
+        foreach (var unknown in items.Where(_ => random.Next(5) == 0).ToList())
         {
-            Put(new SlotAddress((item.container == ItemContainers.Equipment ? inventory.Equipment : inventory.Backpack).Id, item.slot), Load(item));
+            items.Remove(unknown);
+            heldBack.Add(new HeldBackItem(unknown.Slot, HeldBackReason.UnknownItem, ""));
         }
 
-        foreach (var item in loaded.stash)
+        _world.LoadStash(id, Guid.Parse(player.AccountId), _stashSlots, items, heldBack);
+        Assert.DoesNotContain(heldBack, h => h.Reason == HeldBackReason.Wrong);
+        foreach (var held in heldBack)
         {
-            _stash.Add((player.AccountId, item.slot), Load(item));
+            var item = loaded.stash.Single(i => i.slot == held.Slot);
+            _heldBack.Add(item.itemId, Seen.Of(item, ItemOwners.Stash, player.AccountId));
+            Count("held back: " + held.Reason);
+        }
+
+        Assert.Empty(_recorder.Take());
+        Assert.All(_world.Repair(id), step => Assert.True(step.Ok, step.ToString()));
+        if (Add(_recorder.Take()))
+        {
+            Count("repair");
         }
 
         _kitDue[character] = loaded.kitDue;
@@ -716,28 +742,17 @@ internal sealed class RandomGame(IStore store, Random random)
         {
             GiveKit(character);
         }
-
-        static GameItem Load(ItemDto item) => new(Guid.Parse(item.itemId), Catalog.IndexOf(item.definitionId), item.quantity, item.durability,
-            item.loadedRounds > 0 ? Catalog.IndexOf(item.loadedAmmoId) : -1, item.loadedRounds);
     }
 
     private async Task<bool> LeaveAndReturnAsync(Player player, string character)
     {
         Add(Left(character));
         await FlushAsync();
-        var inventory = _world.FindCharacter(Guid.Parse(character));
-        foreach (var container in new[] { inventory.Backpack, inventory.Equipment })
+        Assert.True(_world.UnloadCharacter(Guid.Parse(character)));
+        Assert.Empty(_recorder.Take());
+        foreach (var held in _heldBack.Where(h => h.Value.OwnerId == player.AccountId).Select(h => h.Key).ToList())
         {
-            foreach (var slot in Enumerable.Range(0, container.SlotCount).Where(s => !container[s].IsEmpty))
-            {
-                Remove(new SlotAddress(container.Id, slot));
-            }
-        }
-
-        Assert.True(_world.RemoveCharacter(Guid.Parse(character)));
-        foreach (var place in _stash.Keys.Where(k => k.Account == player.AccountId).ToList())
-        {
-            _stash.Remove(place);
+            _heldBack.Remove(held);
         }
 
         await UseTheMenuAsync(player, character);
@@ -798,32 +813,20 @@ internal sealed class RandomGame(IStore store, Random random)
             }
         }
 
-        foreach (var ((account, slot), item) in _stash)
+        foreach (var (id, item) in _heldBack)
         {
-            game.Add(item.Id.ToString(), Seen.Of(Catalog[item.Item].Id, InStash(account, slot, item)));
+            game.Add(id, item);
         }
 
         Assert.Equal(_stored.OrderBy(s => s.Key), game.OrderBy(g => g.Key));
     }
 
     /// <summary>Turns the game's changes into journal entries. This is what the Unity side has to write.</summary>
-    private sealed class Recorder : IItemJournal, IItemIdSource
+    private sealed class Recorder : IItemJournal
     {
         private readonly List<JournalEntryDto> _entries = [];
 
         public InventoryWorld World { get; set; } = null!;
-
-        /// <summary>Items that come from the API or go back to it are not news.</summary>
-        public bool Muted { get; set; }
-
-        public Guid? NextId { get; set; }
-
-        public Guid Next()
-        {
-            var id = NextId ?? Guid.NewGuid();
-            NextId = null;
-            return id;
-        }
 
         public JournalEntryDto[] Take()
         {
@@ -834,21 +837,12 @@ internal sealed class RandomGame(IStore store, Random random)
 
         public void Append(IReadOnlyList<ItemChange> changes)
         {
-            if (Muted)
-            {
-                return;
-            }
-
             foreach (var change in changes)
             {
-                var entry = Item(change.ItemId.ToString(), Catalog[(change.Created ? change.After : change.Before).Item].Id, change.Reason switch
+                if (JournalEntries.Of(change, World) is { } entry) // as the game server writes it
                 {
-                    ItemChangeReason.LootSpawn => ItemReasons.LootSpawn,
-                    ItemChangeReason.StarterKit => ItemReasons.StarterKit,
-                    var reason => reason.ToString().ToLowerInvariant(),
-                }, Describe(change.Before, change.From, World), Describe(change.After, change.To, World));
-                entry.item.relatedId = change.Related == Guid.Empty ? "" : change.Related.ToString();
-                _entries.Add(entry);
+                    _entries.Add(entry);
+                }
             }
         }
 
@@ -867,7 +861,12 @@ internal sealed class RandomGame(IStore store, Random random)
             }
 
             var state = Pack(container.Owner.Id.ToString(), at.Slot, item.Quantity, item.Durability, ammo, item.LoadedRounds);
-            state.container = container.Kind == ContainerKind.Equipment ? ItemContainers.Equipment : ItemContainers.Backpack;
+            (state.owner, state.container) = container.Kind switch
+            {
+                ContainerKind.Stash => (ItemOwners.Stash, ""),
+                ContainerKind.Equipment => (ItemOwners.Character, ItemContainers.Equipment),
+                _ => (ItemOwners.Character, ItemContainers.Backpack),
+            };
             return state;
         }
     }
