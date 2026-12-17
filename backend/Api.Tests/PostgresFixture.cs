@@ -21,6 +21,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     private PostgreSqlContainer? _container;
     private string _connectionString = "";
     private int _databaseCounter;
+    private string? _previousDatabase;
 
     /// <summary>The server named by <see cref="ExternalVariable"/>, or null.</summary>
     public static string? External =>
@@ -47,9 +48,19 @@ public sealed class PostgresFixture : IAsyncLifetime
         }
     }
 
-    /// <summary>Creates an empty database and returns a connection string for it.</summary>
+    /// <summary>
+    /// Creates an empty database and returns a connection string for it. The connections that the API left open to the one
+    /// before are closed: each database has its own pool, an idle connection stays in it for minutes, and the server allows
+    /// 100 in all.
+    /// </summary>
     public async Task<string> CreateDatabaseAsync(CancellationToken cancellationToken)
     {
+        if (_previousDatabase is not null)
+        {
+            await using var previous = new NpgsqlConnection(_previousDatabase);
+            NpgsqlConnection.ClearPool(previous);
+        }
+
         var name = $"test_{Interlocked.Increment(ref _databaseCounter)}_{Guid.NewGuid():N}";
 
         await using (var connection = new NpgsqlConnection(_connectionString))
@@ -59,7 +70,8 @@ public sealed class PostgresFixture : IAsyncLifetime
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        return new NpgsqlConnectionStringBuilder(_connectionString) { Database = name }.ConnectionString;
+        _previousDatabase = new NpgsqlConnectionStringBuilder(_connectionString) { Database = name }.ConnectionString;
+        return _previousDatabase;
     }
 }
 

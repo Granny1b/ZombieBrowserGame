@@ -209,7 +209,6 @@ public sealed class AccessTests
         }
     }
 
-    /// <summary>On the real web server: the in-memory one knows no body limits.</summary>
     [Fact]
     public async Task Body_InAnUnknownCharset_Is400()
     {
@@ -244,6 +243,11 @@ public sealed class AccessTests
         Assert.Equal(before.AddSeconds(500), watch.Since);
     }
 
+    /// <summary>
+    /// On the real web server: the in-memory one knows no body limits. The server answers without reading a body that is too
+    /// large and hangs up, so a client that is still sending may see a broken connection instead of the answer. The client here
+    /// asks first (Expect: 100-continue) and sends the body only when the server wants it.
+    /// </summary>
     [Fact]
     public async Task Bodies_TooLarge_Are400OnEveryRoute()
     {
@@ -254,7 +258,10 @@ public sealed class AccessTests
             ["Auth:GameServerServiceToken"] = TestApi.ServiceToken,
         });
         factory.UseKestrel(0);
-        using var http = factory.CreateClient();
+        factory.StartServer();
+        using var handler = new SocketsHttpHandler { Expect100ContinueTimeout = TimeSpan.FromMinutes(1) };
+        using var http = new HttpClient(handler) { BaseAddress = factory.ClientOptions.BaseAddress };
+        http.DefaultRequestHeaders.ExpectContinue = true;
         http.DefaultRequestHeaders.Authorization = new("Bearer", TestApi.ServiceToken);
         foreach (var (route, bytes, refused) in new[]
                  {
