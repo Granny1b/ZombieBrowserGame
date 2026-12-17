@@ -8,7 +8,7 @@ namespace Game.MapUI
     public sealed partial class MapScreen
     {
         private const int MostMissions = 4;
-        private const float Inset = 40f, MissionsTop = -318f, MissionHeight = 92f;
+        private const float Inset = 40f, MissionsTop = -318f, MissionHeight = 92f, BesideMetres = 60f;
 
         private struct MissionRow
         {
@@ -226,9 +226,10 @@ namespace Game.MapUI
             }
         }
 
+        /// <summary>Where zones overlap the safe one counts, then the one with the highest risk: the order of the names.</summary>
         private int ZoneAt(Vector3 place)
         {
-            for (var i = 0; i < _pins.Length; i++)
+            foreach (var i in _order)
             {
                 if (_pins[i].Zone.Contains(place))
                 {
@@ -239,6 +240,7 @@ namespace Game.MapUI
             return -1;
         }
 
+        /// <returns>-1: out in the open.</returns>
         private int NearestPin(Vector3 place)
         {
             var best = -1;
@@ -246,7 +248,7 @@ namespace Game.MapUI
             for (var i = 0; i < _pins.Length; i++)
             {
                 var distance = Flat(_pins[i].Zone.Centre - place);
-                if (distance < nearest)
+                if (distance < nearest && distance < _pins[i].Zone.Radius + BesideMetres)
                 {
                     (best, nearest) = (i, distance);
                 }

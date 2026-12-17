@@ -56,6 +56,10 @@ namespace Game.MapUI
 
         public void Dispose()
         {
+            if (_strip != null && _strip.Area != null)
+            {
+                _strip.Area.gameObject.SetActive(false); // it belongs to the compass, not to this part
+            }
         }
 
         public void Update(in HudFrame frame)

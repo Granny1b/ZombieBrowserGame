@@ -220,7 +220,7 @@ namespace Game.MapUI.Editor
                     }
 
                     to[y * width + x] = a == 0
-                        ? new Color32(255, 255, 255, 0)
+                        ? new Color32(0, 0, 0, 0)
                         : new Color32((byte)(r / a), (byte)(g / a), (byte)(b / a), (byte)(a / ((y1 - y0) * (x1 - x0))));
                 }
             }

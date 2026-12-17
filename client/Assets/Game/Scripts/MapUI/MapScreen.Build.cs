@@ -11,9 +11,9 @@ namespace Game.MapUI
     public sealed partial class MapScreen
     {
         private const float FrameSize = 980f, ChartSize = 946f, PinSize = 32f, Gap = 14f;
-        private const float PanelLeast = 500f, PanelMost = 680f;
+        private const float PanelLeast = 560f, PanelMost = 680f;
         private const float MenuWidth = 300f, MenuRow = 46f;
-        private const int MenuRows = 6, MostSigns = 32;
+        private const int FirstRow = 5, MenuRows = 6, MostSigns = 32;
 
         private static readonly Color Shade = new Color(0.02f, 0.03f, 0.035f, 0.82f);
         private static readonly Color RimTint = new Color32(0x9C, 0x95, 0x88, 0xFF);
@@ -85,7 +85,8 @@ namespace Game.MapUI
         {
             if (_root != null)
             {
-                UnityEngine.Object.Destroy(_root.gameObject);
+                if (Application.isPlaying) UnityEngine.Object.Destroy(_root.gameObject);
+                else UnityEngine.Object.DestroyImmediate(_root.gameObject);
             }
 
             _skin ??= new MapSkin(_art);
@@ -95,6 +96,7 @@ namespace Game.MapUI
             _view = new MapCamera(ChartSize);
             _window = Vector2.zero;
             _pointed = -1;
+            _turn = float.NaN;
 
             // A canvas inside the HUD's: what moves here does not make the rest of the HUD be built again, and the other way round.
             _root = Rect("Map", _context.Over, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
@@ -257,7 +259,7 @@ namespace Game.MapUI
 
         private void BuildButtons()
         {
-            _buttons = new Clickable[5 + MenuRows];
+            _buttons = new Clickable[FirstRow + MenuRows];
             var x = ChartSize * 0.5f - 46f;
             var y = ChartSize * 0.5f - 60f; // below the letters
             Add(0, _chart, "X", Does.Close, y);
@@ -275,8 +277,8 @@ namespace Game.MapUI
             TopLeft(_menuHead.rectTransform, 14f, -6f, MenuWidth - 28f, 28f);
             for (var i = 0; i < MenuRows; i++)
             {
-                Add(5 + i, _menuRect, string.Empty, Does.Action, 0f, i);
-                TopLeft(_buttons[5 + i].Rect, 6f, -38f - i * MenuRow, MenuWidth - 12f, MenuRow - 4f);
+                Add(FirstRow + i, _menuRect, string.Empty, Does.Action, 0f, i);
+                TopLeft(_buttons[FirstRow + i].Rect, 6f, -38f - i * MenuRow, MenuWidth - 12f, MenuRow - 4f);
             }
 
             _menu.SetActive(false);
@@ -296,12 +298,7 @@ namespace Game.MapUI
         {
             for (var i = 0; i < MenuRows; i++)
             {
-                var button = _buttons[5 + i];
-                Show(button.Rect.gameObject, i < _offered.Count);
-                if (i < _offered.Count)
-                {
-                    SetText(button.Text, _offered[i].Label ?? string.Empty);
-                }
+                Show(_buttons[FirstRow + i].Rect.gameObject, i < _offered.Count);
             }
 
             SetText(_menuHead, "Square " + square);
@@ -312,9 +309,12 @@ namespace Game.MapUI
             _menu.SetActive(true);
         }
 
+        private bool IsOnMenu(Vector2 screen) => _menu.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(_menuRect, screen, null);
+
         private int ButtonAt(Vector2 screen)
         {
-            for (var i = _buttons.Length - 1; i >= 0; i--) // the menu lies on top
+            var last = IsOnMenu(screen) ? FirstRow : 0; // the menu lies on top: nothing under it is hit
+            for (var i = _buttons.Length - 1; i >= last; i--)
             {
                 if (_buttons[i].Rect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(_buttons[i].Rect, screen, null))
                 {

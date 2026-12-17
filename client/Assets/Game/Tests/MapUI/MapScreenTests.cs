@@ -207,16 +207,80 @@ namespace Game.MapUI.Tests
         }
 
         [Test]
-        public void TheCross_ClosesIt_WhenTheButtonComesUp()
+        public void TheCross_ClosesIt_WhenTheButtonGoesDown()
         {
             Open();
             var cross = Button("X");
             Step(Mouse(cross, down: true, held: true));
-            Assert.That(_screen.IsOpen);
-            Step(Mouse(cross + new Vector2(-200f, 0f), up: true));
-            Assert.That(_screen.IsOpen, "let go somewhere else");
-            Click(cross);
-            Assert.That(_screen.IsOpen, Is.False);
+            Assert.That(_screen.IsOpen, Is.False, "the button coming up is when a browser takes the mouse back");
+            Step(Mouse(cross, up: true));
+            Open();
+            Step(Mouse(cross));
+            Assert.That(_screen.IsOpen, "nothing is left of the click");
+        }
+
+        [Test]
+        public void WhereZonesOverlap_TheSafeOneCounts_ThenTheHighestRisk()
+        {
+            _world.Map.Zones = new[]
+            {
+                MapFixture.Zone("low", 0f, 0f, 2), MapFixture.Zone("high", 10f, 0f, 4), MapFixture.Zone("more", 400f, 0f, 1),
+                MapFixture.Zone("risky", 400f, 10f, 5), MapFixture.Zone("haven", 410f, 0f, 0, true),
+            };
+            _world.Put(Vector3.zero);
+            Open();
+            var risk = _world.Find("Panel").Find("Risk").GetComponent<Text>();
+            Assert.That(risk.text, Does.Contain("RISK 4"));
+            _world.Put(new Vector3(400f, 0f, 0f));
+            Step();
+            Assert.That(risk.text, Does.Contain("SAFE"));
+        }
+
+        [Test]
+        public void TheWholeMap_GoesOnFollowing_WhenThereIsNothingToMove()
+        {
+            Open();
+            Step(Mouse(Centre, wheel: -1f));
+            Step(Mouse(Centre, down: true, held: true));
+            Step(Mouse(Centre + new Vector2(60f, 0f), held: true));
+            Step(Mouse(Centre + new Vector2(60f, 0f), up: true));
+            Assert.That(_screen.Follows);
+        }
+
+        [Test]
+        public void ClosedInTheMiddleOfADrag_ItOpensAgainWithoutIt()
+        {
+            Open();
+            Click(Button("+"));
+            Step(Mouse(Centre, down: true, held: true));
+            Step(Mouse(Centre + new Vector2(50f, 0f), held: true));
+            Step(new Input { Toggle = true });
+            Open();
+            Assert.That(_screen.View.Zoom, Is.GreaterThan(1.2f), "the last zoom stays");
+            Step(Mouse(Centre + new Vector2(200f, 0f), held: true));
+            Assert.That(_screen.Follows);
+        }
+
+        [Test]
+        public void AnotherMap_IsDrawnAnew()
+        {
+            Open();
+            Step(new Input { Toggle = true });
+            var other = new GameObject("Another map").AddComponent<Net.MapInfo>();
+            try
+            {
+                other.MapId = "other";
+                other.Zones = new[] { MapFixture.Zone("harbour", 0f, 0f, 1) };
+                Net.MapInfo.Active = other;
+                Open();
+                var names = Array.ConvertAll(_world.Find("Map").GetComponentsInChildren<Text>(), t => t.text);
+                Assert.That(names, Does.Contain("Zone harbour"));
+            }
+            finally
+            {
+                Net.MapInfo.Active = null;
+                UnityEngine.Object.DestroyImmediate(other.gameObject);
+            }
         }
 
         // ---- the menu ----
@@ -260,6 +324,22 @@ namespace Game.MapUI.Tests
             Assert.That(corners[2].x, Is.LessThan(Centre.x + 474f));
             Click(At(-400f, 0f));
             Assert.That(menu.activeSelf, Is.False);
+        }
+
+        [Test]
+        public void TheMenu_LetsNoClickThrough()
+        {
+            MapActions.Register(new Teleport());
+            Open();
+            Click(Button("+"));
+            var zoom = _screen.View.Zoom;
+            Step(Mouse(Button("X") + new Vector2(-50f, 14f), right: true)); // its head covers the cross
+            var menu = _world.Find("Menu").gameObject;
+            Assert.That(menu.activeSelf);
+            Click(Button("X"));
+            Assert.That(_screen.IsOpen, "the head of the menu was clicked");
+            Assert.That(menu.activeSelf);
+            Assert.That(_screen.View.Zoom, Is.EqualTo(zoom));
         }
 
         [Test]

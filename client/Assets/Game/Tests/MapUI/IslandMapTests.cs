@@ -37,7 +37,7 @@ namespace Game.MapUI.Tests
             };
             var problems = new List<string>();
             map.Validate(new[] { MapFixture.Zone("a", 0f, 0f, 1), MapFixture.Zone("b", 900f, 0f, 1) }, problems);
-            foreach (var part in new[] { "a is there twice", "a has no name", "no zone gone", "b has no line", "b is outside" })
+            foreach (var part in new[] { "a is there twice", "a has no name", "no zone gone", "b has no line", "no picture is named", "a has no sign", "b is outside" })
             {
                 Assert.That(problems.Exists(p => p.Contains(part)), part + " in: " + string.Join("\n", problems));
             }
@@ -114,7 +114,7 @@ namespace Game.MapUI.Tests
                      {
                          ("mirrored", p => new Vector3(-p.x, 0f, p.z)), ("upside down", p => new Vector3(p.x, 0f, -p.z)),
                          ("turned", p => new Vector3(p.z, 0f, -p.x)), ("turned 2 degrees", p => Quaternion.Euler(0f, 2f, 0f) * p),
-                         ("3 % larger", p => p * 1.03f), ("3 % smaller", p => p * 0.97f),
+                         ("1 % larger", p => p * 1.01f), ("1 % smaller", p => p * 0.99f), ("3 % larger", p => p * 1.03f), ("3 % smaller", p => p * 0.97f),
                      })
             {
                 var other = Fits(change);
@@ -137,6 +137,44 @@ namespace Game.MapUI.Tests
                 }
 
                 return good / (float)places.Count;
+            }
+        }
+
+        /// <summary>The proof above is about the owner's file; the game shows a smaller copy, made by a tool that may not have run since.</summary>
+        [Test]
+        public void TheGameShows_TheSamePicture()
+        {
+            var source = AssetDatabase.FindAssets("Island t:Texture2D").Select(AssetDatabase.GUIDToAssetPath)
+                .FirstOrDefault(p => LocalAssetBuildRules.IsPaidAsset(p) && p.EndsWith("/Atlas/Island.png", StringComparison.Ordinal));
+            var shown = MapSkin.PictureOf(MapPictures.For(MapPictures.Load(), "aldervale").PictureId, AssetRegistry.LocalOverride);
+            if (source == null || shown == null || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                Assert.Ignore("The picture is not on this PC, or there is no graphics card.");
+            }
+
+            var picture = new Texture2D(2, 2);
+            picture.LoadImage(File.ReadAllBytes(source));
+            Color32[] a = Read(picture), b = Read(shown);
+            long difference = 0;
+            for (var i = 0; i < a.Length; i++)
+            {
+                difference += Mathf.Abs(a[i].r - b[i].r) + Mathf.Abs(a[i].g - b[i].g) + Mathf.Abs(a[i].b - b[i].b);
+            }
+
+            Assert.That(difference / (3f * a.Length), Is.LessThan(10f), "run Tools > Setup > Add Map Art To Local Registry");
+
+            static Color32[] Read(Texture from)
+            {
+                const int size = 768;
+                var target = RenderTexture.GetTemporary(size, size, 0);
+                var before = RenderTexture.active;
+                Graphics.Blit(from, target);
+                RenderTexture.active = target;
+                var copy = new Texture2D(size, size, TextureFormat.RGBA32, false);
+                copy.ReadPixels(new Rect(0f, 0f, size, size), 0, 0);
+                RenderTexture.active = before;
+                RenderTexture.ReleaseTemporary(target);
+                return copy.GetPixels32();
             }
         }
 

@@ -38,7 +38,7 @@
 | Every mission at its next step, and every marker of other packages | |
 | Buttons: closer, farther, to me, names on/off, close | |
 
-4. **Moving about.** The wheel zooms at the pointer, 1 to 5 times; dragging moves; the map never leaves its frame. The first time, the whole island shows; after that it opens at the last zoom with the player in the middle. It follows the player until it is dragged.
+4. **Moving about.** The wheel zooms at the pointer, 1 to 5 times; dragging moves; the map never leaves its frame. The first time, the whole island shows; after that it opens at the last zoom with the player in the middle. It follows the player until dragging or the wheel moves it somewhere else; "To me" brings it back.
 5. **Names make room for each other.** Where two would overlap, the more important one stays (safe zone, then risk, then size) and the other comes back when zoomed in. Pins are always there. This is worked out only when the zoom changes.
 6. **Right click opens a small menu at that place** with the actions on offer, such as "Teleport here" for an admin. This differs from the plan, which runs the first action at once: one slip of the mouse would move an admin across the island, and a second action could never be reached. Without an action on offer nothing opens.
 
@@ -52,7 +52,7 @@
 
 10. `Content/Map/Resources/MapPictures.asset`, one entry per map: map id, title, picture id, width in metres, centre, and for each zone the name players read and its icon's name. A zone that is not listed shows its own name. Its inspector shows the picture with the zones on it and says what is wrong: an unknown or missing zone, a double id, a picture that is not square, a size of 0.
 11. **One formula**, in one class: `u = 0.5 + (x - centre.x) / width`, `v = 0.5 + (z - centre.z) / width`. Pins, arrow, right click and tests all use it.
-12. **Missions**: the compass shows the one `MissionChoice.Find` gives, so panel, compass and, later, the followed mission agree. The map shows all of them. One that cannot be done again yet has no marker.
+12. **Missions**: the compass shows the one `MissionChoice.Find` gives, so panel, compass and, later, the followed mission agree. One exception: while the player stands at the station of another mission, the panel shows that one, and the compass changes when F is pressed. The map shows all of them. One that cannot be done again yet has no marker.
 13. **Local art**: `LocalMapLook` (an `ILocalLook`, so `LocalHudSetup` is not touched) writes `ui.map.aldervale` (the picture) and `ui.map.look` (all small parts in one picture, so the frame costs few draw calls).
 
 ### Without the art or on another map

@@ -21,6 +21,8 @@ namespace Game.MapUI
         private const float DragPixels = 6f;
         private const float ZoomStep = 1.3f;
         private const float PickUnits = 24f;
+        private const float NotchSeconds = 0.05f;
+        private const float TurnDegrees = 0.2f;
 
         private static readonly float[] RoundMetres = { 5f, 10f, 20f, 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f };
 
@@ -81,6 +83,8 @@ namespace Game.MapUI
         private int _pressedButton = -1;
         private int _hover = -1, _chosen = -1;
         private Vector2 _menuPlace;
+        private float _wheelFrom;
+        private float _turn = float.NaN;
 
         public MapScreen(ClientMissions missions, MapPictures pictures, AssetRegistry art)
         {
@@ -131,7 +135,7 @@ namespace Game.MapUI
             }
 
             FitToWindow();
-            if (input.HasMouse && Pointer(input))
+            if (input.HasMouse && Pointer(input, frame.Now))
             {
                 GameScreens.Close(this, true);
                 return;
@@ -156,6 +160,7 @@ namespace Game.MapUI
             _chosen = _hover = -1;
             _shownVersion = -1;
             _shownZoom = -1f;
+            _wheelFrom = 0f;
             FitToWindow();
             Draw(frame);
         }
@@ -170,15 +175,21 @@ namespace Game.MapUI
 
         // ------------------------------------------------------------------ the mouse
 
-        /// <returns>True: the button that closes the map was clicked.</returns>
-        private bool Pointer(in Input input)
+        /// <returns>True: the button that closes the map was pressed.</returns>
+        private bool Pointer(in Input input, float now)
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(_chart, input.At, null, out var at);
             var isOver = _chart.rect.Contains(at);
             var button = _pressed && _pressedButton < 0 ? -1 : ButtonAt(input.At);
+            var onMenu = button < 0 && IsOnMenu(input.At);
             PointAt(button);
 
-            if (input.Down)
+            if (input.Down && button >= 0 && _buttons[button].Does == Does.Close)
+            {
+                return true; // at once: a browser captures the mouse again only when the button comes up after that
+            }
+
+            if (input.Down && !onMenu) // beside its rows the menu takes the click, and nothing happens
             {
                 _pressedButton = button;
                 _pressed = isOver || button >= 0;
@@ -194,18 +205,21 @@ namespace Game.MapUI
                 _dragging |= (input.At - _pressedAt).sqrMagnitude > DragPixels * DragPixels;
                 if (_dragging)
                 {
+                    var before = _view.Version;
                     _view.Drag(at - _lastAt);
-                    _follows = false;
+                    _follows &= before == _view.Version; // the whole map is seen: there is nothing to drag
                     _lastAt = at;
                 }
             }
 
-            var close = false;
             if (_pressed && !input.Held)
             {
                 if (_pressedButton >= 0)
                 {
-                    close = _pressedButton == button && Click(button);
+                    if (_pressedButton == button)
+                    {
+                        Click(button);
+                    }
                 }
                 else if (!_dragging)
                 {
@@ -216,23 +230,25 @@ namespace Game.MapUI
                 _pressedButton = -1;
             }
 
-            if (isOver && input.Wheel != 0f && !_pressed)
+            if (isOver && input.Wheel != 0f && !_pressed && now >= _wheelFrom)
             {
+                _wheelFrom = now + NotchSeconds * Mathf.Abs(input.Wheel); // a touchpad sends a notch in every frame
+                var before = _view.Version;
                 Zoom(at, input.Wheel);
-                _follows = false;
+                _follows &= before == _view.Version;
             }
 
             if (input.Right && !_pressed)
             {
                 CloseMenu();
-                if (isOver && button < 0)
+                if (isOver && button < 0 && !onMenu)
                 {
                     OpenMenu(at);
                 }
             }
 
             _hover = isOver && !_dragging && button < 0 && !_menu.activeSelf ? PinAt(at) : -1;
-            return close;
+            return false;
         }
 
         private void Zoom(Vector2 at, float notches)
@@ -257,13 +273,10 @@ namespace Game.MapUI
             return best;
         }
 
-        /// <returns>True: close the map.</returns>
-        private bool Click(int button)
+        private void Click(int button)
         {
             switch (_buttons[button].Does)
             {
-                case Does.Close:
-                    return true;
                 case Does.Closer:
                     Zoom(_follows ? _view.ToView(_you) : Vector2.zero, 1f);
                     break;
@@ -282,8 +295,6 @@ namespace Game.MapUI
                     CloseMenu();
                     break;
             }
-
-            return false;
         }
 
         // ------------------------------------------------------------------ the menu on right click
@@ -297,6 +308,7 @@ namespace Game.MapUI
                 {
                     if (_offered.Count < MenuRows && action.IsOffered)
                     {
+                        SetText(_buttons[FirstRow + _offered.Count].Text, action.Label ?? string.Empty);
                         _offered.Add(action);
                     }
                 }
@@ -360,7 +372,13 @@ namespace Game.MapUI
             }
 
             Move(_youRoot, _view.ToView(_you));
-            _youRoot.localRotation = Quaternion.Euler(0f, 0f, -(frame.Camera != null ? frame.Camera.transform.eulerAngles.y : frame.Motor.State.Yaw));
+            var turn = frame.Camera != null ? frame.Camera.transform.eulerAngles.y : frame.Motor.State.Yaw;
+            if (!(Mathf.Abs(Mathf.DeltaAngle(_turn, turn)) < TurnDegrees)) // also the first time, when it is no number
+            {
+                _turn = turn;
+                _youRoot.localRotation = Quaternion.Euler(0f, 0f, -turn);
+            }
+
             HudMarkers.Collect(_markers);
             DrawMarkers();
             DrawPanel(feet);

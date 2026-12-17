@@ -64,6 +64,7 @@ namespace Game.MapUI
             var name = string.IsNullOrWhiteSpace(Title) ? MapId : Title;
             if (string.IsNullOrWhiteSpace(MapId)) problems.Add("A map has no id.");
             if (string.IsNullOrWhiteSpace(Title)) problems.Add($"{MapId}: the map has no name.");
+            if (string.IsNullOrWhiteSpace(PictureId)) problems.Add($"{name}: no picture is named.");
             if (!(WidthM >= 1f && WidthM <= 100000f)) problems.Add($"{name}: the width must be 1 to 100000 metres.");
             if (!IsNumber(Centre.x) || !IsNumber(Centre.y)) problems.Add($"{name}: the middle of the picture is not a place.");
             var seen = new HashSet<string>();
@@ -72,6 +73,7 @@ namespace Game.MapUI
                 if (string.IsNullOrWhiteSpace(place.ZoneId)) problems.Add($"{name}: a place has no zone.");
                 else if (!seen.Add(place.ZoneId)) problems.Add($"{name}: the zone {place.ZoneId} is there twice.");
                 if (string.IsNullOrWhiteSpace(place.Name)) problems.Add($"{name}: the place for {place.ZoneId} has no name.");
+                if (string.IsNullOrWhiteSpace(place.Icon)) problems.Add($"{name}: the place for {place.ZoneId} has no sign.");
                 if (zones != null && !Array.Exists(zones, z => z.Id == place.ZoneId)) problems.Add($"{name}: the map has no zone {place.ZoneId}.");
             }
 

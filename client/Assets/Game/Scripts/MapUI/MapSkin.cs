@@ -144,7 +144,7 @@ namespace Game.MapUI
         };
 
         private static readonly string[] RiskNames = { "UNKNOWN", "LOW", "GUARDED", "CONTESTED", "HIGH", "EXTREME" };
-        private static readonly string[] Metres = new string[2000];
+        private static readonly string[] Metres = new string[3000];
 
         public static Color32 ColourOf(int tier, bool isSafe) => isSafe ? Teal : Risks[Clamp(tier)];
 
