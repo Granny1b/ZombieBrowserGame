@@ -17,6 +17,9 @@ MonoBehaviour:
   AssetId: zombie.military_sentry
   Outfits: 03
   MixOutfits: 0
+  SpawnMinTier: 4
+  SpawnMaxTier: 5
+  SpawnWeight: 60
   Settings:
     BodyHealthCentiHp: 10000
     HeadHealthCentiHp: 5000

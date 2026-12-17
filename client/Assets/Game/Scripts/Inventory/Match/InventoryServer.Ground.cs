@@ -89,6 +89,12 @@ namespace Game.Inventory.Match
                     _ground.Changed(crate);
                 }
 
+                if (crate != null && crate.Expires > 0u && container.IsEmpty)
+                {
+                    RemoveContainer(crate); // a dropped crate, not one of the map's
+                    return;
+                }
+
                 _spots.OnCrateChanged(container.Id, _tick);
             }
             else if (container.IsEmpty && _containers.TryGetValue(container.Id, out var body))
@@ -186,6 +192,40 @@ namespace Game.Inventory.Match
             _containers.Add(container, thing);
             _ground.Add(thing);
             return thing;
+        }
+
+        public bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items)
+        {
+            var specs = new List<ItemSpec>();
+            foreach (var (id, amount) in items)
+            {
+                if (amount < 1 || !KitItems.Add(_content, specs, id, amount))
+                {
+                    Debug.LogError($"{LogTag} no crate: there is no item {id} x{amount}.");
+                    return false;
+                }
+            }
+
+            if (specs.Count == 0 || specs.Count > byte.MaxValue)
+            {
+                Debug.LogError($"{LogTag} no crate: {specs.Count} stacks do not go into one.");
+                return false;
+            }
+
+            var crate = _world.AddCrate(specs.Count);
+            var result = _world.Spawn(crate.Id, specs);
+            if (!result.Ok)
+            {
+                _world.RemoveContainer(crate.Id);
+                Debug.LogError($"{LogTag} no crate: {result.Error}.");
+                return false;
+            }
+
+            OnCommitted(result);
+            var thing = AddContainer(GroundKind.Crate, crate.Id, InFrontOf(player, 1.2f));
+            thing.Expires = _tick + (uint)(BodySeconds * TickRate);
+            _bodies.Enqueue(thing); // the same time as a body, so the queue stays in order
+            return true;
         }
 
         private void RemoveContainer(GroundThing thing)

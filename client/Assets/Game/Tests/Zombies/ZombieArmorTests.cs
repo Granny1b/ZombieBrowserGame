@@ -282,6 +282,8 @@ namespace Game.Tests.Zombies
             var head = new HitConfirmInfo { Region = HitboxRegion.Head };
             var kill = new HitConfirmInfo { Region = HitboxRegion.Head, Blocked = true, Killed = true };
             Assert.That(HitMarkerState.Classify(blocked), Is.EqualTo(HitMarkerKind.Blocked));
+            Assert.That(HitMarkerState.ColourOf(HitMarkerKind.Blocked), Is.Not.EqualTo(HitMarkerState.ColourOf(HitMarkerKind.Body)));
+            Assert.That(HitMarkerState.ColourOf(HitMarkerKind.Blocked), Is.Not.EqualTo(HitMarkerState.ColourOf(HitMarkerKind.Head)));
             Assert.That(HitMarkerState.Classify(kill), Is.EqualTo(HitMarkerKind.Kill));
             foreach (var (first, second, stays) in new[]
                      {
@@ -359,6 +361,20 @@ namespace Game.Tests.Zombies
                 _world.Crowd.Listener = null;
                 views.Dispose();
                 Object.DestroyImmediate(catalog);
+            }
+        }
+
+        [Test]
+        public void TheSoldiers_AppearOnlyInTheHighTiers_AmongOrdinaryOnes([Values(0, 1, 2, 3, 4, 5)] int tier)
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<ZombieCatalog>(ZombieContentGenerator.CatalogPath);
+            var count = new int[catalog.Definitions.Length];
+            for (var i = 0; i < 1000; i++) count[ZombieSpawnRules.Pick(catalog.Definitions, tier, i / 1000f)]++;
+            Assert.That(count[0], Is.GreaterThan(250), "ordinary ones everywhere");
+            for (var i = 1; i < count.Length; i++)
+            {
+                Assert.That(count[i], tier >= 4 ? Is.GreaterThan(50) : Is.EqualTo(0), catalog.Definitions[i].Id);
+                Assert.That(ZombieSpawnRules.Share(catalog.Definitions, catalog.Definitions[i], tier), Is.EqualTo(count[i] / 1000f).Within(0.002f));
             }
         }
 

@@ -202,7 +202,7 @@ namespace Game.Net.FishNet.Zombies
                 if (SpawnOne(_time.Tick)) spawned++;
             }
 
-            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null ? "over the map" : $"within {_options.AreaM:0.#} m")}, respawn {_options.RespawnS:0.#} s, " +
+            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null && MapInfo.Active.GroundPoints.Length > 0 ? "over the map" : $"within {_options.AreaM:0.#} m")}, respawn {_options.RespawnS:0.#} s, " +
                       $"definitions {StableHash.Format(_catalog.ComputeHash())}");
         }
 
@@ -247,12 +247,19 @@ namespace Game.Net.FishNet.Zombies
 
         private bool SpawnOne(uint tick)
         {
-            var points = MapInfo.Active != null ? MapInfo.Active.GroundPoints : Array.Empty<Vector3>();
+            var map = MapInfo.Active;
+            var points = map != null ? map.GroundPoints : Array.Empty<Vector3>();
             var distance = points.Length > 0 ? MinPlayerDistanceOnMap : MinPlayerDistance;
             for (var attempt = 0; attempt < 12; attempt++)
             {
                 // A map's points were checked when it was made; more of them where more zombies belong.
-                var at = points.Length > 0 ? points[(int)(Random01() * points.Length)] : new Vector3((Random01() * 2f - 1f) * _options.AreaM, 0f, (Random01() * 2f - 1f) * _options.AreaM);
+                var point = points.Length > 0 ? (int)(Random01() * points.Length) : -1;
+                var at = point >= 0 ? points[point] : new Vector3((Random01() * 2f - 1f) * _options.AreaM, 0f, (Random01() * 2f - 1f) * _options.AreaM);
+                if (MapInfo.IsSafe(at))
+                {
+                    continue;
+                }
+
                 // Open ground only: nothing solid where the body will stand.
                 if (points.Length == 0 && Physics.CheckCapsule(at + Vector3.up * 0.6f, at + Vector3.up * 1.6f, 0.5f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
                 {
@@ -265,7 +272,15 @@ namespace Game.Net.FishNet.Zombies
                     close |= (player.Feet - at).sqrMagnitude < distance * distance;
                 }
 
-                if (!close && _server.TrySpawn(_onlyType >= 0 ? _onlyType : (int)(Random01() * _catalog.Definitions.Length), at, Random01() * 360f, tick, out _))
+                if (close)
+                {
+                    continue;
+                }
+
+                // The zone the point was made for: zones overlap.
+                var tier = map == null ? 0 : point >= 0 && map.TryZoneOfPoint(point, out var zone) ? zone.Tier : map.TierAt(at);
+                var type = _onlyType >= 0 ? _onlyType : ZombieSpawnRules.Pick(_catalog.Definitions, tier, Random01());
+                if (_server.TrySpawn(type, at, Random01() * 360f, tick, out _))
                 {
                     return true;
                 }
@@ -295,7 +310,12 @@ namespace Game.Net.FishNet.Zombies
 
                 if (player.Combat == null || !player.Combat.ServerDead)
                 {
-                    _prey.Add(new ZombiePrey { EntityId = player.ObjectId, Feet = state.Position, Crouched = state.Posture == Posture.Crouch });
+                    // Everybody alive: new zombies keep their distance from the ones they ignore too.
+                    _prey.Add(new ZombiePrey
+                    {
+                        EntityId = player.ObjectId, Feet = state.Position, Crouched = state.Posture == Posture.Crouch,
+                        Ignored = !DamageRules.IsPrey(player.ObjectId, state.Position),
+                    });
                 }
             }
 
@@ -334,12 +354,26 @@ namespace Game.Net.FishNet.Zombies
             _tickSamples++;
         }
 
+        void ICrowdServer.MakeNoise(int entityId, Vector3 place, float metres) => _server?.MakeNoise(entityId, place, metres);
+
         bool ICrowdServer.AnyNear(Vector3 place, float metres) => _server != null && _server.AnyNear(place, metres);
 
         bool ICrowdServer.CanHit(int clientId, int entityId, ViewTime view) =>
             _server != null && _server.CanHit(clientId, entityId, view);
 
         bool ICrowdServer.IsDeadAt(int entityId, ViewTime view) => _server != null && _server.IsDeadAt(entityId, view);
+
+        bool ICrowdServer.TrySpawn(string zombieId, Vector3 feet, float yaw, out int entityId)
+        {
+            entityId = -1;
+            if (_server == null || MapInfo.IsSafe(feet) || !_server.TrySpawn(_catalog.IndexOf(zombieId), feet, yaw, _time.Tick, out var index))
+            {
+                return false;
+            }
+
+            entityId = CrowdIds.ToEntity(index);
+            return true;
+        }
 
         void ICrowdServer.AppendJson(StringBuilder json)
         {

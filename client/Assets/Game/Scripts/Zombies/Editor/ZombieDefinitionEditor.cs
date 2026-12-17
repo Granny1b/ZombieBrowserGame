@@ -39,6 +39,7 @@ namespace Game.Zombies.Editor
                 SceneView.RepaintAll();
             }
 
+            EditorGUILayout.HelpBox(WhereItAppears(definition, Find<ZombieCatalog>()), MessageType.None);
             var s = definition.Settings;
             EditorGUILayout.LabelField("What it takes, weapon by weapon", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
@@ -63,6 +64,29 @@ namespace Game.Zombies.Editor
             }
         }
 
+        /// <summary>Its share of the zombies in each zone, by the risk the map gives the zone.</summary>
+        public static string WhereItAppears(ZombieDefinition definition, ZombieCatalog catalog)
+        {
+            if (catalog == null || System.Array.IndexOf(catalog.Definitions, definition) < 0)
+            {
+                return "Not in the zombie catalog: it never appears.";
+            }
+
+            var text = new StringBuilder("Share of the zombies by the risk of the zone (0 = outside of every zone):");
+            for (var tier = 0; tier <= ZombieSpawnRules.MaxTier; tier++)
+            {
+                text.Append($"\n  risk {tier}: {ZombieSpawnRules.Share(catalog.Definitions, definition, tier) * 100f:0} %");
+            }
+
+            return text.ToString();
+        }
+
+        private static T Find<T>() where T : ScriptableObject
+        {
+            var guid = AssetDatabase.FindAssets("t:" + typeof(T).Name);
+            return guid.Length > 0 ? AssetDatabase.LoadAssetAtPath<T>(AssetDatabase.GUIDToAssetPath(guid[0])) : null;
+        }
+
         private static readonly int[] TableMetres = { 5, 15, 25, 40 };
 
         /// <summary>
@@ -71,8 +95,7 @@ namespace Game.Zombies.Editor
         /// </summary>
         public static string[] ShotTable(ZombieSettings zombie)
         {
-            var guid = AssetDatabase.FindAssets("t:" + nameof(WeaponCatalog));
-            var catalog = guid.Length > 0 ? AssetDatabase.LoadAssetAtPath<WeaponCatalog>(AssetDatabase.GUIDToAssetPath(guid[0])) : null;
+            var catalog = Find<WeaponCatalog>();
             if (catalog == null)
             {
                 return System.Array.Empty<string>();

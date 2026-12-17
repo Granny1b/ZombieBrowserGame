@@ -42,8 +42,8 @@ namespace Game.Tests.Zombies
 
         private ZombieEvent[] Severed() => _world.Server.Events.Where(e => e.Kind == ZombieEventKind.Sever).ToArray();
 
-        private void Pellet(int index, ZombiePart part, int hp, uint input = 1, int shooter = ZombieTestWorld.Shooter) =>
-            _world.Hit(index, part, hp, input: input, kind: ShotKind.Pellets, shooter: shooter);
+        private void Pellet(int index, ZombiePart part, int hp, uint input = 1, int shooter = ZombieTestWorld.Shooter, int pellet = -1) =>
+            _world.Hit(index, part, hp, input: input, kind: ShotKind.Pellets, shooter: shooter, pellet: pellet);
 
         /// <summary>The table the owner asked for: hits on a limb until it is off. Printed, and checked against the rule.</summary>
         [Test]
@@ -185,6 +185,31 @@ namespace Game.Tests.Zombies
 
             _world.Step();
             Assert.That(Severed().Select(e => e.Part), Is.EqualTo(new[] { ZombiePart.ShinR, ZombiePart.HandL }));
+        }
+
+        [Test]
+        public void AStrayPellet_IsNotTheCentreOne_WhenThatOneMissed()
+        {
+            var index = _world.Spawn(Vector3.zero);
+            Pellet(index, ZombiePart.HandR, 12, pellet: 1);
+            Pellet(index, ZombiePart.ThighL, 12, pellet: 5);
+            Pellet(index, ZombiePart.ShinL, 12, pellet: 6);
+            Pellet(index, ZombiePart.ShinR, 12, pellet: 7);
+            Pellet(index, ZombiePart.ShinR, 12, pellet: 8);
+            _world.Step();
+            Assert.That(Severed().Select(e => e.Part), Is.EquivalentTo(new[] { ZombiePart.ThighL, ZombiePart.ShinR }));
+        }
+
+        [Test]
+        public void TheInspectorsTable_CountsWearingDownToo()
+        {
+            _settings.PelletsToSeverLimb = 3;
+            Assert.That(_settings.HitsToSever(ZombiePart.HandL, 1200, ShotKind.Pellets), Is.EqualTo(2));
+            var index = _world.Spawn(Vector3.zero);
+            Pellet(index, ZombiePart.HandL, 12);
+            Pellet(index, ZombiePart.HandL, 12);
+            _world.Step();
+            Assert.That(Severed().Single().Part, Is.EqualTo(ZombiePart.HandL));
         }
 
         [Test]

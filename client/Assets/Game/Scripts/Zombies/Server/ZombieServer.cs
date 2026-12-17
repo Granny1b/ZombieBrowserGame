@@ -166,6 +166,10 @@ namespace Game.Zombies.Server
             }
         }
 
+        // Noises are kept at the height of an eye, like a shot's.
+        public void MakeNoise(int entityId, Vector3 place, float metres) =>
+            _noises.Add(new Noise { EntityId = entityId, Place = place + Vector3.up * 1.5f, RadiusM = metres });
+
         private void HearNoises(uint tick)
         {
             foreach (var noise in _noises)

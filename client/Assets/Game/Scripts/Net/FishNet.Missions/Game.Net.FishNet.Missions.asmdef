@@ -1,0 +1,23 @@
+{
+    "name": "Game.Net.FishNet.Missions",
+    "rootNamespace": "Game.Net.FishNet.Missions",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.FishNet",
+        "Game.Player",
+        "Game.Inventory",
+        "Game.Missions",
+        "FishNet.Runtime",
+        "GameKit.Dependencies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

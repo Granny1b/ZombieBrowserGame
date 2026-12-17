@@ -103,7 +103,6 @@ namespace Game.Zombies.Server
                     if (blocked && entry.Hit.Part == (byte)ZombiePart.Head)
                     {
                         stats.Hits++;
-                        stats.HelmetHits++;
                         Notice(zombie, entry.Hit, tick);
                         Confirm(results, entry.Hit, index, 0, false, true);
                         continue;
@@ -140,6 +139,7 @@ namespace Game.Zombies.Server
                 }
 
                 var lost = --zombie.Helmet == 0;
+                stats.HelmetHits++;
                 var what = What(zombie, entry.Hit, lost ? ZombieEventKind.HelmetLost : ZombieEventKind.Hit, tick);
                 if (lost)
                 {
@@ -159,9 +159,9 @@ namespace Game.Zombies.Server
 
         /// <summary>
         /// The limbs this shot takes at once (<see cref="ZombieSettings.OneShotSeversLimbs"/>): those with enough hits that
-        /// are strong enough, at most <see cref="ZombieSettings.MaxLimbsPerShot"/>. The limb the first pellet met comes first:
-        /// that is the centre one, so the limb somebody aims at goes even when others caught more. Then the most hit, and on
-        /// a tie the one hit first. Each is cut at the uppermost part that was hit. Done before the damage, so the cuts are
+        /// are strong enough, at most <see cref="ZombieSettings.MaxLimbsPerShot"/>. The limb the centre pellet met comes
+        /// first, so the limb somebody aims at goes even when others caught more. Then the most hit, and on a tie the one hit
+        /// first. Each is cut at the uppermost part that was hit. Done before the damage, so the cuts are
         /// there even when the same shot kills.
         /// </summary>
         /// <returns>One bit per limb that was cut.</returns>
@@ -213,7 +213,7 @@ namespace Game.Zombies.Server
                         continue;
                     }
 
-                    if (_limbFirst[limb] == from)
+                    if (_batch[_limbFirst[limb]].Hit.Pellet == 0)
                     {
                         best = limb;
                         break;
@@ -271,7 +271,11 @@ namespace Game.Zombies.Server
                 {
                     dealt = body; // the limb went between the shot and now: only the body feels it
                 }
-                else if (!planned)
+                else if (planned)
+                {
+                    Hurt(ref zombie.Health[(int)part], dealt);
+                }
+                else
                 {
                     severed = Hurt(ref zombie.Health[(int)part], dealt);
                     if (severed && settings.OneShotSeversLimbs && !MayCut(ref cut, ZombieAnatomy.Limb(part), settings.MaxLimbsPerShot))
@@ -383,6 +387,8 @@ namespace Game.Zombies.Server
                 return;
             }
 
+            // The head felt nothing: not a headshot, also when another pellet of the blast kills.
+            var region = blocked ? HitboxRegion.Torso : hit.Region;
             for (var i = 0; i < results.Count; i++)
             {
                 var r = results[i];
@@ -394,7 +400,7 @@ namespace Game.Zombies.Server
                 r.Confirm.DamageCentiHp += dealt;
                 r.Confirm.Killed |= killed;
                 r.Confirm.Blocked |= blocked;
-                if (hit.Region == HitboxRegion.Head) r.Confirm.Region = HitboxRegion.Head;
+                if (region == HitboxRegion.Head) r.Confirm.Region = HitboxRegion.Head;
                 results[i] = r;
                 return;
             }
@@ -404,7 +410,7 @@ namespace Game.Zombies.Server
                 ClientId = hit.AttackerClientId,
                 Confirm = new ZombieConfirm
                 {
-                    Index = index, Region = hit.Region, Killed = killed, Blocked = blocked, DamageCentiHp = dealt,
+                    Index = index, Region = region, Killed = killed, Blocked = blocked, DamageCentiHp = dealt,
                 },
             });
         }

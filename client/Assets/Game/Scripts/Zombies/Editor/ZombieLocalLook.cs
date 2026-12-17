@@ -10,7 +10,7 @@ namespace Game.Zombies.Editor
     /// committed refers to them; a type without its prefab is a grey box.
     /// Batch: <c>-executeMethod Game.Zombies.Editor.ZombieLocalLook.CreateFromCommandLine</c>.
     /// </summary>
-    public static class ZombieLocalLook
+    public sealed class ZombieLocalLook : ILocalLook
     {
         private static readonly (string Id, string Prefab)[] Looks =
         {
@@ -21,18 +21,12 @@ namespace Game.Zombies.Editor
         };
 
         [MenuItem("Tools/Setup/Map Local Zombie Look", priority = 5)]
-        public static void Create()
-        {
-            LocalAssetBuildRules.RestoreAfterServerBuild();
-            System.IO.Directory.CreateDirectory(LocalAssetRegistrySetup.ResourcesFolder);
-            AssetDatabase.Refresh();
-            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(LocalAssetRegistrySetup.RegistryPath);
-            if (registry == null)
-            {
-                registry = ScriptableObject.CreateInstance<AssetRegistry>();
-                AssetDatabase.CreateAsset(registry, LocalAssetRegistrySetup.RegistryPath);
-            }
+        public static void Create() => LocalAssetRegistrySetup.Apply(new ZombieLocalLook());
 
+        public static void CreateFromCommandLine() => Create();
+
+        public void AddTo(AssetRegistry registry)
+        {
             foreach (var (id, name) in Looks)
             {
                 var prefab = Find(name);
@@ -45,10 +39,6 @@ namespace Game.Zombies.Editor
                 registry.Set(new AssetRegistry.Entry { Id = id, Prefab = prefab, Scale = 1f });
                 Debug.Log($"[Zombies] {id} -> {AssetDatabase.GetAssetPath(prefab)} (local only)");
             }
-
-            EditorUtility.SetDirty(registry);
-            AssetDatabase.SaveAssets();
-            AssetRegistry.ResetLocalOverrideCache();
         }
 
         private static GameObject Find(string name)
@@ -65,7 +55,5 @@ namespace Game.Zombies.Editor
 
             return null;
         }
-
-        public static void CreateFromCommandLine() => Create();
     }
 }

@@ -399,6 +399,7 @@ namespace Game.Net.FishNet
                     .Append(",\"hitsOnDead\":").Append(d.HitsOnDead)
                     .Append(",\"hitsOnUnknown\":").Append(d.HitsOnUnknown)
                     .Append(",\"zeroDamage\":").Append(d.ZeroDamage)
+                    .Append(",\"refused\":").Append(d.Refused)
                     .Append(",\"overflow\":").Append(d.Overflow)
                     .Append(",\"hp\":").Append(F((float)(d.DamageCentiHp / 100d), "0.0"))
                     .Append(",\"batchMax\":").Append(d.BatchMax).Append('}');

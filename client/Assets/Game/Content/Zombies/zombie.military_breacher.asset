@@ -17,6 +17,9 @@ MonoBehaviour:
   AssetId: zombie.military_breacher
   Outfits: 01
   MixOutfits: 0
+  SpawnMinTier: 4
+  SpawnMaxTier: 5
+  SpawnWeight: 25
   Settings:
     BodyHealthCentiHp: 12000
     HeadHealthCentiHp: 5000

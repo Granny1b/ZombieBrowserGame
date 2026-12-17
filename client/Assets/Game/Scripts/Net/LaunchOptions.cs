@@ -50,6 +50,8 @@ namespace Game.Net
     /// -api https://host                   (client/bot: the API, when it is not on the host of the /play/ address)
     /// -account name                       (bot: plays a saved character; password in ZGZ_PASSWORD)
     /// -allowDevLoadout                    (server: honour the bots' -botWeapon requests; off by default, never on a public server)
+    /// -devAdmin                           (server: everybody is an admin, for tests; not on a server that saves characters)
+    /// -devParty                           (server: everybody is in one party, for tests; not on a server that saves characters)
     /// -inputFallback repeat|stand|hold    (server: what a tick without input simulates, ADR 003 D8; default hold)
     /// -inputCatchUp auto|on|off|N         (server: run 1 extra queued input per tick while more than N (default 6) waited,
     ///                                      ADR 005 W22; off = one input per tick, FishNet's upstream behaviour; auto, the
@@ -121,6 +123,15 @@ namespace Game.Net
         /// </summary>
         public bool AllowDevLoadout;
 
+        /// <summary>Server (<c>-devAdmin</c>): everybody is an admin. Off on a server that saves characters.</summary>
+        public bool DevAdmin;
+
+        /// <summary>Server (<c>-devParty</c>): everybody is in the same party. Off on a server that saves characters.</summary>
+        public bool DevParty;
+
+        /// <summary>Set = the server saves characters: <c>SaveOptions.UrlVariable</c>, which this assembly cannot see.</summary>
+        private const string SaveUrlVariable = "GAMESERVER_API_URL";
+
         /// <summary>The D8 default (owner decision ADR 005 W27, 2026-12-15, after the VM runs): hold.</summary>
         public const LostInputFallback DefaultInputFallback = LostInputFallback.Hold;
 
@@ -187,6 +198,14 @@ namespace Game.Net
             options.Strafe = HasFlag(args, "-strafe");
             options.ZeroSpread = HasFlag(args, "-zeroSpread");
             options.AllowDevLoadout = HasFlag(args, "-allowDevLoadout");
+            options.DevAdmin = HasFlag(args, "-devAdmin");
+            options.DevParty = HasFlag(args, "-devParty");
+            if ((options.DevAdmin || options.DevParty) && NullIfEmpty(getEnvironment(SaveUrlVariable)) != null)
+            {
+                options.DevAdmin = options.DevParty = false;
+                options.Warnings.Add("-devAdmin and -devParty are ignored: this server saves characters");
+            }
+
             options.BotWeapon = NormalizeWeaponId(Value(args, "-botWeapon"));
             options.BotSpeedhack = HasFlag(args, "-botSpeedhack");
             options.ConnectUrl = Value(args, "-connect") ?? NullIfEmpty(getEnvironment("GAMESERVER_CONNECT"));
@@ -288,6 +307,8 @@ namespace Game.Net
                            $"inputFallback={FallbackName(InputFallback)} fireLog={FireLog}" +
                            (ZeroSpread ? " zeroSpread" : string.Empty) +
                            (AllowDevLoadout ? " allowDevLoadout" : string.Empty) +
+                           (DevAdmin ? " devAdmin" : string.Empty) +
+                           (DevParty ? " devParty" : string.Empty) +
                            (SpawnNear is { } n ? FormattableString.Invariant($" spawnNear={n.X},{n.Z},{n.Radius}") : string.Empty) +
                            " " + InputCatchUp.Describe() +
                            (ReplicateCap > 0 ? $" replicateCap={ReplicateCap}" : string.Empty);

@@ -158,6 +158,7 @@ namespace Game.Tests.Zombies
             {
                 Tick++;
                 Server.Step(Tick, Players, Validation, PlayerHits);
+                _pellets.Clear();
                 if (!ClientListens) continue;
                 if (Server.Compose(Client, ClientAt, Tick, _out)) Deliver();
                 else LastBytes = 0;
@@ -191,16 +192,25 @@ namespace Game.Tests.Zombies
 
         /// <summary>A hit the validation already accepted.</summary>
         public void Hit(int index, ZombiePart part, int hp, int client = Client, uint input = 1, ShotKind kind = ShotKind.Bullet,
-            int shooter = Shooter) => Hit(index, part, Gun(hp, kind), 0, client, input, kind, shooter);
+            int shooter = Shooter, int pellet = -1) => Hit(index, part, Gun(hp, kind), 0, client, input, kind, shooter, pellet);
 
         public void Hit(int index, ZombiePart part, in WeaponSettings weapon, int distanceCm, int client = Client, uint input = 1,
-            ShotKind kind = ShotKind.Bullet, int shooter = Shooter) =>
+            ShotKind kind = ShotKind.Bullet, int shooter = Shooter, int pellet = -1)
+        {
+            // Without a number: the pellets of a shot in the order they come, the centre one first.
+            var shot = (shooter, input, index);
+            _pellets.TryGetValue(shot, out var next);
+            _pellets[shot] = next + 1;
             Server.OnHit(new ShotHit
             {
+                Pellet = (byte)(kind != ShotKind.Pellets ? 0 : pellet >= 0 ? pellet : next),
                 DistanceCm = distanceCm, AttackerId = shooter, AttackerClientId = client, VictimId = CrowdIds.ToEntity(index), Part = (byte)part,
                 Region = ZombieHitShapes.Region(part), InputTick = input, Kind = kind, Origin = new Vector3(0f, 1.6f, -10f),
                 VictimFeet = Zombie(index).To.Position,
             }, weapon);
+        }
+
+        private readonly Dictionary<(int, uint, int), int> _pellets = new Dictionary<(int, uint, int), int>();
 
         /// <summary>A real shot through the hit validation, at what the client draws at <paramref name="view"/>.</summary>
         public void Fire(Vector3 eye, Vector3 direction, ViewTime view, in WeaponSettings gun, bool aiming = false)

@@ -17,6 +17,9 @@ MonoBehaviour:
   AssetId: zombie.military_corpsman
   Outfits: 02
   MixOutfits: 0
+  SpawnMinTier: 4
+  SpawnMaxTier: 5
+  SpawnWeight: 40
   Settings:
     BodyHealthCentiHp: 10000
     HeadHealthCentiHp: 5000

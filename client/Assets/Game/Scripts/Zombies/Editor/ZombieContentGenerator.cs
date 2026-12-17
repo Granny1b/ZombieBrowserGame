@@ -52,16 +52,16 @@ namespace Game.Zombies.Editor
         /// </summary>
         private static void AddMilitary(ZombieCatalog catalog)
         {
-            Add("zombie.military_sentry", "Infected Sentry", ZombieStyle.Static, s =>
+            Add("zombie.military_sentry", "Infected Sentry", ZombieStyle.Static, 60, s =>
             {
                 s.BodyArmorPermille = 400;
             });
-            Add("zombie.military_corpsman", "Infected Corpsman", ZombieStyle.Triage, s =>
+            Add("zombie.military_corpsman", "Infected Corpsman", ZombieStyle.Triage, 40, s =>
             {
                 s.BodyArmorPermille = 250;
                 s.RunCmPerS = 290;
             });
-            Add("zombie.military_breacher", "Infected Breacher", ZombieStyle.Cinder, s =>
+            Add("zombie.military_breacher", "Infected Breacher", ZombieStyle.Cinder, 25, s =>
             {
                 s.BodyArmorPermille = 550;
                 s.BodyHealthCentiHp = 12000;
@@ -69,7 +69,7 @@ namespace Game.Zombies.Editor
                 s.StandingAttack.DamageCentiHp = 2200;
             });
 
-            void Add(string id, string displayName, ZombieStyle outfit, System.Action<ZombieSettings> configure)
+            void Add(string id, string displayName, ZombieStyle outfit, int weight, System.Action<ZombieSettings> configure)
             {
                 if (catalog.IndexOf(id) >= 0)
                 {
@@ -86,6 +86,8 @@ namespace Game.Zombies.Editor
                     definition.Outfits = new[] { outfit };
                     definition.Settings.OneShotSeversLimbs = true;
                     definition.Settings.HelmetHits = 1;
+                    definition.SpawnMinTier = 4;
+                    definition.SpawnWeight = weight;
                     configure(definition.Settings);
                     AssetDatabase.CreateAsset(definition, path);
                 }

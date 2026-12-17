@@ -17,6 +17,9 @@ MonoBehaviour:
   AssetId: zombie.infected
   Outfits: 
   MixOutfits: 0
+  SpawnMinTier: 0
+  SpawnMaxTier: 5
+  SpawnWeight: 100
   Settings:
     BodyHealthCentiHp: 10000
     HeadHealthCentiHp: 5000

@@ -156,9 +156,10 @@ namespace Game.Zombies
         public int HitsToSever(ZombiePart part, int hitCentiHp, ShotKind kind)
         {
             var dealt = (int)CombatUnits.MulPermille(hitCentiHp, LimbPermille(kind));
+            var worn = DamageModel.HitsToKill(PartHealthCentiHp(part), dealt);
             return OneShotSeversLimbs && dealt >= SeverMinCentiHp
-                ? kind == ShotKind.Pellets ? PelletsToSeverLimb : 1
-                : DamageModel.HitsToKill(PartHealthCentiHp(part), dealt);
+                ? System.Math.Min(worn, kind == ShotKind.Pellets ? PelletsToSeverLimb : 1)
+                : worn;
         }
 
         /// <summary>Travel speed for a loss, cm/s; 0 when it cannot travel at all.</summary>
