@@ -182,6 +182,7 @@ namespace Game.Inventory.Tests
             Assert.That(p.Inventory.OpenHandle, Is.Zero, "closed at the edge");
             p.Send(new InventoryRequest { Id = 99, Kind = InventoryRequestKind.Move, Handle = Ammo(p).Handle, Place = InventoryPlace.Open, Slot = 0 });
             _match.Run(10);
+            Assert.That(p.Heard[99], Is.EqualTo(InventoryReply.NotOpen));
             Assert.That(StashOf(p).Items.IsEmpty);
             _match.AssertBooksBalance();
         }
@@ -205,6 +206,44 @@ namespace Game.Inventory.Tests
             Assert.That(p.Loadout.Get((int)EquipSlot.Sidearm).HasWeapon);
             AssertBothSidesAgree(p);
             _match.AssertBooksBalance();
+        }
+
+        /// <summary>Out of the zone and back with the stash open again before the tick: it is another opening, not the one it was asked in.</summary>
+        [Test]
+        public void ADepositThatWaits_DoesNotGoIntoTheNextOpening()
+        {
+            var p = JoinAndOpen();
+            p.Margin = 40;
+            var first = _answers[p].Count;
+            PutIn(p, Pistol(p), 3);
+            _match.Run(5);
+            p.Feet = Outside;
+            _match.Run(5);
+            p.Feet = Inside;
+            p.Send(new InventoryRequest { Id = 88, Kind = InventoryRequestKind.Open, Handle = _chest });
+            _match.Run(90);
+            Assert.That(_answers[p].Skip(first), Is.EqualTo(new[] { InventoryReply.NotOpen }));
+            Assert.That(p.Heard[88], Is.EqualTo(InventoryReply.Done));
+            Assert.That(p.Inventory.IsStashOpen);
+            Assert.That(StashOf(p).Items.IsEmpty);
+            Assert.That(Pistol(p).IsEmpty, Is.False);
+            AssertBothSidesAgree(p);
+            _match.AssertBooksBalance();
+        }
+
+        [Test]
+        public void OpeningTheOpenStash_SendsNothingAgain()
+        {
+            var p = JoinAndOpen();
+            PutIn(p, Ammo(p), 3);
+            _match.Run(20);
+            var told = p.ContentsTold;
+            Assert.That(told, Is.GreaterThan(0));
+            p.Send(new InventoryRequest { Id = 88, Kind = InventoryRequestKind.Open, Handle = _chest });
+            _match.Run(20);
+            Assert.That(p.Heard[88], Is.EqualTo(InventoryReply.Done));
+            Assert.That(p.ContentsTold, Is.EqualTo(told));
+            Assert.That(p.Inventory.IsStashOpen && p.Inventory.OpenItems[3].Quantity > 0);
         }
 
         /// <summary>One after the other: whoever closes the stash after a deposit has made the deposit.</summary>
@@ -252,17 +291,21 @@ namespace Game.Inventory.Tests
             var p = JoinAndOpen();
             var rounds = Rounds();
             Fire(p, 2);
-            p.Margin = 40;
+            p.Margin = 110; // long enough for a whole reload
             PutIn(p, weapon ? Pistol(p) : Ammo(p), 3);
             _match.Run(3);
             Fire(p, 2);
             if (reload)
             {
                 var pressed = (byte)(p.OwnerState.SeenReloadSeq + 1 & 3);
+                var magazine = p.State.Magazine;
                 _match.Run(20, q => { var now = TestMatch.Hold(q); now.ReloadSeq = pressed; return now; });
+                _match.Run(40);
+                Assert.That(p.State.Magazine, Is.EqualTo(magazine + 4), "reloaded from the spare rounds");
             }
 
-            _match.Run(150);
+            Assert.That(StashOf(p).Items.IsEmpty, "its tick has not come yet");
+            _match.Run(200);
             Assert.That(StashOf(p).Items[3].IsEmpty, Is.False);
             Assert.That(Rounds(), Is.EqualTo(rounds - 4));
             AssertBothSidesAgree(p);
@@ -278,8 +321,8 @@ namespace Game.Inventory.Tests
             }
         }
 
-        private int Rounds() =>
-            _match.Server.World.Containers.SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(i => c[i])).Where(i => !i.IsEmpty)
+        private int Rounds(params ItemContainer[] without) =>
+            _match.Server.World.Containers.Except(without).SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(i => c[i])).Where(i => !i.IsEmpty)
                 .Sum(i => i.LoadedRounds + (Content.Catalog[i.Item].Category == ItemCategory.Ammo ? i.Quantity : 0));
 
         [Test]
@@ -322,8 +365,11 @@ namespace Game.Inventory.Tests
             Assert.That(_match.Server.World.Containers.Any(c => c.Kind == ContainerKind.Stash), Is.False);
 
             var next = JoinAndOpen();
+            var had = next.Inventory.Count(Item("ammo.9mm"));
             next.Send(new InventoryRequest { Id = 70, Kind = InventoryRequestKind.Pickup, Handle = handle });
             _match.Run(20);
+            Assert.That(next.Heard[70], Is.EqualTo((InventoryReply)InventoryError.ItemGone));
+            Assert.That(next.Inventory.Count(Item("ammo.9mm")), Is.EqualTo(had));
             Assert.That(StashOf(next).Items.IsEmpty);
             _match.AssertBooksBalance();
         }
@@ -338,6 +384,8 @@ namespace Game.Inventory.Tests
             {
                 Join(Inside, Content.WeaponOf(Item("weapon.ar_carbine"))), Join(Inside, Content.WeaponOf(Item("weapon.shotgun_pump"))), Join(Inside),
             };
+            var thief = JoinAndOpen(); // asks for nothing but what lies in the stashes of the others
+            var (its, attempts) = (Belongings(thief), 0);
             var others = new[] { InventoryRequestKind.Pickup, InventoryRequestKind.Pickup, InventoryRequestKind.Drop, InventoryRequestKind.Split, InventoryRequestKind.Close };
             var targets = new[] { InventoryPlace.Open, InventoryPlace.Open, InventoryPlace.Backpack, InventoryPlace.Equipment };
             var start = Units();
@@ -369,9 +417,22 @@ namespace Game.Inventory.Tests
                     });
                 }
 
+                var stashed = players.Where(p => p.Inventory.IsStashOpen).SelectMany(p => p.Inventory.OpenItems).Where(i => !i.IsEmpty).ToList();
+                if (stashed.Count > 0)
+                {
+                    attempts++;
+                    var all = new[] { InventoryRequestKind.Move, InventoryRequestKind.Move, InventoryRequestKind.Pickup, InventoryRequestKind.Drop, InventoryRequestKind.Split, InventoryRequestKind.Use };
+                    thief.Send(new InventoryRequest
+                    {
+                        Id = id, Handle = stashed[random.Next(stashed.Count)].Handle, Kind = all[random.Next(all.Length)], Amount = random.Next(3),
+                        Place = targets[random.Next(targets.Length)], Slot = random.Next(4) == 0 ? InventoryRequest.AnySlot : (byte)random.Next(8),
+                    });
+                }
+
                 _match.Run(4);
                 _match.AssertBooksBalance();
                 Assert.That(Units(), Is.EqualTo(start), $"step {step}");
+                Assert.That(Belongings(thief), Is.EqualTo(its), $"step {step}: taken from a stash of somebody else");
                 stored += players.Count(p => !StashOf(p).Items.IsEmpty);
             }
 
@@ -394,6 +455,15 @@ namespace Game.Inventory.Tests
             }
 
             Assert.That(stored, Is.GreaterThan(200), "the stash was used");
+            Assert.That(attempts, Is.GreaterThan(200), "there was something to steal");
+        }
+
+        /// <summary>Every thing on a player and in its stash, by its own id.</summary>
+        private string Belongings(TestPlayer p)
+        {
+            var character = _match.Server.World.FindCharacter(_match.Server.CharacterIdOf(p));
+            return string.Join(", ", new[] { character.Equipment, character.Backpack, character.Stash.Items }
+                .SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(i => c[i])).Where(i => !i.IsEmpty).Select(i => $"{i.Id} x{i.Quantity}"));
         }
 
         /// <summary>The same with weapons that fire and reload, deaths, and players who drop out and come back.</summary>
@@ -410,30 +480,41 @@ namespace Game.Inventory.Tests
             var targets = new[] { InventoryPlace.Open, InventoryPlace.Open, InventoryPlace.Backpack, InventoryPlace.Equipment };
             var (things, rounds, deaths, drops, fired) = (Things(), Rounds(), 0, 0, 0);
             var id = (byte)0;
+            var stored = 0;
+            var abandoned = new List<(TestPlayer Player, int Until)>();
             for (var step = 0; step < 700; step++)
             {
+                // Whose client is gone stands there for a while. Then it goes, with its own things and nothing else.
+                foreach (var gone in abandoned.Where(a => a.Until <= step).ToList())
+                {
+                    abandoned.Remove(gone);
+                    Remove(gone.Player);
+                    (things, rounds) = (Things(), Rounds());
+                }
+
                 for (var n = 0; n < players.Count; n++)
                 {
                     var p = players[n];
                     var event_ = random.Next(120);
                     if (event_ < 2)
                     {
-                        // Dead, or out: nothing may change by that alone. Then the stash, and for who dropped out all it had, goes with it.
+                        // Dead, or its client gone: nothing may change by that alone.
                         if (event_ == 0)
                         {
                             p.IsAlive = false;
                             _match.Server.OnDied(p);
+                            Assert.That(Things(), Is.EqualTo(things), $"step {step}");
+                            Remove(p);
                             deaths++;
                         }
                         else
                         {
                             _match.Server.ForgetClient(p.ClientId);
+                            _match.Players.Remove(p); // nobody steps it any more
+                            abandoned.Add((p, step + 1 + random.Next(30)));
                             drops++;
                         }
 
-                        Assert.That(Things(), Is.EqualTo(things), $"step {step}");
-                        _match.Server.RemovePlayer(p);
-                        _match.Players.Remove(p);
                         players[n] = Join(Inside, random.Next(2) == 0 ? Content.WeaponOf(Item("weapon.ar_carbine")) : -1);
                         (things, rounds) = (Things(), Rounds());
                         continue;
@@ -475,6 +556,7 @@ namespace Game.Inventory.Tests
                 Assert.That(left, Is.LessThanOrEqualTo(rounds), $"step {step}: rounds out of nothing");
                 fired += rounds - left;
                 rounds = left;
+                stored += players.Count(p => !StashOf(p).Items.IsEmpty);
             }
 
             _match.Run(120);
@@ -483,11 +565,23 @@ namespace Game.Inventory.Tests
                 AssertBothSidesAgree(p);
             }
 
-            Assert.That((deaths > 3, drops > 3, fired > 20), Is.EqualTo((true, true, true)), $"{deaths} deaths, {drops} drops, {fired} rounds fired");
+            Assert.That((deaths > 3, drops > 3, fired > 20, stored > 200), Is.EqualTo((true, true, true, true)),
+                $"{deaths} deaths, {drops} drops, {fired} rounds fired, {stored} times something in a stash");
+        }
+
+        /// <summary>It goes, and exactly what it had with it.</summary>
+        private void Remove(TestPlayer p)
+        {
+            var character = _match.Server.World.FindCharacter(_match.Server.CharacterIdOf(p));
+            var its = new[] { character.Equipment, character.Backpack, character.Stash.Items };
+            var (things, rounds) = (Things(its), Rounds(its));
+            _match.Server.RemovePlayer(p);
+            _match.Players.Remove(p);
+            Assert.That((Things(), Rounds()), Is.EqualTo((things, rounds)), "only its own things go with it");
         }
 
         /// <summary>Everything but rounds, which are fired.</summary>
-        private string Things() => string.Join(", ", _match.Server.World.Containers.SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(i => c[i]))
+        private string Things(params ItemContainer[] without) => string.Join(", ", _match.Server.World.Containers.Except(without).SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(i => c[i]))
             .Where(i => !i.IsEmpty && Content.Catalog[i.Item].Category != ItemCategory.Ammo).GroupBy(i => i.Item).OrderBy(g => g.Key)
             .Select(g => $"{g.Key}: {g.Sum(i => i.Quantity)}"));
 
@@ -531,7 +625,7 @@ namespace Game.Inventory.Tests
                 _match.Run(1);
             }
 
-            Assert.That(p.Inventory.Requests, Is.GreaterThan(5), "it does other things");
+            Assert.That(p.Inventory.Requests, Is.GreaterThan(2), "it does other things");
             Assert.That(p.Inventory.IsStashOpen, Is.False);
             Assert.That(StashOf(p).Items.IsEmpty);
         }

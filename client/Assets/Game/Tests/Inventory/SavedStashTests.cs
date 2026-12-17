@@ -171,7 +171,7 @@ namespace Game.Inventory.Tests
             _match.AssertBooksBalance();
         }
 
-        /// <summary>Another window takes the character over while its stash is open: the new one starts with a closed stash, the same one.</summary>
+        /// <summary>Another window takes the character over while its stash is open: the new one starts with a closed stash, the same one, and every thing is there once.</summary>
         [Test]
         public void ATakeOver_WithTheStashOpen_KeepsOneStash()
         {
@@ -208,6 +208,17 @@ namespace Game.Inventory.Tests
             var screen = StashScreen(player, chest);
             Assert.That(Enumerable.Range(0, InventoryScreen.LeftCells).Where(i => screen.Slots[i].Root.gameObject.activeSelf),
                 Is.EqualTo(new[] { 0, 1, 2, 3, 9 }));
+            foreach (var slot in new byte[] { 4, 9 }) // a changed client: into a free slot above the limit, and in exchange for what is there
+            {
+                player.Send(new InventoryRequest
+                {
+                    Id = (byte)(100 + slot), Kind = InventoryRequestKind.Move, Handle = player.Inventory.Equipment[2].Handle, Place = InventoryPlace.Open, Slot = slot,
+                });
+                Run(60);
+                Assert.That(Stored(character), Is.EqualTo(new[] { "helmet.combat 9 x1 0" }));
+                Assert.That(player.Inventory.Equipment[2].IsEmpty, Is.False);
+            }
+
             Assert.That(player.Inventory.Request(InventoryRequestKind.Pickup, player.Inventory.OpenItems[9].Handle));
             Run(60); // it is sent once a second
             Assert.That(_api.Carried(character), Has.Some.StartsWith("helmet.combat"));
