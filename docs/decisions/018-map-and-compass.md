@@ -8,7 +8,7 @@
 | **Roadmap item** | Master plan, package P4 |
 | **Supersedes / superseded by** | none. Builds on ADR 014 (connection points) and ADR 013 (missions). |
 
-**State: design only.** No game code exists yet. "Measured" below means measured on the art and the map files.
+**State: built** on 2026-12-17 (`Game.MapUI`), not yet played by the owner. What was measured is under "Results".
 
 ## Asked for
 
@@ -57,7 +57,7 @@
 
 ### Without the art or on another map
 
-14. Without a picture: a dark square with the grid. Without an entry for the map: 400 m wide around zero. Pins are then coloured squares with the risk number, the frame is a plain line. Everything works the same, so a clean clone can run all tests but the two about the real map.
+14. Without a picture: a dark square with the grid. Without an entry for the map: 400 m wide around zero. Pins are then coloured squares with the risk number, the frame is a plain line. Everything works the same, so a clean clone can run all tests but those about the real map and the art, which are skipped there.
 
 ## The size of the picture
 
@@ -68,7 +68,7 @@ Measured on the owner's `Island.png` (1536 x 1536), compressed as a browser buil
 | 1024 (the plan) | 0.5 MB | about 0.4 MB | roads and field lines blur, runway marks are gone |
 | **1536** (chosen) | 1.2 MB | about 0.9 MB | runway marks and small sheds can be read |
 
-Half a megabyte on 76 MB is worth it, because zooming in is the point of a big map. The real numbers come from the build; back to 1024 is one value.
+Half a megabyte on 76 MB is worth it, because zooming in is the point of a big map. Back to 1024 is one value.
 
 ## Security
 
@@ -83,6 +83,20 @@ The map shows only what the client already has: its own place, the zones of its 
 | It costs little | No garbage per frame with the map open or closed. Browser: frame time with the map open against closed, aim: at most 1 ms more. Build: at most 2 MB more, and under the 150 MB check. |
 | It can be read | Pictures at 1280 x 720, 1366 x 768, 1920 x 1080, 1440 x 1080 (4:3), 2560 x 1080 and a square window, with and without the art. |
 | It behaves | Closes at death, at a lost connection and when another screen opens. M does nothing while typing. Nothing fires when it closes. |
+
+## Results
+
+Measured on 2026-12-17 with a browser build of the island against a local server.
+
+| What | Result |
+|---|---|
+| Land and sea | 99.3 % of the places agree. Less in every other position: 98.9 to 99.1 % when shifted 5 m, 97 % at 20 m, 98.1 and 98.7 % when 1 % smaller or larger, 85 % when mirrored or turned. |
+| Known sites | Runway, harbour, bridge, crossing and south terminal: place and direction are right. |
+| Download | 80.24 MB, 0.92 MB more than the build without the map. |
+| Time per frame | No difference that can be told from the noise (below 0.5 ms), also zoomed in and walking. Measured on a fast PC only. |
+| Mouse | M, Escape and X give it back to the game and nothing fires. The X closes when the button goes **down**: a browser captures the mouse only at the next key or button event, and that is the button coming up. |
+
+Not measured: a slow PC, a touchpad, a real group on the compass (P7), a real admin action (P5).
 
 ## Not chosen
 
