@@ -14,7 +14,7 @@ namespace Game.Api.Social;
 /// How an account stands with the others: the answer of every friend and party route (ADR 019). It names characters, never
 /// accounts: the account name is half of a login.
 /// </summary>
-internal sealed class SocialReader(AppDbContext db, RunService runs, Presence presence, TimeProvider time)
+internal sealed class SocialReader(AppDbContext db, RunService runs, Presence presence, PartyCalls calls, TimeProvider time)
 {
     /// <summary>How often to ask again, in the menu and while playing.</summary>
     public const int MenuPollSeconds = 3;
@@ -68,6 +68,7 @@ internal sealed class SocialReader(AppDbContext db, RunService runs, Presence pr
                     })],
                     startNo = party.StartNo,
                     startServerId = party.StartServerId ?? "",
+                    called = !inWorld.ContainsKey(me) && calls.IsCalled(me, party.Id, party.StartNo),
                     maxMembers = PartyService.MaxMembers,
                 },
             invites = [.. invites.Select(i => new PartyInviteDto
@@ -88,11 +89,16 @@ internal sealed class SocialReader(AppDbContext db, RunService runs, Presence pr
             .OrderBy(f => f.characterName, StringComparer.OrdinalIgnoreCase)];
     }
 
-    /// <summary>Has everybody pressed Ready, and is everybody there to notice the start?</summary>
-    public async Task<bool> AreReadyAsync(IReadOnlyCollection<PartyMember> members, CancellationToken cancellationToken)
+    /// <summary>
+    /// Who goes in when the leader starts now: everybody who waits in the menu. Null when one of them has not pressed Ready;
+    /// for the leader, starting says it. Who is offline or in the world already holds nobody up.
+    /// </summary>
+    public async Task<Guid[]?> WhoGoesInAsync(
+        Guid leader, IReadOnlyCollection<PartyMember> members, CancellationToken cancellationToken)
     {
         var inWorld = await InWorldAsync([.. members.Select(m => m.AccountId)], cancellationToken);
-        return members.All(m => IsReady(m, inWorld));
+        var waiting = members.Where(m => !inWorld.ContainsKey(m.AccountId) && presence.IsOnline(m.AccountId)).ToList();
+        return waiting.All(m => m.Ready || m.AccountId == leader) ? [.. waiting.Select(m => m.AccountId)] : null;
     }
 
     /// <summary>Somebody who closed the page without a word is not ready any more.</summary>

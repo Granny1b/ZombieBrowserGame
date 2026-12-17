@@ -44,6 +44,11 @@ internal static class CharacterEndpoints
             return ApiErrors.Invalid(Names.Rule);
         }
 
+        if (Names.IsReserved(request.name))
+        {
+            return ApiErrors.Conflict(ApiErrorCodes.NameTaken, "This name belongs to the game.");
+        }
+
         var accountId = PlayerFilter.PlayerOf(http).AccountId;
         return await characters.CreateAsync(accountId, request.name, cancellationToken) switch
         {

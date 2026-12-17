@@ -19,7 +19,7 @@ internal sealed partial class ModerationService(AppDbContext db, TimeProvider ti
     /// The request was checked for its form. How the target stands now, or an error code. Neither: there is no such run.
     /// </summary>
     public async Task<(ModerationResponse? Answer, string? Code)> ApplyAsync(
-        Guid runId, Guid actorId, Guid targetId, bool isBan, int minutes, string reason, CancellationToken cancellationToken)
+        Guid runId, Guid actorId, Guid targetId, string action, int minutes, string reason, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
@@ -46,13 +46,32 @@ internal sealed partial class ModerationService(AppDbContext db, TimeProvider ti
             return (null, ApiErrorCodes.UnknownPlayer);
         }
 
-        if (target.Role == AccountRoles.Admin)
+        // Also who has left again, but nobody whom this server never had: that is for the commands on the machine.
+        if (target.Role == AccountRoles.Admin
+            || !await db.WorldSessions.AnyAsync(s => s.AccountId == targetId && s.RunId == runId, cancellationToken))
         {
             return (null, ApiErrorCodes.NotAllowed);
         }
 
-        DateTimeOffset? until = minutes == 0 ? null : now.AddMinutes(minutes);
-        if (isBan)
+        var entry = Set(db, target, action, minutes, actorId, reason, now);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        LogDone(logger, actorId, entry.Action, targetId, entry.Until, run.ServerId);
+        return (new ModerationResponse
+        {
+            targetAccountId = targetId.ToString(),
+            mutedUntil = StandingService.Until(target.MutedUntil, now),
+            bannedUntil = StandingService.Until(target.BannedUntil, now),
+        }, null);
+    }
+
+    /// <summary>Changes the locked account and writes it down; the caller saves. <paramref name="actorId"/>: null = a command.</summary>
+    public static ModerationLogEntry Set(
+        AppDbContext db, Account target, string action, int minutes, Guid? actorId, string reason, DateTimeOffset now)
+    {
+        // PostgreSQL keeps microseconds. Cut off here, so that this answer and all later ones give the same time.
+        DateTimeOffset? until = minutes == 0 ? null : now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond)).AddMinutes(minutes);
+        if (action == ModerationActions.Ban)
         {
             target.BannedUntil = until;
         }
@@ -61,21 +80,16 @@ internal sealed partial class ModerationService(AppDbContext db, TimeProvider ti
             target.MutedUntil = until;
         }
 
-        var action = (until is null ? "un" : "") + (isBan ? ModerationActions.Ban : ModerationActions.Mute);
-        db.ModerationLog.Add(new ModerationLogEntry
+        var entry = new ModerationLogEntry
         {
-            At = now, ActorAccountId = actorId, TargetAccountId = targetId, Action = action, Until = until, Reason = reason,
-        });
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        LogDone(logger, actorId, action, targetId, until, run.ServerId);
-        return (new ModerationResponse
-        {
-            targetAccountId = targetId.ToString(),
-            mutedUntil = StandingService.Until(target.MutedUntil, now),
-            bannedUntil = StandingService.Until(target.BannedUntil, now),
-        }, null);
+            At = now, ActorAccountId = actorId, TargetAccountId = target.Id, Action = (until is null ? "un" : "") + action, Until = until,
+            Reason = reason,
+        };
+        db.ModerationLog.Add(entry);
+        return entry;
     }
+
+    public static bool IsReason(string reason) => reason.Length <= GameServerRules.MaxReasonLength && !reason.Any(char.IsControl);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Account {Actor}: {Action} of account {Target} until {Until}, on server {ServerId}")]

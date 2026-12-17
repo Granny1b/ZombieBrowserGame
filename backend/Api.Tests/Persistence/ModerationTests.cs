@@ -17,10 +17,13 @@ public sealed class ModerationTests(PostgresFixture postgres)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<(int Exit, string Said)> RoleAsync(TestApi api, params string[] args)
+    private static Task<(int Exit, string Said)> RoleAsync(TestApi api, params string[] args) => CommandAsync(api, ["role", .. args]);
+
+    private static async Task<(int Exit, string Said)> CommandAsync(TestApi api, params string[] args)
     {
         await using var said = new StringWriter();
-        return (await RoleCommand.RunAsync(api.Factory.Services, args, said), said.ToString());
+        Assert.True(AccountCommands.IsCommand(args));
+        return (await AccountCommands.RunAsync(api.Factory.Services, args, said), said.ToString());
     }
 
     private static async Task MakeAdminAsync(TestApi api, Person person) =>
@@ -75,7 +78,7 @@ public sealed class ModerationTests(PostgresFixture postgres)
         var (exit, said) = await RoleAsync(api, ann.Name, "admin"); // a character is not an account
         Assert.Equal(1, exit);
         Assert.Contains("no account", said, StringComparison.Ordinal);
-        foreach (var args in new string[][] { [], [ann.Player.Name], [ann.Player.Name, "Admin"], [ann.Player.Name, "owner"], ["a b", "admin"], [ann.Player.Name, "admin", "x"] })
+        foreach (var args in new string[][] { [], [ann.Player.Name], [ann.Player.Name, "Admin"], [ann.Player.Name, "owner"], [ann.Player.Name, "admin", "x"] })
         {
             (exit, said) = await RoleAsync(api, args);
             Assert.Equal(2, exit);
@@ -83,6 +86,86 @@ public sealed class ModerationTests(PostgresFixture postgres)
         }
 
         Assert.Equal(before, await SnapshotAsync(api));
+    }
+
+    /// <summary>
+    /// Anybody can register an account that is called like the owner's character, and wait for the owner to type that name.
+    /// </summary>
+    [Fact]
+    public async Task Commands_NameOfTwoPeople_AreRefused()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var owner = await api.PersonAsync("BossMan");
+        var thief = await api.RegisterAsync("bossman");
+        var before = await SnapshotAsync(api);
+        foreach (var args in new string[][] { ["role", "BossMan", "admin"], ["ban", "BossMan", "10", "x"], ["unban", "BossMan"] })
+        {
+            var (exit, said) = await CommandAsync(api, args);
+            Assert.Equal(1, exit);
+            Assert.Contains("another account", said, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(1, (await CommandAsync(api, "role", "character:BossMan", "admin")).Exit); // a role wants the login name
+        Assert.Equal(before, await SnapshotAsync(api));
+
+        Assert.Equal(0, (await CommandAsync(api, "ban", "account:BossMan", "10", "x")).Exit);
+        Assert.Equal(0, (await CommandAsync(api, "role", owner.Player.Name, "admin")).Exit);
+        Assert.Equal((true, "player"), await StandingOfAsync(api, thief.AccountId));
+        Assert.Equal((false, "admin"), await StandingOfAsync(api, owner.Id));
+    }
+
+    private static Task<(bool IsBanned, string Role)> StandingOfAsync(TestApi api, string id) => api.DbAsync(async db =>
+    {
+        var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == Guid.Parse(id), Ct);
+        return (account.BannedUntil > api.Clock.GetUtcNow(), account.Role);
+    });
+
+    /// <summary>For who is not in the game: nobody there can pick them from a list.</summary>
+    [Fact]
+    public async Task BanCommand_AndUnban_WorkByEitherName_AndAreLogged()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var bob = await api.PersonAsync();
+
+        var (exit, said) = await CommandAsync(api, "ban", bob.Name.ToLowerInvariant(), "60", "aimbot,", "--twice=yes");
+        Assert.Equal(0, exit);
+        Assert.Contains($"(characters: {bob.Name}) is now: player, banned until 2027-01-01 13:00 UTC", said, StringComparison.Ordinal);
+        await api.RefusedAsync(HttpStatusCode.Forbidden, ApiErrorCodes.Banned, HttpMethod.Get, ApiRoutes.Characters, null, bob.Player.Access);
+        (exit, said) = await CommandAsync(api, "unban", bob.Player.Name);
+        Assert.Equal(0, exit);
+        Assert.Contains("not banned", said, StringComparison.Ordinal);
+        Assert.Equal(0, (await CommandAsync(api, "unban", bob.Player.Name)).Exit); // nothing to take away: nothing to write down
+        await api.SocialAsync(bob);
+
+        var log = await api.DbAsync(db => db.ModerationLog.AsNoTracking().OrderBy(l => l.Id).ToListAsync(Ct));
+        Assert.Equal(["ban", "unban"], log.Select(l => l.Action));
+        Assert.Equal("aimbot, --twice=yes", log[0].Reason);
+        Assert.All(log, l => Assert.Equal((null, Guid.Parse(bob.Id)), (l.ActorAccountId, l.TargetAccountId)));
+    }
+
+    [Fact]
+    public async Task BanCommand_WrongWordsOrAnAdmin_ChangesNothing()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var (ann, bob) = (await api.PersonAsync(), await api.PersonAsync());
+        await MakeAdminAsync(api, ann);
+        var before = await SnapshotAsync(api);
+        foreach (var args in new string[][]
+                 {
+                     ["ban"], ["ban", bob.Name], ["ban", bob.Name, "10"], ["ban", bob.Name, "10", " "], ["ban", bob.Name, "0", "x"], ["ban", bob.Name, "-1", "x"],
+                     ["ban", bob.Name, "5256001", "x"], ["ban", bob.Name, "99999999999", "x"], ["ban", bob.Name, "x", "x"], ["ban", bob.Name, "1", new string('x', 201)],
+                     ["ban", bob.Name, "1", "two\nlines"], ["unban"], ["unban", bob.Name, "now"],
+                 })
+        {
+            Assert.Equal(2, (await CommandAsync(api, args)).Exit);
+        }
+
+        Assert.Equal(1, (await CommandAsync(api, "ban", "nobody", "10", "x")).Exit);
+        Assert.Equal(1, (await CommandAsync(api, "ban", ann.Name, "10", "x")).Exit);
+        Assert.Equal(before, await SnapshotAsync(api));
+        Assert.Equal(0, (await CommandAsync(api, "ban", bob.Name, "5256000", "x")).Exit);
+        Assert.False(AccountCommands.IsCommand(["--urls=http://localhost"]));
+        Assert.False(AccountCommands.IsCommand([]));
     }
 
     [Fact]
@@ -274,6 +357,7 @@ public sealed class ModerationTests(PostgresFixture postgres)
         }
 
         await server.StoreAsync(Left(target.Character));
+        await ModerateAsync(api, server, Request(admin, target, "mute", 5)); // who has gone is still within reach
         Assert.Equal("", (await ModerateAsync(api, server, Request(admin, target, "ban", 0))).bannedUntil); // who has gone can be forgiven
         await server.JoinAsync(target.Player, target.Character);
     }
@@ -290,7 +374,10 @@ public sealed class ModerationTests(PostgresFixture postgres)
             await MakeAdminAsync(api, person);
         }
 
-        await (await api.StartServerAsync("2")).JoinAsync(elsewhere.Player, elsewhere.Character);
+        var two = await api.StartServerAsync("2");
+        await two.JoinAsync(elsewhere.Player, elsewhere.Character);
+        var stranger = await api.PersonAsync();
+        await two.JoinAsync(stranger.Player, stranger.Character);
         await server.JoinAsync(second.Player, second.Character);
         var before = await SnapshotAsync(api);
 
@@ -303,6 +390,7 @@ public sealed class ModerationTests(PostgresFixture postgres)
                              (target, offline), (target, target), // no admin
                              (offline, target), (elsewhere, target), // an admin, but not here
                              (admin, second), (admin, admin), // admins are out of reach
+                             (admin, stranger), // never was on this server
                          })
                 {
                     await RefusedAsync(api, server.RunId, Request(actor, victim, action, minutes), HttpStatusCode.Forbidden, ApiErrorCodes.NotAllowed);
@@ -322,6 +410,39 @@ public sealed class ModerationTests(PostgresFixture postgres)
         await RefusedAsync(api, server.RunId, Request(second, target, "ban", 10), HttpStatusCode.Forbidden, ApiErrorCodes.NotAllowed);
         await api.StartServerAsync("1");
         await RefusedAsync(api, server.RunId, Request(second, target, "ban", 10), HttpStatusCode.Conflict, ApiErrorCodes.RunEnded);
+    }
+
+    /// <summary>The database keeps less of a second than the program does.</summary>
+    [Fact]
+    public async Task Moderation_GivesTheTimeThatTheListGives()
+    {
+        var (api, server, admin, target) = await InTheWorldAsync(postgres);
+        await using var _ = api;
+        api.Clock.Advance(0.1234567);
+        var answer = await ModerateAsync(api, server, Request(admin, target, "mute", 5));
+        Assert.Equal(answer.mutedUntil, (await PlayersAsync(api, server)).Single(p => p.accountId == target.Id).mutedUntil);
+    }
+
+    /// <summary>The run ends while the list is being made: that is not "everybody has left".</summary>
+    [Fact]
+    public async Task Players_WhileTheRunEnds_IsNoEmptyList()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var (server, _, _) = await api.PlayingAsync();
+        await using var connection = new Npgsql.NpgsqlConnection(await api.DbAsync(db => Task.FromResult(db.Database.GetConnectionString())));
+        await connection.OpenAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        await using (var hold = new Npgsql.NpgsqlCommand("LOCK TABLE party_members IN ACCESS EXCLUSIVE MODE", connection, transaction))
+        {
+            await hold.ExecuteNonQueryAsync(Ct);
+        }
+
+        var asking = api.SendAsync(HttpMethod.Get, PlayersOf(server.RunId), null, TestApi.ServiceToken);
+        await Task.Delay(300, Ct);
+        await api.StartServerAsync();
+        await transaction.CommitAsync(Ct);
+        using var answer = await asking;
+        Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
     }
 
     [Fact]

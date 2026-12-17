@@ -31,9 +31,9 @@ internal static class ApiErrors
         ApiErrorCodes.UnknownPlayer => Result(StatusCodes.Status404NotFound, code, "There is no such player."),
         ApiErrorCodes.UnknownCharacter => Result(StatusCodes.Status404NotFound, code, "Make a character first."),
         ApiErrorCodes.NotLeader => Result(StatusCodes.Status403Forbidden, code, "Only the leader of a party may do this."),
-        ApiErrorCodes.Blocked => Conflict(code, "One of the two has blocked the other."),
+        ApiErrorCodes.Blocked => Conflict(code, "There is a block between this account and the other one, or somebody in that party."),
         ApiErrorCodes.PartyFull => Conflict(code, "The party is full."),
-        ApiErrorCodes.NotReady => Conflict(code, "Somebody is not ready, or not there."),
+        ApiErrorCodes.NotReady => Conflict(code, "Somebody who waits in the menu is not ready."),
         ApiErrorCodes.ServerOffline => Conflict(code, "This game server is not running."),
         _ => Result(StatusCodes.Status403Forbidden, code, "This account may not do this, or not now."),
     };

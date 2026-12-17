@@ -13,7 +13,7 @@ namespace Game.Api.Parties;
 /// already), else an error code.
 /// </summary>
 internal sealed partial class PartyService(
-    AppDbContext db, SocialReader reader, RunService runs, TimeProvider time, ILogger<PartyService> logger)
+    AppDbContext db, SocialReader reader, RunService runs, PartyCalls calls, TimeProvider time, ILogger<PartyService> logger)
 {
     public const int MaxMembers = 4;
 
@@ -108,9 +108,18 @@ internal sealed partial class PartyService(
                     return ApiErrorCodes.NotAllowed;
                 }
 
-                if (await db.PartyMembers.CountAsync(m => m.PartyId == partyId, cancellationToken) >= MaxMembers)
+                var members = await db.PartyMembers.Where(m => m.PartyId == partyId).Select(m => m.AccountId).ToListAsync(cancellationToken);
+                if (members.Count >= MaxMembers)
                 {
                     return ApiErrorCodes.PartyFull;
+                }
+
+                // A common friend must not bring together who has blocked whom. Only who joins is told.
+                if (await db.AccountRelations.AnyAsync(r => r.Kind == RelationKinds.Blocked
+                        && ((r.AccountId == me && members.Contains(r.OtherAccountId))
+                            || (r.OtherAccountId == me && members.Contains(r.AccountId))), cancellationToken))
+                {
+                    return ApiErrorCodes.Blocked;
                 }
             }
 
@@ -181,18 +190,20 @@ internal sealed partial class PartyService(
 
             await db.PartyMembers.Where(m => m.AccountId == me)
                 .ExecuteUpdateAsync(set => set.SetProperty(m => m.Ready, ready), cancellationToken);
+            calls.End(me);
             return null;
         }, cancellationToken);
 
     /// <summary>
-    /// Tells the members to join this server: the party's number goes up, and nobody is ready any more, so pressing twice is
-    /// one start. Each member still gets a ticket of their own; this gives nobody a way in.
+    /// Calls everybody who waits in the menu to join this server. The party's number goes up, and nobody is ready any more,
+    /// so for those who had to be ready pressing twice is one start. Each still gets a ticket of their own; this gives nobody
+    /// a way in.
     /// </summary>
     public Task<string?> StartAsync(Guid me, string serverId, CancellationToken cancellationToken) =>
         LeadAsync(me, null, async party =>
         {
             var members = await MembersOf(db, party.Id).AsNoTracking().ToListAsync(cancellationToken);
-            if (!await reader.AreReadyAsync(members, cancellationToken))
+            if (await reader.WhoGoesInAsync(me, members, cancellationToken) is not { } called)
             {
                 return ApiErrorCodes.NotReady;
             }
@@ -208,7 +219,8 @@ internal sealed partial class PartyService(
                 set => set.SetProperty(p => p.StartNo, p => p.StartNo + 1).SetProperty(p => p.StartServerId, serverId), cancellationToken);
             await db.PartyMembers.Where(m => m.PartyId == party.Id)
                 .ExecuteUpdateAsync(set => set.SetProperty(m => m.Ready, false), cancellationToken);
-            LogStarted(logger, party.Id, members.Count, serverId);
+            calls.Start(party.Id, party.StartNo + 1, called);
+            LogStarted(logger, party.Id, called.Length, members.Count, serverId);
             return null;
         }, cancellationToken);
 
@@ -221,6 +233,7 @@ internal sealed partial class PartyService(
     /// <summary>Removes a member from a locked party, with the invitations they sent; the next one leads, or the party ends.</summary>
     private async Task TakeOutAsync(Party party, Guid member, CancellationToken cancellationToken)
     {
+        calls.End(member);
         await db.PartyMembers.Where(m => m.PartyId == party.Id && m.AccountId == member).ExecuteDeleteAsync(cancellationToken);
         await db.PartyInvites.Where(i => i.PartyId == party.Id && i.InvitedBy == member).ExecuteDeleteAsync(cancellationToken);
         var next = await MembersOf(db, party.Id).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync(cancellationToken);
@@ -249,6 +262,11 @@ internal sealed partial class PartyService(
             try
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+                // First of all a lock on "the party of this player", which is no row: their own requests go one after the
+                // other, so only others can change it under them, and the tries below are enough.
+                await db.Database.ExecuteSqlAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({"party of " + me}, 0))", cancellationToken);
                 var mine = await PartyOfAsync();
                 Guid[] wanted = [.. new[] { mine, partyId }.OfType<Guid>()];
                 var parties = await db.Parties
@@ -289,8 +307,8 @@ internal sealed partial class PartyService(
     private static bool IsDeadlock(Exception exception) =>
         (exception as PostgresException ?? exception.InnerException as PostgresException)?.SqlState == PostgresErrorCodes.DeadlockDetected;
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Party {PartyId} of {Count} starts on server {ServerId}")]
-    private static partial void LogStarted(ILogger logger, Guid partyId, int count, string serverId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Party {PartyId} starts on server {ServerId}: {Called} of {Count} called")]
+    private static partial void LogStarted(ILogger logger, Guid partyId, int called, int count, string serverId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Deadlock in a party, trying again")]
     private static partial void LogDeadlock(ILogger logger, Exception exception);

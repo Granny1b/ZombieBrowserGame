@@ -1,6 +1,7 @@
 using System.Globalization;
 using Game.Api.Auth;
 using Game.Api.Data;
+using Game.Api.Parties;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
@@ -15,7 +16,7 @@ internal readonly record struct JoinResult<T>(T? Answer, string? Code)
 
 /// <summary>Getting a character into the world (ADR 010 P5).</summary>
 internal sealed partial class JoinService(
-    AppDbContext db, RunService runs, StandingService standings, TimeProvider time, IOptionsMonitor<PersistenceOptions> options,
+    AppDbContext db, RunService runs, StandingService standings, PartyCalls calls, TimeProvider time, IOptionsMonitor<PersistenceOptions> options,
     ILogger<JoinService> logger)
 {
     public static readonly TimeSpan TicketLifetime = TimeSpan.FromSeconds(60);
@@ -159,6 +160,7 @@ internal sealed partial class JoinService(
         await db.SaveChangesAsync(cancellationToken);
         var answer = await LoadAsync(run, ticket, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        calls.End(ticket.AccountId); // the player is in, whoever called
         LogJoined(logger, ticket.CharacterId, run.ServerId, ticket.Resumed);
         return new(answer, null);
     }

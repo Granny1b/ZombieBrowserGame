@@ -22,7 +22,7 @@ public sealed class Account
     /// <summary>No log in, no play before this time; null = not banned.</summary>
     public DateTimeOffset? BannedUntil { get; set; }
 
-    /// <summary>One of <see cref="AccountRoles"/>. Only the role command changes it (<c>Auth.RoleCommand</c>), no route does.</summary>
+    /// <summary>One of <see cref="AccountRoles"/>. Only the role command changes it (<c>Auth.AccountCommands</c>), no route does.</summary>
     public string Role { get; set; } = AccountRoles.Player;
 
     /// <summary>Cannot write in the chat before this time; null = not muted.</summary>

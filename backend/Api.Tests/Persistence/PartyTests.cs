@@ -188,8 +188,19 @@ public sealed class PartyTests(PostgresFixture postgres)
         await api.AssertSocialIsWholeAsync();
     }
 
+    private static async Task<IEnumerable<bool>> CalledAsync(TestApi api, params Person[] people)
+    {
+        var called = new List<bool>();
+        foreach (var person in people)
+        {
+            called.Add((await api.SocialAsync(person)).party.called);
+        }
+
+        return called;
+    }
+
     [Fact]
-    public async Task Start_WhenEverybodyIsReady_CountsUpOnce()
+    public async Task Start_WhenEverybodyIsReady_CallsThemOnce()
     {
         await using var api = await TestApi.CreateAsync(postgres);
         var people = await api.PartyAsync(2);
@@ -197,42 +208,143 @@ public sealed class PartyTests(PostgresFixture postgres)
         Task RefusedAsync(string code) => api.RefusedAsync(HttpStatusCode.Conflict, code, ann, ApiRoutes.PartyStart, To("1"));
 
         await RefusedAsync(ApiErrorCodes.NotReady);
-        await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready());
-        await RefusedAsync(ApiErrorCodes.NotReady); // the leader too
-        Assert.All((await api.SocialAsync(ann, ApiRoutes.PartyReady, Ready())).party.members, m => Assert.True(m.ready));
-        await RefusedAsync(ApiErrorCodes.ServerOffline);
+        Assert.Equal([false, true], (await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready())).party.members.Select(m => m.ready));
+        await RefusedAsync(ApiErrorCodes.ServerOffline); // the leader need not be ready: pressing start says it
 
         await api.StartServerAsync("1");
         await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready(false));
         await RefusedAsync(ApiErrorCodes.NotReady);
+        Assert.Equal([false, false], await CalledAsync(api, ann, bob));
         await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready());
 
         var started = (await api.SocialAsync(ann, ApiRoutes.PartyStart, To("1"))).party;
-        Assert.Equal((1, "1"), (started.startNo, started.startServerId));
+        Assert.Equal((1, "1", true), (started.startNo, started.startServerId, started.called));
         Assert.All(started.members, m => Assert.False(m.ready));
+        Assert.Equal([true, true], await CalledAsync(api, ann, bob));
         Assert.Equal(1, (await api.SocialAsync(bob)).party.startNo);
         await RefusedAsync(ApiErrorCodes.NotReady); // pressed twice
+        Assert.Equal([true, true], await CalledAsync(api, ann, bob));
         await api.RefusedAsync(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest, ann, ApiRoutes.PartyStart, To("../1"));
+
+        api.Clock.Advance(29.9);
+        Assert.Equal([true, true], await CalledAsync(api, ann, bob));
+        api.Clock.Advance(0.1);
+        Assert.Equal([false, false], await CalledAsync(api, ann, bob));
     }
 
-    /// <summary>Somebody who closed the page without a word would miss the start, so the party waits for them.</summary>
+    /// <summary>A closed laptop, or a friend who plays already, holds nobody up. Neither is called.</summary>
     [Fact]
-    public async Task Start_WithSomebodyGone_IsNotReady()
+    public async Task Start_DoesNotWaitForWhoIsGoneOrPlays()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var server = await api.StartServerAsync("1");
+        var people = await api.PartyAsync(4);
+        var (ann, bob, gone, plays) = (people[0], people[1], people[2], people[3]);
+        await api.SocialAsync(gone, ApiRoutes.PartyReady, Ready());
+        await server.JoinAsync(plays.Player, plays.Character);
+        api.Clock.Advance(31);
+        Assert.Equal([false, false, false, false], (await api.SocialAsync(bob)).party.members.Select(m => m.ready));
+        await api.RefusedAsync(HttpStatusCode.Conflict, ApiErrorCodes.NotReady, ann, ApiRoutes.PartyStart, To("1")); // Bob is there
+        await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready());
+        Assert.True((await api.SocialAsync(ann, ApiRoutes.PartyStart, To("1"))).party.called);
+        Assert.Equal([true, true, false, false], await CalledAsync(api, ann, bob, gone, plays));
+        await server.StoreAsync(Journal.Left(plays.Character));
+        Assert.Equal([false], await CalledAsync(api, plays)); // also not when back in the menu
+    }
+
+    [Fact]
+    public async Task Start_AloneOrFromTheWorld_Works()
     {
         await using var api = await TestApi.CreateAsync(postgres);
         var server = await api.StartServerAsync("1");
         var people = await api.PartyAsync(2);
-        foreach (var person in people)
+        var (ann, bob) = (people[0], people[1]);
+        api.Clock.Advance(31);
+        Assert.Equal((1, true), await StartAsync()); // Bob has gone to bed
+        await server.JoinAsync(ann.Player, ann.Character);
+        await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready());
+        Assert.Equal((2, false), await StartAsync()); // Ann plays and calls Bob
+        Assert.Equal([false, true], await CalledAsync(api, ann, bob));
+
+        async Task<(int, bool)> StartAsync()
         {
-            await api.SocialAsync(person, ApiRoutes.PartyReady, Ready());
+            var party = (await api.SocialAsync(ann, ApiRoutes.PartyStart, To("1"))).party;
+            return (party.startNo, party.called);
+        }
+    }
+
+    /// <summary>A call ends with whatever the player says or does next, and does not come back.</summary>
+    [Theory]
+    [InlineData("ready")]
+    [InlineData("not ready")]
+    [InlineData("joins")]
+    [InlineData("leaves and comes back")]
+    [InlineData("is put out and comes back")]
+    public async Task Call_EndsWhenThePlayer(string does)
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var server = await api.StartServerAsync("1");
+        var people = await api.PartyAsync(3);
+        var (ann, bob) = (people[0], people[1]);
+        await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready());
+        await api.SocialAsync(people[2], ApiRoutes.PartyReady, Ready());
+        var party = (await api.SocialAsync(ann, ApiRoutes.PartyStart, To("1"))).party.id;
+        Assert.Equal([true, true, true], await CalledAsync(api, people));
+
+        switch (does)
+        {
+            case "ready" or "not ready":
+                Assert.False((await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready(does == "ready"))).party.called);
+                break;
+            case "joins":
+                await server.JoinAsync(bob.Player, bob.Character);
+                Assert.Equal([false], await CalledAsync(api, bob));
+                await server.StoreAsync(Journal.Left(bob.Character));
+                break;
+            default:
+                await (does.StartsWith("leaves", StringComparison.Ordinal)
+                    ? api.SocialAsync(bob, ApiRoutes.PartyLeave) : api.SocialAsync(ann, ApiRoutes.PartyKick, bob.Account));
+                Assert.Equal([false], await CalledAsync(api, bob));
+                await api.SocialAsync(ann, ApiRoutes.PartyInvite, bob.Account);
+                await api.SocialAsync(bob, ApiRoutes.PartyAnswer, Yes(party));
+                break;
         }
 
-        api.Clock.Advance(31);
-        Assert.Equal([true, false], (await api.SocialAsync(people[0])).party.members.Select(m => m.ready));
-        await api.RefusedAsync(HttpStatusCode.Conflict, ApiErrorCodes.NotReady, people[0], ApiRoutes.PartyStart, To("1"));
-        await server.JoinAsync(people[1].Player, people[1].Character); // also there: in the world already
-        api.Clock.Advance(31);
-        Assert.Equal(1, (await api.SocialAsync(people[0], ApiRoutes.PartyStart, To("1"))).party.startNo);
+        Assert.Equal([true, false, true], await CalledAsync(api, people));
+    }
+
+    [Fact]
+    public void Calls_ForgetWhatIsOver()
+    {
+        var clock = new TestClock();
+        var calls = new Parties.PartyCalls(clock);
+        var (party, one, two) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        calls.Start(party, 1, [one]);
+        Assert.True(calls.IsCalled(one, party, 1));
+        Assert.False(calls.IsCalled(one, party, 0)); // not stored yet, or never
+        Assert.False(calls.IsCalled(one, party, 2)); // started again without this one
+        Assert.False(calls.IsCalled(one, Guid.NewGuid(), 1));
+        clock.Advance(30);
+        calls.Start(party, 2, [two]);
+        Assert.Equal(1, calls.Count);
+    }
+
+    /// <summary>A common friend cannot bring together who has blocked whom.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Join_WhereSomebodyIsBlocked_IsRefused(bool isOwnBlock)
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var people = await api.FriendsAsync(3);
+        var (mid, inside, outside) = (people[0], people[1], people[2]);
+        await (isOwnBlock ? api.SocialAsync(outside, ApiRoutes.SocialBlock, inside.Account) : api.SocialAsync(inside, ApiRoutes.SocialBlock, outside.Account));
+        var party = (await api.SocialAsync(mid, ApiRoutes.PartyInvite, inside.Account)).party.id;
+        await api.SocialAsync(inside, ApiRoutes.PartyAnswer, Yes(party));
+        await api.SocialAsync(mid, ApiRoutes.PartyInvite, outside.Account);
+        await api.RefusedAsync(HttpStatusCode.Conflict, ApiErrorCodes.Blocked, outside, ApiRoutes.PartyAnswer, Yes(party));
+        Assert.Equal(2, (await api.SocialAsync(mid)).party.members.Length);
+        await api.SocialAsync(outside, ApiRoutes.PartyAnswer, No(party));
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Game.Contracts.Api;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
+using Game.Contracts.Social;
 using Microsoft.EntityFrameworkCore;
 using static Game.Api.Tests.Persistence.Journal;
 
@@ -47,6 +48,26 @@ public sealed class JoinTests(PostgresFixture postgres)
         Assert.Equal((first, 3, 3), (list.selectedCharacterId, list.maxCharacters, list.characters.Length));
         Assert.Equal([first, second], list.characters.Take(2).Select(c => c.id));
         Assert.Equal(("Ann", 0, false), (list.characters[0].name, list.characters[0].deaths, list.characters[0].inWorld));
+    }
+
+    /// <summary>In the chat they would look like the game itself. Who had such a name before keeps it, and can be found by it.</summary>
+    [Fact]
+    public async Task Characters_NamesOfTheGame_AreNotForNewOnes()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var (ann, bob) = (await api.PersonAsync(), await api.PersonAsync());
+        foreach (var name in new[] { "You", "SERVER", "system", "Admin", "Moderator", "zombie" })
+        {
+            await api.RefusedAsync(HttpStatusCode.Conflict, ApiErrorCodes.NameTaken, HttpMethod.Post, ApiRoutes.Characters,
+                new CreateCharacterRequest { name = name }, ann.Player.Access);
+        }
+
+        await api.CreateCharacterAsync(ann.Player, "Zombie2");
+        await api.DbAsync(db => db.Characters.Where(c => c.Id == Guid.Parse(bob.Character))
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.Name, "Zombie").SetProperty(c => c.NameKey, "zombie"), Ct));
+        Assert.Equal("Zombie", (await api.CharactersAsync(bob.Player)).characters.Single().name);
+        var sent = (await api.SocialAsync(ann, ApiRoutes.SocialFriendRequest, new SocialNameRequest { characterName = "zombie" })).sent;
+        Assert.Equal("Zombie", Assert.Single(sent).characterName);
     }
 
     [Fact]

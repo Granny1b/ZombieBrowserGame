@@ -52,13 +52,12 @@ internal static class ModerationEndpoints
         if (!Guid.TryParse(request.actorAccountId, out var actor) || !Guid.TryParse(request.targetAccountId, out var target)
             || request.action is not (ModerationActions.Mute or ModerationActions.Ban)
             || request.minutes is < 0 or > ModerationService.MaxMinutes
-            || reason.Length > GameServerRules.MaxReasonLength || reason.Any(char.IsControl))
+            || !ModerationService.IsReason(reason))
         {
             return ApiErrors.Invalid("actorAccountId, targetAccountId, action, minutes or reason is missing or not allowed.");
         }
 
-        var result = await moderation.ApplyAsync(
-            runId, actor, target, request.action == ModerationActions.Ban, request.minutes, reason, cancellationToken);
+        var result = await moderation.ApplyAsync(runId, actor, target, request.action, request.minutes, reason, cancellationToken);
         return result switch
         {
             { Answer: { } answer } => TypedResults.Json(answer),

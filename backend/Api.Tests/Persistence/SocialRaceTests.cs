@@ -158,6 +158,24 @@ public sealed class SocialRaceTests(PostgresFixture postgres)
         await api.AssertSocialIsWholeAsync();
     }
 
+    /// <summary>One player says yes to many at the same moment: each answer is an answer, and the last one counts.</summary>
+    [Fact]
+    public async Task ManyParties_AcceptedAtOnce_NoneFails()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var people = await api.FriendsAsync(11);
+        var parties = new List<string>();
+        foreach (var leader in people.Skip(1))
+        {
+            parties.Add((await api.SocialAsync(leader, ApiRoutes.PartyInvite, people[0].Account)).party.id);
+        }
+
+        var codes = await Task.WhenAll(parties.Select(p => CallAsync(api, people[0], ApiRoutes.PartyAnswer, Yes(p))));
+        Assert.All(codes, c => Assert.Equal("ok", c));
+        Assert.Contains((await api.SocialAsync(people[0])).party.id, parties);
+        await api.AssertSocialIsWholeAsync();
+    }
+
     [Fact]
     public async Task Start_PressedManyTimesAtOnce_IsOneStart()
     {
@@ -170,6 +188,7 @@ public sealed class SocialRaceTests(PostgresFixture postgres)
             var codes = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => CallAsync(api, people[0], ApiRoutes.PartyStart, To("1"))));
             Assert.Equal((1, 3), (codes.Count(c => c == "ok"), codes.Count(c => c == ApiErrorCodes.NotReady)));
             Assert.Equal(i + 1, (await api.SocialAsync(people[2])).party.startNo);
+            Assert.True((await api.SocialAsync(people[2])).party.called);
         }
     }
 
@@ -190,6 +209,9 @@ public sealed class SocialRaceTests(PostgresFixture postgres)
             var party = (await api.SocialAsync(people[0])).party;
             Assert.Equal((codes[0] == "ok" ? 1 : 0, 2), (party.startNo, party.members.Length));
             Assert.False(party.members[1].ready);
+            Assert.Equal(codes[0] == "ok", party.called);
+            Assert.False((await api.SocialAsync(people[1])).party.called); // has left
+            Assert.False((await api.SocialAsync(people[2])).party.called); // has said no, before or after the start
         }
 
         await api.AssertSocialIsWholeAsync();
@@ -217,7 +239,7 @@ public sealed class SocialRaceTests(PostgresFixture postgres)
         await using var api = await TestApi.CreateAsync(postgres);
         var server = await api.StartServerAsync();
         var admin = await api.PersonAsync();
-        await Auth.RoleCommand.RunAsync(api.Factory.Services, [admin.Player.Name, "admin"], TextWriter.Null);
+        await Auth.AccountCommands.RunAsync(api.Factory.Services, ["role", admin.Player.Name, "admin"], TextWriter.Null);
         await server.JoinAsync(admin.Player, admin.Character);
         for (var i = 0; i < Tries; i++)
         {
@@ -225,7 +247,7 @@ public sealed class SocialRaceTests(PostgresFixture postgres)
             var id = Guid.Parse(target.Id);
             var banning = api.SendAsync(HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerModeration, server.RunId),
                 new ModerationRequest { actorAccountId = admin.Id, targetAccountId = target.Id, action = "ban", minutes = 5, reason = "" }, TestApi.ServiceToken);
-            var promoting = Auth.RoleCommand.RunAsync(api.Factory.Services, [target.Player.Name, "admin"], TextWriter.Null);
+            var promoting = Auth.AccountCommands.RunAsync(api.Factory.Services, ["role", target.Player.Name, "admin"], TextWriter.Null);
             using var answer = await banning;
             Assert.Equal(0, await promoting);
 

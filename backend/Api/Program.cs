@@ -12,7 +12,8 @@ using Game.Api.Stash;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-var builder = WebApplication.CreateBuilder(args);
+// Not for the commands below: the words of a ban's reason are no settings.
+var builder = WebApplication.CreateBuilder(AccountCommands.IsCommand(args) ? [] : args);
 
 // The contracts in shared/Contracts are [Serializable] classes with public camelCase FIELDS (so Unity's
 // JsonUtility can read them). System.Text.Json ignores fields unless IncludeFields is set; without it every
@@ -41,10 +42,10 @@ builder.Services.AddSocial(); // friends, party, roles and moderation (ADR 019)
 
 var app = builder.Build();
 
-// "dotnet Api.dll role <account> admin|player" changes a role and ends: no web server, no migration.
-if (args is [RoleCommand.Word, .. var rest])
+// "dotnet Api.dll role|ban|unban ..." changes an account and ends: no web server, no migration.
+if (AccountCommands.IsCommand(args))
 {
-    return await RoleCommand.RunAsync(app.Services, rest, Console.Out);
+    return await AccountCommands.RunAsync(app.Services, args, Console.Out);
 }
 
 // Every route lives under /api: the reverse proxy forwards /api/* to this service unchanged.

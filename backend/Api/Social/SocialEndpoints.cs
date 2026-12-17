@@ -18,6 +18,7 @@ internal static class SocialEndpoints
     public static IServiceCollection AddSocial(this IServiceCollection services)
     {
         services.AddSingleton<Presence>();
+        services.AddSingleton<PartyCalls>();
         services.AddScoped<StandingService>();
         services.AddScoped<SocialReader>();
         services.AddScoped<FriendService>();

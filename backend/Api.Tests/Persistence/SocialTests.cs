@@ -29,7 +29,7 @@ public sealed class SocialTests(PostgresFixture postgres)
         using var response = await api.SendAsync(HttpMethod.Get, ApiRoutes.Social, null, player.Access);
         Assert.Equal(
             """
-            {"friends":[],"requests":[],"sent":[],"blocked":[],"party":{"id":"","leaderAccountId":"","members":[],"startNo":0,"startServerId":"","maxMembers":4},"invites":[],"pollSeconds":3}
+            {"friends":[],"requests":[],"sent":[],"blocked":[],"party":{"id":"","leaderAccountId":"","members":[],"startNo":0,"startServerId":"","called":false,"maxMembers":4},"invites":[],"pollSeconds":3}
             """, await response.Content.ReadAsStringAsync(Ct));
     }
 

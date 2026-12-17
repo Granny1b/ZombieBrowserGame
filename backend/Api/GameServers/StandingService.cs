@@ -23,19 +23,18 @@ internal sealed class StandingService(AppDbContext db, TimeProvider time)
     /// </summary>
     public async Task<(PlayerStandingDto[]? Players, string? Code)> OfRunAsync(Guid runId, CancellationToken cancellationToken)
     {
-        var run = await db.GameServerRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId, cancellationToken);
-        if (run is null || run.EndedAt is not null)
-        {
-            return (null, run is null ? null : ApiErrorCodes.RunEnded);
-        }
-
         var rows = await Rows(
             from session in db.WorldSessions
             join account in db.Accounts on session.AccountId equals account.Id
             where session.RunId == runId && session.EndedAt == null
             orderby session.StartedAt, session.Id
             select new Player { Account = account, CharacterId = session.CharacterId }).ToListAsync(cancellationToken);
-        return ([.. rows.Select(ToDto)], null);
+
+        // After the list: a run that ends in between takes its sessions with it, and an empty list would say that all have left.
+        var run = await db.GameServerRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId, cancellationToken);
+        return run is null || run.EndedAt is not null
+            ? (null, run is null ? null : ApiErrorCodes.RunEnded)
+            : ([.. rows.Select(ToDto)], null);
     }
 
     /// <summary>A time that has passed means nothing any more, so it is left out.</summary>
