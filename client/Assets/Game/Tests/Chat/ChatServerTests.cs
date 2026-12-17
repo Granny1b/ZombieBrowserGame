@@ -309,6 +309,7 @@ namespace Game.Chat.Tests
             }
 
             Assert.That(sent, Is.EqualTo(6 + 40));
+            Assert.That(_server.Stats.CutOff, Is.EqualTo(1));
             Assert.That(_readers, Is.Empty);
 
             _people.Add(2);
@@ -421,6 +422,8 @@ namespace Game.Chat.Tests
 
         private sealed class Link : IChatLink
         {
+            public int ClientId => 1;
+
             public readonly List<string> Sent = new List<string>();
             public bool Connected = true;
 

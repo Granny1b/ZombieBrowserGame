@@ -40,6 +40,9 @@ namespace Game.Chat
 
         /// <summary>Unreadable, too long, empty, or an unknown channel or client. Our own client sends none of that.</summary>
         public int Broken;
+
+        /// <summary>Cut off for flooding.</summary>
+        public int CutOff;
     }
 
     public interface IChatServer

@@ -138,7 +138,9 @@ namespace Game.Net.FishNet.Chat
             }
             else if (answer == ChatNotice.Flooding)
             {
-                connection.Kick(KickReason.ExploitAttempt, LoggingType.Common, $"{LogTag} client {connection.ClientId} floods the chat; cut off.");
+                // Logged here: a server build leaves out what FishNet says below an error.
+                Debug.LogWarning($"{LogTag} client {connection.ClientId} floods the chat and is cut off.");
+                connection.Kick(KickReason.ExploitAttempt, LoggingType.Off);
             }
             else if (answer != ChatNotice.None)
             {
@@ -191,7 +193,7 @@ namespace Game.Net.FishNet.Chat
             }
         }
 
-        /// <summary>Counts only (C8), and nothing when nobody wrote.</summary>
+        /// <summary>Counts only (C8). With the next line or at the end, so there is no work and no log while nobody writes.</summary>
         private void Report(double now)
         {
             var all = _server.Stats;
@@ -204,7 +206,7 @@ namespace Game.Net.FishNet.Chat
             {
                 Debug.Log($"{LogTag} last {seconds:0} s: {all.Lines - last.Lines} lines, refused: {all.TooFast - last.TooFast} too fast, " +
                           $"{all.Muted - last.Muted} muted, {all.NotPossible - last.NotPossible} without party or body, " +
-                          $"{all.Broken - last.Broken} broken");
+                          $"{all.Broken - last.Broken} broken; cut off: {all.CutOff - last.CutOff}");
             }
         }
 
@@ -236,10 +238,14 @@ namespace Game.Net.FishNet.Chat
         private static void Show(ChatMessage message) =>
             ClientChat.Local.Apply(message, ClientPlayers.NameOf(message.Writer), Time.unscaledTimeAsDouble);
 
+        int IChatLink.ClientId => IsIn ? _client.Connection.ClientId : -1;
+
+        private bool IsIn => _client != null && _client.Started && _client.Connection.IsAuthenticated;
+
         bool IChatLink.Send(ChatMessage message)
         {
             // Not before the server has let this client in: FishNet takes that for an attack and cuts the connection.
-            if (_client == null || !_client.Started || !_client.Connection.IsAuthenticated)
+            if (!IsIn)
             {
                 return false;
             }

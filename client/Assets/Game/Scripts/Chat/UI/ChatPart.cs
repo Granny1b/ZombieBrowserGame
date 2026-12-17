@@ -1,3 +1,4 @@
+using System;
 using Game.Net;
 using Game.Net.Combat;
 using Game.Player;
@@ -6,6 +7,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using static Game.UI.HudBuilder;
+using Object = UnityEngine.Object;
 
 namespace Game.Chat.UI
 {
@@ -17,6 +19,9 @@ namespace Game.Chat.UI
 
         public bool EnterIsDown;
 
+        /// <summary>Alt+Enter is the desktop's fullscreen.</summary>
+        public bool Alt;
+
         public static ChatKeys Read()
         {
             var keyboard = Keyboard.current;
@@ -27,6 +32,7 @@ namespace Game.Chat.UI
 
             return new ChatKeys
             {
+                Alt = keyboard.altKey.isPressed,
                 Enter = keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame,
                 EnterIsDown = keyboard.enterKey.isPressed || keyboard.numpadEnterKey.isPressed,
                 Escape = keyboard.escapeKey.wasPressedThisFrame,
@@ -52,6 +58,7 @@ namespace Game.Chat.UI
         private const float FieldHeight = 46f;
         private const float Gap = 4f;
         private const float WidestName = 260f;
+        private const string Cut = "...:";
         private const double FadeAfter = 10d;
         private const double FadeFor = 1.5d;
 
@@ -75,8 +82,12 @@ namespace Game.Chat.UI
         private int _shownVersion = -1;
         private int _shownRows;
         private bool _shownOpen;
+        private int _shownOwnId = -1;
+        private float _shownScale;
 
-        private ChatChannel _channel;
+        private ChatChannel _channel; // what the player chose
+        private ChatChannel _shownChannel;
+        private bool _dead;
         private string _draft = string.Empty;
         private string _submitted;
         private bool _cancelled;
@@ -91,7 +102,8 @@ namespace Game.Chat.UI
 
         internal bool IsOpen => ReferenceEquals(GameScreens.Current, this);
 
-        internal ChatChannel Channel => _channel;
+        /// <summary>Near waits while the player is dead, and is there again afterwards.</summary>
+        internal ChatChannel Channel => _dead && _channel == ChatChannel.Near ? ChatChannel.All : _channel;
 
         internal RectTransform List => _list;
 
@@ -140,7 +152,7 @@ namespace Game.Chat.UI
             var cancelled = _cancelled || keys.Escape;
             _submitted = null;
             _cancelled = false;
-            var dead = !frame.IsAlive && ClientCombatEvents.LocalDead;
+            _dead = !frame.IsAlive && ClientCombatEvents.LocalDead;
             if (!connected)
             {
                 GameScreens.Close(this, false);
@@ -148,11 +160,11 @@ namespace Game.Chat.UI
             }
             else if (IsOpen)
             {
-                Write(keys, submitted, cancelled, dead, now, frameCount);
+                Write(keys, submitted, cancelled, now, frameCount);
             }
-            else if (keys.Enter && GameScreens.Current == null && (frame.KeysAreFree || dead && OthersAreClosed))
+            else if (keys.Enter && !keys.Alt && GameScreens.Current == null && (frame.KeysAreFree || _dead && OthersAreClosed))
             {
-                Open(dead, frameCount);
+                Open(frameCount);
             }
 
             Show(now);
@@ -160,7 +172,7 @@ namespace Game.Chat.UI
 
         private static bool OthersAreClosed => !PlayerInputSampler.ScreenOpen && !PlayerInputSampler.TypedThisFrame;
 
-        private void Open(bool dead, int frameCount)
+        private void Open(int frameCount)
         {
             if (Field == null)
             {
@@ -174,23 +186,18 @@ namespace Game.Chat.UI
             Field.text = _draft;
             _draft = string.Empty;
             _enterWasUp = false;
-            if (dead && _channel == ChatChannel.Near)
-            {
-                _channel = ChatChannel.All;
-            }
-
             ShowChannel();
             Focus(frameCount);
         }
 
-        private void Write(in ChatKeys keys, string submitted, bool cancelled, bool dead, double now, int frameCount)
+        private void Write(in ChatKeys keys, string submitted, bool cancelled, double now, int frameCount)
         {
             // The Enter that opened it is often still down, and a browser repeats it.
             var repeated = !_enterWasUp;
             _enterWasUp |= !keys.EnterIsDown;
-            if (submitted != null && !repeated)
+            if (submitted != null && !repeated && !keys.Alt)
             {
-                var result = _chat.Send(_channel, submitted, now);
+                var result = _chat.Send(Channel, submitted, now);
                 if (result == ChatSendResult.Sent || result == ChatSendResult.Empty)
                 {
                     CloseIt();
@@ -207,7 +214,11 @@ namespace Game.Chat.UI
 
             if (keys.Tab)
             {
-                _channel = Next(_channel, dead);
+                _channel = Next(Channel, _dead);
+            }
+
+            if (_shownChannel != Channel) // also by a death or a new life
+            {
                 ShowChannel();
             }
 
@@ -290,8 +301,9 @@ namespace Game.Chat.UI
 
         private void ShowChannel()
         {
-            _channelLabel.text = ChatTexts.ChannelName(_channel);
-            _channelLabel.color = ChatTexts.ChannelColour(_channel);
+            _shownChannel = Channel;
+            _channelLabel.text = ChatTexts.ChannelName(_shownChannel);
+            _channelLabel.color = ChatTexts.ChannelColour(_shownChannel);
         }
 
         // ------------------------------------------------------------------ the lines
@@ -299,10 +311,14 @@ namespace Game.Chat.UI
         private void Show(double now)
         {
             var open = IsOpen;
-            if (_shownVersion != _chat.Version || _shownOpen != open)
+            var ownId = _chat.OwnId;
+            var scale = _list.lossyScale.y; // in a window of another size the same text breaks elsewhere
+            if (_shownVersion != _chat.Version || _shownOpen != open || _shownOwnId != ownId || _shownScale != scale)
             {
                 _shownVersion = _chat.Version;
                 _shownOpen = open;
+                _shownOwnId = ownId;
+                _shownScale = scale;
                 _list.SetParent(open ? _line.transform : _hud.Under, false); // above the dark field, or below the inventory
                 _list.sizeDelta = new Vector2(Width, open ? OpenHeight : ClosedHeight);
                 Arrange(open ? Rows : ClosedRows, open ? OpenHeight : ClosedHeight);
@@ -325,21 +341,21 @@ namespace Game.Chat.UI
         {
             var y = 0f;
             var shown = 0;
-            while (shown < most && shown < _chat.Count && y < height)
+            while (shown < most && shown < _chat.Count)
             {
                 ref readonly var entry = ref _chat[_chat.Count - 1 - shown];
-                var row = _rows[shown++];
+                var row = _rows[shown];
                 row.At = entry.At;
                 row.Root.SetActive(true);
                 var x = 0f;
                 if (entry.Notice == ChatNotice.None)
                 {
-                    var own = entry.Writer == ClientCombatEvents.LocalClientId;
-                    row.Name.text = ChatTexts.From(entry, ClientCombatEvents.LocalClientId);
-                    row.Name.color = own ? ChatTexts.Own : ChatTexts.ChannelColour(entry.Channel);
+                    row.Name.text = ChatTexts.From(entry, _shownOwnId);
+                    Shorten(row.Name);
+                    row.Name.color = entry.Writer == _shownOwnId ? ChatTexts.Own : ChatTexts.ChannelColour(entry.Channel);
                     row.Text.text = entry.Text;
                     row.Text.color = Color.white;
-                    x = Mathf.Min(row.Name.preferredWidth, WidestName);
+                    x = row.Name.preferredWidth;
                     row.Name.rectTransform.sizeDelta = new Vector2(x, 24f);
                     x += 8f;
                 }
@@ -354,6 +370,13 @@ namespace Game.Chat.UI
                 text.anchoredPosition = new Vector2(x, 0f);
                 text.sizeDelta = new Vector2(Width - x, 24f); // the width first: the height depends on it
                 var high = Mathf.Ceil(Mathf.Max(row.Text.preferredHeight, 22f));
+                if (shown > 0 && y + high > height)
+                {
+                    row.Root.SetActive(false); // half a line has no name
+                    break;
+                }
+
+                shown++;
                 text.sizeDelta = new Vector2(Width - x, high);
                 row.Place.anchoredPosition = new Vector2(0f, y);
                 row.Place.sizeDelta = new Vector2(Width, high);
@@ -366,6 +389,15 @@ namespace Game.Chat.UI
             }
 
             _shownRows = shown;
+        }
+
+        // The widest names there can be would leave no room for the text.
+        private static void Shorten(Text name)
+        {
+            while (name.preferredWidth > WidestName)
+            {
+                name.text = name.text.Substring(0, name.text.Length - (name.text.EndsWith(Cut, StringComparison.Ordinal) ? Cut.Length + 1 : 1)) + Cut;
+            }
         }
     }
 }

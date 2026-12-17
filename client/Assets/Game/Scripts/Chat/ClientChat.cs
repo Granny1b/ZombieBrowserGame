@@ -5,6 +5,9 @@ namespace Game.Chat
     /// <summary>How the client's lines reach the server.</summary>
     public interface IChatLink
     {
+        /// <summary>The number the server knows this client by on this connection; -1 without one.</summary>
+        int ClientId { get; }
+
         /// <summary>False: there is no connection. The message is a reused buffer.</summary>
         bool Send(ChatMessage message);
     }
@@ -47,6 +50,9 @@ namespace Game.Chat
         private int _partyLines;
 
         public IChatLink Link;
+
+        /// <summary>Lines of this writer are the player's own; -1 = not connected.</summary>
+        public int OwnId => Link?.ClientId ?? -1;
 
         public int Count { get; private set; }
 

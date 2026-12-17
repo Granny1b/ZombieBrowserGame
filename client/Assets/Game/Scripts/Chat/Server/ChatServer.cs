@@ -67,7 +67,13 @@ namespace Game.Chat.Server
             if (!writer.Limit.TryTake(now, Burst))
             {
                 _stats.TooFast++;
-                return writer.Refusals.TryTake(now, FloodBurst, FloodSeconds) ? ChatNotice.TooFast : ChatNotice.Flooding;
+                if (writer.Refusals.TryTake(now, FloodBurst, FloodSeconds))
+                {
+                    return ChatNotice.TooFast;
+                }
+
+                _stats.CutOff++;
+                return ChatNotice.Flooding;
             }
 
             if (message == null || !ChatRules.IsKnown(message.Channel))

@@ -42,7 +42,7 @@ namespace Game.Chat.UI.Tests
             _part.Build(new HudContext { Under = _under, Over = Layer("Over"), Font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf") });
             _now = 100d;
             _frame = 1;
-            ClientCombatEvents.SetLocalClientId(1);
+            _link.ClientId = 1;
             ClientCombatEvents.RaiseLocalHealth(10000);
 
             RectTransform Layer(string name)
@@ -60,7 +60,6 @@ namespace Game.Chat.UI.Tests
             UiEvents.Need(_part, false);
             Object.DestroyImmediate(_hud);
             Object.DestroyImmediate(GameObject.Find("UiEvents"));
-            ClientCombatEvents.SetLocalClientId(-1);
             ClientCombatEvents.RaiseLocalHealth(10000);
             PlayerInputSampler.CloseScreens();
         }
@@ -258,12 +257,91 @@ namespace Game.Chat.UI.Tests
         public void WhoDiesWhileWriting_GoesOnWriting()
         {
             Open();
+            Step(Busy, new ChatKeys { Tab = true });
+            Assert.That(_part.Channel, Is.EqualTo(ChatChannel.Near));
             _part.Field.text = "help m";
             ClientCombatEvents.RaiseLocalDied(default);
             Assert.That(((IGameScreen)_part).StaysWhenDead);
             Step(Dead, None);
             Assert.That(_part.IsOpen);
             Assert.That(_part.Field.text, Is.EqualTo("help m"));
+            _part.Field.onSubmit.Invoke("help me");
+            Step(Dead, EnterDown);
+            Assert.That(_link.Sent, Is.EqualTo(new[] { "All: help me" }), "the server would refuse Near");
+
+            Step(Dead, None);
+            Step(Dead, EnterDown);
+            ClientCombatEvents.RaiseLocalHealth(10000);
+            Step(Busy, None);
+            Assert.That(_part.IsOpen, "a new life");
+            Assert.That(_part.Channel, Is.EqualTo(ChatChannel.Near), "what the player chose");
+        }
+
+        [Test]
+        public void AltEnter_IsNotForTheChat()
+        {
+            Step(Playing, new ChatKeys { Enter = true, EnterIsDown = true, Alt = true });
+            Assert.That(_part.IsOpen, Is.False);
+            Open();
+            _part.Field.onSubmit.Invoke("half a li");
+            Step(Busy, new ChatKeys { Enter = true, EnterIsDown = true, Alt = true });
+            Assert.That(_part.IsOpen);
+            Assert.That(_link.Sent, Is.Empty);
+        }
+
+        [Test]
+        public void ClosedByTheGame_NothingStaysOn()
+        {
+            Open();
+            Assert.That(GameObject.Find("UiEvents"), Is.Not.Null);
+            GameScreens.Close(_part, false);
+            Assert.That(PlayerInputSampler.ScreenOpen || PlayerInputSampler.Typing, Is.False);
+            Assert.That(GameObject.Find("UiEvents"), Is.Null, "off: only an active one can be found");
+            Assert.That(_part.Field.gameObject.activeInHierarchy, Is.False);
+        }
+
+        [Test]
+        public void TheOwnLines_AreThoseOfThisConnection()
+        {
+            Say(3, "Bo", "hello");
+            Step(Playing, None);
+            Assert.That(Row(0).name.text, Is.EqualTo("Bo:"));
+            _link.ClientId = 3;
+            Step(Playing, None);
+            Assert.That(Row(0).name.text, Is.EqualTo("You:"));
+        }
+
+        [Test]
+        public void TheWidestNames_LeaveRoomForTheText_AndNoLineIsCutOff()
+        {
+            for (var i = 0; i < 30; i++)
+            {
+                Say(2, i % 2 == 0 ? new string('W', 20) : "Bo", new string('W', i % 4 * 40 + 1), ChatChannel.Party);
+            }
+
+            Step(Playing, None);
+            Check();
+            Open();
+            Check();
+
+            void Check()
+            {
+                var rows = 0;
+                foreach (Transform child in _part.List)
+                {
+                    if (!child.gameObject.activeSelf)
+                    {
+                        continue;
+                    }
+
+                    var (name, text, place) = Row(rows++);
+                    Assert.That(name.text, Does.StartWith("[Party] ").And.EndsWith(":"));
+                    Assert.That(text.rectTransform.anchoredPosition.x, Is.GreaterThan(name.preferredWidth));
+                    Assert.That(place.anchoredPosition.y + place.sizeDelta.y, Is.LessThanOrEqualTo(_part.List.sizeDelta.y));
+                }
+
+                Assert.That(rows, Is.GreaterThan(1));
+            }
         }
 
         [Test]
@@ -410,6 +488,8 @@ namespace Game.Chat.UI.Tests
         {
             public readonly System.Collections.Generic.List<string> Sent = new System.Collections.Generic.List<string>();
             public bool Works;
+
+            public int ClientId { get; set; }
 
             public bool Send(ChatMessage message)
             {
