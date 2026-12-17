@@ -1,0 +1,24 @@
+{
+    "name": "Game.Social.UI",
+    "rootNamespace": "Game.Social.UI",
+    "references": [
+        "Game.Account",
+        "Game.Contracts",
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Social",
+        "Game.UI",
+        "Unity.InputSystem",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

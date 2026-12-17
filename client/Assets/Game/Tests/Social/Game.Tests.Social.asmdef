@@ -1,0 +1,33 @@
+{
+    "name": "Game.Tests.Social",
+    "rootNamespace": "Game.Tests.Social",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.Account",
+        "Game.Contracts",
+        "Game.Core",
+        "Game.Net",
+        "Game.Social",
+        "Game.Social.Server",
+        "Game.Social.UI",
+        "Game.UI",
+        "Game.Player",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

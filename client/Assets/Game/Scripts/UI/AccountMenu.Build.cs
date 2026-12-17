@@ -22,6 +22,10 @@ namespace Game.UI
         private const string NameField = "Name";
         private const string PasswordField = "Password";
         private const string NewNameField = "NewName";
+
+        /// <summary>The box with the characters; what is beside it belongs to <see cref="IMenuSide"/>.</summary>
+        public const float CharactersWidth = 980f;
+
         private const float Cell = 84f;
         private const float Gap = 6f;
         private const int CarriedColumns = 6;
@@ -36,6 +40,7 @@ namespace Game.UI
         private Font _font;
         private GameObject _canvasRoot;
         private Image _shade;
+        private RectTransform _sidePlace;
         private RectTransform _content;
         private Text _status;
         private Text _tip;
@@ -49,6 +54,7 @@ namespace Game.UI
             _shade = Img("Shade", _canvasRoot.transform, Dark);
             _shade.raycastTarget = true;
             Stretch(_shade.rectTransform, 0f);
+            _sidePlace = Rect("Side", _canvasRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             _canvasRoot.SetActive(false);
         }
 
@@ -74,12 +80,28 @@ namespace Game.UI
                 _focused = field != null && field.isFocused ? field.name : _focused;
             }
 
+            var selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+            if (selected != null && selected.transform.IsChildOf(_sidePlace))
+            {
+                _focused = string.Empty; // the player types beside this page
+            }
+
+            _sidePlace.gameObject.SetActive(_page == Page.Characters);
+
             _fields.Clear();
             _status = _tip = null;
             if (_content != null)
             {
                 _content.gameObject.SetActive(false); // it is there until the end of the frame
-                Destroy(_content.gameObject);
+                if (Application.isPlaying)
+                {
+                    Destroy(_content.gameObject);
+                }
+                else
+                {
+                    DestroyImmediate(_content.gameObject);
+                }
+
                 _content = null;
             }
 
@@ -124,7 +146,7 @@ namespace Game.UI
             _status = Line(string.Empty, 0f, 120f, 28, Color.white);
             if (_join.Step != JoinStep.Idle)
             {
-                if (_account.Playing.Length > 0 || _account.State == AccountState.LoggedOut)
+                if (_hasAccount || _account.State == AccountState.LoggedOut)
                 {
                     Push("Back to the menu", 0f, -140f, 300f, Plain, Leave);
                 }
@@ -157,7 +179,7 @@ namespace Game.UI
         private void DrawCharacters()
         {
             Title();
-            Box(0f, -40f, 980f, 640f);
+            Box(0f, -40f, CharactersWidth, 640f);
             At(Label("Who", _content, 26, TextAnchor.MiddleLeft, Color.white, _font), -200f, 235f, 500f, 40f).text = _account.Name;
             Push("Log out", 375f, 235f, 170f, Plain, LogOut);
             if (!_loaded)
@@ -172,7 +194,13 @@ namespace Game.UI
             {
                 var id = character.id;
                 var isSelected = id == _account.Selected && _account.Characters.Length > 1;
-                Place(Img("Row", _content, isSelected ? Raised : new Color(1f, 1f, 1f, 0.05f)).rectTransform, 0f, y, 920f, 70f);
+                var row = Img("Row", _content, isSelected ? Raised : new Color(1f, 1f, 1f, 0.05f));
+                Place(row.rectTransform, 0f, y, 920f, 70f);
+                if (_side != null && _account.Characters.Length > 1)
+                {
+                    Clickable(row, () => Choose(id)); // the selected one goes in with the party
+                }
+
                 At(Label("Name", _content, 26, TextAnchor.MiddleLeft, Color.white, _font), -280f, y, 320f, 40f).text = character.name;
                 At(Label("About", _content, 20, TextAnchor.MiddleLeft, character.inWorld ? Amber : Quiet, _font), 0f, y, 240f, 40f).text =
                     character.inWorld ? "still in the world" : character.deaths == 1 ? "1 death" : $"{character.deaths} deaths";
@@ -234,7 +262,7 @@ namespace Game.UI
                 AddCell(carried, i, CarriedColumns, _carried[i], true);
             }
 
-            var bySlot = new ItemDto[_stashSlots];
+            var bySlot = new ItemDto[StashCells(_stashSlots, _stashed)];
             foreach (var item in _stashed)
             {
                 if (item.slot >= 0 && item.slot < bySlot.Length)
@@ -243,7 +271,7 @@ namespace Game.UI
                 }
             }
 
-            var stash = Scroll("StashGrid", rightX, right, height, (_stashSlots + StashColumns - 1) / StashColumns, true);
+            var stash = Scroll("StashGrid", rightX, right, height, (bySlot.Length + StashColumns - 1) / StashColumns, true);
             for (var i = 0; i < bySlot.Length; i++)
             {
                 AddCell(stash, i, StashColumns, bySlot[i], false);
