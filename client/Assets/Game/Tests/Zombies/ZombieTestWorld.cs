@@ -140,7 +140,7 @@ namespace Game.Tests.Zombies
             ZombieCatalog.RegisterHitShapes(definitions);
             Server = new ZombieServer(Level);
             Server.Begin(definitions, capacity, seed);
-            Validation = new HitValidationService(HitboxHistory.DefaultCapacity, Level) { LogShots = false };
+            Validation = new HitValidationService(HitboxHistory.DefaultCapacity, Level) { LogShots = false, MatchSecret = seed };
             Validation.ResultSink = new ShotResultRouter(PlayerHits, Server);
         }
 
@@ -190,13 +190,42 @@ namespace Game.Tests.Zombies
         }
 
         /// <summary>A hit the validation already accepted.</summary>
-        public void Hit(int index, ZombiePart part, int hp, int client = Client, uint input = 1, ShotKind kind = ShotKind.Bullet) =>
+        public void Hit(int index, ZombiePart part, int hp, int client = Client, uint input = 1, ShotKind kind = ShotKind.Bullet,
+            int shooter = Shooter) => Hit(index, part, Gun(hp, kind), 0, client, input, kind, shooter);
+
+        public void Hit(int index, ZombiePart part, in WeaponSettings weapon, int distanceCm, int client = Client, uint input = 1,
+            ShotKind kind = ShotKind.Bullet, int shooter = Shooter) =>
             Server.OnHit(new ShotHit
             {
-                AttackerId = Shooter, AttackerClientId = client, VictimId = CrowdIds.ToEntity(index), Part = (byte)part,
+                DistanceCm = distanceCm, AttackerId = shooter, AttackerClientId = client, VictimId = CrowdIds.ToEntity(index), Part = (byte)part,
                 Region = ZombieHitShapes.Region(part), InputTick = input, Kind = kind, Origin = new Vector3(0f, 1.6f, -10f),
                 VictimFeet = Zombie(index).To.Position,
-            }, Gun(hp));
+            }, weapon);
+
+        /// <summary>A real shot through the hit validation, at what the client draws at <paramref name="view"/>.</summary>
+        public void Fire(Vector3 eye, Vector3 direction, ViewTime view, in WeaponSettings gun, bool aiming = false)
+        {
+            AimMath.YawPitch(direction, out var yaw, out var pitch);
+            Validation.RecordShooterInput(Shooter, new ShooterSnapshot
+            {
+                InputTick = Tick, ServerTick = Tick, Feet = eye - Vector3.up * HitboxLayout.Active.EyeHeight(Posture.Stand),
+                Yaw = yaw, Pitch = pitch, Fire = true, Weapon = gun, Kind = gun.ShotKind, Pellets = (byte)gun.PelletCount, Aiming = aiming,
+            });
+            var status = Validation.SubmitFire(new FireSubmission
+            {
+                ShooterId = Shooter, ShooterClientId = Client, ArrivalTick = Tick, SenderTick = Tick, RoundTripTicks = 8d,
+                Targets = new Filter { Server = Server },
+                Request = new FireRequest { Direction = direction, InputTick = Tick, Tick = view.Tick, Alpha = view.Alpha },
+            }, out var result);
+            Assert.That(status, Is.EqualTo(FireSubmitStatus.Validated));
+            Assert.That(result.Verdict, Is.EqualTo(FireVerdict.Evaluated));
+        }
+
+        private sealed class Filter : IHitTargetFilter
+        {
+            public ZombieServer Server;
+            public bool CanHit(int entityId, ViewTime view) => CrowdIds.IsCrowd(entityId) && Server.CanHit(Client, entityId, view);
+        }
 
         public void Dispose() => UnityEngine.Object.DestroyImmediate(Definition);
     }

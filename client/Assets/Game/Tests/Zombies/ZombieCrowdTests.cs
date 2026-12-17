@@ -298,6 +298,7 @@ namespace Game.Tests.Zombies
                     {
                         Index = random.Next(65536), Definition = (byte)random.Next(84), Outfit = (uint)random.Next(1 << 28),
                         Loss = ZombieAnatomy.Normalize((LimbLoss)random.Next(1 << 14)), Dead = random.Next(2) == 0,
+                        HelmetLost = random.Next(2) == 0,
                         To = to, From = moving ? Key(random, m.Tick - (uint)random.Next(6)) : to,
                     });
                 }
@@ -316,7 +317,7 @@ namespace Game.Tests.Zombies
                 {
                     m.Events.Add(new ZombieEvent
                     {
-                        Index = random.Next(65536), Kind = (ZombieEventKind)random.Next(4), Part = (ZombiePart)random.Next(14),
+                        Index = random.Next(65536), Kind = (ZombieEventKind)random.Next(5), Part = (ZombiePart)random.Next(14),
                         Direction = (byte)random.Next(256), Data = (byte)random.Next(256), Own = random.Next(2) == 0, Tick = m.Tick,
                         ShooterClientId = -1,
                     });
@@ -324,7 +325,7 @@ namespace Game.Tests.Zombies
 
                 for (var i = random.Next(3); i > 0; i--)
                 {
-                    m.Confirms.Add(new ZombieConfirm { Index = random.Next(65536), Region = (HitboxRegion)random.Next(1, 5), Killed = random.Next(2) == 0, DamageCentiHp = random.Next(65536) });
+                    m.Confirms.Add(new ZombieConfirm { Index = random.Next(65536), Region = (HitboxRegion)random.Next(1, 5), Killed = random.Next(2) == 0, Blocked = random.Next(2) == 0, DamageCentiHp = random.Next(65536) });
                 }
 
                 var bytes = new List<byte>();

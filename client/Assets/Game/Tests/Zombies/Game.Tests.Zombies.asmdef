@@ -8,6 +8,7 @@
         "Game.Net",
         "Game.Net.Server",
         "Game.UI",
+        "Game.Weapons",
         "Game.Zombies",
         "Game.Zombies.Server",
         "Game.Zombies.Editor",
