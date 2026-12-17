@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using Game.Net;
 using Game.Net.Combat;
@@ -73,11 +74,23 @@ namespace Game.Inventory
         /// <summary>The server wants this client to go.</summary>
         Action<int, JoinRefusal> SendAway { get; set; }
 
+        /// <summary>Who this client plays, once it was let in. False when nothing is saved.</summary>
+        bool TryGetIdentity(int clientId, out PlayerIdentity who);
+
         /// <summary>False when the client lost its character to another connection meanwhile.</summary>
         bool MaySpawn(int clientId);
 
         /// <summary>The object its character has in the world already, alive or dead: despawn it before the new one.</summary>
         IInventoryPlayer StandingBody(int clientId);
+
+        /// <summary>The saved character this client plays. Empty on a server that does not save, or before it is in.</summary>
+        Guid CharacterOf(int clientId);
+
+        /// <summary>
+        /// A crate with new items in front of a player, for anybody to open (ADR 013). It is gone when it is empty or after
+        /// ten minutes. False and no crate when one of the items does not exist.
+        /// </summary>
+        bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items);
 
         /// <summary>Where its character was and how it did. False: a new life, at a spawn point.</summary>
         bool TryGetPlace(int clientId, out Vector3 feet, out float yaw, out int healthCentiHp);

@@ -56,6 +56,10 @@ namespace Game.Persistence
         {
             Character = character;
             Name = answer.characterName;
+            Account = Guid.TryParse(answer.accountId, out var account) ? account : Guid.Empty;
+            Standing = answer.standing;
+            Stash = answer.stash;
+            StashSlots = answer.stashSlots;
             Items = answer.items;
             KitDue = answer.kitDue;
             if (answer.hasState && answer.state != null)
@@ -68,6 +72,16 @@ namespace Game.Persistence
         public Guid Character { get; }
 
         public string Name { get; }
+
+        public Guid Account { get; }
+
+        /// <summary>Role, party, mute and ban as the API said with the last ticket. Null from an API that does not know them.</summary>
+        public PlayerStandingDto Standing { get; internal set; }
+
+        /// <summary>The account's stash when the session began, which this run may change as long as the character is here.</summary>
+        public ItemDto[] Stash { get; }
+
+        public int StashSlots { get; }
 
         /// <summary>Who plays it; null = nobody any more.</summary>
         public JoinAttempt Client { get; internal set; }
@@ -166,6 +180,8 @@ namespace Game.Persistence
                 session = new CharacterSession(character, answer);
                 _sessions.Add(character, session);
             }
+
+            session.Standing = answer.standing; // this is the API's to say, also about one that is here already
 
             if (client.GaveUp)
             {

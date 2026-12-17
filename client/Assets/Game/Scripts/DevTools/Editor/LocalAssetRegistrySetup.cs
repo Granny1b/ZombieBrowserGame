@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Game.Core;
 using Game.Net.FishNet.Editor;
 using Game.Player;
@@ -94,8 +95,99 @@ namespace Game.DevTools.Editor
             Create(prefab);
         });
 
+        private const string AllLooks = "Apply All Local Looks";
+
+        [MenuItem("Tools/Setup/" + AllLooks, priority = 9)]
+        public static void ApplyAllFromMenu() => EditorTaskRunner.Run(AllLooks, ApplyAll);
+
+        /// <summary>Batch-mode entry point. Exit code 1 when something went wrong, not when a pack is missing.</summary>
+        public static void ApplyAllFromCommandLine() => EditorTaskRunner.Run(AllLooks, ApplyAll);
+
+        /// <summary>The looks of the packages, always in the same order.</summary>
+        public static IEnumerable<ILocalLook> Looks() => TypeCache.GetTypesDerivedFrom<ILocalLook>().Where(t => !t.IsAbstract)
+            .OrderBy(t => t.FullName, StringComparer.Ordinal).Select(t => (ILocalLook)Activator.CreateInstance(t));
+
+        /// <summary>
+        /// Renews every look this PC has art for: HUD, weapons, sounds and each <see cref="ILocalLook"/>. The character is only
+        /// made when there is none yet, because which one it is was the owner's choice. One that fails does not stop the others.
+        /// </summary>
+        public static void ApplyAll()
+        {
+            if (PaidFolders().Count == 0)
+            {
+                throw new InvalidOperationException($"None of {string.Join(", ", LocalAssetBuildRules.PaidAssetRoots)} exists on this machine.");
+            }
+
+            var problems = new List<string>();
+            void Try(string name, Action apply)
+            {
+                try
+                {
+                    apply();
+                }
+                catch (Exception e)
+                {
+                    problems.Add($"{name}: {e.Message}");
+                    Debug.LogException(e);
+                }
+            }
+
+            var registry = LoadOrCreateRegistry();
+            if (!registry.TryGet(AssetRegistry.PlayerCharacterId, out var player) || player.Prefab == null)
+            {
+                Try("character", () => Create(null, withOthers: false));
+            }
+
+            Try("HUD", () => LocalHudSetup.AddTo(registry));
+            Try("weapons", () => LocalWeaponSetup.AddTo(registry));
+            Try("sounds", () => LocalSoundSetup.AddTo(registry));
+            var looks = 0;
+            foreach (var look in Looks())
+            {
+                Try(look.GetType().Name, () => look.AddTo(registry));
+                looks++;
+            }
+
+            SaveRegistry(registry);
+            Debug.Log($"{Tag} HUD, weapons, sounds and {looks} looks of packages applied to {RegistryPath}, {problems.Count} problems");
+            if (problems.Count > 0)
+            {
+                throw new InvalidOperationException(string.Join("\n", problems));
+            }
+        }
+
+        /// <summary>Runs one look on this PC's registry and saves it: for the menu item and the batch entry point of a package.</summary>
+        public static void Apply(ILocalLook look)
+        {
+            var registry = LoadOrCreateRegistry();
+            look.AddTo(registry);
+            SaveRegistry(registry);
+        }
+
+        private static AssetRegistry LoadOrCreateRegistry()
+        {
+            LocalAssetBuildRules.RestoreAfterServerBuild(); // a crashed server build may have left the folder renamed
+            EnsureFolder(ResourcesFolder);
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(RegistryPath);
+            if (registry == null)
+            {
+                registry = ScriptableObject.CreateInstance<AssetRegistry>();
+                AssetDatabase.CreateAsset(registry, RegistryPath);
+            }
+
+            return registry;
+        }
+
+        private static void SaveRegistry(AssetRegistry registry)
+        {
+            EditorUtility.SetDirty(registry);
+            AssetDatabase.SaveAssets();
+            AssetRegistry.ResetLocalOverrideCache();
+        }
+
         /// <summary>Creates or updates everything under <see cref="LocalFolder"/>. <paramref name="character"/> null = default.</summary>
-        public static void Create(GameObject character)
+        /// <param name="withOthers">Also the HUD, the weapons and the sounds.</param>
+        public static void Create(GameObject character, bool withOthers = true)
         {
             LocalAssetBuildRules.RestoreAfterServerBuild(); // a crashed server build may have left the folder renamed
             if (character == null)
@@ -151,13 +243,7 @@ namespace Game.DevTools.Editor
             var controller = CharacterAnimatorGenerator.CreateAt(ControllerPath, clips, motor);
             var avatar = CreateTrimmedPrefab(character, controller, out var prefab);
 
-            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(RegistryPath);
-            if (registry == null)
-            {
-                registry = ScriptableObject.CreateInstance<AssetRegistry>();
-                AssetDatabase.CreateAsset(registry, RegistryPath);
-            }
-
+            var registry = LoadOrCreateRegistry();
             registry.Set(new AssetRegistry.Entry
             {
                 Id = AssetRegistry.PlayerCharacterId,
@@ -166,13 +252,13 @@ namespace Game.DevTools.Editor
                 Avatar = avatar,
                 Scale = 1f,
             });
-            EditorUtility.SetDirty(registry);
-            AssetDatabase.SaveAssets();
-            AssetRegistry.ResetLocalOverrideCache();
-
-            LocalHudSetup.AddTo(registry); // the owner's HUD art, when it is on this PC
-            LocalWeaponSetup.AddTo(registry); // the weapon models in the hands
-            LocalSoundSetup.AddTo(registry); // the sounds made from the bought packs
+            SaveRegistry(registry);
+            if (withOthers)
+            {
+                LocalHudSetup.AddTo(registry); // the owner's HUD art, when it is on this PC
+                LocalWeaponSetup.AddTo(registry); // the weapon models in the hands
+                LocalSoundSetup.AddTo(registry); // the sounds made from the bought packs
+            }
 
             Debug.Log($"{Tag} {RegistryPath}: {AssetRegistry.PlayerCharacterId} -> {character.name} " +
                       $"(trimmed copy {PlayerPrefabPath}, controller {ControllerPath}, avatar {(avatar != null ? avatar.name : "none")}; " +

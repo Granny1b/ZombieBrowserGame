@@ -97,3 +97,38 @@ MonoBehaviour:
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
+  - Id: zombie.military_sentry
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.military_corpsman
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.military_breacher
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: npc.quest_giver
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: prop.stash
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1

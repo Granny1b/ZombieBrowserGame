@@ -128,8 +128,9 @@ namespace Game.Core
             _calls.Clear();
         }
 #else
-        // One for the process: each HttpClient keeps its own connections.
-        private static readonly HttpClient Client = new HttpClient(new HttpClientHandler
+        // One for each user of the API: Mono opens only two connections to a host per client, so calls of the features that
+        // hang must not hold up the save journal.
+        private readonly HttpClient _client = new HttpClient(new HttpClientHandler
         {
             AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
         })
@@ -160,7 +161,7 @@ namespace Game.Core
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                     }
 
-                    using var response = await Client.SendAsync(request, _cancel.Token).ConfigureAwait(false);
+                    using var response = await _client.SendAsync(request, _cancel.Token).ConfigureAwait(false);
                     body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                     status = (int)response.StatusCode;
                 }
