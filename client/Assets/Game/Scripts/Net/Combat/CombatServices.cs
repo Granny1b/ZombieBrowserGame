@@ -299,6 +299,9 @@ namespace Game.Net.Combat
         public int DamageCentiHp;
 
         public bool Killed;
+
+        /// <summary>A zombie's helmet stopped it: the head took nothing (ADR 015).</summary>
+        public bool Blocked;
     }
 
     /// <summary>The victim's notice of damage taken (ADR 005 W12): amount and the direction it came from.</summary>

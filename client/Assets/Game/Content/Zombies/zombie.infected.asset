@@ -30,6 +30,12 @@ MonoBehaviour:
     LimbBulletPermille: 1000
     LimbPelletPermille: 1000
     LimbMeleePermille: 1000
+    OneShotSeversLimbs: 1
+    SeverMinCentiHp: 600
+    PelletsToSeverLimb: 1
+    MaxLimbsPerShot: 2
+    HelmetHits: 0
+    BodyArmorPermille: 0
     WalkCmPerS: 110
     RunCmPerS: 240
     CrawlCmPerS: 44

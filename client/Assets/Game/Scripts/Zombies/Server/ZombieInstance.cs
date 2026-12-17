@@ -14,6 +14,10 @@ namespace Game.Zombies.Server
         public readonly int[] Health = new int[ZombieAnatomy.Count];
         public ZombieState State;
 
+        /// <summary>Shots the helmet still stops; 0 = the head is bare.</summary>
+        public int Helmet;
+        public bool HelmetLost => Settings.HelmetHits > 0 && Helmet <= 0;
+
         /// <summary>The way it is on: the line between two keyframes is its true position.</summary>
         public ZombieKey From;
         public ZombieKey To;

@@ -14,7 +14,7 @@ namespace Game.Zombies.Server
     }
 
     /// <summary>
-    /// The damage rules of ADR 006 Z3. Hits of a tick are collected and applied in an order that does not depend on arrival,
+    /// The damage rules of ADR 006 Z3 and ADR 015 (one shot per limb, helmet, vest). Hits of a tick are collected and applied in an order that does not depend on arrival,
     /// like the players' damage service does.
     /// </summary>
     internal sealed class ZombieDamage
@@ -48,18 +48,24 @@ namespace Game.Zombies.Server
         private readonly List<Entry> _batch = new List<Entry>(64);
         private int _sequence;
 
+        // Of the shot being applied, per limb: hits strong enough, and the entry of the uppermost part they hit.
+        private readonly int[] _limbHits = new int[ZombieAnatomy.Limbs];
+        private readonly int[] _limbCut = new int[ZombieAnatomy.Limbs];
+        private readonly int[] _limbFirst = new int[ZombieAnatomy.Limbs];
+
         public void Clear() => _batch.Clear();
 
-        public void Add(in ShotHit hit, in WeaponSettings weapon)
+        /// <param name="vestPermille">What the victim's vest takes off a hit on its torso.</param>
+        public void Add(in ShotHit hit, in WeaponSettings weapon, int vestPermille = 0)
         {
             if (_batch.Count >= MaxBatch)
             {
                 return;
             }
 
-            // Limbs are priced like the torso; the weapon's leg multiplier is a rule for players.
+            // Limbs are priced like the torso; the weapon's leg multiplier is a rule for players. Only the torso wears the vest.
             var damage = DamageModel.HitCentiHp(weapon, hit.Region == HitboxRegion.Head ? HitboxRegion.Head : HitboxRegion.Torso,
-                hit.DistanceCm);
+                hit.DistanceCm, hit.Part == (byte)ZombiePart.Torso ? vestPermille : 0);
             _batch.Add(new Entry { Hit = hit, DamageCentiHp = damage, Sequence = _sequence++ });
         }
 
@@ -71,30 +77,184 @@ namespace Game.Zombies.Server
                 _batch.Sort(Order.Instance);
             }
 
-            foreach (var entry in _batch)
+            // One shot at a time: the pellets of a blast on one zombie decide together (ADR 015).
+            for (int from = 0, to; from < _batch.Count; from = to)
             {
-                var index = CrowdIds.ToIndex(entry.Hit.VictimId);
-                if (entry.DamageCentiHp <= 0 || (uint)index >= (uint)zombies.Length || !zombies[index].Alive ||
-                    entry.Hit.Part >= ZombieAnatomy.Count)
+                to = from + 1;
+                while (to < _batch.Count && SameShot(_batch[from].Hit, _batch[to].Hit))
                 {
-                    stats.HitsOnGone++;
-                    continue;
+                    to++;
                 }
 
-                Apply(zombies[index], entry, tick, events, results, ref stats);
+                var index = CrowdIds.ToIndex(_batch[from].Hit.VictimId);
+                var zombie = (uint)index < (uint)zombies.Length && zombies[index].Alive ? zombies[index] : null;
+                var blocked = zombie != null && StoppedByHelmet(zombie, from, to, tick, events, ref stats);
+                var before = zombie?.Loss ?? LimbLoss.None;
+                var cut = zombie != null ? CutLimbs(zombie, from, to, tick, events, ref stats) : 0;
+                for (var i = from; i < to; i++)
+                {
+                    var entry = _batch[i];
+                    if (zombie == null || !zombie.Alive || entry.DamageCentiHp <= 0 || entry.Hit.Part >= ZombieAnatomy.Count)
+                    {
+                        stats.HitsOnGone++;
+                        continue;
+                    }
+
+                    if (blocked && entry.Hit.Part == (byte)ZombiePart.Head)
+                    {
+                        stats.Hits++;
+                        stats.HelmetHits++;
+                        Notice(zombie, entry.Hit, tick);
+                        Confirm(results, entry.Hit, index, 0, false, true);
+                        continue;
+                    }
+
+                    Apply(zombie, entry, before, ref cut, tick, events, results, ref stats);
+                }
             }
 
             _batch.Clear();
         }
 
-        private static void Apply(ZombieInstance zombie, in Entry entry, uint tick, List<ZombieEvent> events,
-            List<ZombieShotResult> results, ref ZombieServerStats stats)
+        private static bool SameShot(in ShotHit a, in ShotHit b) =>
+            a.AttackerId == b.AttackerId && a.InputTick == b.InputTick && a.Kind == b.Kind && a.VictimId == b.VictimId;
+
+        /// <summary>
+        /// A shot that meets the helmet costs it one of its hits and does nothing to the head, with however many pellets: what
+        /// takes the helmet off never kills through the head. The next shot finds a bare head.
+        /// </summary>
+        private bool StoppedByHelmet(ZombieInstance zombie, int from, int to, uint tick, List<ZombieEvent> events,
+            ref ZombieServerStats stats)
+        {
+            if (zombie.Helmet <= 0)
+            {
+                return false;
+            }
+
+            for (var i = from; i < to; i++)
+            {
+                var entry = _batch[i];
+                if (entry.DamageCentiHp <= 0 || entry.Hit.Part != (byte)ZombiePart.Head)
+                {
+                    continue;
+                }
+
+                var lost = --zombie.Helmet == 0;
+                var what = What(zombie, entry.Hit, lost ? ZombieEventKind.HelmetLost : ZombieEventKind.Hit, tick);
+                if (lost)
+                {
+                    stats.HelmetsLost++;
+                }
+                else
+                {
+                    what.Data = 1;
+                }
+
+                events.Add(what);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// The limbs this shot takes at once (<see cref="ZombieSettings.OneShotSeversLimbs"/>): those with enough hits that
+        /// are strong enough, at most <see cref="ZombieSettings.MaxLimbsPerShot"/>. The limb the first pellet met comes first:
+        /// that is the centre one, so the limb somebody aims at goes even when others caught more. Then the most hit, and on
+        /// a tie the one hit first. Each is cut at the uppermost part that was hit. Done before the damage, so the cuts are
+        /// there even when the same shot kills.
+        /// </summary>
+        /// <returns>One bit per limb that was cut.</returns>
+        private int CutLimbs(ZombieInstance zombie, int from, int to, uint tick, List<ZombieEvent> events, ref ZombieServerStats stats)
+        {
+            var settings = zombie.Settings;
+            if (!settings.OneShotSeversLimbs)
+            {
+                return 0;
+            }
+
+            for (var limb = 0; limb < ZombieAnatomy.Limbs; limb++)
+            {
+                _limbHits[limb] = 0;
+                _limbCut[limb] = -1;
+            }
+
+            for (var i = from; i < to; i++)
+            {
+                var entry = _batch[i];
+                var part = (ZombiePart)entry.Hit.Part;
+                var limb = ZombieAnatomy.Limb(part);
+                if (limb < 0 || ZombieAnatomy.Missing(zombie.Loss, part) ||
+                    (int)CombatUnits.MulPermille(entry.DamageCentiHp, settings.LimbPermille(entry.Hit.Kind)) < settings.SeverMinCentiHp)
+                {
+                    continue;
+                }
+
+                _limbHits[limb]++;
+                if (_limbCut[limb] < 0)
+                {
+                    _limbCut[limb] = _limbFirst[limb] = i;
+                }
+                else if (entry.Hit.Part < _batch[_limbCut[limb]].Hit.Part)
+                {
+                    _limbCut[limb] = i;
+                }
+            }
+
+            var needed = _batch[from].Hit.Kind == ShotKind.Pellets ? settings.PelletsToSeverLimb : 1;
+            var cut = 0;
+            for (var n = 0; n < settings.MaxLimbsPerShot; n++)
+            {
+                var best = -1;
+                for (var limb = 0; limb < ZombieAnatomy.Limbs; limb++)
+                {
+                    if ((cut & 1 << limb) != 0 || _limbHits[limb] < Math.Max(1, needed))
+                    {
+                        continue;
+                    }
+
+                    if (_limbFirst[limb] == from)
+                    {
+                        best = limb;
+                        break;
+                    }
+
+                    if (best < 0 || _limbHits[limb] > _limbHits[best] ||
+                        _limbHits[limb] == _limbHits[best] && _limbFirst[limb] < _limbFirst[best])
+                    {
+                        best = limb;
+                    }
+                }
+
+                if (best < 0)
+                {
+                    break;
+                }
+
+                cut |= 1 << best;
+                var hit = _batch[_limbCut[best]].Hit;
+                zombie.Loss = ZombieAnatomy.Sever(zombie.Loss, (ZombiePart)hit.Part);
+                zombie.Attacking = false;
+                stats.Severed++;
+                events.Add(What(zombie, hit, ZombieEventKind.Sever, tick));
+            }
+
+            return cut;
+        }
+
+        /// <param name="before">What was missing before this shot: what the shot itself took counts as hit.</param>
+        /// <param name="cut">The limbs this shot took so far, one bit each.</param>
+        private static void Apply(ZombieInstance zombie, in Entry entry, LimbLoss before, ref int cut, uint tick,
+            List<ZombieEvent> events, List<ZombieShotResult> results, ref ZombieServerStats stats)
         {
             var settings = zombie.Settings;
             var part = (ZombiePart)entry.Hit.Part;
             var dealt = entry.DamageCentiHp;
             var severed = false;
-            var left = zombie.Health[(int)(ZombieAnatomy.Missing(zombie.Loss, part) ? ZombiePart.Torso : part)];
+            // Taken by this very shot (CutLimbs): the hit counts in full, but the limb is off already.
+            var planned = settings.OneShotSeversLimbs && !ZombieAnatomy.Missing(before, part) && ZombieAnatomy.Missing(zombie.Loss, part);
+            var missing = !planned && ZombieAnatomy.Missing(zombie.Loss, part);
+            var left = zombie.Health[(int)(missing ? ZombiePart.Torso : part)];
             if (part == ZombiePart.Torso)
             {
                 Hurt(ref zombie.Health[(int)ZombiePart.Torso], dealt);
@@ -107,13 +267,18 @@ namespace Game.Zombies.Server
             {
                 dealt = (int)CombatUnits.MulPermille(dealt, settings.LimbPermille(entry.Hit.Kind));
                 var body = (int)CombatUnits.MulPermille(dealt, settings.LimbBodySharePermille);
-                if (ZombieAnatomy.Missing(zombie.Loss, part))
+                if (missing)
                 {
                     dealt = body; // the limb went between the shot and now: only the body feels it
                 }
-                else
+                else if (!planned)
                 {
                     severed = Hurt(ref zombie.Health[(int)part], dealt);
+                    if (severed && settings.OneShotSeversLimbs && !MayCut(ref cut, ZombieAnatomy.Limb(part), settings.MaxLimbsPerShot))
+                    {
+                        severed = false; // the shot took its share already: this limb hangs by a thread
+                        zombie.Health[(int)part] = 1;
+                    }
                 }
 
                 Hurt(ref zombie.Health[(int)ZombiePart.Torso], body);
@@ -121,7 +286,6 @@ namespace Game.Zombies.Server
 
             stats.Hits++;
             stats.DamageCentiHp += Math.Min(dealt, left); // a shot in the head deals more than there is
-            var crawled = ZombieAnatomy.Crawling(zombie.Loss);
             if (severed)
             {
                 zombie.Loss = ZombieAnatomy.Sever(zombie.Loss, part);
@@ -129,15 +293,10 @@ namespace Game.Zombies.Server
             }
 
             var killed = ZombieAnatomy.Headless(zombie.Loss) || zombie.Health[(int)ZombiePart.Torso] <= 0;
-            var direction = ZombieKey.PackYaw(YawTo(entry.Hit.Origin - entry.Hit.VictimFeet));
-            var what = new ZombieEvent
-            {
-                Index = zombie.Index, Part = part, Direction = direction, Tick = tick,
-                ShooterClientId = entry.Hit.AttackerClientId, Kind = severed ? ZombieEventKind.Sever : ZombieEventKind.Hit,
-            };
+            var what = What(zombie, entry.Hit, severed ? ZombieEventKind.Sever : ZombieEventKind.Hit, tick);
 
             // One burst per zombie, part and shooter in a tick: nine pellets are one wound.
-            if (severed || !HasBurst(events, what))
+            if (severed || !planned && !HasBurst(events, what))
             {
                 events.Add(what);
             }
@@ -152,24 +311,46 @@ namespace Game.Zombies.Server
                 what.Kind = ZombieEventKind.Death;
                 events.Add(what);
             }
-            else if (severed)
+            else
             {
-                zombie.Attacking = false; // losing a limb breaks off the attack, as the animation shows
+                if (severed)
+                {
+                    zombie.Attacking = false; // losing a limb breaks off the attack, as the animation shows
+                }
+
+                Notice(zombie, entry.Hit, tick);
+                if (!ZombieAnatomy.Crawling(before) && ZombieAnatomy.Crawling(zombie.Loss))
+                {
+                    zombie.BusyUntil = tick + (uint)CombatUnits.MsToTicks(settings.DropToCrawlMs);
+                }
             }
 
-            if (!killed)
-            {
-                // Whoever hurts it gets its attention, however far away.
-                ZombieBrain.Hear(zombie, entry.Hit.AttackerId, entry.Hit.Origin + Vector3.down * 1.5f, tick, true);
-            }
-
-            if (!killed && !crawled && ZombieAnatomy.Crawling(zombie.Loss))
-            {
-                zombie.BusyUntil = tick + (uint)CombatUnits.MsToTicks(settings.DropToCrawlMs);
-            }
-
-            Confirm(results, entry.Hit, zombie.Index, dealt, killed);
+            Confirm(results, entry.Hit, zombie.Index, dealt, killed, false);
         }
+
+        private static bool MayCut(ref int cut, int limb, int max)
+        {
+            var bit = 1 << limb;
+            if ((cut & bit) == 0)
+            {
+                var count = 0;
+                for (var i = 0; i < ZombieAnatomy.Limbs; i++) count += cut >> i & 1;
+                if (count >= max) return false;
+            }
+
+            cut |= bit;
+            return true;
+        }
+
+        private static ZombieEvent What(ZombieInstance zombie, in ShotHit hit, ZombieEventKind kind, uint tick) => new ZombieEvent
+        {
+            Index = zombie.Index, Part = (ZombiePart)hit.Part, Direction = ZombieKey.PackYaw(YawTo(hit.Origin - hit.VictimFeet)),
+            Tick = tick, ShooterClientId = hit.AttackerClientId, Kind = kind,
+        };
+
+        /// <summary>Whoever hurts it gets its attention, however far away.</summary>
+        private static void Notice(ZombieInstance zombie, in ShotHit hit, uint tick) =>
+            ZombieBrain.Hear(zombie, hit.AttackerId, hit.Origin + Vector3.down * 1.5f, tick, true);
 
         /// <summary>True when this took it to 0.</summary>
         private static bool Hurt(ref int health, int damage)
@@ -184,6 +365,7 @@ namespace Game.Zombies.Server
             {
                 var e = events[i];
                 if (e.Index == what.Index && e.Part == what.Part && e.ShooterClientId == what.ShooterClientId &&
+                    e.Data == what.Data &&
                     (e.Kind == ZombieEventKind.Hit || e.Kind == ZombieEventKind.Sever))
                 {
                     return true;
@@ -193,7 +375,8 @@ namespace Game.Zombies.Server
             return false;
         }
 
-        private static void Confirm(List<ZombieShotResult> results, in ShotHit hit, int index, int dealt, bool killed)
+        private static void Confirm(List<ZombieShotResult> results, in ShotHit hit, int index, int dealt, bool killed,
+            bool blocked)
         {
             if (hit.AttackerClientId < 0)
             {
@@ -210,6 +393,7 @@ namespace Game.Zombies.Server
 
                 r.Confirm.DamageCentiHp += dealt;
                 r.Confirm.Killed |= killed;
+                r.Confirm.Blocked |= blocked;
                 if (hit.Region == HitboxRegion.Head) r.Confirm.Region = HitboxRegion.Head;
                 results[i] = r;
                 return;
@@ -218,7 +402,10 @@ namespace Game.Zombies.Server
             results.Add(new ZombieShotResult
             {
                 ClientId = hit.AttackerClientId,
-                Confirm = new ZombieConfirm { Index = index, Region = hit.Region, Killed = killed, DamageCentiHp = dealt },
+                Confirm = new ZombieConfirm
+                {
+                    Index = index, Region = hit.Region, Killed = killed, Blocked = blocked, DamageCentiHp = dealt,
+                },
             });
         }
 
