@@ -1,0 +1,21 @@
+{
+    "name": "Game.Admin.Server",
+    "rootNamespace": "Game.Admin.Server",
+    "references": [
+        "Game.Contracts",
+        "Game.Core",
+        "Game.Net",
+        "Game.Admin"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

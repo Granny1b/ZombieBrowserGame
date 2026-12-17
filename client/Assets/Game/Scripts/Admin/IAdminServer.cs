@@ -1,0 +1,80 @@
+using System;
+using Game.Net;
+using Game.Net.Combat;
+using UnityEngine;
+
+namespace Game.Admin
+{
+    /// <summary>What the admin rules need from the rest of the server. The adapter answers it; tests use a small fake world.</summary>
+    public interface IAdminWorld
+    {
+        /// <summary>False when it has no body right now.</summary>
+        bool TryGetBody(PlayerRecord player, out AdminBody body);
+
+        bool Heal(PlayerRecord player);
+
+        /// <summary>The highest ground at a place, where a player can stand and does not drown.</summary>
+        bool TryGround(float x, float z, out Vector3 feet);
+
+        /// <summary>Room for one more beside somebody: on the same floor, not through a wall, not under water.</summary>
+        bool TryBeside(Vector3 feet, out Vector3 place);
+
+        /// <summary>Where this player would come into the world.</summary>
+        Vector3 StartOf(PlayerRecord player);
+
+        /// <summary>Below the world, with nothing to stand on any more.</summary>
+        bool IsFalling(Vector3 feet);
+
+        bool Teleport(PlayerRecord player, Vector3 feet);
+
+        bool HasZombies { get; }
+
+        /// <summary>One zombie of a type. False = no such type, no room, or a safe zone.</summary>
+        bool TrySpawnZombie(int kind, Vector3 feet, float yaw);
+
+        /// <summary>Null = no such type.</summary>
+        string ZombieName(int kind);
+
+        bool DropCrate(PlayerRecord player, AdminCrate crate);
+
+        void Kick(int clientId);
+    }
+
+    /// <summary>
+    /// The rules of the admin panel (ADR 017). It decides alone who may do what: the sender is only ever found by its
+    /// connection, in the server's own list. Only in server builds and the editor, see <see cref="AdminServerFactory"/>.
+    /// Main thread only.
+    /// </summary>
+    public interface IAdminServer : IDamageRule
+    {
+        /// <param name="api">Asked at each use; null = this server has no accounts.</param>
+        void Begin(IAdminWorld world, PlayerDirectory players, AdminCrates crates, Func<IRunApi> api);
+
+        /// <summary>The server has stopped.</summary>
+        void End();
+
+        /// <summary>A request came in over this connection. What it may do happens in the next <see cref="Tick"/>.</summary>
+        void Receive(int clientId, in AdminRequest request);
+
+        /// <summary>The connection has ended; its number will be somebody else's.</summary>
+        void Forget(int clientId);
+
+        /// <summary>Once per tick, where players may be moved (<c>FishNetSession.ServerBeforeStates</c>).</summary>
+        void Tick(uint tick);
+
+        /// <summary>Fills what this client has to hear. False when there is nothing, and always for who is not an admin.</summary>
+        bool Compose(int clientId, AdminMessage message);
+    }
+
+    public static class AdminServerFactory
+    {
+        public const string TypeName = "Game.Admin.Server.AdminServer, Game.Admin.Server";
+
+        /// <summary>Null in client builds.</summary>
+        public static IAdminServer Create()
+        {
+            var type = Type.GetType(TypeName, throwOnError: false);
+            return type != null ? (IAdminServer)Activator.CreateInstance(type) : null;
+        }
+    }
+}

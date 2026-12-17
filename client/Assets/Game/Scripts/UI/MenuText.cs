@@ -18,6 +18,7 @@ namespace Game.UI
             JoinRefusal.UnknownItems => "The game is being updated and does not know one of your items yet. Nothing is lost. Try again later.",
             JoinRefusal.OtherVersion => "There is a new version of the game. Load the page again to get it.",
             JoinRefusal.TakenOver => "This character is now played in another window.",
+            JoinRefusal.Kicked => "An admin sent you out of the game.",
             _ => "The game server is not ready.",
         };
 

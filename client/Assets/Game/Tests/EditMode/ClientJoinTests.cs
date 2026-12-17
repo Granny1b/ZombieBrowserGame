@@ -79,6 +79,7 @@ namespace Game.Tests.EditMode
         }
 
         [TestCase(JoinRefusal.TakenOver)]
+        [TestCase(JoinRefusal.Kicked)]
         [TestCase(JoinRefusal.OtherVersion)]
         [TestCase(JoinRefusal.Banned)]
         [TestCase(JoinRefusal.UnknownItems)]

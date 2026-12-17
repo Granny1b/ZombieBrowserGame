@@ -1,0 +1,23 @@
+{
+    "name": "Game.Admin.UI",
+    "rootNamespace": "Game.Admin.UI",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Admin",
+        "Game.UI",
+        "Game.Zombies",
+        "Unity.InputSystem",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
