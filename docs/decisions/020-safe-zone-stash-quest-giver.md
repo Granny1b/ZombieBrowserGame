@@ -31,8 +31,8 @@ There are real players with real items online. Where a choice is between an item
 
 ### Z1. The zone
 
-- A zone is a `MapZone` with `IsSafe` (foundation F5): a circle seen from above. `MapInfo.IsSafe(feet)` is the only question anybody asks. It is in the map of both builds and in the content hash `map`, so a client with another zone is refused at the join (from foundation F5 on; today only the map's name is in it).
-- An `IMapStep` adds the zone, the chest and the quest giver while the map is generated. Zombie points, loot spots and zombie paths inside are left out by the generator (foundation F4 and F5), and nothing is written back to the loot layout.
+- A zone is a `MapZone` with `IsSafe` (foundation F5): a circle seen from above. `MapInfo.IsSafe(feet)` is the only question anybody asks. It is in the map of both builds and in the content hash `map`, so a client with another zone is refused at the join (`MapInfo.ComputeHash`, foundation F5).
+- Where they are is in one file per map, `Content/SafeZones/<map id>.asset` (`SafeZoneLayout`, with checks in plain words). An `IMapStep` adds the zone, the chest and the quest giver from it while the map is generated; it refuses when somebody could not stand in front of them or see the chest's lid. A build stops when the map no longer has what the file says, also when only the chest has been moved, because both things have a collider. Zombie points, loot spots and zombie paths inside are left out by the generator (foundation F4 and F5), and nothing is written back to the loot layout.
 - **No attacks from inside:** the predicted weapon step does nothing when the player stands in a zone (foundation F6).
 - **No damage to anybody inside:** one `IDamageRule`. A hit is refused when **any** of these is inside:
   1. where the server has the victim now, so whoever has reached the zone is safe, however old the shot is;
@@ -41,8 +41,8 @@ There are real players with real items online. Where a choice is between an item
 
   This covers bullets, pellets, projectiles in the air, melee and zombies. The victim is found by its entity id. A victim without a living object is judged by 2 and 3.
 - **Not refused: water and the floor of the world** (`KillFeed.WaterClientId`). The zone has no height, and somebody who fell through the ground under it would fall for ever.
-- **The edge.** Somebody who holds the trigger and steps back and forth over the line shoots only while outside, so the shots count, but is hit back only when outside both now and in the rewound pose. A zone can therefore be fought from. The proposal of Q3b closes it within the same rule: it remembers who hurt a player and when, and does not apply 1 and 2 to them for 10 s. It is built switched off until the owner has decided.
-- **Nobody is pushed out.** The server moves overlapping players apart, also a body whose player has dropped out, so somebody could be shoved over the line in under a minute. In a zone the push has to be off. That is one line in `FishNetPredictedMotor.ServerSeparationPush`, a file of the lead.
+- **The edge.** Somebody who holds the trigger and steps back and forth over the line shoots only while outside, so the shots count, but is hit back only when outside both now and in the rewound pose. A zone can therefore be fought from. The proposal of Q3b closes it within the same rule: it remembers who hurt a player and when, and does not apply 1 and 2 to them for a while. Built as the server option `-safeZoneHurt S`, 0 (off) until the owner has decided. It goes by character, so neither dying nor joining again helps, and an attack counts also when armor leaves nothing of it. Zombies and the own party do not count.
+- **Nobody is pushed out.** The server moves overlapping players apart, also a body whose player has dropped out, so somebody could be shoved over the line in under a minute. In a zone the push is off (`FishNetPredictedMotor.ServerSeparationPush`, foundation).
 - **Zombies:** a player inside is not prey, and zombies neither choose a goal in a zone nor walk into it.
 
 ### Z2. The stash is one more container of the character
@@ -76,12 +76,12 @@ The join must not fail because of the stash, and nothing in it may be deleted or
 
 - The chest is a thing on the ground (`GroundKind.Stash`) without a container and the same for everybody. `Client.Open` becomes its own small object: handle, container, place, and whether it is the stash. The chest's handle opens **the asking character's** stash.
 - Changes of a stash are sent to the client of its character only, and only while it is open. Item handles of a stash are given to that client only, and are forgotten with the character.
-- Opening, every request while it is open, every tick, and a delayed move when it runs, all check: alive, in reach of the chest, **and** in a safe zone. Otherwise the stash closes and the request gets `NotInSafeZone` or `TooFar`. The checks are inside the delayed operation itself, not only in the tick.
+- Opening, every request while it is open, every tick, and a delayed move when it runs, all check: alive, in reach of the chest, **and** in a safe zone. Otherwise the stash closes and the request gets `NotInSafeZone` or `TooFar`. The checks are inside the delayed operation itself, not only in the tick. Opening what is open already sends nothing again.
 - **While the API is silent the stash is closed** (`Saving` is `Stalled` or `Failed`): the game goes on then, but may end without what happened since, and a chest must not look safe when it is not.
 
 ### Z5. A delayed weapon change
 
-Taking the weapon from your hands, or the spare rounds it uses, is announced for an input tick a little ahead, and the request runs at that tick (ADR 007 I5). The stash needs no new rule, only the same checks again at that tick: the same opening is still open, the item is still in the container it was in, and Z4. The rounds fired until then are written to the weapon first. Other requests of the player wait meanwhile. When the move is refused then, the weapon step gets the weapon back at once (`PutRight`).
+Taking the weapon from your hands, or the spare rounds it uses, is announced for an input tick a little ahead, and the request runs at that tick (ADR 007 I5). The stash needs no new rule, only the same checks again at that tick: the same opening is still open, the item is still in the container it was in, and Z4. The rounds fired until then are written to the weapon first. Other requests of the player wait meanwhile, also closing the stash: what was put in before is in. When the move is refused then, the weapon step gets the weapon back at once (`PutRight`).
 
 ### Z6. A server that does not save
 
@@ -89,7 +89,7 @@ Tests, the editor and the grey box have no API. There each new character gets an
 
 ### Z7. Quest giver
 
-Client only: an `IInteraction` near the NPC opens a list of the missions with their state, and `ClientMissions.Track(mission)` follows one. The HUD and the marker prefer the followed mission, inside `MissionChoice.Find`. The server is not told, so there is nothing to trust. The look is `npc.quest_giver`, a capsule without paid art.
+Client only: an `IInteraction` near the NPC opens a list of the missions with their state, and `ClientMissions.Track(mission)` follows one. The HUD and the marker prefer the followed mission, inside `MissionChoice.Find`, except while the bar of another one fills. Doing a step of another mission changes to that one, so nobody has to walk back to the quest giver for it; one that still has to wait cannot be followed. The server is not told, so there is nothing to trust. The looks are `npc.quest_giver` and `prop.stash` in the local registry (`SafeZoneProp`), a capsule and a box without paid art.
 
 ## How an item could be doubled or lost
 
@@ -137,12 +137,22 @@ Client only: an `IInteraction` near the NPC opens a list of the missions with th
 - **Menu** (`AccountMenu*`, package P7; asked for through the lead):
   - It draws only as many stash cells as today's limit. An item above a lowered limit then has no cell and cannot be reached anywhere. The grid needs `max(limit, highest used slot + 1)`.
   - It must not let the player take out an item that this client does not know, or a weapon with unknown rounds: that character could not join any more. The text of that refusal should say "put it into the stash".
-- **`FishNetPredictedMotor`** (lead): no push inside a zone (Z1).
 
 ## What the review changed
 
 An independent review of the first draft against the code found no way to double an item, to give it to somebody else, or to make the API refuse the journal. Worked in above: the way through the menu that destroyed rounds and dropped stacks, the chest while the API is silent, the edge of the zone, pushing, the endless fall, the stash without saving, and the texts that were wrong about abandoned bodies and the menu.
 
-## Results so far (engine-free part)
+Two reviews of the finished code by independent agents, and a third of the stash code after their findings were worked in, found no way to double, lose or leak an item, to get a batch refused, or to hurt somebody inside or from inside a zone. What they changed: a drag ends when the stash closes, one notch of a trackpad turns one page, "take all" does nothing at the stash, an opening that is already open is not sent again, a map whose chest was moved by hand does not build, and several tests that proved less than their names said.
 
-Built and tested without Unity: the container, loading, holding back, repairing, `Take`, the limits, the journal and the sessions (`InventoryWorld.Stash.cs`, `JournalEntries`, `SaveSessions`). V1 to V3 run in `backend/Api.Tests` (`StashRulesTests`, `GameRulesTests`, `SaveLinkTests`) against the real API and PostgreSQL. Each of four bugs put in on purpose (no lock, a wrong slot in the journal, everybody's stash open to everybody, swapping above the limit) was caught. Not built yet: everything that needs the foundation or Unity (Z1, Z4 to Z7).
+## Results (2026-12-17)
+
+| # | Result |
+|---|---|
+| V1 to V3 | `backend/Api.Tests` on the real API and PostgreSQL 16: 297 passed, 0 failed, 1 skipped (needs Docker). `GameRulesTests` writes the journal with the game server's own `JournalEntries`. Each of four bugs put in on purpose (no lock, a wrong slot in the journal, everybody's stash open to everybody, swapping above the limit) was caught |
+| V4, V5 | Unity EditMode: 1451 passed, 0 failed, 13 skipped (need the paid art). `StashMatchTests`, `SavedStashTests`, `SafeZoneRuleTests`, `SafeZoneMapTests`, `QuestGiverTests`, `InventoryScreenStashTests`. With random fights of three players who fire, reload, die and drop out, and a thief who asks for nothing but other people's stash |
+| V6 | Grey box: 35 colliders, 1 zone and the same map hash in the server and the Windows client. Alder Vale: 16412 colliders, 31 zones (30 for the zombies and the Coach camp) and the map hash 096e435e in the server and the Windows client. The chest and the quest giver stand on the ground at the "Coach shelter", 11 m from the zone's centre. One loot spot lies in the zone and gives nothing |
+| V7 | 12 rounds on the grey box, each ended by killing the server process: two players who move things in and out of their stash, one to three who shoot, up to 120 zombies. 447 items were made. After each kill every item had one owner, one place and a history without a gap; what the players saw last in the round in which they stood still at the end was stored exactly; each new server left every kept item as it was; the item this build does not know stayed in its slot; the API refused nothing. 53 attacks on somebody in the zone, or from it, were refused, and nobody lost health between two looks (one a second) from inside |
+
+**Trying it:** the bot option `-botStash S` walks to the chest and moves things for S seconds, then stays there and logs what it has (0 = for ever). The server option `-safeZoneHurt S` is Q3b.
+
+**Not checked:** the look and the feel of it with a person at the screen, the browser build, and the zone with two people who try to abuse its edge.
