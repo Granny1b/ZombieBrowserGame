@@ -13,6 +13,7 @@
         "Game.Net.FishNet.Editor",
         "Game.Inventory",
         "Game.Missions",
+        "Game.SafeZone.Editor",
         "Game.Zombies",
         "Game.Zombies.Server",
         "Unity.RenderPipelines.Universal.Runtime",

@@ -1,0 +1,24 @@
+{
+    "name": "Game.Net.FishNet.SafeZone",
+    "rootNamespace": "Game.Net.FishNet.SafeZone",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.FishNet",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Player",
+        "Game.SafeZone",
+        "FishNet.Runtime",
+        "GameKit.Dependencies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

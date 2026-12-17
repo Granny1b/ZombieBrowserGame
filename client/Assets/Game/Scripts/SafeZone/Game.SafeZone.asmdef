@@ -1,0 +1,17 @@
+{
+    "name": "Game.SafeZone",
+    "rootNamespace": "Game.SafeZone",
+    "references": [
+        "Game.Core",
+        "Game.Net"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

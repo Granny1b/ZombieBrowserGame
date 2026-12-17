@@ -35,9 +35,22 @@ namespace Game.UI
         /// <summary>A mission that nobody started shows itself this close to its first place, metres.</summary>
         public const float ShowsWithin = 40f;
 
-        /// <summary>The nearest one that is started; else the nearest one close by. -1 = none.</summary>
+        /// <summary>The one whose bar is filling; else the followed one; else the nearest started one; else the nearest one close by. -1 = none.</summary>
         public static int Find(ClientMissions missions, Vector3 feet)
         {
+            if (missions.Tracked >= 0)
+            {
+                for (var i = 0; i < missions.Places.Count; i++)
+                {
+                    if (missions.Runs(i))
+                    {
+                        return i;
+                    }
+                }
+
+                return missions.Tracked;
+            }
+
             var best = -1;
             var bestStarted = false;
             var bestDistance = float.MaxValue;
