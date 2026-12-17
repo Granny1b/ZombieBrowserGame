@@ -23,7 +23,7 @@ namespace Game.Zombies.Server
     /// <summary>
     /// <see cref="IZombiePaths"/> on Unity's navigation mesh. A generated map brings its mesh (<see cref="MapInfo.ZombiePaths"/>,
     /// baked by the map generator with <see cref="Agent"/>); any other level, like the grey box, gets one built from its
-    /// colliders when the server starts.
+    /// colliders when the server starts. Both leave out the safe zones (<see cref="AddSafeZones"/>).
     /// </summary>
     public sealed class NavMeshZombiePaths : IZombiePaths
     {
@@ -64,7 +64,8 @@ namespace Game.Zombies.Server
                 _built = null;
             }
 
-            if (map != null)
+            // Only a generated map has places for zombies. The grey box has rules of a map and nothing baked.
+            if (map != null && (map.ZombiePaths != null || map.GroundPoints.Length > 0))
             {
                 if (!(map.ZombiePaths is NavMeshData baked))
                 {
@@ -78,7 +79,7 @@ namespace Game.Zombies.Server
             }
 
             var watch = Stopwatch.StartNew();
-            var data = Build(out var colliders);
+            var data = Build(map, out var colliders);
             if (data == null)
             {
                 return null;
@@ -90,7 +91,36 @@ namespace Game.Zombies.Server
             return new NavMeshZombiePaths();
         }
 
-        private static NavMeshData Build(out int colliders)
+        /// <summary>
+        /// Makes the ground of every safe zone not walkable. There are only boxes for that, so a zone becomes a polygon of 16
+        /// sides around its circle: eight long boxes through its centre, each as wide as one side.
+        /// </summary>
+        /// <param name="level">Everything that is walked on.</param>
+        public static void AddSafeZones(List<NavMeshBuildSource> sources, MapInfo map, Bounds level)
+        {
+            if (map == null)
+            {
+                return;
+            }
+
+            const int boxes = 8;
+            foreach (var zone in map.Zones)
+            {
+                for (var i = 0; zone.IsSafe && i < boxes; i++)
+                {
+                    sources.Add(new NavMeshBuildSource
+                    {
+                        shape = NavMeshBuildSourceShape.ModifierBox,
+                        size = new Vector3(2f * zone.Radius * Mathf.Tan(Mathf.PI / (2 * boxes)), level.size.y + 4f, 2f * zone.Radius),
+                        transform = Matrix4x4.TRS(new Vector3(zone.Centre.x, level.center.y, zone.Centre.z),
+                            Quaternion.Euler(0f, i * 180f / boxes, 0f), Vector3.one),
+                        area = 1, // not walkable
+                    });
+                }
+            }
+        }
+
+        private static NavMeshData Build(MapInfo map, out int colliders)
         {
             var bounds = new Bounds();
             colliders = 0;
@@ -115,6 +145,7 @@ namespace Game.Zombies.Server
             var sources = new List<NavMeshBuildSource>(colliders);
             NavMeshBuilder.CollectSources(bounds, GameLayers.LevelMask, NavMeshCollectGeometry.PhysicsColliders, 0,
                 new List<NavMeshBuildMarkup>(), sources);
+            AddSafeZones(sources, map, bounds);
             return NavMeshBuilder.BuildNavMeshData(Agent, sources, bounds, Vector3.zero, Quaternion.identity);
         }
 

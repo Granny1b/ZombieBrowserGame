@@ -366,7 +366,7 @@ namespace Game.Tests.EditMode
                 var open = false;
                 for (var i = 0; i < frames; i++)
                 {
-                    open |= watch.Step(locked, screen, false, frame);
+                    open |= watch.Step(locked, screen, false, false, frame);
                 }
 
                 return open;
@@ -382,7 +382,17 @@ namespace Game.Tests.EditMode
             Assert.That(Run(ref w, false, false, 50), Is.False, "once");
             Assert.That(Run(ref w, true, false, 2), Is.False);
             Assert.That(Run(ref w, false, false, 50), Is.False, "the browser refused");
-            Assert.That(w.Step(false, false, true, frame), Is.True, "Escape with a free mouse");
+            Assert.That(w.Step(false, false, true, false, frame), Is.True, "Escape with a free mouse");
+
+            Assert.That(Run(ref w, true, false, 10), Is.False);
+            Assert.That(Run(ref w, false, true, 5), Is.False, "the chat");
+            for (var i = 0; i < 20; i++)
+            {
+                Assert.That(w.Step(false, false, false, true, frame), Is.False, "the key that closed it is still down");
+            }
+
+            Assert.That(Run(ref w, false, false, 2), Is.False, "it came up: the browser gives the mouse back now");
+            Assert.That(Run(ref w, false, false, 2), Is.True, "or it does not");
         }
     }
 }

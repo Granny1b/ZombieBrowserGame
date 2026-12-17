@@ -37,6 +37,9 @@ namespace Game.UI
         /// <summary>What F does now; empty = nothing in reach.</summary>
         public string Prompt { get; private set; } = string.Empty;
 
+        /// <summary>F picks something up or opens it now. Not for an empty crate.</summary>
+        public bool UsesKey { get; private set; }
+
         /// <summary>The server's last refusal, for a moment.</summary>
         public string Notice { get; private set; } = string.Empty;
 
@@ -68,6 +71,7 @@ namespace Game.UI
             var active = keys && keyboard != null && Cursor.lockState == CursorLockMode.Locked;
             if (_inventory.TryFindTarget(state.Position, eye, look, out var target))
             {
+                UsesKey = target.Quantity > 0;
                 if (target.Handle != _shownHandle || target.Quantity != _shownQuantity)
                 {
                     _shownHandle = target.Handle;
@@ -142,6 +146,7 @@ namespace Game.UI
         private void Clear()
         {
             _shownHandle = 0u;
+            UsesKey = false;
             Prompt = string.Empty;
         }
     }

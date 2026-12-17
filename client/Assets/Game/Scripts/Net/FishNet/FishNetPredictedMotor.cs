@@ -1644,9 +1644,9 @@ namespace Game.Net.FishNet
         /// </summary>
         private Vector3 ServerSeparationPush()
         {
-            if (!_hasRecordedPose || !(_settings.MaxPushSpeed > 0f) || !(_settings.PushRadius > 0f))
+            if (!_hasRecordedPose || !(_settings.MaxPushSpeed > 0f) || !(_settings.PushRadius > 0f) || MapInfo.IsSafe(_recordedFeet))
             {
-                return Vector3.zero;
+                return Vector3.zero; // nobody is shoved out of a safe zone
             }
 
             Neighbours.Clear();

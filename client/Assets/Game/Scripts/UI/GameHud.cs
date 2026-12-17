@@ -1,6 +1,7 @@
 using System.Globalization;
 using Game.Core;
 using Game.Inventory;
+using Game.Missions;
 using Game.Net;
 using Game.Net.Combat;
 using Game.Player;
@@ -46,7 +47,6 @@ namespace Game.UI
         private static readonly Color Shade = new Color(0f, 0f, 0f, 0.55f);
         private static readonly Color HealthGood = new Color(0.35f, 0.85f, 0.4f, 0.95f);
         private static readonly Color HealthLow = new Color(0.95f, 0.25f, 0.2f, 0.95f);
-        private static readonly Color HeadRed = new Color(1f, 0.25f, 0.2f, 1f);
         private static readonly Color LocalLine = new Color(1f, 0.85f, 0.3f, 1f);
         private static readonly Color DamageRed = new Color(0.9f, 0.1f, 0.1f, 0.85f);
 
@@ -57,6 +57,9 @@ namespace Game.UI
         private Font _font;
         private RectTransform _root;
         private AssetRegistry _skins;
+
+        // The features' own parts (HudParts)
+        private HudPartList _parts;
 
         // The Field Kit art (null without it: the plain health bar and weapon panel are built instead)
         private FieldKitView _kit;
@@ -134,6 +137,9 @@ namespace Game.UI
         private Text _lootPrompt;
         private Text _lootNotice;
 
+        // Missions (ADR 013)
+        private MissionHud _missions;
+
         // Local player
         private Transform _motorOwner;
         private IPlayerMotorView _motor;
@@ -157,6 +163,12 @@ namespace Game.UI
 
         private void Awake() => Build(AssetRegistry.LocalOverride);
 
+        private void OnDestroy()
+        {
+            _parts?.Dispose();
+            _missions?.Dispose();
+        }
+
         private void OnEnable()
         {
             ClientCombatEvents.HitConfirmed += OnHitConfirmed;
@@ -174,7 +186,7 @@ namespace Game.UI
             ClientCombatEvents.LocalDied -= OnLocalDied;
             ClientCombatEvents.LocalShot -= OnLocalShot;
             LeaveGuard.Set(false);
-            _items?.Close(false);
+            GameScreens.Close(GameScreens.Current, false);
             if (_rig != null)
             {
                 _rig.DrawsCrosshair = true;
@@ -194,7 +206,8 @@ namespace Game.UI
             _injury.Trigger(info.AmountCentiHp, _maxHealth, Time.unscaledTime);
         }
 
-        private void OnKillFeed(KillFeedLine line) => _feed.Add(line, Time.unscaledTime);
+        private void OnKillFeed(KillFeedLine line) => _feed.Add(line, Time.unscaledTime,
+            HudText.KillFeedText(line, ClientCombatEvents.LocalClientId, WeaponName(line.WeaponIndex)));
 
         private void OnLocalDied(LocalDeathInfo info)
         {
@@ -220,6 +233,10 @@ namespace Game.UI
             var dead = connected && ClientCombatEvents.LocalDead && _diedAt >= 0f;
             var alive = connected && !dead && _motor != null;
             var state = alive ? _motor.State : default;
+            if (!alive && !(dead && GameScreens.Current is { StaysWhenDead: true }))
+            {
+                GameScreens.Close(GameScreens.Current, false);
+            }
 
             var showHealth = (alive || dead) && ClientCombatEvents.LocalHealthCentiHp >= 0;
             var showWeapon = alive && state.Armed && (_kit != null || _motor.Loadout.Has(state.Weapon.Slot));
@@ -233,8 +250,9 @@ namespace Game.UI
             }
 
             var following = alive && _rig != null && _rig.IsFollowing && _camera != null;
-            SetActive(_reticleRoot, following && !_items.IsOpen);
-            if (following && !_items.IsOpen)
+            var aims = following && GameScreens.Current == null;
+            SetActive(_reticleRoot, aims);
+            if (aims)
             {
                 UpdateReticle(state);
             }
@@ -246,7 +264,8 @@ namespace Game.UI
             UpdateHitMarker(now, alive);
             UpdateKillFeed(now);
             UpdateDamage(now, alive);
-            UpdateLoot(now, alive);
+            UpdateLoot(now, alive, out var frame);
+            _parts.Update(frame);
 
             SetActive(_deathRoot, dead);
             if (dead)
@@ -505,7 +524,7 @@ namespace Game.UI
             if (_hit.Kind != _shownHitKind)
             {
                 _shownHitKind = _hit.Kind;
-                var colour = _hit.Kind == HitMarkerKind.Body ? Color.white : HeadRed;
+                var colour = HitMarkerState.ColourOf(_hit.Kind);
                 foreach (var bar in _hitBars)
                 {
                     bar.color = colour;
@@ -531,7 +550,6 @@ namespace Game.UI
             if (_feed.Version != _shownFeedVersion)
             {
                 _shownFeedVersion = _feed.Version;
-                var catalog = WeaponCatalog.Active;
                 for (var i = 0; i < _feedLines.Length; i++)
                 {
                     var show = i < _feed.Count;
@@ -542,8 +560,7 @@ namespace Game.UI
                     }
 
                     var line = _feed.Get(i);
-                    _feedLines[i].text = HudText.KillFeedText(line, local,
-                        catalog != null ? catalog.DisplayNameAt(line.WeaponIndex) : null);
+                    _feedLines[i].text = _feed.TextOf(i);
                     _feedLocal[i] = local >= 0 && (line.KillerClientId == local || line.VictimClientId == local);
                     _shownFeedAlpha[i] = -1f;
                 }
@@ -620,9 +637,12 @@ namespace Game.UI
             BuildReticle();
             BuildHitMarker();
             BuildKillFeed();
+            var under = HudPartList.Layer("Under", _root);
             BuildLoot();
+            var over = HudPartList.Layer("Over", _root);
             BuildDamage(); // over the inventory screen: the player can be hit while it is open
             BuildDeathScreen();
+            _parts = new HudPartList(HudParts.All, under, over, _font, Icon);
         }
 
         private static string WeaponName(int weaponIndex)
@@ -801,26 +821,33 @@ namespace Game.UI
             }
         }
 
-        private void UpdateLoot(float now, bool alive)
+        private void UpdateLoot(float now, bool alive, out HudFrame frame)
         {
             var state = alive ? _motor.State : default;
             var held = alive && state.Armed
                 ? new HeldWeapon(state.Weapon.Slot, _motor.Loadout.Get(state.Weapon.Slot).WeaponIndex, state.Weapon.Magazine)
                 : HeldWeapon.None;
-            var open = _items.IsOpen;
+            var open = GameScreens.Current != null; // the key that closes a screen does nothing else
             _items.Update(alive, state.Position, HitboxLayout.Eye(state.Position, state.Posture), held, _loot.Notice, now);
             _loot.Update(alive ? _motor : null, _camera, !open && !_items.IsOpen, now);
-            var prompt = _items.IsOpen ? string.Empty : _loot.Prompt;
+            var keys = alive && !open && !PlayerInputSampler.ScreenOpen && !PlayerInputSampler.TypedThisFrame &&
+                       Cursor.lockState == CursorLockMode.Locked;
+            frame = new HudFrame(alive ? _motor : null, _camera, alive, keys, now);
+            var use = Interactions.Update(_loot.UsesKey || GameScreens.Current != null, frame, out var offer);
+            var covered = GameScreens.Current != null;
+            var prompt = covered ? string.Empty : use != null ? offer : _loot.Prompt;
             if (!ReferenceEquals(_lootPrompt.text, prompt))
             {
                 _lootPrompt.text = prompt;
             }
 
-            var notice = _items.IsOpen ? string.Empty : _loot.Notice;
+            var notice = covered ? string.Empty : _loot.Notice;
             if (!ReferenceEquals(_lootNotice.text, notice))
             {
                 _lootNotice.text = notice;
             }
+
+            _missions.Update(alive ? _motor : null, _camera, !open && !covered, !_loot.UsesKey && use == null, Time.time);
         }
 
         private void BuildLoot()
@@ -833,6 +860,7 @@ namespace Game.UI
             _items = new InventoryScreen(ClientInventory.Local, _loot.Looter, _root, _font, Icon);
             _items.Refused += _loot.Tell;
             _loot.OpenContainer = _items.OpenContainer;
+            _missions = new MissionHud(ClientMissions.Local, _root, _font);
         }
 
         private void BuildDeathScreen()
