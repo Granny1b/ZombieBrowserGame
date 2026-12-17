@@ -51,7 +51,8 @@ namespace Game.DevTools.WeaponCreator
 
             if (rules.HeadshotsKill)
             {
-                var head = new Label("A hit on the head always kills, whatever the damage is. This is a rule of the game for all weapons.");
+                var head = new Label("A hit on a bare head always kills, whatever the damage is. This is a rule of the game for all weapons. " +
+                                     "Only a zombie with a helmet survives it: the first shot takes the helmet, the next one kills.");
                 head.style.whiteSpace = WhiteSpace.Normal;
                 head.style.marginTop = 4;
                 box.Add(head);
