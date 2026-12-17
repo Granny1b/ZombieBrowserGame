@@ -182,8 +182,8 @@ namespace Game.Net.Combat
         /// <summary>What players wear; null = nobody wears anything.</summary>
         IArmorSource Armor { get; set; }
 
-        /// <summary>A player spawned (full health, alive). Registering again restores full health.</summary>
-        void Register(int entityId, int clientId);
+        /// <summary>A player spawned, alive. <paramref name="centiHp"/> 0 = full health. Registering again starts over.</summary>
+        void Register(int entityId, int clientId, int centiHp = 0);
 
         /// <summary>A player despawned: forget it (pending hits on it are dropped at the next flush).</summary>
         void Remove(int entityId);

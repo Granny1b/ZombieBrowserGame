@@ -488,7 +488,10 @@ namespace Game.Inventory.Server
             });
         }
 
-        /// <summary>Gives a character new items, all or none: worn when they fit an empty slot, else in the backpack.</summary>
+        /// <summary>
+        /// Gives a character new items: worn when they fit an empty slot, else in the backpack. What finds no slot is left out,
+        /// and the weight does not matter: somebody who packed for a new life in the menu still gets a weapon.
+        /// </summary>
         public InventoryResult GiveKit(Guid character, IReadOnlyList<ItemSpec> items)
         {
             var target = FindCharacter(character);
@@ -499,6 +502,7 @@ namespace Game.Inventory.Server
 
             return Run(ItemChangeReason.StarterKit, tx =>
             {
+                tx.IgnoreWeight = true;
                 foreach (var spec in items)
                 {
                     var error = Create(tx, spec, () =>
@@ -508,7 +512,7 @@ namespace Game.Inventory.Server
                             ? new SlotAddress(target.Equipment.Id, slot)
                             : new SlotAddress(target.Backpack.Id, target.Backpack.FirstFree(target.UsableSlots));
                     });
-                    if (error != InventoryError.None)
+                    if (error != InventoryError.None && error != InventoryError.NoSpace)
                     {
                         return error;
                     }

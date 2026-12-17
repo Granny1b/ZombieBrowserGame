@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The game's own item rules (InventoryWorld, ADR 007), compiled from the client's sources for backend/Api.Tests only: the
+    The game's own item rules (InventoryWorld, ADR 007) and its saving code (SaveLink, ADR 011), compiled from the client's sources for backend/Api.Tests only: the
     tests let them write a journal and give it to the API. Nothing here goes into the API.
     The VM has no client/ folder (sparse checkout). This project is then empty and the tests that need it are left out.
   -->
@@ -13,12 +13,13 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
-    <ItemRules>$(MSBuildThisFileDirectory)..\..\client\Assets\Game\Scripts\Inventory\</ItemRules>
+    <Scripts>$(MSBuildThisFileDirectory)..\..\client\Assets\Game\Scripts\</Scripts>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="$(ItemRules)Core\*.cs;$(ItemRules)Server\*.cs" LinkBase="Game" />
+    <Compile Include="$(Scripts)Inventory\Core\*.cs;$(Scripts)Inventory\Server\*.cs;$(Scripts)Persistence\*.cs" LinkBase="Game" />
     <InternalsVisibleTo Include="Api.Tests" />
+    <ProjectReference Include="..\..\shared\Contracts\Contracts.csproj" />
   </ItemGroup>
 
 </Project>

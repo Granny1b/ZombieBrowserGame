@@ -1,0 +1,835 @@
+#if GAME_RULES
+using System.Net;
+using Game.Contracts.Api;
+using Game.Contracts.Common;
+using Game.Contracts.GameServer;
+using Game.Contracts.Items;
+using Game.Inventory;
+using Game.Inventory.Server;
+using Game.Persistence;
+using Microsoft.EntityFrameworkCore;
+using GameItem = Game.Inventory.ItemInstance;
+
+namespace Game.Api.Tests.Persistence;
+
+/// <summary>
+/// The game server's own saving code (<see cref="SaveLink"/>, <see cref="SaveSessions"/>, compiled from client/) against the real
+/// API: players join, drop out, come back, take their character over from another window, die and loot, while requests and
+/// answers get lost and the server crashes (ADR 011 V1, V2). No batch may be refused, and the API must hold what the game holds.
+/// </summary>
+[Collection(PostgresCollection.Name)]
+[Trait("Category", "Docker")]
+public sealed class SaveLinkTests(PostgresFixture postgres)
+{
+    [Fact]
+    public async Task RandomJoinsAndPlay_AreStoredExactly()
+    {
+        var done = new Dictionary<string, int>();
+        for (var seed = 1; seed <= 6; seed++)
+        {
+            await using var api = await TestApi.CreateAsync(postgres);
+            await SavingGame.PlayAsync(new RealSaves(api), seed, done);
+            await api.AssertAuditTellsAllAsync();
+            Assert.Equal(0, await api.DbAsync(db => db.JournalRefusals.CountAsync(TestContext.Current.CancellationToken)));
+        }
+
+        SavingGame.AssertEverythingHappened(done);
+    }
+}
+
+/// <summary>The same on the journal rules alone, and the timing rules, without API and database.</summary>
+public sealed class SaveLinkWithoutDatabaseTests
+{
+    [Fact]
+    public async Task RandomJoinsAndPlay_AreAcceptedByTheJournalRules()
+    {
+        var done = new Dictionary<string, int>();
+        for (var seed = 1; seed <= 25; seed++)
+        {
+            await SavingGame.PlayAsync(new MemorySaves(), seed, done);
+        }
+
+        SavingGame.AssertEverythingHappened(done);
+    }
+
+    [Fact]
+    public void AnOperationIsNeverSplit_AndABatchIsNotTooLong()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        for (var i = 0; i < 700; i++)
+        {
+            link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1), new ItemSpec(0, 1), new ItemSpec(0, 1)]);
+        }
+
+        link.Tick(10);
+        var first = Assert.Single(api.Batches);
+        Assert.Equal((1L, 1998), (first.Request.firstSeq, first.Request.entries.Length));
+        link.Tick(11);
+        Assert.Single(api.Batches); // one at a time
+        HandApi.Store(first);
+        link.Tick(13);
+        Assert.Equal((1999L, 102), (api.Batches[1].Request.firstSeq, api.Batches[1].Request.entries.Length));
+    }
+
+    [Fact]
+    public void ALostAnswer_SendsTheSameBatchAgain_AndGoesOnAfterIt()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1)]);
+        link.Tick(2);
+        api.Batches[0].Answer(new ApiAnswer<JournalResponse>(0, null!));
+        link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1)]);
+        link.Tick(2.5);
+        Assert.Single(api.Batches); // pause
+        link.Tick(3.1);
+        Assert.Single(api.Batches[1].Request.entries);
+        Assert.Equal(1, api.Batches[1].Request.firstSeq);
+
+        // The first one had arrived after all.
+        api.Batches[1].Answer(new ApiAnswer<JournalResponse>(
+            409, new JournalResponse { lastSeq = 1, code = ApiErrorCodes.JournalOrder }, ApiErrorCodes.JournalOrder));
+        link.Tick(5);
+        Assert.Equal(2, api.Batches[2].Request.firstSeq);
+        Assert.Equal(SaveState.Ready, link.State);
+    }
+
+    [Fact]
+    public void Silence_IsBroken_AndNoAnswer_StopsJoining()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        link.Tick(9);
+        Assert.Empty(api.Batches);
+        link.Tick(11);
+        Assert.Empty(Assert.Single(api.Batches).Request.entries);
+        Assert.Equal(1, api.Batches[0].Request.firstSeq);
+        api.Batches[0].Answer(new ApiAnswer<JournalResponse>(503, null!));
+        link.Tick(32);
+        Assert.Equal(SaveState.Stalled, link.State);
+        HandApi.Store(api.Batches[^1]);
+        Assert.Equal(SaveState.Ready, link.State);
+    }
+
+    [Theory]
+    [InlineData(409, ApiErrorCodes.JournalInvalid)]
+    [InlineData(400, ApiErrorCodes.JournalInvalid)]
+    [InlineData(409, ApiErrorCodes.RunEnded)]
+    [InlineData(404, ApiErrorCodes.RunEnded)]
+    public void ARefusedBatch_EndsTheRun_AndTellsWhoeverWaits(int status, string code)
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1)]);
+        var told = "";
+        link.Redeem("t", Guid.NewGuid(), a => told = a.Code);
+        link.Tick(1);
+        Assert.Empty(api.Redeems); // the journal first
+        api.Batches[0].Answer(new ApiAnswer<JournalResponse>(status, new JournalResponse { code = code }, code));
+        Assert.Equal((SaveState.Failed, ApiErrorCodes.RunEnded), (link.State, told));
+        link.Tick(60);
+        Assert.Single(api.Batches);
+    }
+
+    [Fact]
+    public void AWaitingTicket_IsAskedAgainWithTheSameId_AndNobodyLeavesMeanwhile()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        var answers = 0;
+        var id = Guid.NewGuid();
+        link.Redeem("t", id, _ => answers++);
+        link.Tick(1);
+        api.Redeems[0].Answer(new ApiAnswer<RedeemTicketResponse>(0, null!));
+        Assert.Throws<InvalidOperationException>(() => link.Left(Guid.NewGuid()));
+        link.Tick(3);
+        Assert.Equal([id.ToString(), id.ToString()], api.Redeems.Select(r => r.Request.requestId));
+        Assert.Equal(0, answers);
+        api.Redeems[1].Answer(new ApiAnswer<RedeemTicketResponse>(409, null!, ApiErrorCodes.TicketRefused));
+        Assert.Equal(1, answers);
+        Assert.False(link.IsRedeeming);
+    }
+
+    [Fact]
+    public void BetweenTwoTickets_OthersMayLeave_AndWhoGaveUpIsNotAskedFor()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        link.Redeem("a", Guid.NewGuid(), _ => { });
+        link.Redeem("gone", Guid.NewGuid(), _ => Assert.Fail("nobody asked"), () => false);
+        link.Redeem("b", Guid.NewGuid(), _ => { });
+        link.Tick(1);
+        api.Redeems[0].Answer(new ApiAnswer<RedeemTicketResponse>(409, null!, ApiErrorCodes.TicketRefused));
+        link.Left(Guid.NewGuid());
+        link.Tick(2);
+        Assert.Single(api.Redeems); // what just left has to be stored first
+        Assert.Throws<InvalidOperationException>(() => link.Left(Guid.NewGuid()));
+        HandApi.Store(Assert.Single(api.Batches));
+        link.Tick(3);
+        Assert.Equal(("b", 1L), (api.Redeems[1].Request.ticket, api.Redeems[1].Request.journalSeq));
+    }
+
+    [Fact]
+    public void ACharacterSavedUnderOtherLimits_IsPutRight_InTheJournal()
+    {
+        var journal = new List<ItemChange>();
+        var catalog = new ItemCatalog(
+        [
+            new ItemSettings { Id = "ammo.a", Category = ItemCategory.Ammo, MaxStack = 10 },
+            new ItemSettings { Id = "ammo.b", Category = ItemCategory.Ammo, MaxStack = 10 },
+            new ItemSettings { Id = "weapon.gun", Category = ItemCategory.Weapon, EquipSlots = EquipSlotFlags.Sidearm, MagazineSize = 5, AmmoIds = ["ammo.a"], MaxDurability = 50 },
+            new ItemSettings { Id = "food.can", Category = ItemCategory.Food },
+        ]);
+        var world = new InventoryWorld(catalog, new CarrySettings(4, 0), new ListJournal(journal));
+        var id = Guid.NewGuid();
+        GameItem Item(int item, int quantity = 1, int durability = 0, int ammo = -1, int rounds = 0) =>
+            new(Guid.NewGuid(), item, quantity, durability, ammo, rounds);
+        var gun = Item(2, 1, 80, 0, 9);
+        var wrongAmmo = Item(2, 1, 60, 1, 3);
+        world.LoadCharacter(id,
+        [
+            new StoredItem(true, 0, gun), // no longer a long gun, too many rounds, better than new
+            new StoredItem(false, 1, wrongAmmo),
+            new StoredItem(false, 30, Item(0, 34)), // above the slots, and more than three stacks
+            new StoredItem(true, 5, Item(3)),
+        ]);
+        Assert.Empty(journal);
+        Assert.Equal(0, world.Sequence);
+
+        var steps = world.Repair(id);
+        Assert.Equal(steps.Sum(s => s.Changes.Count), journal.Count);
+        Assert.Empty(world.FindProblems());
+        Assert.True(world.TryFind(gun.Id, out _, out var now));
+        Assert.Equal((5, 50), (now.LoadedRounds, now.Durability));
+        Assert.True(world.TryFind(wrongAmmo.Id, out _, out now));
+        Assert.Equal((0, 50), (now.LoadedRounds, now.Durability));
+        Assert.Equal(34, world.Containers.Sum(c => Enumerable.Range(0, c.SlotCount).Where(s => !c[s].IsEmpty && c[s].Item == 0).Sum(s => c[s].Quantity)));
+        Assert.Empty(world.Repair(id));
+
+        Assert.True(world.UnloadCharacter(id));
+        Assert.Empty(world.FindProblems());
+        Assert.Null(world.FindCharacter(id));
+    }
+
+    private sealed class ListJournal(List<ItemChange> into) : IItemJournal
+    {
+        public void Append(IReadOnlyList<ItemChange> changes) => into.AddRange(changes);
+    }
+
+    /// <summary>An API whose answers the test gives by hand.</summary>
+    private sealed class HandApi : ISaveApi
+    {
+        public List<(JournalRequest Request, Action<ApiAnswer<JournalResponse>> Answer)> Batches { get; } = [];
+
+        public List<(RedeemTicketRequest Request, Action<ApiAnswer<RedeemTicketResponse>> Answer)> Redeems { get; } = [];
+
+        public SaveLink Started()
+        {
+            var link = new SaveLink(this);
+            link.World = new InventoryWorld(
+                new ItemCatalog([new ItemSettings { Id = "ammo.a", Category = ItemCategory.Ammo }]), new CarrySettings(4, 1000), link);
+            link.Begin("1", "map", "", 0);
+            link.Tick(0);
+            return link;
+        }
+
+        public static void Store((JournalRequest Request, Action<ApiAnswer<JournalResponse>> Answer) batch) => batch.Answer(
+            new ApiAnswer<JournalResponse>(200, new JournalResponse { lastSeq = batch.Request.firstSeq + batch.Request.entries.Length - 1, code = "" }));
+
+        public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer) =>
+            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString() }));
+
+        public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer) => Batches.Add((request, answer));
+
+        public void Redeem(string runId, RedeemTicketRequest request, Action<ApiAnswer<RedeemTicketResponse>> answer) => Redeems.Add((request, answer));
+    }
+}
+
+/// <summary>What the game servers and the players of <see cref="SavingGame"/> ask for.</summary>
+internal interface ISaves
+{
+    Task<string> NewCharacterAsync();
+
+    /// <summary>Null: refused (the API does not give one while the character is in another run's hands).</summary>
+    Task<string?> TicketAsync(string character);
+
+    Task<ApiAnswer<StartRunResponse>> StartRunAsync();
+
+    Task<ApiAnswer<JournalResponse>> SendAsync(string runId, JournalRequest request);
+
+    Task<ApiAnswer<RedeemTicketResponse>> RedeemAsync(string runId, RedeemTicketRequest request);
+
+    /// <summary>What the API says this character carries.</summary>
+    Task<List<Seen>> CarriedAsync(string character);
+
+    /// <summary>The characters that are in a run's world.</summary>
+    Task<HashSet<string>> InWorldAsync();
+}
+
+internal sealed class RealSaves(TestApi api) : ISaves
+{
+    private readonly Dictionary<string, Player> _players = [];
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async Task<string> NewCharacterAsync()
+    {
+        var player = await api.RegisterAsync();
+        var character = await api.CreateCharacterAsync(player);
+        _players.Add(character, player);
+        return character;
+    }
+
+    public async Task<string?> TicketAsync(string character)
+    {
+        using var response = await api.SendAsync(HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.CharacterJoin, character),
+            new Contracts.Characters.JoinTicketRequest { serverId = "1" }, _players[character].Access);
+        return response.IsSuccessStatusCode ? (await response.ReadAsync<Contracts.Characters.JoinTicketResponse>(Ct)).ticket : null;
+    }
+
+    public Task<ApiAnswer<StartRunResponse>> StartRunAsync() =>
+        PostAsync<StartRunResponse>(ApiRoutes.GameServerRuns, new StartRunRequest { serverId = "1", mapId = "map", build = "" });
+
+    public Task<ApiAnswer<JournalResponse>> SendAsync(string runId, JournalRequest request) =>
+        PostAsync<JournalResponse>(ApiRoutes.WithId(ApiRoutes.GameServerJournal, runId), request, valueWhenRefused: true);
+
+    public Task<ApiAnswer<RedeemTicketResponse>> RedeemAsync(string runId, RedeemTicketRequest request) =>
+        PostAsync<RedeemTicketResponse>(ApiRoutes.WithId(ApiRoutes.GameServerJoins, runId), request);
+
+    private async Task<ApiAnswer<T>> PostAsync<T>(string route, object body, bool valueWhenRefused = false)
+        where T : class
+    {
+        using var response = await api.SendAsync(HttpMethod.Post, route, body, TestApi.ServiceToken);
+        var status = (int)response.StatusCode;
+        if (response.IsSuccessStatusCode)
+        {
+            return new ApiAnswer<T>(status, await response.ReadAsync<T>(Ct));
+        }
+
+        return valueWhenRefused
+            ? new ApiAnswer<T>(status, await response.ReadAsync<T>(Ct))
+            : new ApiAnswer<T>(status, null!, (await response.ReadAsync<ApiErrorResponse>(Ct)).code);
+    }
+
+    public async Task<List<Seen>> CarriedAsync(string character) =>
+        [.. (await api.ItemsAsync(_players[character], character)).Select(i => Seen.Of(i, ItemOwners.Character, character))];
+
+    public Task<HashSet<string>> InWorldAsync() => api.DbAsync(async db =>
+        (await db.WorldSessions.Where(s => s.EndedAt == null).Select(s => s.CharacterId).ToListAsync(Ct)).Select(id => id.ToString()).ToHashSet());
+}
+
+/// <summary>Lists around the real journal rules, with the API's rules for joining.</summary>
+internal sealed class MemorySaves : ISaves
+{
+    private readonly MemoryStore _store = new();
+    private readonly Dictionary<string, (string Character, string? Request, Guid Run)> _tickets = [];
+    private Guid _run;
+
+    public async Task<string> NewCharacterAsync() => (await _store.NewPlayerAsync()).Character;
+
+    public Task<string?> TicketAsync(string character)
+    {
+        var ticket = Guid.NewGuid().ToString();
+        _tickets.Add(ticket, (character, null, Guid.Empty));
+        return Task.FromResult<string?>(ticket);
+    }
+
+    public async Task<ApiAnswer<StartRunResponse>> StartRunAsync()
+    {
+        await _store.StartServerAsync();
+        _run = Guid.NewGuid();
+        return new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = _run.ToString() });
+    }
+
+    public async Task<ApiAnswer<JournalResponse>> SendAsync(string runId, JournalRequest request)
+    {
+        if (runId != _run.ToString())
+        {
+            return new ApiAnswer<JournalResponse>(409, new JournalResponse { code = ApiErrorCodes.RunEnded });
+        }
+
+        var (status, answer) = await _store.SendAsync(request.firstSeq, request.entries);
+        return new ApiAnswer<JournalResponse>((int)status, answer);
+    }
+
+    public Task<ApiAnswer<RedeemTicketResponse>> RedeemAsync(string runId, RedeemTicketRequest request)
+    {
+        static Task<ApiAnswer<RedeemTicketResponse>> No(string code) =>
+            Task.FromResult(new ApiAnswer<RedeemTicketResponse>(409, null!, code));
+        if (runId != _run.ToString())
+        {
+            return No(ApiErrorCodes.RunEnded);
+        }
+
+        if (_store.LastSeq < request.journalSeq)
+        {
+            return No(ApiErrorCodes.JournalBehind);
+        }
+
+        var ticket = _tickets[request.ticket];
+        if (ticket.Request is not null && (ticket.Request != request.requestId || ticket.Run != _run || !_store.IsPresent(ticket.Character)))
+        {
+            return No(ApiErrorCodes.TicketRefused);
+        }
+
+        _tickets[request.ticket] = (ticket.Character, request.requestId, _run);
+        return Task.FromResult(new ApiAnswer<RedeemTicketResponse>(200, _store.Redeem(ticket.Character)));
+    }
+
+    public async Task<List<Seen>> CarriedAsync(string character) =>
+        [.. (await _store.ItemsAsync()).Where(i => i.CharacterId == Guid.Parse(character)).Select(i => new Seen(
+            i.DefinitionId, ItemOwners.Character, character, i.Container ?? "", i.Slot ?? 0, i.Quantity, i.Durability, i.LoadedAmmoId ?? "", i.LoadedRounds))];
+
+    public Task<HashSet<string>> InWorldAsync() => Task.FromResult(_store.Present());
+}
+
+/// <summary>A game server with a few players and a bad connection to the API, as <c>InventoryServer</c> uses the saving code.</summary>
+internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
+{
+    private const int Steps = 1500;
+
+    private static readonly string[] Operations =
+    [
+        "connect", "connect", "connect", "connect", "drop out", "drop out", "take over", "stayed out", "spawn", "spawn", "spawn", "body goes", "body goes",
+        "death", "respawn", "pickup", "pickup", "pickup", "drop", "move", "move", "load", "fire", "loot", "loot", "checkpoint",
+        "deliver", "deliver", "deliver", "deliver", "deliver", "deliver", "request lost", "answer lost", "answer lost", "crash",
+    ];
+
+    private static readonly ItemCatalog Catalog = new(
+    [
+        new ItemSettings { Id = Journal.Ammo, Category = ItemCategory.Ammo, MaxStack = 60 },
+        new ItemSettings { Id = Journal.Rifle, Category = ItemCategory.Weapon, EquipSlots = EquipSlotFlags.LongGun, MagazineSize = 30, AmmoIds = [Journal.Ammo] },
+        new ItemSettings { Id = Journal.Vest, Category = ItemCategory.Armor, EquipSlots = EquipSlotFlags.Armor, MaxDurability = 100, ArmorPermille = 250 },
+        new ItemSettings { Id = "backpack.small", Category = ItemCategory.Backpack, EquipSlots = EquipSlotFlags.Backpack, ExtraSlots = 4 },
+    ]);
+
+    private sealed class Body
+    {
+        public required CharacterSession Session { get; init; }
+
+        public bool Dead { get; set; }
+    }
+
+    private readonly List<string> _characters = [];
+    private readonly Dictionary<string, int> _done = [];
+
+    /// <summary>What each character carried when it last left, or could have had stored at the latest crash.</summary>
+    private readonly Dictionary<string, List<Seen>> _left = [];
+
+    private readonly List<JoinAttempt> _clients = [];
+    private readonly List<Func<Task<Action>>> _calls = [];
+    private SaveLink _link = null!;
+    private SaveSessions _sessions = null!;
+    private InventoryWorld _world = null!;
+    private double _now;
+    private int _life;
+
+    public static async Task PlayAsync(ISaves saves, int seed, Dictionary<string, int> done)
+    {
+        var game = new SavingGame(saves, new Random(seed));
+        for (var i = 0; i < 3; i++)
+        {
+            game._characters.Add(await saves.NewCharacterAsync());
+        }
+
+        game.StartServer();
+        for (var step = 0; step < Steps; step++)
+        {
+            try
+            {
+                await game.StepAsync();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Assert.Fail($"seed {seed}, step {step}: {ex}");
+            }
+        }
+
+        await game.SettleAsync();
+        await game.EmptyAsync();
+        foreach (var (operation, times) in game._done)
+        {
+            done[operation] = done.GetValueOrDefault(operation) + times;
+        }
+    }
+
+    public static void AssertEverythingHappened(Dictionary<string, int> done)
+    {
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join(", ", done.OrderBy(d => d.Key).Select(d => $"{d.Key} {d.Value}")));
+        Assert.DoesNotContain(Operations, o => done.GetValueOrDefault(o) < 10);
+    }
+
+    private void StartServer()
+    {
+        _life++;
+        _calls.Clear();
+        _clients.Clear();
+        _link = new SaveLink(this);
+        _world = new InventoryWorld(Catalog, new CarrySettings(6, ItemCatalog.MaxWeightGrams), _link);
+        _link.World = _world;
+        _sessions = new SaveSessions(_link, _world);
+        _sessions.Problem += problem => Assert.Fail(problem);
+        _sessions.TakenOver += old =>
+        {
+            Done("take over");
+            _sessions.ClientGone(old);
+            _clients.Remove(old);
+        };
+        _link.Begin("1", "map", "", _now);
+        for (var i = 0; i < 5; i++)
+        {
+            _world.Spawn(_world.Ground.Id, [Loot()]);
+        }
+    }
+
+    private async Task StepAsync()
+    {
+        _now += random.NextDouble();
+        var operation = Any(Operations);
+        var body = Bodies().OrderBy(_ => random.Next()).FirstOrDefault(b => !b.Dead);
+        var happened = operation switch
+        {
+            "connect" => await ConnectAsync(),
+            "drop out" => DropOut(),
+            "take over" or "stayed out" => false, // counted where it happens
+            "spawn" => Spawn(),
+            "respawn" => Respawn(),
+            "body goes" => BodyGoes(),
+            "deliver" => await DeliverAsync(false, false),
+            "request lost" => await DeliverAsync(true, false),
+            "answer lost" => await DeliverAsync(false, true),
+            "crash" => random.Next(25) == 0 && await CrashAsync(),
+            "loot" => _world.Spawn(_world.Ground.Id, [Loot()]).Ok,
+            _ => body != null && Play(operation, body),
+        };
+        if (happened)
+        {
+            Done(operation);
+        }
+
+        Tick();
+        Assert.Equal(0, _world.InternalErrors);
+        Assert.Empty(_world.FindProblems());
+    }
+
+    private void Tick()
+    {
+        // What they carry when they leave is what the API must give back.
+        var before = _sessions.All.Where(s => s.IsLoaded).ToDictionary(s => s.Character.ToString(), s => Carried(s.Character));
+        _sessions.Tick(_now);
+        var here = _sessions.All.Select(s => s.Character.ToString()).ToHashSet();
+        foreach (var (character, items) in before)
+        {
+            if (!here.Contains(character))
+            {
+                _left[character] = items;
+            }
+        }
+
+        _link.Tick(_now);
+        Assert.True(_link.State != SaveState.Failed, _link.Failure);
+    }
+
+    private void Done(string operation) => _done[operation] = _done.GetValueOrDefault(operation) + 1;
+
+    private T Any<T>(IReadOnlyList<T> list) => list[random.Next(list.Count)];
+
+    private List<Body> Bodies() => [.. _sessions.All.Select(s => s.Body).OfType<Body>()];
+
+    private ItemSpec Loot() => random.Next(4) switch
+    {
+        0 => new ItemSpec(1, 1, random.Next(31)),
+        1 => new ItemSpec(2, 1, 0, random.Next(1, 101)),
+        2 => new ItemSpec(3),
+        _ => new ItemSpec(0, random.Next(1, 61)),
+    };
+
+    // ------------------------------------------------------------------ players
+
+    private async Task<bool> ConnectAsync()
+    {
+        var character = Any(_characters);
+        if (_link.State != SaveState.Ready || await saves.TicketAsync(character) is not { } ticket)
+        {
+            return false;
+        }
+
+        var client = new JoinAttempt(random.Next(4), (ulong)random.Next(2), random.Next(3) == 0); // ids are used again
+        _clients.Add(client);
+        var isNew = !_sessions.All.Any(s => s.Character.ToString() == character);
+        _sessions.Join(client, ticket, (session, code) =>
+        {
+            Assert.True(session is null ? code is ApiErrorCodes.TicketRefused or SaveSessions.PlayedElsewhere
+                : session.Character.ToString() == character, code);
+            if (code == SaveSessions.PlayedElsewhere)
+            {
+                Done("stayed out");
+                Assert.True(client.IsAutomatic);
+            }
+
+            if (session is null)
+            {
+                _clients.Remove(client);
+            }
+            else if (isNew && session.Body is null && _left.TryGetValue(character, out var left) && !_changedSince.Contains(character))
+            {
+                Assert.Equal(left.Order(SeenOrder.Instance), Carried(session.Character).Order(SeenOrder.Instance));
+            }
+
+            _changedSince.Add(character);
+        });
+        return true;
+    }
+
+    /// <summary>In the world since it last left, so <see cref="_left"/> is out of date.</summary>
+    private readonly HashSet<string> _changedSince = [];
+
+    private bool DropOut()
+    {
+        if (_clients.Count == 0)
+        {
+            return false;
+        }
+
+        var client = Any(_clients);
+        _clients.Remove(client);
+        _sessions.ClientGone(client);
+        return true;
+    }
+
+    /// <summary>The scene is loaded: it gets its body, or the one that stands there already.</summary>
+    private bool Spawn()
+    {
+        var session = _sessions.All.FirstOrDefault(s => s.Client != null && (s.Body is null || random.Next(6) == 0));
+        if (session is null)
+        {
+            return false;
+        }
+
+        if (session.Body is Body old)
+        {
+            Gone(old);
+        }
+
+        var body = new Body { Session = session };
+        foreach (var step in _sessions.Enter(session, body))
+        {
+            Assert.True(step.Ok);
+        }
+
+        if (session.KitDue && _world.GiveKit(session.Character, [new ItemSpec(1, 1, 10), new ItemSpec(0, 20)]).Ok)
+        {
+            _sessions.KitGiven(session);
+        }
+
+        return true;
+    }
+
+    private void Gone(Body body) => _sessions.BodyGone(body.Session, body.Dead ? null : new CharacterPlace(1, 2, 3, 4, 5000));
+
+    private bool Respawn()
+    {
+        if (Bodies().FirstOrDefault(b => b.Dead) is not { } dead)
+        {
+            return false;
+        }
+
+        Gone(dead);
+        return true;
+    }
+
+    private bool BodyGoes()
+    {
+        if (Bodies().FirstOrDefault(b => b.Session.Client is null) is not { } body)
+        {
+            return false;
+        }
+
+        Gone(body);
+        return true;
+    }
+
+    private bool Play(string operation, Body body)
+    {
+        var actor = body.Session.Character;
+        switch (operation)
+        {
+            case "death":
+                if (random.Next(3) > 0)
+                {
+                    return false;
+                }
+
+                var fell = _world.MoveToBody(actor, out var remains);
+                _sessions.Died(body.Session, fell.Changes.Count > 0);
+                body.Dead = true;
+                if (random.Next(2) == 0)
+                {
+                    _world.RemoveContainer(remains.Id);
+                }
+
+                return true;
+            case "checkpoint":
+                _sessions.Checkpoint(body.Session, new CharacterPlace(random.Next(10) == 0 ? float.NaN : 1, 2, 3, 4, 5000));
+                return true;
+            default:
+                var mine = random.Next(2) == 0 ? ContainerKind.Equipment : ContainerKind.Backpack;
+                var from = operation == "pickup" ? _world.Containers.Where(c => c.Owner.Kind == OwnerKind.World)
+                    : _world.Containers.Where(c => c.Owner.IsCharacter(actor) && c.Kind == mine);
+                var items = from.SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(s => c[s])).Where(i => !i.IsEmpty).ToList();
+                if (items.Count == 0)
+                {
+                    return false;
+                }
+
+                var item = Any(items);
+                var result = operation switch
+                {
+                    "pickup" => _world.Pickup(actor, item.Id, random.Next(1, 80)),
+                    "drop" => _world.Drop(actor, item.Id, random.Next(1, 80)),
+                    "load" => _world.Load(actor, item.Id, 0, random.Next(1, 31)),
+                    "fire" => _world.SetLoadedRounds(item.Id, item.LoadedRounds / 2),
+                    _ => _world.Move(actor, item.Id, new SlotAddress(_world.FindCharacter(actor).Backpack.Id, random.Next(6)), random.Next(1, 80)),
+                };
+                return result.Ok && result.Changes.Count > 0;
+        }
+    }
+
+    // ------------------------------------------------------------------ comparing
+
+    private sealed class SeenOrder : IComparer<Seen>
+    {
+        public static readonly SeenOrder Instance = new();
+
+        public int Compare(Seen? a, Seen? b) => string.CompareOrdinal(a?.ToString(), b?.ToString());
+    }
+
+    private List<Seen> Carried(Guid character)
+    {
+        var items = new List<Seen>();
+        var c = _world.FindCharacter(character);
+        foreach (var (container, name) in new[] { (c.Equipment, ItemContainers.Equipment), (c.Backpack, ItemContainers.Backpack) })
+        {
+            for (var slot = 0; slot < container.SlotCount; slot++)
+            {
+                var item = container[slot];
+                if (!item.IsEmpty)
+                {
+                    items.Add(new Seen(Catalog[item.Item].Id, ItemOwners.Character, character.ToString(), name, slot, item.Quantity,
+                        item.Durability, item.LoadedRounds > 0 ? Catalog[item.LoadedAmmo].Id : "", item.LoadedRounds));
+                }
+            }
+        }
+
+        return items;
+    }
+
+    /// <summary>Everything is delivered; then both sides must agree about everybody.</summary>
+    private async Task SettleAsync()
+    {
+        Tick();
+        for (var i = 0; i < 200 && (!_link.IsStored || _link.IsRedeeming || _calls.Count > 0); i++)
+        {
+            _now += 1;
+            Tick();
+            await DeliverAsync(false, false);
+        }
+
+        Assert.True(_link.IsStored && !_link.IsRedeeming, "it never settled");
+        Assert.Equal(_link.LastSeq, _link.StoredSeq);
+        var here = _sessions.All.Select(s => s.Character.ToString()).ToHashSet();
+        Assert.Equal(here.Order(), (await saves.InWorldAsync()).Order());
+        foreach (var character in _characters)
+        {
+            var session = _sessions.All.FirstOrDefault(s => s.Character.ToString() == character);
+            var expected = session is { IsLoaded: true } ? Carried(session.Character) : _left.GetValueOrDefault(character);
+            if (expected is not null)
+            {
+                Assert.Equal(expected.Order(SeenOrder.Instance), (await saves.CarriedAsync(character)).Order(SeenOrder.Instance));
+            }
+        }
+    }
+
+    /// <summary>Everybody goes: no character may stay behind in the API.</summary>
+    private async Task EmptyAsync()
+    {
+        while (DropOut())
+        {
+        }
+
+        foreach (var body in Bodies())
+        {
+            Gone(body);
+        }
+
+        await SettleAsync();
+        Assert.Empty(_sessions.All);
+    }
+
+    /// <summary>What was not sent yet is lost; what the API has is what the next server gets.</summary>
+    private async Task<bool> CrashAsync()
+    {
+        _left.Clear();
+        StartServer();
+        Tick();
+        await DeliverAsync(false, false);
+        Assert.Equal(SaveState.Ready, _link.State);
+        foreach (var character in _characters)
+        {
+            _left[character] = await saves.CarriedAsync(character);
+        }
+
+        _changedSince.Clear();
+        return true;
+    }
+
+    // ------------------------------------------------------------------ the bad connection
+
+    private async Task<bool> DeliverAsync(bool requestLost, bool answerLost)
+    {
+        if (_calls.Count == 0)
+        {
+            return false;
+        }
+
+        var call = Any(_calls);
+        _calls.Remove(call);
+        _lose = requestLost;
+        var answer = await call();
+        _lose = false;
+        _loseAnswer = answerLost;
+        answer();
+        _loseAnswer = false;
+        return true;
+    }
+
+    private bool _lose;
+    private bool _loseAnswer;
+
+    private void Call<T>(Func<Task<ApiAnswer<T>>> ask, Action<ApiAnswer<T>> answer)
+        where T : class
+    {
+        var life = _life;
+        _calls.Add(async () =>
+        {
+            var result = _lose ? new ApiAnswer<T>(503, null!) : await ask();
+            return () =>
+            {
+                if (life == _life)
+                {
+                    answer(_loseAnswer ? new ApiAnswer<T>(0, null!) : result);
+                }
+            };
+        });
+    }
+
+    public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer) => Call(saves.StartRunAsync, answer);
+
+    public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer) =>
+        Call(() => saves.SendAsync(runId, request), answer);
+
+    public void Redeem(string runId, RedeemTicketRequest request, Action<ApiAnswer<RedeemTicketResponse>> answer) =>
+        Call(() => saves.RedeemAsync(runId, request), answer);
+}
+#endif

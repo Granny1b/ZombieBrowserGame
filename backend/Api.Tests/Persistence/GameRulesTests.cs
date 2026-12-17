@@ -230,6 +230,27 @@ internal sealed class MemoryStore : IStore
         });
     }
 
+    public long LastSeq => _lastSeq;
+
+    public bool IsPresent(string character) => _present.Contains(Guid.Parse(character));
+
+    public HashSet<string> Present() => [.. _present.Select(id => id.ToString())];
+
+    /// <summary>As <c>JoinService</c> answers, also for a character that is still here.</summary>
+    public RedeemTicketResponse Redeem(string character)
+    {
+        var id = Guid.Parse(character);
+        return new RedeemTicketResponse
+        {
+            resumed = !_present.Add(id),
+            accountId = _characters[id].AccountId.ToString(),
+            characterId = character,
+            characterName = "x",
+            kitDue = _characters[id].KitDue,
+            items = _items.Values.Where(i => i.CharacterId == id).ToDtos(),
+        };
+    }
+
     /// <summary>The menu is <c>StashService</c>'s business; here nobody uses it.</summary>
     public Task<ItemDto?> MoveInMenuAsync(Player player, string character, string item, bool deposit) => Task.FromResult<ItemDto?>(null);
 

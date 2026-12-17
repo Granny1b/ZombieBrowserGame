@@ -19,6 +19,9 @@ namespace Game.Net
         /// <summary>The local player's root transform while it is spawned, else null.</summary>
         public static Transform LocalPlayer { get; set; }
 
+        /// <summary>The client's way into the game, or null before the bootstrap ran.</summary>
+        public static ClientJoin Join { get; set; }
+
         /// <summary>Automatic client reconnect state (for status displays), or null before the bootstrap ran.</summary>
         public static ReconnectBackoff Reconnect { get; set; }
 

@@ -1,3 +1,8 @@
+4.1.5-zgz.3 (ZombieGrandZ vendored copy, not an upstream release)
+    - (e) Core/ClientSocket.cs: _client_onData looks at our own connection state, not at the socket's. Messages that arrive
+      in the same frame as the close (a hidden browser tab, a long frame) were dropped, so a client never learned why the
+      server closed the connection.
+
 4.1.5-zgz.2 (ZombieGrandZ vendored copy, not an upstream release)
     - (d) SimpleWebTransport/Server/ServerHandshake.cs: lock the shared SHA1 in CreateHash. Handshakes run on one
       thread per connection; concurrent ComputeHash calls corrupted the Sec-WebSocket-Accept key, so clients that

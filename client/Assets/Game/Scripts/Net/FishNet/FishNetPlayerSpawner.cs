@@ -180,11 +180,38 @@ namespace Game.Net.FishNet
                 return;
             }
 
+            var items = FishNetInventory.Server;
+            if (items != null && !items.MaySpawn(connection.ClientId))
+            {
+                return; // its character is played from another window by now; it is being disconnected
+            }
+
+            // The character may stand in the world still: its player came back, or plays from another window now. The old body
+            // goes first, so its place and health are the newest there are.
+            if (items?.StandingBody(connection.ClientId) is FishNetPredictedMotor old && old != null && old.IsSpawned)
+            {
+                _networkManager.ServerManager.Despawn(old.gameObject);
+            }
+
+            if (items != null && items.TryGetPlace(connection.ClientId, out var feet, out var yaw, out var health))
+            {
+                if (TryStandAgain(feet, out var place))
+                {
+                    SpawnPlayer(connection, place, Quaternion.Euler(0f, yaw, 0f), "brought back", health);
+                    return;
+                }
+
+                GetSpawnPose(-1, out place, out var anywhere);
+                SpawnPlayer(connection, place, anywhere, "moved to a spawn point", health);
+                return;
+            }
+
             GetSpawnPose(-1, out var position, out var rotation);
             SpawnPlayer(connection, position, rotation, "spawned");
         }
 
-        private void SpawnPlayer(NetworkConnection connection, Vector3 position, Quaternion rotation, string verb)
+        /// <param name="health">Centi-HP, 0 = full.</param>
+        private void SpawnPlayer(NetworkConnection connection, Vector3 position, Quaternion rotation, string verb, int health = 0)
         {
             if (_playerPrefab == null)
             {
@@ -206,6 +233,11 @@ namespace Game.Net.FishNet
             if (hasKit && player.TryGetComponent<FishNetPredictedMotor>(out var motor))
             {
                 motor.ServerSetKitOverride(kitWeapon); // before the spawn: it travels with the spawn message
+            }
+
+            if (health > 0 && player.TryGetComponent<FishNetPlayerCombat>(out var combat))
+            {
+                combat.ServerStartHealth = health;
             }
 
             _networkManager.ServerManager.Spawn(player, connection);
@@ -283,7 +315,7 @@ namespace Game.Net.FishNet
 
             var objectId = victim.ObjectId;
             _networkManager.ServerManager.Despawn(victim.gameObject);
-            if (connection == null || !connection.IsActive)
+            if (connection == null || !connection.IsActive || FishNetInventory.Server?.MaySpawn(connection.ClientId) == false)
             {
                 return;
             }
@@ -386,6 +418,39 @@ namespace Game.Net.FishNet
             }
 
             feet = hit.point + Vector3.up * SpawnLift;
+            return Fits(feet);
+        }
+
+        /// <summary>
+        /// Where a character was, or within 2 m of it: it may have crouched under something, or the map may have changed. Never
+        /// on another floor or behind a wall.
+        /// </summary>
+        private bool TryStandAgain(Vector3 feet, out Vector3 place)
+        {
+            var eye = feet + Vector3.up * 0.6f;
+            for (var i = 0; i <= 32; i++)
+            {
+                var radius = i == 0 ? 0f : 0.5f * ((i - 1) / 8 + 1);
+                var at = eye + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * radius;
+                if (radius > 0f && Physics.Linecast(eye, at, GameLayers.LevelMask, QueryTriggerInteraction.Ignore) ||
+                    !Physics.Raycast(at, Vector3.down, out var ground, 3.6f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
+                {
+                    continue;
+                }
+
+                place = ground.point + Vector3.up * SpawnLift;
+                if (Fits(place))
+                {
+                    return true;
+                }
+            }
+
+            place = feet;
+            return false;
+        }
+
+        private bool Fits(Vector3 feet)
+        {
             var body = _playerPrefab != null ? _playerPrefab.GetComponent<CharacterController>() : null;
             return body == null || new Game.Player.CharacterControllerBody(body).CanOccupy(feet, body.height, body.radius);
         }

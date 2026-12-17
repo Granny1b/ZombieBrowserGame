@@ -28,7 +28,7 @@ namespace Game.Inventory.Tests
             }
 
             _created.Clear();
-            Game.Player.PlayerInputSampler.ScreenOpen = false;
+            Game.Player.PlayerInputSampler.CloseScreens();
         }
 
         private static int Item(string id) => Content.Catalog.IndexOf(id);

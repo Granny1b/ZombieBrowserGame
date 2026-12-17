@@ -1,6 +1,6 @@
 {
     "name": "com.firstgeargames.fishnet.bayou",
-    "version": "4.1.5-zgz.2",
+    "version": "4.1.5-zgz.3",
     "displayName": "Bayou",
     "description": "A WebGL transport for Fish-Networking. Bayou 4.1.5 vendored by ZombieGrandZ with local patches: client WebSocket path, makeDynCall in SimpleWeb.jslib, package metadata, thread-safe server handshake (see CHANGELOG.txt).",
     "unity": "2021.3",

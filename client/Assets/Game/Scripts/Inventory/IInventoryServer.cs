@@ -18,6 +18,7 @@ namespace Game.Inventory
         Vector3 Feet { get; }
         Vector3 Eye { get; }
         float Yaw { get; }
+        int HealthCentiHp { get; }
 
         /// <summary>The weapon step's values on the server right now.</summary>
         void ReadWeapons(out WeaponState weapon, out WeaponLoadout loadout);
@@ -55,10 +56,42 @@ namespace Game.Inventory
     /// </summary>
     public interface IInventoryServer
     {
-        void Begin(ItemContent content, InventoryLaunchOptions options);
+        /// <param name="saving">Null = nothing is saved.</param>
+        void Begin(ItemContent content, InventoryLaunchOptions options, SaveOptions saving = null);
+
+        // ---- Saved characters (ADR 011). Without them everybody may join and spawn.
+
+        SaveStatus Saving { get; }
 
         /// <summary>
-        /// A new character with the starter kit, before its object spawns. <paramref name="spawn"/> is its first loadout for
+        /// A client brings its ticket. The answer comes at once or much later; not at all after <see cref="ForgetClient"/>.
+        /// </summary>
+        /// <param name="page">The same for every connection of one browser tab or program.</param>
+        /// <param name="automatic">It comes back by itself, so it takes its character from no other page.</param>
+        void Join(int clientId, string ticket, ulong page, bool automatic, Action<JoinRefusal> answer);
+
+        /// <summary>The server wants this client to go.</summary>
+        Action<int, JoinRefusal> SendAway { get; set; }
+
+        /// <summary>False when the client lost its character to another connection meanwhile.</summary>
+        bool MaySpawn(int clientId);
+
+        /// <summary>The object its character has in the world already, alive or dead: despawn it before the new one.</summary>
+        IInventoryPlayer StandingBody(int clientId);
+
+        /// <summary>Where its character was and how it did. False: a new life, at a spawn point.</summary>
+        bool TryGetPlace(int clientId, out Vector3 feet, out float yaw, out int healthCentiHp);
+
+        /// <summary>
+        /// The process ends: call it again and again, after the player objects are gone, until everything is stored (true).
+        /// </summary>
+        bool Stop();
+
+        /// <summary>The server has stopped.</summary>
+        void End();
+
+        /// <summary>
+        /// The client's character with its items, or a new one with the starter kit, before its object spawns. <paramref name="spawn"/> is its first loadout for
         /// <see cref="LoadoutChangeCodec.TryReadSpawn"/>. <paramref name="kitWeapon"/> (dev) is a weapon index or -1.
         /// </summary>
         IPlayerItems AddPlayer(IInventoryPlayer player, int kitWeapon, out byte[] spawn);

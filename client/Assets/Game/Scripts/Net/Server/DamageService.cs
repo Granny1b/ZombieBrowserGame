@@ -85,8 +85,11 @@ namespace Game.Net.Server
 
         public void Configure(in CombatRulesSettings rules) => _rules = rules;
 
-        public void Register(int entityId, int clientId) =>
-            _players[entityId] = new PlayerHealth { ClientId = clientId, CentiHp = MaxHealthCentiHp, Alive = true };
+        public void Register(int entityId, int clientId, int centiHp = 0) =>
+            _players[entityId] = new PlayerHealth
+            {
+                ClientId = clientId, CentiHp = centiHp > 0 ? System.Math.Min(centiHp, MaxHealthCentiHp) : MaxHealthCentiHp, Alive = true,
+            };
 
         public void Remove(int entityId) => _players.Remove(entityId);
 

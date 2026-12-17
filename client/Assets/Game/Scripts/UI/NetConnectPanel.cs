@@ -68,7 +68,7 @@ namespace Game.UI
                 GUILayout.Label($"Reconnecting in {seconds:0}s (attempt {reconnect.Attempt}, {session.LastDisconnectReason})", _label);
                 if (interactive && GUILayout.Button("Stop reconnecting"))
                 {
-                    reconnect.Reset();
+                    NetServices.Join?.Leave();
                 }
             }
             else if (interactive && idle)
@@ -89,7 +89,7 @@ namespace Game.UI
                 {
                     if (NetEndpoint.TryParse(_address, out var endpoint, out var error))
                     {
-                        session.StartClient(endpoint);
+                        NetServices.Join?.Play(endpoint);
                     }
                     else
                     {

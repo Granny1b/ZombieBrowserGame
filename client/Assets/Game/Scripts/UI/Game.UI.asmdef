@@ -2,6 +2,7 @@
     "name": "Game.UI",
     "rootNamespace": "Game.UI",
     "references": [
+        "Game.Account",
         "Game.Contracts",
         "Game.Core",
         "Game.Net",

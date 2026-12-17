@@ -101,7 +101,7 @@ namespace Game.UI
             }
 
             IsOpen = true;
-            PlayerInputSampler.ScreenOpen = true;
+            PlayerInputSampler.SetScreen(this, true);
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             _openedAt = now;
@@ -146,7 +146,7 @@ namespace Game.UI
             }
 
             IsOpen = false;
-            PlayerInputSampler.ScreenOpen = false;
+            PlayerInputSampler.SetScreen(this, false);
             EndDrag();
             _pressed = _hover = null;
             _clicked = 0u;
