@@ -47,9 +47,9 @@ MonoBehaviour:
   ReloadEndMs: 500
   EquipMs: 700
   HolsterMs: 500
-  SpreadHipMillideg: 5000
-  SpreadAdsMillideg: 3500
-  SpreadMovingMillidegPerMps: 444
+  SpreadHipMillideg: 4000
+  SpreadAdsMillideg: 3000
+  SpreadMovingMillidegPerMps: 0
   CrouchSpreadPermille: 800
   BloomPerShotMillideg: 0
   BloomMaxMillideg: 0

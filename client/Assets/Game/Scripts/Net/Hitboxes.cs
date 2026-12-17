@@ -58,14 +58,22 @@ namespace Game.Net
         public float Distance;
 
         /// <summary>
-        /// Melee sweeps that start inside the body (<see cref="Distance"/> 0): how far the swing passes from the capsule's
-        /// axis, to choose between bodies. Infinite for other sweeps; not set by raycasts.
+        /// Rays and swings that start inside the body (<see cref="Distance"/> 0): how far they pass from the capsule's axis,
+        /// to choose between bodies. Infinite for the others.
         /// </summary>
         public float InsideGap;
 
         public bool IsHit => Region != HitboxRegion.None;
 
-        public static HitboxHit Miss => new HitboxHit { EntityId = -1 };
+        public static HitboxHit Miss => new HitboxHit { EntityId = -1, InsideGap = float.PositiveInfinity };
+
+        /// <summary>
+        /// Whether this hit comes before <paramref name="other"/>: nearer, or for two bodies the ray starts inside the one
+        /// it passes closer to the middle of. The same answer in any order, so client and server pick the same body.
+        /// </summary>
+        public bool Beats(in HitboxHit other) =>
+            IsHit && (!other.IsHit || Distance < other.Distance ||
+                      (Distance <= other.Distance && InsideGap < other.InsideGap));
     }
 
     /// <summary>A vertical capsule relative to the feet, given by its total extent (bottom and top include the radius).</summary>
@@ -123,8 +131,7 @@ namespace Game.Net
 
         /// <summary>
         /// A melee sweep (ADR 005 W7): the segment from <paramref name="origin"/> along <paramref name="direction"/> for
-        /// <paramref name="length"/> against the pose's capsules inflated by <paramref name="radius"/>. Unlike
-        /// <see cref="Raycast(in HitboxPose, Vector3, Vector3, float, out HitboxRegion, out float, float)"/>, a segment that
+        /// <paramref name="length"/> against the pose's capsules inflated by <paramref name="radius"/>. A segment that
         /// starts inside an inflated capsule hits it at distance 0 (point-blank swings), but only a capsule in front of the
         /// look, and then the region whose axis the swept segment passes nearest (<see cref="HitboxLayoutSettings.Sweep"/>).
         /// <paramref name="point"/> is the point on the hit capsule's axis the swing reaches (the server checks the level
@@ -148,8 +155,11 @@ namespace Game.Net
                 return shapes != null && shapes.Raycast(pose, origin, direction, maxDistance, inflate, out hit);
             }
 
-            var any = Raycast(pose, origin, direction, maxDistance, out var region, out var distance, inflate);
-            hit = any ? new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance } : HitboxHit.Miss;
+            var any = Active.Raycast(pose.Posture, pose.Feet, origin, direction, maxDistance, out var region, out var distance,
+                out var gap, inflate);
+            hit = any
+                ? new HitboxHit { EntityId = pose.EntityId, Region = region, Distance = distance, InsideGap = gap }
+                : HitboxHit.Miss;
             return any;
         }
 
@@ -179,7 +189,7 @@ namespace Game.Net
     }
 
     /// <summary>
-    /// The capsule rules of a melee sweep (ADR 005 W7, its round 2 review): the nearest entry along the segment, or
+    /// The capsule rules of shots and melee sweeps (ADR 005 W7, its round 2 review): the nearest entry along the segment, or
     /// distance 0 when it starts inside an inflated capsule that lies in front of the look; among several such capsules
     /// the one whose axis the segment passes nearest. Feed it every capsule of one body.
     /// </summary>

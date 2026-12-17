@@ -57,7 +57,7 @@ namespace Game.Inventory.Server
 
             return amount == 0
                 ? Refuse(InventoryError.TooHeavy)
-                : Run(ItemChangeReason.Pickup, tx => Store(tx, from, character, amount));
+                : Run(ItemChangeReason.Pickup, tx => Store(tx, from, character.Backpack, character.UsableSlots, amount));
         }
 
         /// <summary>
@@ -154,6 +154,51 @@ namespace Game.Inventory.Server
                 tx.ResultItem = source.Id;
                 return InventoryError.None;
             });
+        }
+
+        /// <summary>
+        /// Puts an item, or part of a stack, in the character's backpack or a world container without naming a slot: onto
+        /// stacks of its kind, then a free slot. Takes what fits, at least one unit, and never swaps.
+        /// </summary>
+        public InventoryResult Put(Guid actor, Guid item, int container, int amount = All)
+        {
+            var character = FindCharacter(actor);
+            if (character == null)
+            {
+                return Refuse(InventoryError.UnknownCharacter);
+            }
+
+            if (!TryFind(item, out var from, out var source))
+            {
+                return Refuse(InventoryError.ItemGone);
+            }
+
+            var target = FindContainer(container);
+            if (target == null || target == Ground || target == character.Equipment)
+            {
+                return Refuse(InventoryError.UnknownContainer);
+            }
+
+            if (!MayUse(actor, ContainerAt(from)) || !MayUse(actor, target))
+            {
+                return Refuse(InventoryError.NotYours);
+            }
+
+            if (amount < 1)
+            {
+                return Refuse(InventoryError.InvalidAmount);
+            }
+
+            if (from.Container == target.Id)
+            {
+                return Refuse(InventoryError.NothingToDo);
+            }
+
+            // A backpack that is taken off takes its own slots with it.
+            var usable = target != character.Backpack ? target.SlotCount
+                : from.Equals(new SlotAddress(character.Equipment.Id, (int)EquipSlot.Backpack)) ? Carry.BaseSlots
+                : character.UsableSlots;
+            return Run(ItemChangeReason.Move, tx => Store(tx, from, target, usable, Math.Min(amount, source.Quantity)));
         }
 
         /// <summary>Puts an item on: in an empty slot it fits, else in exchange for what is worn there.</summary>
@@ -614,29 +659,27 @@ namespace Game.Inventory.Server
             return InventoryError.None;
         }
 
-        /// <summary>Into the backpack: onto stacks of its kind, then a free slot. Takes what fits, at least one unit.</summary>
-        private InventoryError Store(InventoryTransaction tx, SlotAddress from, CharacterInventory character, int amount)
+        /// <summary>Into a container: onto stacks of its kind, then a free slot. Takes what fits, at least one unit.</summary>
+        private InventoryError Store(InventoryTransaction tx, SlotAddress from, ItemContainer target, int usable, int amount)
         {
             var item = tx[from].Item;
             var maxStack = Catalog[item].MaxStack;
-            var backpack = character.Backpack;
-            var usable = character.UsableSlots;
             var left = amount;
             for (var slot = 0; slot < usable && left > 0 && maxStack > 1; slot++)
             {
-                var there = backpack[slot];
+                var there = target[slot];
                 if (!there.IsEmpty && there.Item == item && there.Quantity < maxStack)
                 {
                     var n = Math.Min(left, maxStack - there.Quantity);
-                    Merge(tx, from, new SlotAddress(backpack.Id, slot), n);
+                    Merge(tx, from, new SlotAddress(target.Id, slot), n);
                     left -= n;
                 }
             }
 
-            var free = left > 0 ? backpack.FirstFree(usable) : -1;
+            var free = left > 0 ? target.FirstFree(usable) : -1;
             if (free >= 0)
             {
-                Relocate(tx, from, new SlotAddress(backpack.Id, free), left);
+                Relocate(tx, from, new SlotAddress(target.Id, free), left);
             }
 
             return tx.Amount > 0 ? InventoryError.None : InventoryError.NoSpace;

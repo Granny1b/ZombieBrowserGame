@@ -63,6 +63,12 @@ namespace Game.Inventory.Tests
             Assert.That(a.Inventory.Equipment[2].IsEmpty);
             Assert.That(a.Carried >> 16 & 255u, Is.EqualTo(255u));
 
+            // It is thrown a few steps ahead.
+            var lies = OnGround(b, "weapon.pistol_light").Position;
+            Assert.That(lies.z, Is.EqualTo(InventoryServer.ThrowDistance).Within(0.5f));
+            b.Feet = lies;
+            match.Run(2);
+
             // B has no free sidearm slot: the pistol goes to the backpack with the rounds that were in it.
             Assert.That(b.Inventory.Request(InventoryRequestKind.Pickup, OnGround(b, "weapon.pistol_light").Handle));
             match.Run(30);
@@ -572,6 +578,12 @@ namespace Game.Inventory.Tests
                     if (things.Length > 0)
                     {
                         var thing = things[random.Next(things.Length)];
+                        if (random.Next(3) > 0 && thing.Position.sqrMagnitude < 36f)
+                        {
+                            p.Feet = new Vector3(thing.Position.x, p.Feet.y, thing.Position.z); // a thrown weapon is a few steps away
+                            p.Yaw = random.Next(360);
+                        }
+
                         p.Inventory.Request(
                             thing.Kind == GroundKind.Item ? InventoryRequestKind.Pickup : InventoryRequestKind.Open, thing.Handle);
                     }

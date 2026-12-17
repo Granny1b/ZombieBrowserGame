@@ -5,6 +5,7 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "Game.Core",
+        "Unity.RenderPipelines.Core.Runtime",
         "Game.Net",
         "Game.Net.Server",
         "Game.Player",

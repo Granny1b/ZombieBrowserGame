@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Game.Core;
 using Game.UI;
 using UnityEditor;
@@ -14,7 +15,7 @@ namespace Game.DevTools.Editor
     /// the starter weapons' <c>icon.weapon.*</c> ids), so <see cref="GameHud"/> uses it on this PC. Writes only under
     /// <see cref="HudFolder"/>: a copy of the art prefab without the parts the game does not bind
     /// (<see cref="FieldKitView.Strip"/>; their pictures then stay out of the WebGL download) and one small UI prefab per
-    /// weapon icon. The art is found by name in the paid folders; nothing committed references it, and the dedicated
+    /// weapon and item icon. The art is found by name in the paid folders; nothing committed references it, and the dedicated
     /// server build moves the override aside as for the character (<see cref="LocalAssetBuildRules"/>). Run it again after
     /// the art prefab changed. <c>Tools &gt; Setup &gt; Create Local Asset Registry</c> runs it too.
     /// </summary>
@@ -36,6 +37,26 @@ namespace Game.DevTools.Editor
             ("icon.weapon.sniper_bolt", "ICON_SM_Wep_HuntingRifle_01"),
             ("icon.weapon.melee_fireaxe", "ICON_SM_Wep_FireAxe_01"),
         };
+
+        /// <summary>The same for the items that are not weapons.</summary>
+        public static readonly (string IconId, string Sprite)[] ItemIcons =
+        {
+            ("icon.ammo.9mm", "ICON_SM_Wep_Pistol_Ammo_Box_01"),
+            ("icon.ammo.45acp", "ICON_SM_Item_Ammo_9mm_Open_01"),
+            ("icon.ammo.12g", "ICON_SM_Wep_Shotgun_Ammo_Box_01"),
+            ("icon.ammo.556", "ICON_SM_Prop_Ammo_Box_01"),
+            ("icon.ammo.762", "ICON_SM_Prop_AmmoBox_04"),
+            ("icon.backpack.small", "ICON_SM_Chr_Attach_Backpack_Small_01"),
+            ("icon.backpack.medium", "ICON_SM_Chr_Attach_Backpack_01"),
+            ("icon.backpack.large", "ICON_SM_Chr_Attach_Backpack_Large_01"),
+            ("icon.armor.vest_light", "ICON_SM_PickUp_Armor_01"),
+            ("icon.helmet.combat", "ICON_SM_Char_Attach_Helmet_01"),
+            ("icon.med.bandage", "ICON_SM_Item_HealthKit_01"),
+            ("icon.food.beans", "ICON_SM_Item_Can_04"),
+        };
+
+        /// <summary>Icons are drawn about 100 pixels large: a small copy saves most of the download and the memory.</summary>
+        private const int IconPixels = 256;
 
         private const string Tag = "[Local HUD]";
 
@@ -84,7 +105,9 @@ namespace Game.DevTools.Editor
             Set(registry, HudSkinIds.FieldKit, SaveStrippedCopy(source));
 
             var missing = new List<string>();
-            foreach (var (iconId, spriteName) in WeaponIcons)
+            var icons = WeaponIcons.Concat(ItemIcons).ToArray();
+            LocalAssetRegistrySetup.EnsureFolder(HudFolder + "/Icons");
+            foreach (var (iconId, spriteName) in icons)
             {
                 var sprite = LocalAssetRegistrySetup.FindByName<Sprite>(spriteName, "t:Sprite", ".png");
                 if (sprite == null)
@@ -93,14 +116,14 @@ namespace Game.DevTools.Editor
                     continue;
                 }
 
-                Set(registry, iconId, SaveIcon(iconId, sprite));
+                Set(registry, iconId, SaveIcon(iconId, SmallCopy(iconId, sprite)));
             }
 
             EditorUtility.SetDirty(registry);
             AssetDatabase.SaveAssets();
             AssetRegistry.ResetLocalOverrideCache();
             Debug.Log($"{Tag} {LocalAssetRegistrySetup.RegistryPath}: {HudSkinIds.FieldKit} -> {source.name} (stripped copy in {HudFolder}), " +
-                      $"{WeaponIcons.Length - missing.Count} of {WeaponIcons.Length} weapon icons" +
+                      $"{icons.Length - missing.Count} of {icons.Length} item icons" +
                       (missing.Count > 0 ? $"; not found: {string.Join(", ", missing)}" : string.Empty) + ". All of it is git-ignored.");
             return true;
         }
@@ -145,6 +168,28 @@ namespace Game.DevTools.Editor
             {
                 Object.DestroyImmediate(instance);
             }
+        }
+
+        private static Sprite SmallCopy(string iconId, Sprite sprite)
+        {
+            var path = $"{HudFolder}/Icons/{iconId}.png";
+            AssetDatabase.DeleteAsset(path);
+            if (!AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(sprite), path) || !(AssetImporter.GetAtPath(path) is TextureImporter importer))
+            {
+                throw new InvalidOperationException($"Could not copy {sprite.name} to {path}.");
+            }
+
+            importer.maxTextureSize = IconPixels;
+            importer.mipmapEnabled = true; // drawn smaller than it is
+            foreach (var platform in new[] { "Standalone", "WebGL" })
+            {
+                var settings = importer.GetPlatformTextureSettings(platform);
+                settings.maxTextureSize = IconPixels;
+                importer.SetPlatformTextureSettings(settings);
+            }
+
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
         }
 
         private static GameObject SaveIcon(string iconId, Sprite sprite)

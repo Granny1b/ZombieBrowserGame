@@ -39,6 +39,10 @@ namespace Game.Net.Combat
         public int PelletCount;
 
         public int HeadPermille;
+
+        /// <summary>The combat rules' "a headshot always kills" (any weapon, any distance within its range).</summary>
+        public bool HeadshotsKill;
+
         public int TorsoPermille;
         public int LegsPermille;
 

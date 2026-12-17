@@ -47,12 +47,12 @@ MonoBehaviour:
   ReloadEndMs: 0
   EquipMs: 800
   HolsterMs: 600
-  SpreadHipMillideg: 3000
-  SpreadAdsMillideg: 250
-  SpreadMovingMillidegPerMps: 556
+  SpreadHipMillideg: 0
+  SpreadAdsMillideg: 0
+  SpreadMovingMillidegPerMps: 0
   CrouchSpreadPermille: 800
-  BloomPerShotMillideg: 150
-  BloomMaxMillideg: 1500
+  BloomPerShotMillideg: 0
+  BloomMaxMillideg: 0
   PelletPattern: []
   PelletJitterPermille: 0
   RecoilPattern:

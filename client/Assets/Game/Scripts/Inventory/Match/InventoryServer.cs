@@ -75,6 +75,7 @@ namespace Game.Inventory.Match
 
         internal InventoryWorld World => _world;
         internal MatchJournal Journal => _journal;
+        internal Guid CharacterIdOf(IInventoryPlayer player) => _characters[player].Id;
         internal IReadOnlyDictionary<InventoryReply, int> Replies => _replies;
 
         private static uint TickRate => NetworkTimings.ServerTickRate;
@@ -159,6 +160,31 @@ namespace Game.Inventory.Match
             }
 
             OnCommitted(result);
+        }
+
+        public int ArmorPermille(IInventoryPlayer player, HitboxRegion region) =>
+            TryGetArmor(player, region, out var worn) ? _content.Catalog[worn.Item].ArmorPermille : 0;
+
+        public void WearArmor(IInventoryPlayer player, HitboxRegion region, int centiHp)
+        {
+            if (centiHp > 0 && TryGetArmor(player, region, out var worn))
+            {
+                OnCommitted(_world.Wear(worn.Id, (centiHp + 99) / 100));
+            }
+        }
+
+        /// <summary>The vest protects the body, the helmet the head. Worn out it stops nothing.</summary>
+        private bool TryGetArmor(IInventoryPlayer player, HitboxRegion region, out ItemInstance worn)
+        {
+            worn = default;
+            if (region != HitboxRegion.Torso && region != HitboxRegion.Head ||
+                !_characters.TryGetValue(player, out var character) || character.Dead)
+            {
+                return false;
+            }
+
+            worn = character.Items.Equipment[(int)(region == HitboxRegion.Torso ? EquipSlot.Armor : EquipSlot.Helmet)];
+            return !worn.IsEmpty && worn.Durability > 0;
         }
 
         public void RemovePlayer(IInventoryPlayer player)
@@ -281,7 +307,8 @@ namespace Game.Inventory.Match
                 {
                     if (request.Kind == InventoryRequestKind.Drop)
                     {
-                        _dropAt = InFrontOf(character.Player);
+                        var thrown = result.Changes.Count > 0 && _content.WeaponOf(result.Changes[0].After.Item) >= 0;
+                        _dropAt = InFrontOf(character.Player, thrown ? ThrowDistance : 0.6f);
                     }
 
                     OnCommitted(result);
@@ -378,11 +405,13 @@ namespace Game.Inventory.Match
                                container != _world.Ground && container.Owner.Kind == OwnerKind.World
                         ? client.Open
                         : null;
+                    var any = request.Slot == InventoryRequest.AnySlot;
+                    var wear = request.Place == InventoryPlace.Equipment;
                     operation = w => open != null && client.Open != open
                         ? InventoryResult.Refused((InventoryError)InventoryReply.NotOpen)
                         : !w.TryFind(item, out var now, out _) || now.Container != at.Container
                             ? InventoryResult.Refused(InventoryError.ItemGone)
-                            : w.Move(id, item, to, amount);
+                            : !any ? w.Move(id, item, to, amount) : wear ? w.Equip(id, item) : w.Put(id, item, target, amount);
                     break;
                 default:
                     return InventoryReply.BadRequest;

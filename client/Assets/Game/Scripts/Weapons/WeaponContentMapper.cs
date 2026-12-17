@@ -245,6 +245,7 @@ namespace Game.Weapons
             pelletHitFractions = Map(r.PelletHitFractions,
                 k => new FalloffKeyDto { distanceCm = k.DistanceCm, multiplierPermille = k.MultiplierPermille }),
             rangeTargetsRespawnAtOnce = r.RangeTargetsRespawnAtOnce,
+            headshotsKill = r.HeadshotsKill,
         };
 
         /// <summary>Writes <paramref name="dto"/> into <paramref name="d"/>; unknown enum strings go to <paramref name="problems"/> and leave the field.</summary>
@@ -289,6 +290,7 @@ namespace Game.Weapons
                 : Array.Empty<int>();
             d.PelletHitFractions = Map(dto.pelletHitFractions, k => new FalloffKey(k.distanceCm, k.multiplierPermille));
             d.RangeTargetsRespawnAtOnce = dto.rangeTargetsRespawnAtOnce;
+            d.HeadshotsKill = dto.headshotsKill;
         }
 
         public static string ToWire(RespawnRule r) => r == RespawnRule.Random ? RespawnRules.Random : RespawnRules.FarthestFromKiller;

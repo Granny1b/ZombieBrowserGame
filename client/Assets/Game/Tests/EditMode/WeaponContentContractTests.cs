@@ -212,7 +212,7 @@ namespace Game.Tests.EditMode
                 "\"spreadSeedMode\":\"shared\",\"semiRpmCap\":600,\"ttkFloorMs\":300,\"armorPreviewTiersPermille\":[0,250,400,550]," +
                 "\"pelletHitFractions\":[{\"distanceCm\":500,\"multiplierPermille\":1000},{\"distanceCm\":1000,\"multiplierPermille\":750}," +
                 "{\"distanceCm\":3000,\"multiplierPermille\":200},{\"distanceCm\":8000,\"multiplierPermille\":30}]," +
-                "\"rangeTargetsRespawnAtOnce\":true}"));
+                "\"rangeTargetsRespawnAtOnce\":true,\"headshotsKill\":true}"));
             foreach (var field in typeof(CombatRulesDto).GetFields(BindingFlags.Public | BindingFlags.Instance))
             {
                 StringAssert.Contains($"\"{field.Name}\":", json, field.Name);

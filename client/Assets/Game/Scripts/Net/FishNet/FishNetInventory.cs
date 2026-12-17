@@ -89,7 +89,7 @@ namespace Game.Net.FishNet
     /// sends its requests. A player that leaves stays in the world for <see cref="LeaveSeconds"/> (Q7).
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed class FishNetInventory : MonoBehaviour, IInventoryLink
+    public sealed class FishNetInventory : MonoBehaviour, IInventoryLink, IArmorSource
     {
         /// <summary>How long a player that left can still be killed and looted (ADR 007 Q7).</summary>
         public const float LeaveSeconds = 15f;
@@ -207,7 +207,7 @@ namespace Game.Net.FishNet
             _serverManager.OnServerConnectionState -= OnServerState;
             _serverManager.OnRemoteConnectionState -= OnRemoteState;
             FishNetPlayerCombat.ServerDied -= OnDied;
-            _server = null;
+            Forget();
         }
 
         private void OnDestroy()
@@ -235,11 +235,47 @@ namespace Game.Net.FishNet
 
         // ------------------------------------------------------------------ server
 
+        private void Forget()
+        {
+            if (_server != null && NetServices.Damage != null && ReferenceEquals(NetServices.Damage.Armor, this))
+            {
+                NetServices.Damage.Armor = null;
+            }
+
+            _server = null;
+        }
+
+        int IArmorSource.ArmorPermille(int entityId, HitboxRegion region) =>
+            _server != null && TryFindPlayer(entityId, out var motor) ? _server.ArmorPermille(motor, region) : 0;
+
+        void IArmorSource.OnStopped(int entityId, HitboxRegion region, int centiHp)
+        {
+            if (_server != null && TryFindPlayer(entityId, out var motor))
+            {
+                _server.WearArmor(motor, region, centiHp);
+            }
+        }
+
+        private static bool TryFindPlayer(int entityId, out FishNetPredictedMotor found)
+        {
+            foreach (var motor in FishNetPredictedMotor.Spawned)
+            {
+                if (motor.IsSpawned && motor.ObjectId == entityId)
+                {
+                    found = motor;
+                    return true;
+                }
+            }
+
+            found = null;
+            return false;
+        }
+
         private void OnServerState(ServerConnectionStateArgs args)
         {
             if (!_serverManager.IsAnyServerStarted())
             {
-                _server = null;
+                Forget();
                 _leaving.Clear();
             }
             else if (_content != null && _server == null && args.ConnectionState == LocalConnectionState.Started)
@@ -252,6 +288,11 @@ namespace Game.Net.FishNet
                 }
 
                 _server.Begin(_content, _options);
+                if (NetServices.Damage != null)
+                {
+                    NetServices.Damage.Armor = this;
+                }
+
                 _left = 0;
                 _tickMsSum = _tickMsMax = 0d;
                 _tickSamples = 0;

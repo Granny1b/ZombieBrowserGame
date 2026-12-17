@@ -50,6 +50,31 @@ namespace Game.Player
         private Renderer[] _hiddenRenderers;
         private AimResolution _aim;
         private bool _hasAim;
+        private Vector2 _recoilTarget; // yaw, pitch: degrees in the look's convention
+        private Vector2 _recoil;
+        private CameraFeel _feel;
+
+        /// <summary>
+        /// The look turns by the recoil the next shot will have (millidegrees, pitch positive up): the owner's predicted spray
+        /// index, so the crosshair is where the next bullet goes (true aim). Set every frame.
+        /// </summary>
+        public void SetRecoil(int pitchMillideg, int yawMillideg) =>
+            _recoilTarget = new Vector2(yawMillideg / 1000f, -pitchMillideg / 1000f);
+
+        /// <summary>The recoil the camera shows now: yaw and pitch, degrees in the look's convention.</summary>
+        public Vector2 Recoil => _recoil;
+
+        /// <summary>The local player fired: the camera kicks (<see cref="CameraFeel.ShotStrength"/>).</summary>
+        public void Shot(float strength) => _feel.Shot(Settings.Feel, strength);
+
+        /// <param name="fromYaw">World yaw towards where the hit came from.</param>
+        /// <param name="strength">0..1.</param>
+        public void Hurt(float fromYaw, float strength) =>
+            _feel.Hurt(Settings.Feel, _look != null ? Mathf.Sin((fromYaw - _look.Yaw) * Mathf.Deg2Rad) : 0f, strength);
+
+        public void Land(float speed) => _feel.Land(Settings.Feel, speed);
+
+        public void Footfall(float strength) => _feel.Footfall(Settings.Feel, strength);
 
         /// <summary>The values in use: the definition's, or the code defaults without one.</summary>
         public ThirdPersonCameraSettings Settings =>
@@ -121,6 +146,8 @@ namespace Game.Player
             rig.PitchLimits = pitchLimits;
             look.SetLook(rig.Settings.MouseDegreesPerPixel, pitchLimits); // before the first frame's mouse look
             rig._state = default; // snap on the first frame
+            rig._recoil = rig._recoilTarget = Vector2.zero;
+            rig._feel = default;
             rig._hasAim = false;
             rig.HasPose = false;
             return rig;
@@ -149,21 +176,29 @@ namespace Game.Player
             }
 
             var settings = Settings;
+            var follow = settings.Feel.RecoilFollowTime;
+            _recoil = follow > 0f
+                ? Vector2.Lerp(_recoilTarget, _recoil, Mathf.Exp(-Time.deltaTime / follow))
+                : _recoilTarget;
             var input = new CameraRigInput
             {
                 Feet = _target.position,
                 EyeHeight = EyeHeight,
-                Yaw = _look.Yaw,
-                Pitch = _look.Pitch,
+                Yaw = _look.Yaw + _recoil.x,
+                Pitch = _look.Pitch + _recoil.y,
                 ShoulderLeft = _look.ShoulderLeft,
                 Aiming = _look.AimHeld,
             };
 
             var pose = CameraRigMath.Step(ref _state, settings, input, LevelCast, Time.deltaTime);
+            _feel.Step(Time.unscaledDeltaTime);
+            pose.Position += Vector3.up * _feel.Dip; // part of the pose: shots are aimed from where the picture is
             Pose = pose;
             HasPose = true;
-            transform.SetPositionAndRotation(pose.Position, pose.Rotation);
-            _camera.fieldOfView = pose.FieldOfView;
+            transform.SetPositionAndRotation(
+                pose.Position + pose.Rotation * (Vector3.back * _feel.Push),
+                pose.Rotation * Quaternion.Euler(0f, 0f, _feel.Roll));
+            _camera.fieldOfView = pose.FieldOfView + _feel.Fov;
 
             // Where a shot taken now would go, from the camera just placed (the crosshair's blocked state).
             _hasAim = Aim != null && Aim.TryResolveAim(pose.Position, pose.Rotation * Vector3.forward, out _aim);

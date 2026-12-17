@@ -83,6 +83,9 @@ namespace Game.Net
     {
         /// <param name="direction">Normalised.</param>
         bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out HitboxHit hit);
+
+        /// <summary>Whether a drawn zombie stands within <paramref name="metres"/>; asked in every frame, so it must be cheap.</summary>
+        bool ZombieWithin(Vector3 place, float metres);
     }
 
     /// <summary>What the camera ray found at its aim point.</summary>
@@ -146,6 +149,60 @@ namespace Game.Net
         /// </summary>
         public static Vector3 RebaseCamera(Vector3 cameraPosition, Vector3 pivot, Vector3 eye) => cameraPosition + (eye - pivot);
 
+        /// <summary>Bodies up to this far ahead of the eye can be hit beside the crosshair, metres.</summary>
+        public const float PointBlankReach = 1.25f;
+
+        private const float PointBlankNear = 3f; // from the eye to the feet of one that can be in reach
+        private const float PointBlankStep = 0.08f; // narrower than a zombie's neck
+        private const float PointBlankBeyond = 0.2f; // past the eye's line, half a body
+        private const int PointBlankRows = 3;
+        private const float PointBlankDepth = 0.2f; // how far into a body the shot aims when the line starts inside it
+
+        private static bool PointBlank(Vector3 start, Vector3 forward, Vector3 eye, ILevelRaycaster level, IAimTargets targets,
+            out Vector3 point, out int body)
+        {
+            point = default;
+            body = -1;
+
+            // From the crosshair's line sideways to the eye's and a little past it, first at the crosshair's height (the
+            // height on the body stays the player's), then lower down to the eye's: the camera also looks over a head.
+            var side = Vector3.Cross(Vector3.up, forward);
+            if (side.sqrMagnitude < 1e-6f)
+            {
+                return false; // straight up or down
+            }
+
+            side.Normalize();
+            var across = Vector3.Dot(eye - start, side);
+            var down = eye - start - side * across;
+            across += across < 0f ? -PointBlankBeyond : PointBlankBeyond;
+            var steps = Mathf.Min(16, Mathf.CeilToInt(Mathf.Abs(across) / PointBlankStep));
+            for (var k = 0; k < PointBlankRows * (steps + 1); k++)
+            {
+                var row = k / (steps + 1);
+                var from = start + down * (row / (PointBlankRows - 1f)) + side * (across * (k % (steps + 1)) / steps);
+                if (!targets.Raycast(from, forward, PointBlankReach, out var hit) || !CrowdIds.IsCrowd(hit.EntityId) ||
+                    (level != null && level.Raycast(from, forward, hit.Distance, out _)))
+                {
+                    continue;
+                }
+
+                // The shot starts at the eye: only a body that line reaches (it may stand behind another one).
+                var aim = from + forward * Mathf.Max(hit.Distance, PointBlankDepth);
+                var way = aim - eye;
+                var length = way.magnitude;
+                if (length > 1e-3f && targets.Raycast(eye, way / length, length + PointBlankDepth, out var reached) &&
+                    CrowdIds.IsCrowd(reached.EntityId))
+                {
+                    point = aim;
+                    body = reached.EntityId;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Resolves the aim for a camera at <paramref name="cameraPosition"/> looking along <paramref name="cameraForward"/>
         /// and a shooter whose eye is at <paramref name="eye"/>.
@@ -154,6 +211,13 @@ namespace Game.Net
         /// <param name="blockedMargin">The eye's ray counts as blocked only if it hits level geometry more than this
         /// before P (P on a wall is reached by the eye's ray at about the same distance).</param>
         /// <param name="targets">The drawn other players; null = level only.</param>
+        /// <remarks>
+        /// Point blank the crosshair cannot show what the shooter stands in front of: the camera looks past the shoulder, so a
+        /// body an arm's length ahead of the eye is left of the crosshair. When the crosshair has no body on it, the nearest
+        /// body within <see cref="PointBlankReach"/> between the crosshair's line and the eye's, at the crosshair's height when
+        /// it can, is what the shot goes for. It turns the shot no further than the shoulder offset does, which the server allows.
+        /// Zombies only: between players the crosshair alone decides, and a friend beside the shooter is never aimed at.
+        /// </remarks>
         public static AimResolution Resolve(Vector3 cameraPosition, Vector3 cameraForward, Vector3 eye, float maxRange,
             float blockedMargin, ILevelRaycaster level, IAimTargets targets)
         {
@@ -177,6 +241,14 @@ namespace Game.Net
             }
 
             result.Point = start + forward * distance;
+            if (result.Surface != AimSurface.Player && targets != null && targets.ZombieWithin(eye, PointBlankNear) &&
+                PointBlank(start, forward, eye, level, targets, out var point, out var body))
+            {
+                result.Point = point;
+                result.Surface = AimSurface.Player;
+                result.TargetId = body;
+            }
+
             var toPoint = result.Point - eye;
             var pointDistance = toPoint.magnitude;
             result.Direction = pointDistance > 1e-4f ? toPoint / pointDistance : forward;

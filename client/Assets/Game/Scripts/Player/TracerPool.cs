@@ -16,11 +16,16 @@ namespace Game.Player
         /// <summary>Lines kept at most: 0.5 s of shots at 1800 RPM. The oldest visible line is reused beyond that.</summary>
         public const int Capacity = 16;
 
+        private const float StreakLength = 11f;
+
         [Tooltip("Material of the lines (a committed placeholder material). Without one no tracer is drawn.")]
         [SerializeField] private Material _material;
 
         private readonly LineRenderer[] _lines = new LineRenderer[Capacity];
         private readonly float[] _hideAt = new float[Capacity];
+        private readonly Vector3[] _from = new Vector3[Capacity];
+        private readonly Vector3[] _to = new Vector3[Capacity];
+        private readonly float[] _shownAt = new float[Capacity];
         private int _created;
         private int _visible;
 
@@ -76,7 +81,10 @@ namespace Game.Player
             return Vector3.Dot(eye + direction * distance - muzzle, direction) > 0.05f ? muzzle : eye + direction * (distance * 0.5f);
         }
 
-        /// <summary>Shows a line from <paramref name="from"/> to <paramref name="to"/> for <paramref name="seconds"/>.</summary>
+        /// <summary>
+        /// A bright streak that flies from <paramref name="from"/> to <paramref name="to"/>; without the effect materials a
+        /// line for <paramref name="seconds"/>.
+        /// </summary>
         public void Show(Vector3 from, Vector3 to, float seconds, float width)
         {
             if (seconds <= 0f || _material == null || GameInfo.IsDedicatedServer)
@@ -87,8 +95,25 @@ namespace Game.Player
             var line = Take(out var index);
             line.startWidth = width;
             line.endWidth = width * 0.5f;
-            line.SetPosition(0, from);
-            line.SetPosition(1, to);
+            _from[index] = from;
+            _to[index] = to;
+            _shownAt[index] = Time.time;
+            var fx = CombatFx.Instance;
+            if (fx != null)
+            {
+                line.sharedMaterial = fx.TracerMaterial;
+                line.startWidth = width * 0.6f;
+                line.endWidth = width * 1.6f;
+                line.startColor = line.endColor = GameFeel.Active.TracerColour;
+                seconds = (Vector3.Distance(from, to) + StreakLength) / GameFeel.Active.TracerSpeed;
+                Fly(index, 0f);
+            }
+            else
+            {
+                line.SetPosition(0, from);
+                line.SetPosition(1, to);
+            }
+
             if (!line.enabled)
             {
                 line.enabled = true;
@@ -96,6 +121,22 @@ namespace Game.Player
             }
 
             _hideAt[index] = Time.time + seconds;
+        }
+
+        /// <summary>Where the streak is after <paramref name="age"/> seconds. The first picture already shows it in full.</summary>
+        private void Fly(int index, float age)
+        {
+            var way = _to[index] - _from[index];
+            var length = way.magnitude;
+            if (length < 1e-3f)
+            {
+                return;
+            }
+
+            way /= length;
+            var tail = age * GameFeel.Active.TracerSpeed;
+            _lines[index].SetPosition(0, _from[index] + way * Mathf.Min(tail, length));
+            _lines[index].SetPosition(1, _from[index] + way * Mathf.Min(tail + StreakLength, length));
         }
 
         /// <summary>A hidden line (created on demand up to <see cref="Capacity"/>), else the one that hides soonest.</summary>
@@ -149,10 +190,19 @@ namespace Game.Player
             var now = Time.time;
             for (var i = 0; i < _created; i++)
             {
-                if (_lines[i].enabled && now >= _hideAt[i])
+                if (!_lines[i].enabled)
+                {
+                    continue;
+                }
+
+                if (now >= _hideAt[i])
                 {
                     _lines[i].enabled = false;
                     _visible--;
+                }
+                else if (CombatFx.Instance != null)
+                {
+                    Fly(i, now - _shownAt[i]);
                 }
             }
         }

@@ -88,7 +88,16 @@ namespace Game.Player
         /// <summary>Camera pitch, degrees (positive looks down).</summary>
         public float Pitch { get; private set; } = 15f;
 
-        public bool LookActive => Cursor.lockState == CursorLockMode.Locked;
+        public bool LookActive => Cursor.lockState == CursorLockMode.Locked && !ScreenOpen;
+
+        /// <summary>
+        /// A screen that needs the pointer is open (the inventory): the player can walk, but not look, shoot or press anything
+        /// else, and a click does not capture the mouse.
+        /// </summary>
+        public static bool ScreenOpen { get; set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => ScreenOpen = false;
 
         /// <summary>Right mouse held while the mouse is captured: the Aim button of the input, and the camera's zoom.</summary>
         public bool AimHeld { get; private set; }
@@ -160,12 +169,15 @@ namespace Game.Player
             Pitch = _pitchLimits.Clamp(Pitch);
         }
 
+        private bool _waitLeft = true;
+        private bool _waitRight = true;
+
         private void Update()
         {
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
 
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            if (!ScreenOpen && keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
@@ -178,12 +190,15 @@ namespace Game.Player
                 return;
             }
 
-            AimHeld = LookActive && mouse.rightButton.isPressed;
-            TriggerHeld = LookActive && mouse.leftButton.isPressed;
+            // A button that went down on a screen, or to capture the mouse, is not the trigger: it has to come up first.
+            _waitLeft = !LookActive || _waitLeft && mouse.leftButton.isPressed && !mouse.leftButton.wasPressedThisFrame;
+            _waitRight = !LookActive || _waitRight && mouse.rightButton.isPressed && !mouse.rightButton.wasPressedThisFrame;
+            AimHeld = !_waitRight && mouse.rightButton.isPressed;
+            TriggerHeld = !_waitLeft && mouse.leftButton.isPressed;
             if (!LookActive)
             {
                 // The first click only captures the mouse (browsers require a click for pointer lock).
-                if (mouse.leftButton.wasPressedThisFrame && !IsPointerOverImgui(mouse))
+                if (!ScreenOpen && mouse.leftButton.wasPressedThisFrame && !IsPointerOverImgui(mouse))
                 {
                     Cursor.lockState = CursorLockMode.Locked;
                     Cursor.visible = false;
@@ -248,6 +263,19 @@ namespace Game.Player
                 SelectSlot(keyboard.digit4Key.wasPressedThisFrame, 3, loadout);
             }
 
+            // Nothing in the hands (thrown away, or the first weapon was just picked up): the best one left comes out.
+            if (_weapons != null && loadout.Armed && !loadout.Has(_slot) && !loadout.Has(_weapons.State.Weapon.Slot))
+            {
+                for (var slot = 0; slot < 4; slot++)
+                {
+                    if (loadout.Has(slot))
+                    {
+                        _slot = (byte)slot;
+                        break;
+                    }
+                }
+            }
+
             var wheel = mouse.scroll.ReadValue().y;
             if (wheel != 0f && loadout.Armed)
             {
@@ -268,7 +296,7 @@ namespace Game.Player
             var keyboard = Keyboard.current;
             var move = Vector2.zero;
             var buttons = PlayerButtons.None;
-            if (keyboard != null && LookActive)
+            if (keyboard != null && (LookActive || ScreenOpen))
             {
                 move.x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
                 move.y = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);

@@ -234,6 +234,7 @@ namespace Game.Inventory.Editor
             Create<ItemDefinition>($"{Folder}/{id}.asset", d =>
             {
                 d.Id = id;
+                d.IconId = "icon." + id;
                 fill(d);
             });
 

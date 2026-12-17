@@ -249,28 +249,22 @@ namespace Game.Net
 
         public float EyeHeight(Posture posture) => Values(posture).EyeHeight;
 
-        /// <summary>Nearest hitbox of a player in <paramref name="posture"/> at <paramref name="feet"/> along the ray.</summary>
+        /// <summary>
+        /// Nearest hitbox of a player in <paramref name="posture"/> at <paramref name="feet"/> along the ray. A ray that starts
+        /// inside a hitbox hits it at distance 0 when that hitbox is in front of the look (players and zombies do not push
+        /// each other apart, so a point-blank shot starts inside), by the same rules as <see cref="Sweep(Posture, Vector3,
+        /// Vector3, Vector3, float, float, out HitboxRegion, out float, out Vector3)"/>.
+        /// </summary>
         /// <param name="direction">Normalised.</param>
         /// <param name="inflate">Added to every capsule's radius (the server's near-miss test); 0 = the hitboxes.</param>
         public bool Raycast(Posture posture, Vector3 feet, Vector3 origin, Vector3 direction, float maxDistance,
-            out HitboxRegion region, out float distance, float inflate = 0f)
-        {
-            region = HitboxRegion.None;
-            distance = maxDistance;
-            var capsules = posture == Posture.Crouch ? _crouch : _stand;
-            foreach (var capsule in capsules)
-            {
-                var a = feet + Vector3.up * (capsule.Bottom + capsule.Radius);
-                var b = feet + Vector3.up * (capsule.Top - capsule.Radius);
-                if (HitMath.RaycastCapsule(origin, direction, a, b, capsule.Radius + inflate, out var t) && t <= distance)
-                {
-                    distance = t;
-                    region = capsule.Region;
-                }
-            }
+            out HitboxRegion region, out float distance, float inflate = 0f) =>
+            Sweep(posture, feet, origin, direction, maxDistance, inflate, out region, out distance, out _, out _);
 
-            return region != HitboxRegion.None;
-        }
+        /// <summary>The same, with <see cref="HitboxHit.InsideGap"/>.</summary>
+        public bool Raycast(Posture posture, Vector3 feet, Vector3 origin, Vector3 direction, float maxDistance,
+            out HitboxRegion region, out float distance, out float insideGap, float inflate = 0f) =>
+            Sweep(posture, feet, origin, direction, maxDistance, inflate, out region, out distance, out _, out insideGap);
 
         /// <summary>
         /// A melee sweep against the capsules of a player in <paramref name="posture"/> at <paramref name="feet"/>, each

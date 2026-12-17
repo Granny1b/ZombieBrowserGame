@@ -148,14 +148,11 @@ namespace Game.Tests.EditMode
             foreach (var weapon in catalog.Weapons)
             {
                 var s = catalog.Bake(weapon);
-                var head = TtkModel.ShotsToKill(s, health, HitboxRegion.Head, 0);
-                if (weapon.Class == WeaponClass.Sniper)
+                Assert.That(s.HeadshotsKill, Is.True, weapon.Id);
+                Assert.That(TtkModel.ShotsToKill(s, health, HitboxRegion.Head, 0), Is.EqualTo(1), $"{weapon.Id}: a headshot always kills");
+                if (s.PelletCount == 1)
                 {
-                    Assert.That(head, Is.EqualTo(1), "a sniper headshot always kills without armor (W20 A)");
-                }
-                else if (s.PelletCount == 1)
-                {
-                    Assert.That(head, Is.GreaterThan(1), weapon.Id);
+                    Assert.That(TtkModel.ShotsToKill(s, health, HitboxRegion.Torso, 1000), Is.GreaterThan(1), weapon.Id);
                 }
             }
 
@@ -319,10 +316,15 @@ namespace Game.Tests.EditMode
             Assert.That(Problems("weapon.ar_carbine", w => w.MagazineSize = 7), Is.Empty);
             // A pellet weapon uses the assumed pellet-hit fractions: 15 m works with 6 shells, 30 m would need 14.
             AssertProblem("weapon.shotgun_pump", w => w.EffectiveRangeCm = 3000, "more than the magazine of 6");
-            // One-shot headshot only for snipers unless allowed.
-            AssertProblem("weapon.ar_battle", w => { w.DamageCentiHp = 5000; w.Rpm = 100; }, "headshot kills in one shot");
-            Assert.That(Problems("weapon.ar_battle", w => { w.DamageCentiHp = 5000; w.Rpm = 100; w.AllowOneShotHeadshot = true; }),
-                Is.Empty);
+            // Without the rule that every headshot kills, a one-shot headshot is only for snipers unless allowed.
+            var strong = Starter("weapon.ar_battle");
+            strong.DamageCentiHp = 5000;
+            strong.Rpm = 100;
+            var mild = CombatRulesSettings.Default;
+            mild.HeadshotsKill = false;
+            Assert.That(strong.Validate(mild, Ammo("ammo.762")).Any(p => p.Contains("headshot kills in one shot")), Is.True);
+            strong.AllowOneShotHeadshot = true;
+            Assert.That(strong.Validate(mild, Ammo("ammo.762")), Is.Empty);
             Assert.That(Problems("weapon.sniper_bolt", w => { }), Is.Empty, "the sniper may one-shot a head");
             // The floor comes from the rules.
             var w2 = Starter("weapon.ar_battle");
@@ -381,7 +383,10 @@ namespace Game.Tests.EditMode
             var battle = Starter("weapon.ar_battle");
             var buck = Ammo("ammo.762");
             buck.PelletCountOverride = 2;
-            problems = battle.Validate(CombatRulesSettings.Default, buck);
+            var rules = CombatRulesSettings.Default;
+            Assert.That(battle.Validate(rules, buck).Any(p => p.Contains("headshot")), Is.False, "every headshot kills: nothing to judge");
+            rules.HeadshotsKill = false;
+            problems = battle.Validate(rules, buck);
             Assert.That(problems.Any(p => p.Contains("headshot kills in one shot")), Is.True, string.Join(" | ", problems));
             Assert.That(battle.Validate(CombatRulesSettings.Default, Ammo("ammo.762")), Is.Empty);
         }

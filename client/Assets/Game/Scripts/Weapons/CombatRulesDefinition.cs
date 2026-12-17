@@ -53,6 +53,9 @@ namespace Game.Weapons
         [Tooltip("Firing-range target bots respawn at once instead of after the death screen.")]
         public bool RangeTargetsRespawnAtOnce = true;
 
+        [Tooltip("Any hit on a head kills, whatever the weapon (players and zombies). Off: each weapon's head multiplier counts.")]
+        public bool HeadshotsKill = true;
+
         /// <summary>Resets every field to the ADR 005 starting values.</summary>
         public void ResetToDefaults() => Apply(CombatRulesSettings.Default);
 
@@ -71,6 +74,7 @@ namespace Game.Weapons
             ArmorPreviewTiersPermille = (int[])s.ArmorPreviewTiersPermille.Clone();
             PelletHitFractions = (FalloffKey[])s.PelletHitFractions.Clone();
             RangeTargetsRespawnAtOnce = s.RangeTargetsRespawnAtOnce;
+            HeadshotsKill = s.HeadshotsKill;
         }
 
         public CombatRulesSettings Bake() => new CombatRulesSettings
@@ -88,6 +92,7 @@ namespace Game.Weapons
             ArmorPreviewTiersPermille = ArmorPreviewTiersPermille != null ? (int[])ArmorPreviewTiersPermille.Clone() : Array.Empty<int>(),
             PelletHitFractions = PelletHitFractions != null ? (FalloffKey[])PelletHitFractions.Clone() : Array.Empty<FalloffKey>(),
             RangeTargetsRespawnAtOnce = RangeTargetsRespawnAtOnce,
+            HeadshotsKill = HeadshotsKill,
         };
 
         /// <summary>The rules of <paramref name="rules"/>, or the ADR defaults when null (tests, a catalog without rules).</summary>
@@ -167,7 +172,8 @@ namespace Game.Weapons
             }
 
             h = WeaponDefinition.AddFalloff(h, s.PelletHitFractions);
-            return StableHash.Add(h, s.RangeTargetsRespawnAtOnce);
+            h = StableHash.Add(h, s.RangeTargetsRespawnAtOnce);
+            return StableHash.Add(h, s.HeadshotsKill);
         }
     }
 }

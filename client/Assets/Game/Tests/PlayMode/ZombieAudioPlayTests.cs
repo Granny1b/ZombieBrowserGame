@@ -23,25 +23,21 @@ namespace Game.Tests.PlayMode
 
             if (Game.Core.GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which plays no sound.");
             if (!prefab) Assert.Ignore("Local modular prefab library missing.");
-            if (!prefab.TryGetComponent<ZombieAudio>(out var prefabAudio) || !prefabAudio.bank)
-                Assert.Ignore("The infected sound bank is not in this checkout.");
+            var bank = Game.Core.AssetRegistry.Resolve(ModularZombieView.SoundBankId, null)?.Data as ZombieSoundBank;
+            if (!bank) Assert.Ignore("No local zombie sounds on this machine (Tools > Setup > Add Sounds To Local Registry).");
             var actor = Object.Instantiate(prefab);
             try
             {
                 var animator = actor.GetComponent<Animator>();
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 var body = actor.GetComponent<ModularZombie>();
-                var audio = actor.GetComponent<ZombieAudio>();
-                Assert.IsTrue(audio && audio.bank);
+                if (!actor.TryGetComponent<ZombieAudio>(out var audio)) audio = actor.AddComponent<ZombieAudio>();
+                audio.bank = bank;
                 var events = new List<ZombieSound>();
                 audio.Played += events.Add;
                 yield return null;
                 audio.PlayAlert();
-                var voice = actor.GetComponentInChildren<AudioSource>();
-                Assert.IsTrue(voice && voice.clip && voice.spatialBlend == 1 && !voice.playOnAwake);
-                var first = voice.clip;
-                audio.PlayAlert();
-                Assert.AreNotSame(first, voice.clip);
+                CollectionAssert.AreEqual(new[] { ZombieSound.Alert }, events);
                 Assert.IsTrue(body.TryCombo(ZombieCombo.Frenzy));
                 yield return new WaitWhile(() => body.IsBusy, System.TimeSpan.FromSeconds(5), () => Assert.Fail("Frenzy timeout"));
                 Assert.AreEqual(3, events.FindAll(s => s == ZombieSound.Swing).Count);
@@ -99,9 +95,7 @@ namespace Game.Tests.PlayMode
                 Assert.AreEqual(1, events.FindAll(s => s == ZombieSound.Death).Count);
                 Assert.AreEqual(1, events.FindAll(s => s == ZombieSound.Fall).Count);
                 actor.SetActive(false);
-                var sources = actor.GetComponentsInChildren<AudioSource>(true);
-                Assert.LessOrEqual(sources.Length, 4);
-                foreach (var source in sources) Assert.IsFalse(source.isPlaying);
+                Assert.IsEmpty(actor.GetComponentsInChildren<AudioSource>(true), "the voices belong to GameAudio");
             }
             finally { Object.Destroy(actor); }
         }

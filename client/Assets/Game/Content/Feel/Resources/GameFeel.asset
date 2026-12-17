@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0bd5ae7295ae374c94fa7f81ea75e4b, type: 3}
+  m_Name: GameFeel
+  m_EditorClassIdentifier: Game.Player::Game.Player.GameFeel
+  Glow: {fileID: 2100000, guid: f04426f2b0249d34197735a5c1018b11, type: 2}
+  Smoke: {fileID: 2100000, guid: f0651fb12bc194f4fa030e24e2960fb1, type: 2}
+  Beam: {fileID: 2100000, guid: c90e13e8dfb2f754d934d5abd4aa9bd4, type: 2}
+  Look: {fileID: 11400000, guid: e009fc9ac77bc864b95e9798cd07e80f, type: 2}
+  FlashColour: {r: 1, g: 0.78, b: 0.42, a: 1}
+  FlashSize: 0.62
+  FlashSeconds: 0.05
+  LightIntensity: 5
+  LightRange: 9
+  SmokePuffs: 2
+  Sparks: 7
+  DustPuffs: 3
+  DustColour: {r: 0.62, g: 0.57, b: 0.5, a: 0.5}
+  CaseColour: {r: 0.95, g: 0.72, b: 0.3, a: 1}
+  TracerColour: {r: 1, g: 0.82, b: 0.5, a: 1}
+  TracerSpeed: 420
+  FlinchDegrees: 9
+  MeleeKick: 1.1
+  KillKick: 0.5
+  HurtFullHp: 30

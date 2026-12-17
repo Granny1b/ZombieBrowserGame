@@ -34,3 +34,10 @@ MonoBehaviour:
     TracerSeconds: 0.08
     TracerWidth: 0.03
     MuzzleFallbackOffset: {x: 0.3, y: -0.25, z: 0.4}
+    Feel:
+      RecoilFollowTime: 0.018
+      ShotFov: 2.2
+      ShotPush: 0.07
+      ShotRoll: 0.9
+      HurtRoll: 5
+      Dip: 0.14

@@ -351,7 +351,6 @@ namespace Game.Net.Server
 
             var frame = ActiveFrame;
             var view = ActiveView;
-            var nearest = maxDistance;
             for (var i = 0; i < frame.Count; i++)
             {
                 var pose = frame.Poses[i];
@@ -360,9 +359,10 @@ namespace Game.Net.Server
                     continue;
                 }
 
-                if (HitboxLayout.Raycast(pose, origin, direction, nearest, out HitboxHit candidate, inflate))
+                // Always the whole ray: of two bodies it starts inside, the gaps must be measured alike (HitboxHit.Beats).
+                if (HitboxLayout.Raycast(pose, origin, direction, maxDistance, out HitboxHit candidate, inflate) &&
+                    candidate.Beats(hit))
                 {
-                    nearest = candidate.Distance;
                     hit = candidate;
                 }
             }
@@ -399,9 +399,7 @@ namespace Game.Net.Server
 
                 // Always the whole swing: the gap to a body is measured along it.
                 if (HitboxLayout.Sweep(pose, origin, direction, length, radius, out HitboxHit candidate, out var point) &&
-                    (!hit.IsHit || candidate.Distance < hit.Distance ||
-                     (candidate.Distance <= hit.Distance && candidate.InsideGap < hit.InsideGap)) &&
-                    !Occluded(level, origin, point))
+                    candidate.Beats(hit) && !Occluded(level, origin, point))
                 {
                     hit = candidate;
                 }

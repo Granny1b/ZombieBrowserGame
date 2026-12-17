@@ -365,6 +365,9 @@ namespace Game.Net
         /// <summary>The kind the server evaluated (its own step's, <see cref="ShooterSnapshot.Kind"/>).</summary>
         public Combat.ShotKind Kind;
 
+        /// <summary>How far the shot is heard, centimetres (<see cref="Combat.WeaponSettings.NoiseRadiusCm"/>).</summary>
+        public int NoiseRadiusCm;
+
         /// <summary>Pellets (rays) evaluated in the rewind, and how many of them hit a player (ADR 005 W7).</summary>
         public int Pellets;
 

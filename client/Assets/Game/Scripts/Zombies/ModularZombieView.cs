@@ -34,6 +34,9 @@ namespace Game.Zombies
         private bool _far;
         private float _nextPose;
         private int _corpseFrames;
+        private readonly ZombieAudio _audio;
+        private ZombieFlinch _flinch;
+        private bool _alert;
 
         private ModularZombieView(ZombieCatalog catalog, GameObject root, ModularZombie body, AssetRegistry.Entry entry)
         {
@@ -50,6 +53,7 @@ namespace Game.Zombies
 
             // The prefabs animate off-screen too; a crowd cannot afford that.
             _animator = root.GetComponent<Animator>();
+            _audio = Voice(root);
             _animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
             _skins = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             _renderers = root.GetComponentsInChildren<Renderer>(true);
@@ -79,9 +83,33 @@ namespace Game.Zombies
             return null;
         }
 
+        /// <summary>Its voice, when this machine has the sounds (<see cref="ZombieAudio"/> stays silent without a bank).</summary>
+        private static ZombieAudio Voice(GameObject root)
+        {
+            var bank = AssetRegistry.Resolve(SoundBankId, null)?.Data as ZombieSoundBank;
+            if (bank == null || GameInfo.IsDedicatedServer)
+            {
+                return null;
+            }
+
+            if (!root.TryGetComponent<ZombieAudio>(out var audio)) audio = root.AddComponent<ZombieAudio>();
+            audio.bank = bank;
+            return audio;
+        }
+
+        /// <summary>The zombies' sounds and when each animation makes them, in the local registry.</summary>
+        public const string SoundBankId = "sound.zombie.infected";
+
+        public void Flinch(Vector3 direction, float strength)
+        {
+            if (!_body.Settled) _flinch.Hit(direction, _body.NeedsCrawl ? strength * 0.4f : strength);
+        }
+
         public void Show(ZombieGhost ghost)
         {
+            _alert = (ghost.Flags & ZombieKeyFlags.Alert) != 0; // one that was already after somebody does not shout now
             _cameraDistance = 0f;
+            _flinch = default;
             _root.SetActive(true);
             _animator.enabled = true;
             _corpseFrames = 0;
@@ -107,6 +135,13 @@ namespace Game.Zombies
         {
             Move(ghost);
             _cameraDistance = cameraDistance;
+            var alert = (ghost.Flags & ZombieKeyFlags.Alert) != 0;
+            if (alert && !_alert && !ghost.Dead && _audio != null)
+            {
+                _audio.PlayAlert(ghost.Index % 4 == 0);
+            }
+
+            _alert = alert;
             _body.SetMotion((ghost.Flags & ZombieKeyFlags.Moving) != 0, (ghost.Flags & ZombieKeyFlags.Running) != 0);
             var shadows = cameraDistance < (_castsShadows ? ShadowDistance + ShadowHysteresis : ShadowDistance);
             if (shadows != _castsShadows)
@@ -205,7 +240,7 @@ namespace Game.Zombies
         private void Move(ZombieGhost ghost)
         {
             var turn = Quaternion.Euler(0f, ghost.Pose.Yaw, 0f);
-            _root.transform.SetPositionAndRotation(ghost.Pose.Feet + turn * _offset, turn * _turn);
+            _root.transform.SetPositionAndRotation(ghost.Pose.Feet + turn * _offset, _flinch.Turn(Time.time) * turn * _turn);
         }
     }
 }

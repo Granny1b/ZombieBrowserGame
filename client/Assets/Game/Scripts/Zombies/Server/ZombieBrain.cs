@@ -7,7 +7,8 @@ namespace Game.Zombies.Server
 {
     /// <summary>
     /// The minimal AI and movement of ADR 006 Z5: idle, wander, chase the nearest visible player, attack. It decides at a
-    /// keyframe and gives the zombie its next one. No path-finding: it slides along walls and can get stuck behind them.
+    /// keyframe and gives the zombie its next one. It walks straight where it can and along a path (<see cref="IZombiePaths"/>)
+    /// where something is in the way. Shots draw it (<see cref="Hear"/>), and so does whoever hits it.
     /// </summary>
     internal sealed class ZombieBrain
     {
@@ -22,9 +23,44 @@ namespace Game.Zombies.Server
         private const int MaxSightRays = 3;
         private const int StuckDecisions = 5;
 
+        /// <summary>Paths asked for in one tick, over the whole crowd: whoever waits keeps walking on its old one.</summary>
+        private const int PathsPerTick = 6;
+        private const float CornerReached = 0.3f;
+        private const uint RepathTicks = 12;
+        private const uint NoPathTicks = 30; // a search that finds nothing is the dearest of all
+        private const uint PathAgeTicks = 90;
+
         private readonly IZombieLevel _level;
+        private int _pathsLeft;
 
         public ZombieBrain(IZombieLevel level) => _level = level;
+
+        /// <summary>Null: it walks straight and slides along walls.</summary>
+        public IZombiePaths Paths { get; set; }
+
+        public void BeginTick() => _pathsLeft = PathsPerTick;
+
+        /// <summary>A sound by <paramref name="entityId"/> at <paramref name="place"/>: it goes there, unless it sees a player.</summary>
+        public static void Hear(ZombieInstance z, int entityId, Vector3 place, uint tick, bool atOnce)
+        {
+            if (z.Heard && z.HeardFrom == entityId)
+            {
+                z.HeardAt = place; // still turning its head: to the newest sound
+                if (atOnce) z.HeardTick = tick;
+                return;
+            }
+
+            if (z.Heard && !atOnce && z.HeardTick <= tick)
+            {
+                return; // it is about to react to a hit or an earlier sound
+            }
+
+            var reacts = tick + (atOnce ? 0u : (uint)(z.Next01() * CombatUnits.MsToTicks(z.Settings.HearingDelayMs)));
+            z.HeardTick = z.Heard ? System.Math.Min(z.HeardTick, reacts) : reacts; // noise without end must not put it off
+            z.Heard = true;
+            z.HeardFrom = entityId;
+            z.HeardAt = place;
+        }
 
         public void Decide(ZombieInstance z, uint tick, ZombieInstance[] all, int used, List<ZombiePrey> players,
             List<ZombieEvent> events, ref ZombieServerStats stats)
@@ -148,10 +184,11 @@ namespace Game.Zombies.Server
         }
 
         /// <summary>Towards the player, or an attack when it is close enough. True when it runs.</summary>
-        private static bool Chase(ZombieInstance z, Vector3 feet, bool visible, uint tick, List<ZombieEvent> events,
+        private bool Chase(ZombieInstance z, Vector3 feet, bool visible, uint tick, List<ZombieEvent> events,
             ref ZombieServerStats stats, ref float speed, ref float heading, ref float limit)
         {
             z.State = ZombieState.Chase;
+            var settings = z.Settings;
             var attack = z.Settings.Attack(z.Loss);
             var reach = attack.ReachCm * 0.01f;
             var way = z.TargetFeet - feet;
@@ -183,21 +220,26 @@ namespace Game.Zombies.Server
             }
 
             limit = Mathf.Max(0f, distance - (visible ? reach * StopShare : 0.4f));
-            if (limit <= 0.05f)
+            if (limit <= 0.05f && height < AttackHeight)
             {
-                if (!visible)
+                if (!visible && z.TargetSeen + (uint)CombatUnits.MsToTicks(settings.TrackMs) < tick)
                 {
-                    Forget(z); // it reached the place where it last saw the player
+                    Forget(z); // it reached the place where it last saw or heard the player
                 }
 
                 return false;
             }
 
-            speed = z.Settings.SpeedCmPerS(z.Loss, true) * 0.01f;
+            if (!Steer(z, feet, z.TargetFeet, tick, ref heading, ref limit))
+            {
+                return false; // as near as it can get
+            }
+
+            speed = settings.SpeedCmPerS(z.Loss, true) * 0.01f;
             return speed > 0f;
         }
 
-        private static void Wander(ZombieInstance z, Vector3 feet, uint tick, ref float speed, ref float heading, ref float limit)
+        private void Wander(ZombieInstance z, Vector3 feet, uint tick, ref float speed, ref float heading, ref float limit)
         {
             var settings = z.Settings;
             z.State = ZombieState.Idle;
@@ -228,13 +270,102 @@ namespace Game.Zombies.Server
             z.State = ZombieState.Wander;
             heading = ZombieDamage.YawTo(way);
             limit = way.magnitude;
+            if (!Steer(z, feet, z.Goal, tick, ref heading, ref limit))
+            {
+                z.Stuck = StuckDecisions + 1; // not from here: another goal next time
+                return;
+            }
+
             speed = settings.SpeedCmPerS(z.Loss, false) * 0.01f;
         }
+
+        /// <summary>
+        /// Turns <paramref name="heading"/> (towards <paramref name="goal"/>) to the next corner of the way there when it cannot
+        /// walk straight. False when it stands at the end of a way that gets no nearer.
+        /// </summary>
+        private bool Steer(ZombieInstance z, Vector3 feet, Vector3 goal, uint tick, ref float heading, ref float limit)
+        {
+            if (Paths == null)
+            {
+                return true;
+            }
+
+            if (z.Stuck <= StuckDecisions && Paths.Straight(feet, goal))
+            {
+                z.CornerCount = 0;
+                return true;
+            }
+
+            while (z.Corner < z.CornerCount && Flat(z.Corners[z.Corner] - feet) < CornerReached * CornerReached)
+            {
+                z.Corner++;
+            }
+
+            var age = tick - z.PathTick;
+            var moved = Flat(goal - z.PathGoal) > 1f || Mathf.Abs(goal.y - z.PathGoal.y) > 1f;
+            var ended = z.Corner >= z.CornerCount;
+            var nearly = ended && (z.PathCut || Flat(goal - z.PathGoal) > CornerReached * CornerReached);
+            if (_pathsLeft > 0 && tick >= z.NextPath &&
+                (moved || nearly || z.CornerCount == 0 || age >= PathAgeTicks || z.Stuck > StuckDecisions))
+            {
+                _pathsLeft--;
+                z.CornerCount = Paths.Find(feet, goal, z.Corners);
+                z.PathCut = z.CornerCount == z.Corners.Length;
+                z.NextPath = tick + (z.CornerCount == 0 ? NoPathTicks : RepathTicks);
+                moved = false;
+                z.Corner = 0;
+                z.PathGoal = goal;
+                z.PathTick = tick;
+                z.Stuck = 0;
+                while (z.Corner < z.CornerCount && Flat(z.Corners[z.Corner] - feet) < CornerReached * CornerReached)
+                {
+                    z.Corner++;
+                }
+
+                ended = z.Corner >= z.CornerCount;
+            }
+
+            if (ended)
+            {
+                return z.CornerCount == 0 || moved; // no way known (yet): straight on; else it is as near as it gets
+            }
+
+            var way = z.Corners[z.Corner] - feet;
+            way.y = 0f;
+            heading = ZombieDamage.YawTo(way);
+            limit = Mathf.Max(0.05f, way.magnitude);
+            return true;
+        }
+
+        private static float Flat(Vector3 way) => way.x * way.x + way.z * way.z;
 
         private static void Forget(ZombieInstance z)
         {
             z.Target = -1;
             z.HasGoal = false;
+            z.CornerCount = 0;
+        }
+
+        private static void See(ZombieInstance z, in ZombiePrey prey, uint tick)
+        {
+            z.Target = prey.EntityId;
+            z.TargetFeet = prey.Feet;
+            z.TargetSeen = tick;
+            z.GiveUpAt = tick + (uint)CombatUnits.MsToTicks(z.Settings.LoseTargetMs);
+            z.Heard = false; // what it sees beats what it hears
+        }
+
+        /// <summary>Goes to a sound: it does not know where the player went from there.</summary>
+        private static void Follow(ZombieInstance z, uint tick)
+        {
+            z.Heard = false;
+            z.Target = z.HeardFrom;
+            z.TargetFeet = z.HeardAt;
+            var settings = z.Settings;
+            z.TargetSeen = tick - (uint)CombatUnits.MsToTicks(settings.TrackMs) - 1u;
+            // Time for a way one and a half times as long as the straight line.
+            var seconds = Mathf.Sqrt(Flat(z.TargetFeet - z.To.Position)) * 1.5f / Mathf.Max(0.2f, settings.SpeedCmPerS(z.Loss, true) * 0.01f);
+            z.GiveUpAt = tick + (uint)(CombatUnits.MsToTicks(settings.LoseTargetMs) + seconds * NetworkTimings.ServerTickRate);
         }
 
         /// <summary>Keeps or picks the target; true when it sees it now.</summary>
@@ -249,18 +380,26 @@ namespace Game.Zombies.Server
                 }
                 else if (Sees(z, feet, current, 1.2f, 360f))
                 {
-                    z.TargetFeet = current.Feet;
-                    z.TargetSeen = tick;
+                    See(z, current, tick);
                     return true;
                 }
-                else if (tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(settings.LoseTargetMs))
+                else if (tick < z.GiveUpAt)
                 {
-                    return false;
+                    if (tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(settings.TrackMs))
+                    {
+                        z.TargetFeet = current.Feet;
+                    }
                 }
                 else
                 {
                     Forget(z);
                 }
+            }
+
+            if (z.Heard && tick >= z.HeardTick)
+            {
+                if (TryGetPrey(players, z.HeardFrom, out _)) Follow(z, tick);
+                else z.Heard = false;
             }
 
             // The nearest first, and only a few rays: whoever is hidden behind them waits for the next decision.
@@ -288,9 +427,7 @@ namespace Game.Zombies.Server
                 nearer = best;
                 if (Sees(z, feet, players[found], 1f, settings.SightDegrees))
                 {
-                    z.Target = players[found].EntityId;
-                    z.TargetFeet = players[found].Feet;
-                    z.TargetSeen = tick;
+                    See(z, players[found], tick);
                     return true;
                 }
             }

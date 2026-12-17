@@ -12,6 +12,8 @@
         "Game.Weapons",
         "Game.Net.FishNet.Editor",
         "Game.Inventory",
+        "Game.Zombies",
+        "Game.Zombies.Server",
         "Unity.RenderPipelines.Universal.Runtime",
         "Unity.RenderPipelines.Core.Runtime"
     ],

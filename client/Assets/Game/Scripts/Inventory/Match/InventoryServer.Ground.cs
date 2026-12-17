@@ -83,6 +83,12 @@ namespace Game.Inventory.Match
 
             if (container.Kind == ContainerKind.Crate)
             {
+                if (_containers.TryGetValue(container.Id, out var crate) && crate.Quantity != (container.IsEmpty ? 0 : 1))
+                {
+                    crate.Quantity = container.IsEmpty ? 0 : 1; // its light goes out, and on again after a refill
+                    _ground.Changed(crate);
+                }
+
                 _spots.OnCrateChanged(container.Id, _tick);
             }
             else if (container.IsEmpty && _containers.TryGetValue(container.Id, out var body))
@@ -174,7 +180,9 @@ namespace Game.Inventory.Match
 
         private GroundThing AddContainer(GroundKind kind, int container, Vector3 position)
         {
-            var thing = new GroundThing { Handle = ++_lastHandle, Kind = kind, Container = container, Position = position };
+            var thing = new GroundThing { Handle = ++_lastHandle, Kind = kind, Container = container, Position = position,
+                Quantity = kind == GroundKind.Crate && _world.FindContainer(container).IsEmpty ? 0 : 1,
+            };
             _containers.Add(container, thing);
             _ground.Add(thing);
             return thing;
@@ -201,8 +209,11 @@ namespace Game.Inventory.Match
 
         // ------------------------------------------------------------------ positions
 
-        private static Vector3 InFrontOf(IInventoryPlayer player) =>
-            OnFloor(Reachable(player.Feet, Quaternion.Euler(0f, player.Yaw, 0f) * Vector3.forward * 0.6f));
+        /// <summary>A thrown weapon lands a few steps away, everything else at the feet.</summary>
+        internal const float ThrowDistance = 2.6f;
+
+        private static Vector3 InFrontOf(IInventoryPlayer player, float distance) =>
+            OnFloor(Reachable(player.Feet, Quaternion.Euler(0f, player.Yaw, 0f) * Vector3.forward * distance));
 
         // Things of one operation and one place do not lie inside each other.
         private Vector3 Scatter()

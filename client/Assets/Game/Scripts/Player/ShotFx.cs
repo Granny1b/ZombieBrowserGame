@@ -5,8 +5,8 @@ using UnityEngine;
 namespace Game.Player
 {
     /// <summary>
-    /// Client-only shot effects of one player (ADR 005 W11, W12; placeholder visuals until the weapon models and effects by
-    /// asset id in round 4): a muzzle flash, impacts where shots end on the level, and visual bullets for projectile
+    /// Client-only shot effects of one player (ADR 005 W11, W12; with <see cref="CombatFx"/> its particles, else placeholder
+    /// cubes): a muzzle flash, impacts where shots end on the level, and visual bullets for projectile
     /// weapons, next to the player's <see cref="TracerPool"/>. The owner shows its own shots from its first prediction;
     /// other players' shots show when the remote view reaches the tick whose broadcast carried the fired flag. Visual only,
     /// never used for hits.
@@ -82,8 +82,16 @@ namespace Game.Player
         private static bool Enabled => !GameInfo.IsDedicatedServer;
 
         /// <summary>A muzzle flash at <paramref name="muzzle"/>, facing <paramref name="forward"/>.</summary>
-        public void Flash(Vector3 muzzle, Vector3 forward)
+        /// <param name="strength">The weapon's (<see cref="CameraFeel.ShotStrength"/>).</param>
+        /// <param name="own">The local player's shot.</param>
+        public void Flash(Vector3 muzzle, Vector3 forward, float strength = 1f, bool own = false)
         {
+            if (CombatFx.Instance is CombatFx fx)
+            {
+                fx.Flash(muzzle, forward, strength, own);
+                return;
+            }
+
             if (!Enabled || _flashMaterial == null)
             {
                 return;
@@ -94,8 +102,21 @@ namespace Game.Player
         }
 
         /// <summary>An impact mark at <paramref name="point"/> on a surface with <paramref name="normal"/>.</summary>
-        public void Impact(Vector3 point, Vector3 normal)
+        public void Impact(Vector3 point, Vector3 normal, float strength = 1f)
         {
+            if (CombatFx.Instance is CombatFx fx)
+            {
+                // The callers know where the shot came from; what it met has a surface of its own.
+                if (Physics.Raycast(point + normal * 0.3f, -normal, out var surface, 0.6f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
+                {
+                    normal = surface.normal;
+                }
+
+                fx.Impact(point, normal, strength);
+                GameAudio.Play("sfx.impact.world", point, Mathf.Clamp(strength, 0.6f, 1f));
+                return;
+            }
+
             if (!Enabled || _impactMaterial == null)
             {
                 return;

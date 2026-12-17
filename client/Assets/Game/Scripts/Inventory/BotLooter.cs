@@ -158,7 +158,8 @@ namespace Game.Inventory
                     break;
                 case 5:
                     var worn = _inventory.Equipment[_random.Next(CarryRules.EquipSlotCount)]; // take something off
-                    _inventory.Request(InventoryRequestKind.Move, worn.Handle, 0, InventoryPlace.Backpack, _random.Next(_content.Carry.BaseSlots));
+                    _inventory.Request(InventoryRequestKind.Move, worn.Handle, 0, InventoryPlace.Backpack,
+                        _random.Next(2) == 0 ? InventoryRequest.AnySlot : _random.Next(_content.Carry.BaseSlots));
                     break;
                 case 6:
                     _inventory.Request(InventoryRequestKind.Use, item.Handle);
@@ -179,13 +180,10 @@ namespace Game.Inventory
                     continue;
                 }
 
-                for (var slot = 0; slot < CarryRules.EquipSlotCount; slot++)
+                if (_content.Catalog[item.Item].EquipSlots != EquipSlotFlags.None)
                 {
-                    if (CarryRules.Fits(_content.Catalog[item.Item], (EquipSlot)slot))
-                    {
-                        _inventory.Request(InventoryRequestKind.Move, item.Handle, 0, InventoryPlace.Equipment, slot);
-                        return;
-                    }
+                    _inventory.Request(InventoryRequestKind.Move, item.Handle, 0, InventoryPlace.Equipment, InventoryRequest.AnySlot);
+                    return;
                 }
             }
         }

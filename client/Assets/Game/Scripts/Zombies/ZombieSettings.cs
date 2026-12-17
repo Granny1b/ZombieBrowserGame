@@ -80,7 +80,14 @@ namespace Game.Zombies
         public int SightCm = 2500;
         [Tooltip("Full width of the view, degrees.")] public int SightDegrees = 200;
         [Tooltip("It notices a player this close in any direction, cm.")] public int NoticeCm = 300;
-        public int LoseTargetMs = 4000;
+        [Tooltip("After it lost sight of a player it knows where they are for this long (it hears them run), ms.")]
+        public int TrackMs = 3000;
+        [Tooltip("It gives up a player it has not seen for this long, ms. The way to a sound it heard comes on top.")]
+        public int LoseTargetMs = 10000;
+        [Tooltip("How well it hears: the share of a weapon's noise radius within which a shot draws it, permille.")]
+        public int HearingPermille = 400;
+        [Tooltip("The longest it takes to react to a sound, ms (each zombie and time a random part of it).")]
+        public int HearingDelayMs = 700;
         public int WanderRadiusCm = 800;
         public int WanderPauseMinMs = 2000;
         public int WanderPauseMaxMs = 7000;

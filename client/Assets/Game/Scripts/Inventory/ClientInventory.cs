@@ -256,6 +256,18 @@ namespace Game.Inventory
                    (ammo >= 0 ? (long)content.Catalog[ammo].WeightGrams * item.LoadedRounds : 0);
         }
 
+        /// <summary>Everything in reach that can be taken or opened; an empty crate cannot.</summary>
+        public void FindInReach(Vector3 feet, Vector3 eye, List<uint> handles)
+        {
+            foreach (var pair in _ground)
+            {
+                if (pair.Value.Quantity > 0 && InventoryReach.InReach(feet, eye, pair.Value.Position, InventoryReach.ClientMetres))
+                {
+                    handles.Add(pair.Key);
+                }
+            }
+        }
+
         /// <summary>
         /// What a press of the pickup key means: the thing in reach that the player looks at most directly. False when there
         /// is none.

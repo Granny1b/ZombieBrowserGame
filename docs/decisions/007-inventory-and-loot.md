@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed. The eight [owner decisions](#owner-decisions) were made on 2026-12-15. Rounds 1 and 2 (rules, netcode) are implemented; the inventory screen and the editors are not. The project owner sets `Accepted` (see [README.md](README.md)). |
+| **Status** | Proposed. The eight [owner decisions](#owner-decisions) were made on 2026-12-15. Rounds 1 to 3 (rules, netcode, inventory screen) are implemented; the editors are not. The project owner sets `Accepted` (see [README.md](README.md)). |
 | **Date** | 2026-12-15 |
 | **Deciders** | Project owner. Research and draft by Claude Code. |
 | **Roadmap item** | Phase 4, "Inventory & loot (+ Item & Loot editors)": all items. Prepares Phase 5 "Anti-dupe", "Save strategy" and "Crash safety". |
@@ -318,7 +318,7 @@ A review of round 1 found no way to duplicate or lose an item. It found three sm
 
 - A character that leaves is gone after its 15 s, with everything it carried (recorded). Coming back, also within the 15 s, gives a new character. Phase 5 has to store it and give it back.
 - A player who leaves while dead gets no 15 s: the body already holds everything.
-- Armor, helmet and backpack of other players are not shown yet, and armor does not reduce damage yet (round 4).
+- Armor, helmet and backpack of other players are not shown yet, and armor does not reduce damage yet (it does since round 3).
 - Not tried by a person yet, only by bots, and not on the VM.
 
 ### Review of round 2 (2026-12-16)
@@ -335,6 +335,32 @@ Looked for ways to duplicate, steal or lose an item. None duplicates one. What w
 **Checked again after the fixes.** EditMode 805: 803 passed, 0 failed, 2 skipped. PlayMode 8: 7 passed, 0 failed, 1 skipped (no sound bank in this checkout). Linux server, WebGL and Windows builds succeed. The same bot runs as above: 8 bots, 8 with jitter, 8 with 2 leaving, and 20. All had 0 balance errors, 0 mismatches, 0 weapon corrections while alive and 0 late changes. Traffic is the same (34.5 kbit/s per client with 8 bots, 55.7 with 20). Bots do not swap with bodies, so that part is covered by the tests only: 3 cases, and 8 random games with long waits.
 
 Open question, as designed in Q5: a crate or spot refills only when it is completely empty, so one item left behind blocks it.
+
+### Results: round 3, the inventory screen (2026-12-16)
+
+- **Built.** `InventoryScreen` on the HUD's canvas: left what is in reach or in the open body or crate, in the middle what is worn, right the backpack with its weight. Drag and drop, right-click or double-click to send a thing to where it belongs, Shift for half a stack, G to drop, 1 to 4 for the weapon slots, F for everything that fits. Tab or I opens and closes it; F on a body or crate opens it with the contents instead of emptying it at once.
+- **The client still predicts nothing.** A thing that was asked for is drawn pale until the server has answered. `InventoryActions` turns a gesture into at most one request and refuses what cannot work (wrong slot, no space) with the same text as the server.
+- **The server chooses the slot** when the player does not name one (`InventoryRequest.AnySlot`): right-click, "take all" and dropping on a panel. A client that asks twice before the first answer cannot know which slot is still free, and two moves to the same one would swap with each other.
+- **Armor counts** (from round 4). A vest stops its share of a hit on the body, less what the weapon's `ArmorPenetrationPermille` lets through, and loses one point of durability per health point it stopped; worn out it stops nothing. Zombie bites count too, drowning does not. A helmet would do the same for the head, but "any headshot kills" (`HeadshotsKill`) is on, so **helmets have no use at the moment**: an owner decision.
+- **Walking goes on** while it is open; looking, aiming and shooting do not (`PlayerInputSampler.ScreenOpen`). The player can be shot meanwhile, as intended by the genre.
+- **No EventSystem.** The HUD has no raycaster; the screen tests about 70 rectangles itself.
+- **Using items is not offered.** Food and bandages do nothing until Phase 7.
+- **Icons** come through `ItemDefinition.IconId` (`icon.<item id>`) and the local registry. Without the local art the cell shows the name.
+
+**Tests.** EditMode 1029 passed, PlayMode 8 passed, none skipped. New for the screen: what each gesture asks for, the pointer (drag, half, beside the board, a gap, single and double click, lost button release), the keys, two requests before the first answer, a body closed before it was open, take all, the largest body fits, armor.
+
+**Reviewed** from four angles, then the fixes again. Worth knowing, all fixed:
+
+- Two quick right-clicks named the same free slot, and the second sent the first item back. Hence `AnySlot`.
+- A body closed before the server had opened it stayed open unseen, and right-clicks put things in it. The screen now keeps asking to close it, and only a body it shows counts as open.
+- The screen closed by itself when a body was empty, and the next click fired the weapon. It stays open now, and a mouse button that went down on a screen is never the trigger.
+- A drag followed the cell, not the thing in it.
+
+**Bots** (8 bots, 150 zombies, island map, 125 s, 40 ms each way, everything counted every 5 s): 0 balance errors, 0 mismatches, 0 late changes, 0 weapon corrections while alive; 256 of 306 requests done, the rest refused for a reason. Server tick 1.6 ms median, 2.9 ms p99.
+
+**In the browser** (headless Chrome, scripted mouse and keys, against a local server): opening, tooltips, dragging, a refused drag, dropping, taking two weapons off quickly, looting a body, take all, walking with the screen open, closing with the button held (no shot). The frame time with the screen open is about the same as without (CPU 3.4 ms median against 3.5).
+
+**Not done:** a person has not tried it yet; controller support; a sound for opening the bag and moving things; showing what others wear.
 
 ## Doc updates at merge
 
