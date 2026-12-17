@@ -48,6 +48,8 @@ Who is whose friend and who is in which party lives in the API. The game server 
 - Blocking and removing a friend are behind "..." and ask once more.
 - Clicking a character's row selects it. The selected one is who goes in at a common start. Without a character the Ready button is off.
 - Play stays and goes in alone, at once. Who was ready then is not any more: the page tells the API.
+- `ready` outlives a page that is loaded again. So a page says "not ready" after its first answer, unless that answer calls it (G3): the call would end with it.
+- When the start is not possible, the panel says for whom it waits and why: "not ready" or "offline".
 - A panel is built again only when something it shows has changed. The typed name and the focus stay.
 
 **Asking the API.** Every `pollSeconds` (3 in the menu, 5 in the game), and at once after a click. No answer: again after 5, 10, then 30 seconds, with the last state shown greyed. An answer is thrown away when
@@ -162,7 +164,7 @@ It needs `FishNetPlayerSpawner.Chooser`, which is asked for respawns too and get
 
 ## What this needs from others
 
-**From the API (`social-api`, asked on 2026-12-17, no answer yet).** Everything else is in its code already: friends only, joining leaves the old party, a start clears `ready`, names of the character in the world.
+**From the API.** `social-api` would build both and recommends them, but has not yet: they change the master plan's "everybody ready" and add a contract field, so **the lead decides**. Without a yes, everybody has to be ready and online, the leader too, also somebody who plays already, and the page has to guess the call from `startNo` and its last own `ready`. Everything else is in its code already (793f55c): friends only, joining leaves the old party, a start clears `ready`, names of the character in the world.
 
 | # | Need | Why |
 |---|---|---|
