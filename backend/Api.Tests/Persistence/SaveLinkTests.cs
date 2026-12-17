@@ -25,7 +25,7 @@ public sealed class SaveLinkTests(PostgresFixture postgres)
     public async Task RandomJoinsAndPlay_AreStoredExactly()
     {
         var done = new Dictionary<string, int>();
-        for (var seed = 1; seed <= 6; seed++)
+        for (var seed = 1; seed <= 10; seed++)
         {
             await using var api = await TestApi.CreateAsync(postgres);
             await SavingGame.PlayAsync(new RealSaves(api), seed, done);
@@ -330,6 +330,12 @@ internal sealed class MemorySaves : ISaves
 
     public Task<string?> TicketAsync(string character)
     {
+        // As in the API: a new ticket replaces one that was not used.
+        foreach (var unused in _tickets.Where(t => t.Value.Character == character && t.Value.Request is null).Select(t => t.Key).ToList())
+        {
+            _tickets.Remove(unused);
+        }
+
         var ticket = Guid.NewGuid().ToString();
         _tickets.Add(ticket, (character, null, Guid.Empty));
         return Task.FromResult<string?>(ticket);
@@ -367,7 +373,11 @@ internal sealed class MemorySaves : ISaves
             return No(ApiErrorCodes.JournalBehind);
         }
 
-        var ticket = _tickets[request.ticket];
+        if (!_tickets.TryGetValue(request.ticket, out var ticket))
+        {
+            return No(ApiErrorCodes.TicketRefused);
+        }
+
         if (ticket.Request is not null && (ticket.Request != request.requestId || ticket.Run != _run || !_store.IsPresent(ticket.Character)))
         {
             return No(ApiErrorCodes.TicketRefused);
@@ -418,6 +428,10 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
     private readonly Dictionary<string, List<Seen>> _left = [];
 
     private readonly List<JoinAttempt> _clients = [];
+
+    /// <summary>Who has no answer yet, and the character they want.</summary>
+    private readonly Dictionary<JoinAttempt, string> _waiting = [];
+
     private readonly List<Func<Task<Action>>> _calls = [];
     private SaveLink _link = null!;
     private SaveSessions _sessions = null!;
@@ -465,6 +479,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
         _life++;
         _calls.Clear();
         _clients.Clear();
+        _waiting.Clear();
         _link = new SaveLink(this);
         _world = new InventoryWorld(Catalog, new CarrySettings(6, ItemCatalog.MaxWeightGrams), _link);
         _link.World = _world;
@@ -499,7 +514,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
             "deliver" => await DeliverAsync(false, false),
             "request lost" => await DeliverAsync(true, false),
             "answer lost" => await DeliverAsync(false, true),
-            "crash" => random.Next(25) == 0 && await CrashAsync(),
+            "crash" => random.Next(8) == 0 && await CrashAsync(),
             "loot" => _world.Spawn(_world.Ground.Id, [Loot()]).Ok,
             _ => body != null && Play(operation, body),
         };
@@ -550,16 +565,25 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
     private async Task<bool> ConnectAsync()
     {
         var character = Any(_characters);
+
+        // A new ticket replaces the unused one, so whoever always asks again never gets in. That happens, but not every time.
+        if (_waiting.ContainsValue(character) && random.Next(4) > 0)
+        {
+            return false;
+        }
+
         if (_link.State != SaveState.Ready || await saves.TicketAsync(character) is not { } ticket)
         {
             return false;
         }
 
-        var client = new JoinAttempt(random.Next(4), (ulong)random.Next(2), random.Next(3) == 0); // ids are used again
+        var client = new JoinAttempt(random.Next(4), (ulong)random.Next(4), random.Next(2) == 0); // ids are used again
         _clients.Add(client);
+        _waiting.Add(client, character);
         var isNew = !_sessions.All.Any(s => s.Character.ToString() == character);
         _sessions.Join(client, ticket, (session, code) =>
         {
+            _waiting.Remove(client);
             Assert.True(session is null ? code is ApiErrorCodes.TicketRefused or SaveSessions.PlayedElsewhere
                 : session.Character.ToString() == character, code);
             if (code == SaveSessions.PlayedElsewhere)
@@ -594,6 +618,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
 
         var client = Any(_clients);
         _clients.Remove(client);
+        _waiting.Remove(client);
         _sessions.ClientGone(client);
         return true;
     }
