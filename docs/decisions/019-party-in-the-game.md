@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Draft, reviewed once by an independent agent (end of this file). Nothing is built. The lead joins it with the API part of ADR 019 |
+| **Status** | Accepted and built on `feat/party`; see "Results" for what was checked. The lead joins it with the API part of ADR 019 |
 | **Date** | 2026-12-17 |
 | **Package** | P7 of `docs/master-plan.md`, branch `feat/party` |
-| **Builds on** | ADR 011 (joining), 013 (missions, read uncommitted), 014 (player directory, damage rules, HUD parts; being built) |
+| **Builds on** | ADR 011 (joining), 013 (missions), 014 (player directory, damage rules, HUD parts) |
 | **Changes** | ADR 013 M3 "There are no groups": see G7 |
 
 ## Context
@@ -21,11 +21,11 @@ Who is whose friend and who is in which party lives in the API. The game server 
 | Assembly | Holds | In |
 |---|---|---|
 | `Game.Social` (`S/Social`) | `SocialClient`: the last answer of the API, polling, the common start. `ClientParty`: what the game server said about the members. `PartyCodec` | all |
-| `Game.Social.Server` (`S/Social/Server`) | `PartyProtection`: the damage rule | server, editor; created by type name |
+| `Game.Social.Server` (`S/Social/Server`) | `PartyServer`: the damage rule, and what each member is told | server, editor; created by type name |
 | `Game.Social.UI` (`S/Social/UI`) | the lobby panels, the panel on P, the party list, the markers, all texts | client |
 | `Game.Net.FishNet.Party` | sends and receives `PartyPositionsBroadcast`; installs itself | all |
 
-`Game.Social.UI` uses `Game.UI`, so `AccountMenu` cannot use it. `AccountMenu.cs` gets one small registration point instead (`IMenuSide`): a side panel is told when the character page opens and closes, gets a place to draw, and may ask the menu to play. Without a registered panel the menu is as it is today.
+`Game.Social.UI` uses `Game.UI`, so `AccountMenu` cannot use it. `AccountMenu.cs` gets one small registration point instead (`IMenuSide`): a side panel gets a place to draw, is updated every frame while the player is in the menu, and goes into the game through `IMenuDoor`. Without a registered panel the menu is as it is today.
 
 `AccountClient` gets `Send<T>` around its private `Call`, and `ServerId`.
 
@@ -55,7 +55,7 @@ Who is whose friend and who is in which party lives in the API. The game server 
 **Asking the API.** Every `pollSeconds` (3 in the menu, 5 in the game), and at once after a click. No answer: again after 5, 10, then 30 seconds, with the last state shown greyed. An answer is thrown away when
 
 - it is older than one already shown: every request has a number, and nothing is polled while a click is under way. Else a slow poll would undo what the player just did;
-- it arrives more than 10 seconds after its question, by a clock that also runs while the tab is hidden. A hidden browser tab does not run: an answer can lie there for an hour and look new;
+- it arrives more than 12 seconds after its question (a request gives up after 10), by a clock that also runs while the tab is hidden. A hidden browser tab does not run: an answer can lie there for an hour and look new;
 - the account is another one by now. All tabs of a browser share the login, so another tab can change it. In the menu everything starts anew; in the game the panel switches off with "You are logged in as somebody else in another window". Else P would show, and change, the wrong account's party.
 
 Polling in the game also renews the login there, which nothing did before. If it ends meanwhile, the running game must not notice: `AccountMenu` remembers for itself that the player came in through an account. Today the pause menu depends on `AccountClient.Playing`, which is emptied then.
@@ -84,7 +84,7 @@ It takes about 2 seconds until the server knows of a change. The party list on t
 
 ### G5. Protection
 
-`PartyProtection` is an `IDamageRule`. A hit between two different players is refused when they are in the same party, or were until a moment ago (G6). It covers bullets, pellets, projectiles and the axe, because all go through `DamageService.OnHit`. Zombies and water are untouched. It is judged when the hit lands.
+`PartyServer` is an `IDamageRule`. A hit between two different players is refused when they are in the same party, or were until a moment ago (G6). It covers bullets, pellets, projectiles and the axe, because all go through `DamageService.OnHit`. Zombies and water are untouched. It is judged when the hit lands.
 
 - A bullet still stops on the body, and an axe blow still ends on it. No damage, no armor wear, no hit marker.
 - Both are found by entity id (correction 6). No hit can arrive from a body that is gone: its projectiles and swings are dropped with it.
@@ -154,37 +154,30 @@ The same two panels on one screen, opened and closed in `IHudPart.Update` throug
 
 A lost member stays in the party. The others see "connection lost" for the 15 seconds, then "in the menu" or "offline" on P.
 
-### G11. Beginning side by side (not in the master plan; built last, and only with a yes)
+### G11. Beginning side by side
 
 Without it, four friends who start together with new characters stand at different places on the coast.
 
-Rule: a character that begins a **new life right after joining** stands beside the place where another member of the party did the same within the last 60 seconds. Whether other members are in the world already does not matter, and later arrivals do not prolong the 60 seconds. A respawn after a death, and a saved place that cannot be used any more, go by the normal rule.
+Rule: a character that begins a **new life right after joining** stands beside the place where the first member of the party did the same within the last 60 seconds. Whether other members are in the world already does not matter, and later arrivals do not prolong the 60 seconds. A respawn after a death, and a saved place that cannot be used any more, go by the normal rule.
 
-It needs `FishNetPlayerSpawner.Chooser`, which is asked for respawns too and gets only the client id, so P7 has to know by itself which body is the first one after joining, and where it was put. The place beside it has to be looked for at the same height, not from above, or somebody ends up on a roof.
+It hangs on `FishNetPlayerSpawner.AddChooser` with order 10, before the safe zone. `PartyStarts` knows which body is the first one after joining; `PartyStart` looks for the place at the same height, on ground that a straight line reaches, at least 0.9 m from everybody.
 
-## What this needs from others
 
-**From the API.** `social-api` would build both and recommends them, but has not yet: they change the master plan's "everybody ready" and add a contract field, so **the lead decides**. Without a yes, everybody has to be ready and online, the leader too, also somebody who plays already, and the page has to guess the call from `startNo` and its last own `ready`. Everything else is in its code already (793f55c): friends only, joining leaves the old party, a start clears `ready`, names of the character in the world.
+## Answered by the lead
 
-| # | Need | Why |
+| # | Question | Answer |
 |---|---|---|
-| A1 | A start needs `ready` only from members who are online and not in the world, and not from the leader | One closed laptop, or one friend who plays already, would block everybody |
-| A2 | `PartyDto.called` as in G3: 30 seconds, ends with a new `ready` or a change of party; in memory | The page would have to guess from two answers whether it was ready, and guesses wrong when clicks cross or an answer is lost |
-
-**From the lead**
-
-| # | Need |
-|---|---|
-| L1 | `ClientJoin`: a way to play that stays automatic (correction 14). The file is on nobody's list. The lead adds it, or P7 may edit it |
-| L2 | A yes or no to G11. With a yes: `Chooser` is a single function; if P6 wants it too, it has to be a list |
-| L3 | Section F4 says to find the attacker by client id because a projectile outlives its shooter's body. It does not (`WeaponFireSender.OnStopServer` drops it), so entity ids are enough, as correction 6 says |
+| A1 | A start needs `ready` only from members who wait in the menu, and not from the leader | Yes, built by the API |
+| A2 | `PartyDto.called`: 30 seconds, ends with a new `ready` or a change of party, in memory | Yes, built by the API |
+| L1 | A way to play that stays automatic | `ClientJoin.Follow` |
+| L2 | New characters side by side (G11) | Yes |
 
 ## Tests
 
 | Where | What |
 |---|---|
 | EditMode, `SocialClient` | called, not called, called twice, "Back to the menu"; old and late answers; no answer; another account in the same browser; waiting for the stash and for another character; two tabs |
-| EditMode, `PartyProtection` | bullets, pellets, projectile, axe; both directions; zombies and water go through; the 10 seconds at the edge, standing still while the connection is lost; split in the menu; another character; joining in a fight; used entity id |
+| EditMode, `PartyServer` | bullets, pellets, projectile, axe; both directions; zombies and water go through; the 10 seconds at the edge, standing still while the connection is lost; split in the menu; another character; joining in a fight; used entity id |
 | EditMode, missions | step and last step with the player list in both orders; behind, ahead, waiting, dead, 60 m, stranger, connection lost; two "Stay" steps in a row; waiting time 0 with completions of two steps in one tick; no crate for one of them; the existing tests unchanged |
 | EditMode, codec | round trip, broken bytes, longest names, a split carries no position |
 | PlayMode, FishNet | a stranger never gets an entry; the empty message after the last one |

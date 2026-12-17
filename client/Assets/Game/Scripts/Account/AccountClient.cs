@@ -47,6 +47,9 @@ namespace Game.Account
             _serverId = serverId;
         }
 
+        /// <summary>The game server that the tickets are for.</summary>
+        public string ServerId => _serverId;
+
         public AccountState State { get; private set; }
 
         public string AccountId { get; private set; } = string.Empty;
@@ -255,6 +258,11 @@ namespace Game.Account
         }
 
         // ------------------------------------------------------------------ calls with the login
+
+        /// <summary>Any other request with this login: a feature's own routes.</summary>
+        /// <param name="done">The answer (null when it did not work) and the code of what went wrong, empty when nothing did.</param>
+        public void Send<T>(bool isPost, string route, object body, Action<T, string> done)
+            where T : class => Call(isPost, route, body, done);
 
         private void Call<T>(bool isPost, string route, object body, Action<T, string> done, bool again = false)
             where T : class

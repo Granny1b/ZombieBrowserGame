@@ -9,7 +9,11 @@
         "Game.Core",
         "Game.Net",
         "Game.Social",
-        "Game.Social.Server"
+        "Game.Social.Server",
+        "Game.Social.UI",
+        "Game.UI",
+        "Game.Player",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [
         "Editor"
