@@ -51,7 +51,9 @@ namespace Game.Chat
 
         public const float NearMetres = 60f;
 
-        public static bool IsKnown(ChatChannel channel) => channel <= ChatChannel.Party;
+        public const int Channels = 3;
+
+        public static bool IsKnown(ChatChannel channel) => (int)channel < Channels;
     }
 
     /// <summary>One message in either direction, a reused buffer: use it at once.</summary>
