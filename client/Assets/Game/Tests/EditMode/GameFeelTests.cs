@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Game.Core;
+using Game.DevTools.Editor;
 using Game.Net;
 using Game.Net.Combat;
 using Game.Player;
@@ -80,11 +81,9 @@ namespace Game.Tests.EditMode
             var missing = new List<string>();
             foreach (var weapon in catalog.Weapons)
             {
-                var root = "sfx." + weapon.Id;
-                var ids = weapon.IsMelee
-                    ? new[] { ".fire", ".contact", ".wall", ".equip" }
-                    : new[] { ".fire", ".far", ".dryfire", ".equip", weapon.PerShellReload ? ".shell" : ".reload" };
-                missing.AddRange(ids.Select(i => root + i).Where(i => set.Find(i) == null || set.Find(i).Clips.Any(c => c == null)));
+                var needed = WeaponSounds.Events(weapon).Where(e => !e.Optional && WeaponSounds.Applies(weapon, e.Suffix));
+                missing.AddRange(needed.Select(e => PlayerAudio.SoundId(weapon, e.Suffix, id => set.Find(id) != null, catalog.FindWeapon))
+                    .Where(i => set.Find(i) == null || set.Find(i).Clips.Any(c => c == null)));
             }
 
             missing.AddRange(new[]
@@ -145,11 +144,13 @@ namespace Game.Tests.EditMode
         [Test]
         public void AStrongerWeapon_KicksHarder()
         {
-            var catalog = AssetDatabase.LoadAssetAtPath<WeaponCatalog>("Assets/Game/Content/Weapons/WeaponCatalog.asset");
             float Of(string id)
             {
-                var weapon = catalog.Weapons.Single(w => w.Id == id);
-                return CameraFeel.ShotStrength(new WeaponSettings { RecoilPattern = weapon.RecoilPattern });
+                var weapon = ScriptableObject.CreateInstance<WeaponDefinition>();
+                StarterWeaponsGenerator.FillWeapon(weapon, id);
+                var strength = CameraFeel.ShotStrength(new WeaponSettings { RecoilPattern = weapon.RecoilPattern });
+                Object.DestroyImmediate(weapon);
+                return strength;
             }
 
             Assert.That(Of("weapon.sniper_bolt"), Is.GreaterThan(Of("weapon.ar_battle")));

@@ -130,7 +130,11 @@ namespace Game.Tests.PlayMode
                         Assert.IsTrue(visuals.TryFind(id, asset != null && asset.Prefab != null ? asset.Prefab.name : string.Empty, out var entry));
                         var at = $"{id}, pitch {pitch}, aiming {aiming}";
                         Assert.Less(Vector3.Distance(right, view.Weapon.TransformPoint(entry.GripPosition)), 0.01f, "right, " + at);
-                        Assert.Less(Vector3.Distance(left, view.Weapon.TransformPoint(entry.SupportHandPosition)), 0.03f, "left, " + at);
+                        if (entry.HasSupportHand)
+                        {
+                            Assert.Less(Vector3.Distance(left, view.Weapon.TransformPoint(entry.SupportHandPosition)), 0.03f, "left, " + at);
+                        }
+
                         Assert.AreEqual(entry.Hold != WeaponHold.TwoHandedMelee, view.TryGetMuzzle(out _), at);
                     }
                 }

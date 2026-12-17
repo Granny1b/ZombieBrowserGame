@@ -26,8 +26,8 @@ namespace Game.Player
     /// <summary>
     /// Client only: the sounds a player makes (shots near and far, reload, bolt, draw, swing, steps, jump, land). It follows
     /// the same state as the body and the weapon in the hands, so the sound never runs apart from the picture. The motor
-    /// adds it to the graphics child at run time. Ids: <c>sfx.weapon.&lt;name&gt;.*</c> and <c>sfx.player.*</c>; a sound that is not
-    /// there is simply not heard.
+    /// adds it to the graphics child at run time. Ids: <c>sfx.weapon.&lt;name&gt;.*</c> (<see cref="SoundId"/>: a weapon can use
+    /// another one's) and <c>sfx.player.*</c>; a sound that is not there is simply not heard.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class PlayerAudio : MonoBehaviour
@@ -49,6 +49,7 @@ namespace Game.Player
             public string Rack;
             public bool HasShell, HasRack;
             public float CycleDelay;
+            public float RackDelay;
 
             /// <summary>How much slower an empty reload is, for the bolt action whose empty reload is the same one drawn out.</summary>
             public float EmptyPitch = 1f;
@@ -61,6 +62,7 @@ namespace Game.Player
         private bool _known;
         private GameAudio.Voice _reload, _rack;
         private float _cycleAt = float.PositiveInfinity;
+        private float _rackAt = float.PositiveInfinity;
         private float _nextShell;
         private float _reloadSince;
         private float _walked;
@@ -73,6 +75,76 @@ namespace Game.Player
 
         /// <summary>The camera that feels this player's steps and landings (the local player's), or null.</summary>
         public ThirdPersonCameraRig Rig { set => _rig = value; }
+
+        /// <summary>The id of the weapon's own sound: "fire" of weapon.ar_carbine is sfx.weapon.ar_carbine.fire.</summary>
+        public static string OwnSoundId(WeaponDefinition weapon, string suffix) => "sfx." + weapon.Id + "." + suffix;
+
+        /// <summary>
+        /// Which sound a weapon makes for an event (ADR 012 E7; the game, the Weapon Creator and the tests all ask here). Its own
+        /// id when there is such a sound, else the one its field names (fire, dryfire, reload), else the same event of the weapon
+        /// it borrows from (the one <see cref="WeaponDefinition.FireSoundId"/> names), else what that weapon makes, which may borrow
+        /// too, else its own id, which is silent. Null when it never makes that sound: "shell" is only for a weapon that is loaded
+        /// round by round.
+        /// </summary>
+        /// <param name="suffix">fire, far, dryfire, reload, rack, shell, cycle, equip, contact or wall.</param>
+        /// <param name="has">Whether a sound with that id exists.</param>
+        /// <param name="find">The weapon with that id, or null.</param>
+        /// <param name="steps">How many weapons may borrow from each other: ends a circle.</param>
+        public static string SoundId(WeaponDefinition weapon, string suffix, System.Func<string, bool> has,
+            System.Func<string, WeaponDefinition> find = null, int steps = 8)
+        {
+            if (suffix == "shell" && !weapon.PerShellReload)
+            {
+                return null;
+            }
+
+            var own = OwnSoundId(weapon, suffix);
+            if (has(own))
+            {
+                return own;
+            }
+
+            var named = suffix switch
+            {
+                "fire" => weapon.FireSoundId,
+                "dryfire" => weapon.DryFireSoundId,
+                "reload" => weapon.ReloadSoundId,
+                _ => null,
+            };
+            if (!string.IsNullOrEmpty(named) && has(named))
+            {
+                return named;
+            }
+
+            // A pump or bolt after every shot would be wrong for automatic fire.
+            const string sfx = "sfx.", fire = ".fire";
+            var source = weapon.FireSoundId;
+            if (source != null && source.EndsWith(fire, System.StringComparison.Ordinal) && !(suffix == "cycle" && weapon.FireModes.Has(FireMode.Auto)))
+            {
+                var borrowed = source.Substring(0, source.Length - fire.Length) + "." + suffix;
+                if (has(borrowed))
+                {
+                    return borrowed;
+                }
+
+                var donor = steps > 0 && source.StartsWith(sfx, System.StringComparison.Ordinal) && source.Length > sfx.Length + fire.Length
+                    ? find?.Invoke(source.Substring(sfx.Length, source.Length - sfx.Length - fire.Length))
+                    : null;
+                if (donor != null && donor != weapon)
+                {
+                    var theirs = SoundId(donor, suffix, has, find, steps - 1);
+                    if (theirs != null && has(theirs))
+                    {
+                        return theirs;
+                    }
+                }
+            }
+
+            return own;
+        }
+
+        /// <summary>When the slide or charging handle is heard in an empty reload, seconds after its start: where the hands work it.</summary>
+        public static float RackAt(int reloadEmptyMs) => Mathf.Round(reloadEmptyMs * 0.069f) / 100f;
 
         private static WeaponSounds Of(int index)
         {
@@ -91,27 +163,30 @@ namespace Game.Player
             if (_weapons[index] == null)
             {
                 var weapon = catalog.Weapons[index];
-                var root = "sfx." + weapon.Id;
-                _weapons[index] = new WeaponSounds
+                string Id(string suffix) => SoundId(weapon, suffix, GameAudio.Has, catalog.FindWeapon);
+                var sounds = new WeaponSounds
                 {
-                    Fire = Or(weapon.FireSoundId, root + ".fire"), Far = root + ".far", Dry = Or(weapon.DryFireSoundId, root + ".dryfire"),
-                    Reload = Or(weapon.ReloadSoundId, root + ".reload"), Equip = root + ".equip", Shell = root + ".shell",
-                    Cycle = root + ".cycle", Wall = root + ".wall", Contact = root + ".contact",
-                    Rack = root + ".rack",
-                    HasShell = GameAudio.Has(root + ".shell"),
-                    HasRack = GameAudio.Has(root + ".rack"),
-                    CycleDelay = GameAudio.Has(root + ".cycle") ? 0.28f : float.PositiveInfinity,
+                    Fire = Id("fire"), Far = Id("far"), Dry = Id("dryfire"), Reload = Id("reload"), Equip = Id("equip"), Shell = Id("shell"),
+                    Cycle = Id("cycle"), Wall = Id("wall"), Contact = Id("contact"), Rack = Id("rack"),
                 };
-                if (!_weapons[index].HasRack && GameAudio.Has(root + ".cycle") && weapon.ReloadEmptyMs > weapon.ReloadTacticalMs)
+                var hasCycle = GameAudio.Has(sounds.Cycle);
+                sounds.HasShell = GameAudio.Has(sounds.Shell);
+                sounds.HasRack = !weapon.PerShellReload && GameAudio.Has(sounds.Rack);
+                sounds.CycleDelay = hasCycle ? 0.28f : float.PositiveInfinity;
+                if (sounds.HasRack)
                 {
-                    _weapons[index].EmptyPitch = Mathf.Max(0.7f, weapon.ReloadTacticalMs / (float)weapon.ReloadEmptyMs);
+                    sounds.RackDelay = Mathf.Max(0f, RackAt(weapon.ReloadEmptyMs) - GameAudio.Set.Find(sounds.Rack).Delay); // the set adds its own
                 }
+                else if (hasCycle && weapon.ReloadEmptyMs > weapon.ReloadTacticalMs)
+                {
+                    sounds.EmptyPitch = Mathf.Max(0.7f, weapon.ReloadTacticalMs / (float)weapon.ReloadEmptyMs);
+                }
+
+                _weapons[index] = sounds;
             }
 
             return _weapons[index];
         }
-
-        private static string Or(string id, string fallback) => string.IsNullOrEmpty(id) ? fallback : id;
 
         private GameAudio.Voice Say(string id, bool local, float gain = 1f, float pitch = 1f) =>
             local ? GameAudio.PlayOwn(id, gain, pitch) : GameAudio.Play(id, transform, Hands, gain, pitch);
@@ -188,6 +263,7 @@ namespace Game.Player
         {
             _reload.Stop();
             _rack.Stop();
+            _rackAt = float.PositiveInfinity;
         }
 
         private void Weapon(in PlayerAudioInput now)
@@ -221,7 +297,7 @@ namespace Game.Player
                 {
                     var empty = now.Magazine == 0;
                     _reload = Say(sounds.Reload, now.Local, 1f, empty ? sounds.EmptyPitch : 1f);
-                    if (empty && sounds.HasRack) _rack = Say(sounds.Rack, now.Local);
+                    if (empty && sounds.HasRack) _rackAt = Time.time + sounds.RackDelay;
                 }
             }
             else if (!reloading && _last.Phase == WeaponPhase.Reloading)
@@ -250,6 +326,12 @@ namespace Game.Player
                     _nextShell = Time.time + ShellEvery;
                     Say(sounds.Shell, now.Local);
                 }
+            }
+
+            if (Time.time >= _rackAt)
+            {
+                _rackAt = float.PositiveInfinity;
+                _rack = Say(sounds.Rack, now.Local);
             }
 
             if (now.Phase == WeaponPhase.Swing && _last.Phase != WeaponPhase.Swing)

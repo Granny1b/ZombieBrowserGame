@@ -13,8 +13,9 @@ using Object = UnityEngine.Object;
 namespace Game.Tests.EditMode
 {
     /// <summary>
-    /// The weapon content (ADR 005 round 1): the committed starter assets are the ADR values (W20 table, fast TTK) and
-    /// valid, the TTK maths on them gives the table's shots to kill, every <see cref="WeaponDefinition.Validate"/> rule
+    /// The weapon content (ADR 005 round 1): the starter values in code are the ADR's (W20 table, fast TTK) and the TTK maths
+    /// on them gives the table's shots to kill; the committed assets, which the owner changes in the Weapon Creator, are
+    /// checked against the rules and never against numbers (ADR 012 E8); every <see cref="WeaponDefinition.Validate"/> rule
     /// fires, and the hashes see gameplay changes but not presentation changes or list order.
     /// </summary>
     public sealed class WeaponDefinitionTests
@@ -46,6 +47,13 @@ namespace Game.Tests.EditMode
             return w;
         }
 
+        /// <summary>A starter weapon with the values of the code, as the server would use it.</summary>
+        private WeaponSettings BakedStarter(string id)
+        {
+            var w = Starter(id);
+            return w.Bake(CombatRulesSettings.Default, string.IsNullOrEmpty(w.AmmoId) ? null : Ammo(w.AmmoId));
+        }
+
         private AmmoDefinition Ammo(string id)
         {
             var a = Create<AmmoDefinition>();
@@ -64,38 +72,18 @@ namespace Game.Tests.EditMode
         // ------------------------------------------------------------------ committed assets
 
         [Test]
-        public void CommittedCatalog_ListsTheStarterContentInOrder_AndIsValid()
+        public void CommittedCatalog_StartsWithTheStarterContentInOrder_AndIsValid()
         {
             var catalog = Committed();
-            Assert.That(catalog.Weapons.Select(w => w.Id), Is.EqualTo(StarterWeaponsGenerator.WeaponIds), "catalog order is the wire index");
-            Assert.That(catalog.Ammo.Select(a => a.Id), Is.EquivalentTo(StarterWeaponsGenerator.AmmoIds));
+            Assert.That(catalog.Weapons, Has.None.Null);
+            Assert.That(catalog.Weapons.Take(StarterWeaponsGenerator.WeaponIds.Length).Select(w => w.Id), Is.EqualTo(StarterWeaponsGenerator.WeaponIds),
+                "catalog order is the wire index: new weapons go at the end");
+            Assert.That(catalog.Ammo.Select(a => a.Id), Is.SupersetOf(StarterWeaponsGenerator.AmmoIds));
             Assert.That(catalog.Rules, Is.Not.Null);
             Assert.That(catalog.StarterKit, Is.Not.Null);
             Assert.That(catalog.Manifest, Is.Not.Null);
             Assert.That(catalog.Validate(), Is.Empty);
             Assert.That(catalog.PublishedVersion, Is.EqualTo(0L), "never published: version 0 (dirty)");
-        }
-
-        [Test]
-        public void CommittedWeapons_AreTheAdrStarterValues()
-        {
-            var catalog = Committed();
-            foreach (var id in StarterWeaponsGenerator.WeaponIds)
-            {
-                var asset = catalog.FindWeapon(id);
-                var fresh = Starter(id);
-                Assert.That(JsonUtility.ToJson(asset), Is.EqualTo(JsonUtility.ToJson(fresh)), id);
-                Assert.That(asset.ComputeHash(), Is.EqualTo(fresh.ComputeHash()), id);
-            }
-
-            Assert.That(catalog.Rules.ComputeHash(), Is.EqualTo(CombatRulesDefinition.ComputeHash(CombatRulesSettings.Default)));
-            foreach (var ammo in catalog.Ammo)
-            {
-                Assert.That(ammo.DamagePermille, Is.EqualTo(1000), ammo.Id);
-                Assert.That(ammo.PenetrationPermille, Is.EqualTo(1000), ammo.Id);
-                Assert.That(ammo.PelletCountOverride, Is.EqualTo(0), ammo.Id);
-                Assert.That(ammo.VelocityPermille, Is.EqualTo(1000), ammo.Id);
-            }
         }
 
         [TestCase("weapon.pistol_light", 400, 2500, 2000, 15)]
@@ -124,11 +112,10 @@ namespace Game.Tests.EditMode
         [TestCase("weapon.ar_carbine", new[] { 6, 6, 7 }, new[] { 433, 433, 533 })]
         [TestCase("weapon.ar_battle", new[] { 4, 4, 4 }, new[] { 367, 367, 367 })]
         [TestCase("weapon.sniper_bolt", new[] { 2, 2, 2 }, new[] { 1333, 1333, 1333 })]
-        public void CommittedWeapons_TorsoShotsAndTtk_MatchTheTable(string id, int[] shots, int[] ttkMs)
+        public void StarterWeapons_TorsoShotsAndTtk_MatchTheTable(string id, int[] shots, int[] ttkMs)
         {
-            var catalog = Committed();
-            var rules = catalog.BakeRules();
-            var s = catalog.Bake(catalog.FindWeapon(id));
+            var rules = CombatRulesSettings.Default;
+            var s = BakedStarter(id);
             var distances = new[] { 1000, 3000, 8000 };
             for (var i = 0; i < distances.Length; i++)
             {
@@ -141,22 +128,22 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void CommittedWeapons_HeadshotsAndMelee_MatchTheTable()
+        public void CommittedWeapons_KillWithOneHeadshot_WhileThatRuleIsOn()
         {
             var catalog = Committed();
-            var health = catalog.BakeRules().MaxHealthCentiHp;
+            var rules = catalog.BakeRules();
+            Assume.That(rules.HeadshotsKill, Is.True);
             foreach (var weapon in catalog.Weapons)
             {
-                var s = catalog.Bake(weapon);
-                Assert.That(s.HeadshotsKill, Is.True, weapon.Id);
-                Assert.That(TtkModel.ShotsToKill(s, health, HitboxRegion.Head, 0), Is.EqualTo(1), $"{weapon.Id}: a headshot always kills");
-                if (s.PelletCount == 1)
-                {
-                    Assert.That(TtkModel.ShotsToKill(s, health, HitboxRegion.Torso, 1000), Is.GreaterThan(1), weapon.Id);
-                }
+                Assert.That(TtkModel.ShotsToKill(catalog.Bake(weapon), rules.MaxHealthCentiHp, HitboxRegion.Head, 0), Is.EqualTo(1), weapon.Id);
             }
+        }
 
-            var axe = catalog.Bake(catalog.FindWeapon("weapon.melee_fireaxe"));
+        [Test]
+        public void StarterAxe_MatchesTheTable()
+        {
+            var health = CombatRulesSettings.Default.MaxHealthCentiHp;
+            var axe = BakedStarter("weapon.melee_fireaxe");
             Assert.That(TtkModel.ShotsToKill(axe, health, HitboxRegion.Torso, 100), Is.EqualTo(3));
             Assert.That(axe.WindupTicks, Is.EqualTo(8));
             Assert.That(axe.ActiveTicks, Is.EqualTo(5));
@@ -550,7 +537,7 @@ namespace Game.Tests.EditMode
             var catalog = Committed();
             var text = WeaponCatalog.Describe(catalog);
             Assert.That(text, Does.StartWith("weapons " + StableHash.Format(catalog.ComputeHash())));
-            Assert.That(text, Does.Contain("7 weapons, 5 ammo, version 0 dirty"));
+            Assert.That(text, Does.Contain($"{catalog.Weapons.Length} weapons, {catalog.Ammo.Length} ammo, version 0 dirty"));
             Assert.That(text, Does.EndWith(", kit " + StableHash.Format(catalog.StarterKit.ComputeHash())),
                 "the starter kit is shared prediction input: its hash is in the [Defs] line too (review det-1)");
 

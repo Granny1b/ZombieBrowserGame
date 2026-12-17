@@ -389,14 +389,17 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void EveryStarterWeaponsIconId_IsInTheSetupToolsTable()
+        public void EveryStarterWeaponsIconId_IsInTheSetupToolsTable_AndOthersShareOneOrHaveTheirOwn()
         {
             var ids = LocalHudSetup.WeaponIcons.Select(i => i.IconId).ToArray();
             Assert.That(ids, Is.Unique);
-            foreach (var guid in UnityEditor.AssetDatabase.FindAssets("t:WeaponDefinition", new[] { "Assets/Game/Content/Weapons" }))
+            var weapons = UnityEditor.AssetDatabase.FindAssets("t:WeaponDefinition", new[] { "Assets/Game/Content/Weapons" })
+                .Select(g => UnityEditor.AssetDatabase.LoadAssetAtPath<Game.Weapons.WeaponDefinition>(UnityEditor.AssetDatabase.GUIDToAssetPath(g))).ToArray();
+            // Those of the owner's weapons are made from their models on the owner's PC; a copy may share one.
+            var made = weapons.Where(w => !WeaponVisualsGenerator.IsStarter(w.Id)).Select(WeaponModelSetup.OwnIconId).ToArray();
+            foreach (var weapon in weapons)
             {
-                var weapon = UnityEditor.AssetDatabase.LoadAssetAtPath<Game.Weapons.WeaponDefinition>(UnityEditor.AssetDatabase.GUIDToAssetPath(guid));
-                Assert.That(ids, Does.Contain(weapon.IconId), weapon.Id);
+                Assert.That(WeaponVisualsGenerator.IsStarter(weapon.Id) ? ids : ids.Concat(made), Does.Contain(weapon.IconId), weapon.Id);
             }
         }
 

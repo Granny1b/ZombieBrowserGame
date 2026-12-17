@@ -79,9 +79,16 @@ namespace Game.Inventory.Match
                     continue;
                 }
 
+                // A level outside the range would stop the server's tick when the spot is filled.
+                var tier = Mathf.Clamp(marker.Tier, 1, LootCatalog.TierCount);
+                if (tier != marker.Tier)
+                {
+                    Debug.LogError($"[Inventory] loot spot '{marker.name}': there is no level {marker.Tier}, it gets level {tier}.", marker);
+                }
+
                 var spot = new Spot
                 {
-                    Table = marker.TableId, Tier = marker.Tier, SpreadM = marker.SpreadM, Position = marker.transform.position,
+                    Table = marker.TableId, Tier = tier, SpreadM = marker.SpreadM, Position = marker.transform.position,
                 };
                 if (marker.CrateSlots > 0)
                 {

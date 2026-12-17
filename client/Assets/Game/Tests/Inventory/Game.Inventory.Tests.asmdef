@@ -16,7 +16,10 @@
         "Game.Player",
         "Game.UI",
         "UnityEngine.UI",
-        "Game.DevTools.Editor"
+        "Game.DevTools.Editor",
+        "Game.DevTools.AnimationReview",
+        "Game.Inventory.Editor",
+        "Game.WeaponCreator.Editor"
     ],
     "includePlatforms": [
         "Editor"

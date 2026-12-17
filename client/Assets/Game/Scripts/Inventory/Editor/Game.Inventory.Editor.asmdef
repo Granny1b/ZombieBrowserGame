@@ -4,12 +4,14 @@
     "references": [
         "Game.Core",
         "Game.Net",
+        "Game.Player",
         "Game.Weapons",
         "Game.Inventory",
         "Game.Inventory.Core",
         "Game.Inventory.Server",
         "Game.Inventory.Match",
-        "Game.DevTools.Editor"
+        "Game.DevTools.Editor",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [
         "Editor"

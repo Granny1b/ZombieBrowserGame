@@ -10,7 +10,7 @@ namespace Game.DevTools.Editor
     /// Success returns normally (pass <c>-quit</c> so Unity exits with code 0 afterwards).
     /// Interactively a failure is logged and shown in a dialog.
     /// </summary>
-    internal static class EditorTaskRunner
+    public static class EditorTaskRunner
     {
         public const int FailureExitCode = 1;
 

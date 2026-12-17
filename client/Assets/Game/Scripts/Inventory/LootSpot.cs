@@ -21,8 +21,16 @@ namespace Game.Inventory
         [Min(0.1f), Tooltip("Ground loot is spread over this distance, metres.")]
         public float SpreadM = 1.2f;
 
+        /// <summary>Editor: the Loot Editor draws the spots itself while it is open.</summary>
+        public static bool HideGizmos { get; set; }
+
         private void OnDrawGizmos()
         {
+            if (HideGizmos)
+            {
+                return;
+            }
+
             Gizmos.color = CrateSlots > 0 ? new Color(0.9f, 0.6f, 0.2f) : new Color(0.3f, 0.8f, 0.4f);
             if (CrateSlots > 0)
             {

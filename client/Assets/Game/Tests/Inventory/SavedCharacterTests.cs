@@ -257,7 +257,7 @@ namespace Game.Inventory.Tests
             Assert.That(_api.Kinds.TakeLast(2), Is.EqualTo(new[] { JournalKinds.State, JournalKinds.Left }));
             Assert.That(_match.Server.World.Characters, Is.Empty);
             var saved = _api.Carried(character);
-            Assert.That(saved, Has.Some.Match("^weapon.pistol_light equipment 2 x1 0 ammo.9mm 11$"));
+            Assert.That(saved, Has.Some.Match($"^weapon.pistol_light equipment 2 x1 0 ammo.9mm {PistolMagazine - 4}$"));
 
             _api.Restart();
             StartServer();
@@ -265,14 +265,19 @@ namespace Game.Inventory.Tests
             Assert.That(_match.Server.TryGetPlace(_lastClient, out var feet, out var yaw, out var health));
             Assert.That((feet, yaw, health), Is.EqualTo((new Vector3(3f, 1f, -7f), 90f, 4200)));
             var second = Spawn(_lastClient, feet);
-            Assert.That(second.State.Magazine, Is.EqualTo(11));
-            Assert.That(second.Inventory.Count(Index("ammo.9mm")), Is.EqualTo(15));
+            Assert.That(second.State.Magazine, Is.EqualTo(PistolMagazine - 4));
+            Assert.That(second.Inventory.Count(Index("ammo.9mm")), Is.EqualTo(KitRounds));
             Run(60);
             Assert.That(_api.Carried(character), Is.EqualTo(saved));
             _match.AssertBooksBalance();
         }
 
         private static int Index(string id) => TestMatch.Content.Catalog.IndexOf(id);
+
+        /// <summary>The owner changes these in the Weapon Creator, so no test may know them by heart (ADR 012 E8).</summary>
+        private static int KitRounds => TestMatch.Content.Weapons.StarterKit.ReserveOf("ammo.9mm");
+
+        private static int PistolMagazine => TestMatch.Content.Catalog[Index("weapon.pistol_light")].MagazineSize;
 
         private void Shoot(TestPlayer player, int shots)
         {
@@ -324,7 +329,7 @@ namespace Game.Inventory.Tests
             Assert.That(_match.Server.TryGetPlace(9, out var feet, out _, out var health));
             Assert.That((feet, health), Is.EqualTo((new Vector3(5f, 0f, 5f), 5000)));
             var now = Spawn(9, feet);
-            Assert.That(now.State.Magazine, Is.EqualTo(13));
+            Assert.That(now.State.Magazine, Is.EqualTo(PistolMagazine - 2));
             _match.Server.ForgetClient(old.ClientId); // its connection closes a moment later
             Run(60);
             Assert.That(_match.Server.MaySpawn(9));
