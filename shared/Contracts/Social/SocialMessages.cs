@@ -55,15 +55,15 @@ namespace Game.Contracts.Social
         /// <summary>Everybody in it, the account itself too; who came first is first.</summary>
         public PartyMemberDto[] members;
 
-        /// <summary>Goes up by one with every start. The first value a page sees is no start, only a higher one later is.</summary>
+        /// <summary>Goes up by one with every start: it only tells one start from the next, <see cref="called"/> decides.</summary>
         public int startNo;
 
         /// <summary>The server of the last start; empty before the first.</summary>
         public string startServerId;
 
         /// <summary>
-        /// This account is asked to go in with the last start now: it was ready, and the start is at most 30 seconds old. Ends
-        /// when it says ready again or is in another party. Every member gets its own answer.
+        /// This account is to go in now. True for 30 seconds after a start, for the leader and for everybody who waited in the
+        /// menu. Ends with the next ready (yes or no), when the account is in the world, or when it is out of the party.
         /// </summary>
         public bool called;
 

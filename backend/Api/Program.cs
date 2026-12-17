@@ -6,11 +6,14 @@ using Game.Api.Data;
 using Game.Api.GameServers;
 using Game.Api.Health;
 using Game.Api.Http;
+using Game.Api.Moderation;
+using Game.Api.Social;
 using Game.Api.Stash;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-var builder = WebApplication.CreateBuilder(args);
+// Not for the commands below: the words of a ban's reason are no settings.
+var builder = WebApplication.CreateBuilder(AccountCommands.IsCommand(args) ? [] : args);
 
 // The contracts in shared/Contracts are [Serializable] classes with public camelCase FIELDS (so Unity's
 // JsonUtility can read them). System.Text.Json ignores fields unless IncludeFields is set; without it every
@@ -35,8 +38,15 @@ builder.Services.AddScoped<StashService>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<JoinService>();
 builder.Services.AddScoped<JournalService>();
+builder.Services.AddSocial(); // friends, party, roles and moderation (ADR 019)
 
 var app = builder.Build();
+
+// "dotnet Api.dll role|ban|unban ..." changes an account and ends: no web server, no migration.
+if (AccountCommands.IsCommand(args))
+{
+    return await AccountCommands.RunAsync(app.Services, args, Console.Out);
+}
 
 // Every route lives under /api: the reverse proxy forwards /api/* to this service unchanged.
 var api = app.MapGroup(Game.Contracts.Api.ApiRoutes.Prefix);
@@ -51,12 +61,16 @@ var player = open.MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayerFilter
 open.MapAccountEndpoints(player);
 player.MapCharacterEndpoints();
 player.MapStashEndpoints();
-api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>().MapGameServerEndpoints();
+player.MapSocialEndpoints();
+var servers = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>();
+servers.MapGameServerEndpoints();
+servers.MapModerationEndpoints();
 app.Services.GetRequiredService<DatabaseWatch>(); // starts its clock now, not at the first question
 
 await app.MigrateDatabaseIfEnabledAsync();
 
 await app.RunAsync();
+return 0;
 
 /// <summary>Entry point. Public so the integration tests can use WebApplicationFactory&lt;Program&gt;.</summary>
 public partial class Program;

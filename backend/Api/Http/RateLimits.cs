@@ -28,6 +28,9 @@ public sealed class RateLimitOptions
 
     /// <summary>All other player requests, per account per minute.</summary>
     public int PlayerPerMinute { get; set; } = 240;
+
+    /// <summary>Friend requests per account per minute, also those for names that nobody has.</summary>
+    public int FriendRequestPerMinute { get; set; } = 20;
 }
 
 /// <summary>The counters, in memory: one API process, and they start at zero with it (ADR 010 P2).</summary>
@@ -42,6 +45,7 @@ internal sealed class RateLimits : IDisposable
         LoginName = PerKey(limits.LoginPerNamePerQuarter, TimeSpan.FromMinutes(15));
         Refresh = PerKey(limits.RefreshPerMinute, TimeSpan.FromMinutes(1));
         Player = PerKey(limits.PlayerPerMinute, TimeSpan.FromMinutes(1));
+        FriendRequest = PerKey(limits.FriendRequestPerMinute, TimeSpan.FromMinutes(1));
     }
 
     public PartitionedRateLimiter<string> Register { get; }
@@ -55,6 +59,8 @@ internal sealed class RateLimits : IDisposable
     public PartitionedRateLimiter<string> Refresh { get; }
 
     public PartitionedRateLimiter<string> Player { get; }
+
+    public PartitionedRateLimiter<string> FriendRequest { get; }
 
     /// <summary>Counts one request. Null = go on, else the 429 to answer with.</summary>
     public static IResult? Check(PartitionedRateLimiter<string> limiter, string key, HttpContext http)
@@ -76,6 +82,7 @@ internal sealed class RateLimits : IDisposable
         LoginName.Dispose();
         Refresh.Dispose();
         Player.Dispose();
+        FriendRequest.Dispose();
     }
 
     private static PartitionedRateLimiter<string> PerKey(int permits, TimeSpan window) =>

@@ -106,7 +106,7 @@ internal static class GameServerEndpoints
             : UnknownRun();
     }
 
-    private static JsonHttpResult<ApiErrorResponse> UnknownRun() =>
+    public static JsonHttpResult<ApiErrorResponse> UnknownRun() =>
         ApiErrors.Result(StatusCodes.Status404NotFound, ApiErrorCodes.RunEnded, "There is no such run.");
 
     /// <summary>Printable text without surprises, for ids and logs.</summary>
