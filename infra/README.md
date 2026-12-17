@@ -178,7 +178,7 @@ editor goes through an SSH tunnel to the `:8000` site.
 2. Recreate the proxy first (so the public site blocks `/api/admin`), then the API:
 
    ```bash
-   docker compose up -d --force-recreate proxy
+   docker compose up -d --no-deps --force-recreate proxy
    docker compose up -d --build api
    curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<PUBLIC_HOST>/api/admin/content/weapons   # 404
    curl -s -o /dev/null -w '%{http_code}\n' --path-as-is -X POST 'https://<PUBLIC_HOST>/api/x%2Fy/../admin/content/weapons'   # 404; 401 = the API does not see X-Public-Site
