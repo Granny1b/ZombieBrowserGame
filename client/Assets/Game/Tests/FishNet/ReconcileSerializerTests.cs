@@ -78,6 +78,35 @@ namespace Game.Net.FishNet.Tests
         }
 
         [Test]
+        public void TheRoster_GoesThroughItsOwnCodec_AndBrokenBytesAreNull()
+        {
+            RunGeneratedInitializer("GeneratedWriters___Internal");
+            RunGeneratedInitializer("GeneratedReaders___Internal");
+            var writer = global::FishNet.Serializing.WriterPool.Retrieve();
+            try
+            {
+                var entries = new System.Collections.Generic.List<RosterEntry>
+                {
+                    new RosterEntry { ClientId = 3, Name = "Asa", Flags = RosterFlags.Together },
+                    new RosterEntry { ClientId = 4, Name = string.Empty, Flags = RosterFlags.Gone },
+                };
+                writer.Write(new RosterBroadcast { Entries = entries });
+                var segment = writer.GetArraySegment();
+                Assert.That(segment.Count, Is.EqualTo(2 + 7 + 3), "the codec's bytes, not a generated writer's");
+                var reader = new global::FishNet.Serializing.Reader(segment, null);
+                Assert.That(reader.Read<RosterBroadcast>().Entries, Is.EqualTo(entries));
+                Assert.That(reader.Remaining, Is.Zero);
+
+                var broken = new global::FishNet.Serializing.Reader(new ArraySegment<byte>(segment.Array, segment.Offset, 5), null);
+                Assert.That(broken.Read<RosterBroadcast>().Entries, Is.Null);
+            }
+            finally
+            {
+                global::FishNet.Serializing.WriterPool.Store(writer);
+            }
+        }
+
+        [Test]
         public void ACorruptReconcile_IsMarked_NotApplied()
         {
             RunGeneratedInitializer("GeneratedReaders___Internal");

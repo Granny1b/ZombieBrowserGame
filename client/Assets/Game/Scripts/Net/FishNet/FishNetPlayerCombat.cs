@@ -192,6 +192,9 @@ namespace Game.Net.FishNet
             }
         }
 
+        /// <summary>Server: it was healed and has this much now.</summary>
+        internal void ServerHealed(int healthCentiHp) => _health.Value = (ushort)Mathf.Clamp(healthCentiHp, 0, ushort.MaxValue);
+
         /// <summary>Server: a shot of this player hit someone (<paramref name="damage"/>).</summary>
         internal void ServerHitConfirmed(in DamageEvent damage)
         {
@@ -296,6 +299,14 @@ namespace Game.Net.FishNet
             if (FishNetPlayerCombat.TryGet(damage.AttackerId, out var attacker))
             {
                 attacker.ServerHitConfirmed(damage);
+            }
+        }
+
+        public void OnHealed(int entityId, int healthCentiHp)
+        {
+            if (FishNetPlayerCombat.TryGet(entityId, out var player))
+            {
+                player.ServerHealed(healthCentiHp);
             }
         }
 

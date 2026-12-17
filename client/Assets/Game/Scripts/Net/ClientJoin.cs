@@ -68,7 +68,7 @@ namespace Game.Net
         /// </summary>
         public bool KeepsTrying { get; set; } = true;
 
-        /// <summary>The server of the last <see cref="Play"/>.</summary>
+        /// <summary>The server of the last <see cref="Play"/> or <see cref="Follow"/>.</summary>
         public NetEndpoint Target { get; private set; }
 
         public IJoinTickets Tickets { get; set; }
@@ -78,8 +78,11 @@ namespace Game.Net
         /// <summary>For the server: the same for every connection of this page or program.</summary>
         public ulong Page { get; }
 
-        /// <summary>For the server: the player was in already and comes back without having pressed anything.</summary>
+        /// <summary>For the server: nobody pressed Play for this one, so it takes no character from another window.</summary>
         public bool IsAutomatic { get; private set; }
+
+        /// <summary>It was in this game before, so what happens now is coming back.</summary>
+        public bool WasIn { get; private set; }
 
         /// <summary>The ticket of this attempt. Never log it.</summary>
         public string Ticket { get; private set; } = string.Empty;
@@ -94,11 +97,17 @@ namespace Game.Net
         public event Action<JoinRefusal> Ended;
 
         /// <summary>The player wants in.</summary>
-        public void Play(NetEndpoint target)
+        public void Play(NetEndpoint target) => Start(target, false);
+
+        /// <summary>Into a game without the player having pressed anything, for example because its party goes there.</summary>
+        public void Follow(NetEndpoint target) => Start(target, true);
+
+        private void Start(NetEndpoint target, bool automatic)
         {
             Target = target;
             _pauses.Reset();
-            IsAutomatic = false;
+            IsAutomatic = automatic;
+            WasIn = false;
             LastRefusal = JoinRefusal.None;
             Begin();
         }
@@ -167,7 +176,7 @@ namespace Game.Net
 
             Step = JoinStep.Joined;
             Ticket = string.Empty;
-            IsAutomatic = true; // from now on
+            IsAutomatic = WasIn = true; // from now on
             LastRefusal = JoinRefusal.None;
             Joined?.Invoke();
             _pauses.Reset();

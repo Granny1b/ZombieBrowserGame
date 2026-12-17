@@ -27,6 +27,15 @@ namespace Game.Zombies
         [Tooltip("Mix the outfit per body part. Costs more draw calls.")]
         public bool MixOutfits;
 
+        [Tooltip("It appears by itself only in places from this tier up (MapZone.Tier; 0 = a place without a zone).")]
+        public int SpawnMinTier = 0;
+
+        [Tooltip("The highest tier it appears in by itself.")]
+        public int SpawnMaxTier = ZombieSpawnRules.MaxTier;
+
+        [Tooltip("How often it is chosen compared with the other types that fit the place. 0 = never by itself.")]
+        public int SpawnWeight = 100;
+
         public ZombieSettings Settings = new ZombieSettings();
 
         public List<string> Validate()
@@ -43,6 +52,9 @@ namespace Game.Zombies
                 Positive(s.PartHealthCentiHp((ZombiePart)i), $"{(ZombiePart)i} health");
             }
 
+            Range(SpawnMinTier, 0, ZombieSpawnRules.MaxTier, nameof(SpawnMinTier));
+            Range(SpawnMaxTier, SpawnMinTier, ZombieSpawnRules.MaxTier, nameof(SpawnMaxTier));
+            Range(SpawnWeight, 0, 10000, nameof(SpawnWeight));
             Range(s.LimbBodySharePermille, 0, 1000, nameof(s.LimbBodySharePermille));
             Range(s.LimbBulletPermille, 0, 10000, nameof(s.LimbBulletPermille));
             Range(s.LimbPelletPermille, 0, 10000, nameof(s.LimbPelletPermille));
@@ -171,6 +183,11 @@ namespace Game.Zombies
                     h = StableHash.Add(h, c.B.z);
                     h = StableHash.Add(h, c.RadiusCm);
                 }
+            }
+
+            foreach (var v in new[] { SpawnMinTier, SpawnMaxTier, SpawnWeight })
+            {
+                h = StableHash.Add(h, v);
             }
 
             return h;

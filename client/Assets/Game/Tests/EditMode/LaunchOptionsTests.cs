@@ -63,6 +63,26 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void EverybodyAdminOrTogether_IsForServersThatSaveNothing()
+        {
+            var plain = Parse("x", dedicated: true);
+            Assert.That(plain.DevAdmin || plain.DevParty, Is.False);
+            Assert.That(plain.Describe(), Does.Not.Contain("dev"));
+
+            var tests = Parse("x -devAdmin -devParty", dedicated: true);
+            Assert.That(tests.DevAdmin && tests.DevParty);
+            Assert.That(tests.Warnings, Is.Empty);
+            Assert.That(tests.Describe(), Does.Contain(" devAdmin").And.Contain(" devParty"));
+
+            var saving = new Dictionary<string, string> { ["GAMESERVER_API_URL"] = "http://api:8080" };
+            var live = Parse("x -devAdmin -devParty", dedicated: true, env: saving);
+            Assert.That(live.DevAdmin || live.DevParty, Is.False);
+            Assert.That(live.Warnings, Has.Count.EqualTo(1));
+            Assert.That(live.Describe(), Does.Not.Contain("dev"));
+            Assert.That(Parse("x", dedicated: true, env: saving).Warnings, Is.Empty);
+        }
+
+        [Test]
         public void Bot_InDedicatedBuild_IsBotNotServer()
         {
             var o = Parse("GameServer.x86_64 -batchmode -nographics -logFile - -bot -connect ws://gameserver-1:7770 -strafe", dedicated: true);

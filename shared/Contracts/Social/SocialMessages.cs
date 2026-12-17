@@ -61,6 +61,12 @@ namespace Game.Contracts.Social
         /// <summary>The server of the last start; empty before the first.</summary>
         public string startServerId;
 
+        /// <summary>
+        /// This account is asked to go in with the last start now: it was ready, and the start is at most 30 seconds old. Ends
+        /// when it says ready again or is in another party. Every member gets its own answer.
+        /// </summary>
+        public bool called;
+
         /// <summary>How many a party may have.</summary>
         public int maxMembers;
     }

@@ -28,6 +28,7 @@ namespace Game.Inventory.Tests
             }
 
             _created.Clear();
+            GameScreens.Clear();
             Game.Player.PlayerInputSampler.CloseScreens();
         }
 
@@ -483,6 +484,35 @@ namespace Game.Inventory.Tests
             screen.Step(Content, default, false, p.Feet, p.Eye, HeldWeapon.None, string.Empty, 1.5f);
             Assert.That(screen.IsOpen, Is.False);
             Assert.That(Game.Player.PlayerInputSampler.ScreenOpen, Is.False);
+        }
+
+        private sealed class OtherScreen : IGameScreen
+        {
+            public void OnClosed()
+            {
+            }
+        }
+
+        [Test]
+        public void AnotherScreen_ClosesTheInventory()
+        {
+            var match = new TestMatch();
+            var p = match.Join();
+            match.Run(10);
+            var screen = Screen(p.Inventory);
+            screen.Open(1f);
+            Assert.That(GameScreens.Current, Is.SameAs(screen));
+            var board = screen.Slots[0].Root.root.Find("Inventory").gameObject;
+            Assert.That(board.activeSelf);
+
+            var map = new OtherScreen();
+            GameScreens.Open(map);
+            Assert.That(screen.IsOpen, Is.False);
+            Assert.That(board.activeSelf, Is.False);
+            Step(screen, p, 1.1f);
+            screen.Close(true);
+            Assert.That(GameScreens.Current, Is.SameAs(map), "the inventory has nothing to close any more");
+            Assert.That(Game.Player.PlayerInputSampler.ScreenOpen);
         }
 
         [Test]

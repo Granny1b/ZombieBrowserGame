@@ -108,6 +108,9 @@ namespace Game.Zombies
         public int EntityId;
         public Vector3 Feet;
         public bool Crouched;
+
+        /// <summary>It is there and sees them, but they do not notice it (<see cref="DamageRules.IsPrey"/>).</summary>
+        public bool Ignored;
     }
 
     public struct ZombieServerStats
@@ -147,6 +150,9 @@ namespace Game.Zombies
         bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message);
 
         void ForgetClient(int clientId);
+
+        /// <summary>Something loud at a place on the ground, which everybody within <paramref name="metres"/> hears.</summary>
+        void MakeNoise(int entityId, Vector3 place, float metres);
 
         /// <summary>Whether a living zombie is within <paramref name="metres"/> of a place.</summary>
         bool AnyNear(Vector3 place, float metres);

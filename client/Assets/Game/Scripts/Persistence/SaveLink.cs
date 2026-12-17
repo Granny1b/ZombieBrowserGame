@@ -68,6 +68,9 @@ namespace Game.Persistence
 
         public SaveState State { get; private set; } = SaveState.Starting;
 
+        /// <summary>The run's id at the API; null before it has started.</summary>
+        public string RunId => _runId;
+
         /// <summary>Why it <see cref="SaveState.Failed"/>, for the log.</summary>
         public string Failure { get; private set; } = string.Empty;
 
