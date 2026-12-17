@@ -222,7 +222,7 @@ namespace Game.Inventory.Server
                     continue;
                 }
 
-                if (!_world.Catalog.IsItem(item.Item))
+                if (!_world.Catalog.IsItem(item.Item) || _world.ContainerAt(at).IsLocked(at.Slot))
                 {
                     return InventoryError.Internal;
                 }

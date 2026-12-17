@@ -57,6 +57,9 @@ namespace Game.Persistence
             Character = character;
             Name = answer.characterName;
             Items = answer.items;
+            Account = Guid.TryParse(answer.accountId, out var account) ? account : Guid.Empty;
+            Stash = answer.stash;
+            StashSlots = answer.stashSlots;
             KitDue = answer.kitDue;
             if (answer.hasState && answer.state != null)
             {
@@ -68,6 +71,14 @@ namespace Game.Persistence
         public Guid Character { get; }
 
         public string Name { get; }
+
+        public Guid Account { get; }
+
+        /// <summary>How many slots the stash may use today.</summary>
+        public int StashSlots { get; }
+
+        /// <summary>What is in the stash but could not come into the world (ADR 020 Z3).</summary>
+        public IReadOnlyList<HeldBackItem> HeldBack { get; internal set; } = Array.Empty<HeldBackItem>();
 
         /// <summary>Who plays it; null = nobody any more.</summary>
         public JoinAttempt Client { get; internal set; }
@@ -85,6 +96,8 @@ namespace Game.Persistence
         public CharacterPlace? Place { get; internal set; }
 
         internal ItemDto[] Items { get; set; }
+
+        internal ItemDto[] Stash { get; set; }
 
         internal double NextCheckpoint { get; set; }
     }
@@ -245,8 +258,48 @@ namespace Game.Persistence
                 return false;
             }
 
+            if (!TryLoadStash(session, out problem))
+            {
+                _world.UnloadCharacter(session.Character);
+                Problem?.Invoke($"character {session.Character} cannot be loaded: {problem}");
+                return false;
+            }
+
             session.IsLoaded = true;
             session.Items = null;
+            session.Stash = null;
+            return true;
+        }
+
+        /// <summary>No item in it can keep the character out, only a stash that is here already: that would be a second copy.</summary>
+        private bool TryLoadStash(CharacterSession session, out string problem)
+        {
+            problem = null;
+            if (session.Account == Guid.Empty)
+            {
+                Problem?.Invoke($"character {session.Character} came without an account: it has no stash here");
+                return true;
+            }
+
+            var items = new List<StoredItem>();
+            var heldBack = new List<HeldBackItem>();
+            JournalEntries.ReadStash(session.Stash, _world.Catalog, items, heldBack);
+            try
+            {
+                _world.LoadStash(session.Character, session.Account, session.StashSlots, items, heldBack);
+            }
+            catch (ArgumentException wrong)
+            {
+                problem = wrong.Message;
+                return false;
+            }
+
+            session.HeldBack = heldBack;
+            if (heldBack.Count > 0)
+            {
+                Problem?.Invoke($"{heldBack.Count} things in the stash of account {session.Account} stay with the API: {string.Join("; ", heldBack)}");
+            }
+
             return true;
         }
 
@@ -265,7 +318,16 @@ namespace Game.Persistence
 
             // Spread out: not everybody at once after a restart.
             session.NextCheckpoint = _now + CheckpointSeconds * (0.5d + 0.5d * ((session.Character.GetHashCode() & 1023) / 1023d));
-            return _world.Repair(session.Character);
+            var repairs = _world.Repair(session.Character);
+            foreach (var repair in repairs)
+            {
+                if (!repair.Ok)
+                {
+                    Problem?.Invoke($"something in the stash of account {session.Account} could not be put right: {repair.Error}");
+                }
+            }
+
+            return repairs;
         }
 
         public void KitGiven(CharacterSession session) => session.KitDue = false;
