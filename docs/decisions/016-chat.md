@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Proposed |
 | **Date** | 2026-12-17 |
-| **Roadmap item** | Chat (package P2 of `docs/master-plan.md`) |
+| **Package** | P2 of `docs/master-plan.md` |
 | **Builds on** | ADR 014 (player directory, HUD parts, screens, typing) |
 
 ## Context
@@ -35,13 +35,15 @@ Dead and not yet spawned players can use All and Party. They neither send nor he
 
 **C7. Limit.** One line per second, with five in hand. The server allows six, because lines may arrive closer together than they were sent. It counts per account, so a new connection does not refill it. Every attempt costs, also one that is refused for another reason. A refusal is answered at most once per second. Our own client never comes near the limit, so whoever goes on far over it (40 refusals in hand, then two per second) loses the connection.
 
-**C8. Nothing is stored.** Lines are not written to the server log, not to the API and not to the database. The log gets counts at most once a minute, and only when somebody wrote. The client keeps the last 50 lines in memory until it connects again. Up to 25 of them are kept for the party, so somebody who writes to everybody all the time does not push them out.
+**C8. Nothing is stored.** Lines are not written to the server log, not to the API and not to the database. The log gets counts at most once a minute, with the next line somebody writes or when the server stops, and the client number of somebody who is cut off. The client keeps the last 50 lines in memory until it connects again. Up to 25 of them are kept for the party, so somebody who writes to everybody all the time does not push them out.
 
 **C9. Wire.** `ChatSendBroadcast`: channel (1 byte), length (1 or 2), UTF-8 text. `ChatLineBroadcast`: the same with the writer's client id (2 bytes) after the channel, or one single byte for an answer to the writer (too fast, muted, no party, no body). Reliable and ordered. There is no work per tick at all: the server acts when a line arrives, and it reuses its buffers.
 
 **C10. Assemblies.** `Game.Chat` (codec, cleaning, limit, the client's copy; no engine), `Game.Chat.Server` (the rules; server builds only), `Game.Chat.UI` (the HUD part), `Game.Net.FishNet.Chat` (the only place that meets FishNet and the player directory).
 
-**C11. Screen.** Enter opens, Enter sends and closes, Escape closes, Tab changes the channel. While it is open the player stands still (`PlayerInputSampler.Typing`) and the mouse is free, else the browser would take the Escape for itself. New lines fade after ten seconds; with the chat open the newest lines that fit stay. A line that was too fast stays in the field and the game says why. Own lines say "You". What the game says (too fast, muted, no party, no body) is amber and has no name in front, which no player can imitate. The dead can open it too, without Near.
+**C11. Screen.** Enter opens, Enter sends and closes, Escape closes, Tab changes the channel. While it is open the player stands still (`PlayerInputSampler.Typing`) and the mouse is free, else the browser would take the Escape for itself. New lines fade after ten seconds; with the chat open the newest lines that fit stay. A line that was too fast stays in the field and the game says why. Own lines say "You". What the game says (too fast, muted, no party, no body) is amber and has no name in front, which no player can imitate. The dead can open it too; who had chosen Near writes to All until the next life. A name that is too wide is shortened, and a line that does not fit as a whole is left out, so no text ever stands without its name.
+
+**C12. Trying it.** `-bot -botChat S` makes a bot write a line every S seconds, the channels in turn; `-bot -botChat flood` writes without any limit. Its `[ChatBot]` lines and the server's `[Chat]` lines have counts. `-devParty` puts everybody in one party.
 
 ## Not in this round
 
