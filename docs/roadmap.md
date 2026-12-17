@@ -244,7 +244,7 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 Status: API side built and tested, [ADR 010](decisions/010-persistence.md) (Proposed): accounts, characters, stash, join tickets and the item journal. Game server and client use it since [ADR 011](decisions/011-saved-characters-in-the-game.md) (Proposed): login, character and stash screens, loading, saving, coming back. Not online yet.
 - [x] Accounts + auth (JWT); game servers authenticate to the API with a service token
 - [x] Characters (multiple per account), position, health, backpack, equipment (needs come in Phase 7)
-- [ ] **Global stash** per account (Infestation-style) — accessible only in safe zones / main menu. Done in the menu; in the world it waits for the safe zones (Phase 7)
+- [x] **Global stash** per account (Infestation-style) — accessible only in safe zones / main menu. In the menu, and in the world at a chest in a safe zone ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md)). Not online yet
 - [x] Join flow: client → API (pick server) → game server pulls the character from the API → play
 - [x] Save strategy: on logout, on death, on stash transfer, plus a periodic checkpoint for position, health and needs; items are saved through one ordered journal per game server (ADR 007 I10)
 - [x] **Anti-dupe:** every item instance has a UUID and a single owner (stash / character / world); all moves are transactional in the API; an audit log of item movements
@@ -256,7 +256,7 @@ Status: API side built and tested, [ADR 010](decisions/010-persistence.md) (Prop
 Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md) (Proposed): a server-owned crowd of up to 150 zombies that wander, chase and attack, limb loss decided on the server, compressed crowd replication, blood and debris. Path-finding and hearing gunfire added ([ADR 009](decisions/009-aim-senses-and-feel.md)). No variants or spawn zones yet.
 - [x] Server-side NavMesh, zombie agents with a simple state machine: idle → wander → investigate (noise) → chase → attack → lose target ([ADR 009](decisions/009-aim-senses-and-feel.md))
 - [ ] Perception: sight cone, hearing (gunshots, sprinting use the weapon noise radius), memory. Gunshots and memory done (ADR 009); sprinting is not heard yet
-- [ ] Variants via data: walker, runner, tank (`ZombieDefinition`)
+- [x] Variants via data: ordinary zombie and three soldiers with helmet and vest (`ZombieDefinition`, [ADR 015](decisions/015-limbs-helmets-armor.md)), chosen by the risk of the zone. Not online yet. Runner and tank: still open
 - [ ] Spawning: zone-based density, player-proximity activation, despawn when unobserved
 - [ ] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players
 - [ ] Network: compressed zombie state, relevancy-filtered
@@ -265,10 +265,13 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 
 ### Phase 7 — Survival layer & world
 - [ ] Health, bleeding, bandages / medkits, food & water (light, Infestation-like), stamina
-- [ ] Map: a town, a military area (high-tier loot), forest, roads, plus 1 safe zone. All but the safe zone: Alder Vale Island ([ADR 008](decisions/008-playable-maps.md)), a local map with paid art; the committed grey box stays for tests
-- [ ] Safe zone rules: no weapons fire, stash access, spawn point
+- [ ] Map: a town, a military area (high-tier loot), forest, roads, plus 1 safe zone: Alder Vale Island ([ADR 008](decisions/008-playable-maps.md)), a local map with paid art; the safe zone is its Coach camp ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md) Q1); the committed grey box stays for tests
+- [x] Safe zone rules: no weapons fire, nobody is hurt inside, stash access, a quest giver ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md)). A life does not start there (owner's default, Q2). Not online yet
 - [ ] Day/night (optional), basic weather (optional)
 - [ ] Missions at the stations of the map ([ADR 013](decisions/013-missions.md)). First two done (St Brigid, Fort Kestrel), with crates as rewards and the Mission Editor; not yet played by hand. Open: the other 29, a big map with a mission list, special zombies, groups, progress that survives a server restart
+- [x] Map on M with zones, missions and markers; markers on the compass ([ADR 018](decisions/018-map-and-compass.md)). Not online yet
+- [x] Chat: everybody, nearby (60 m) and party; the server decides who reads a line ([ADR 016](decisions/016-chat.md)). Not online yet
+- [x] Friends, party (up to 4) and lobby: start together, no harm between members, their places and health, shared missions ([ADR 019](decisions/019-party-in-the-game.md)). The API for friends, blocks, parties of four, the common start, roles, mute and ban: built and tested, not online yet ([ADR 019](decisions/019-friends-party-lobby.md)); the game half is package P7, the admin panel P3
 - [ ] Main menu, server browser, character select, settings, death screen
 - **Milestone:** a complete core loop — spawn → loot → survive → extract to the safe zone → stash.
 
@@ -290,7 +293,8 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - **Milestone:** friends can play from a URL without you touching anything.
 
 ### Phase 10 — Admin tools, anti-cheat basics, alpha
-- [ ] **In-game admin console:** spawn item / zombie, teleport, god mode, kick / ban, inspect a player's inventory, server time scale
+- [x] Admin accounts and the in-game admin panel (F10, role admin only; [ADR 017](decisions/017-admin.md)). Not online yet. Open: Firefox, and "Go to" / "Teleport here" on the real map
+- [ ] **In-game admin console:** spawn item / zombie, teleport, god mode, kick / ban, inspect a player's inventory, server time scale. All but inspecting an inventory and the time scale are in the admin panel (ADR 017)
 - [ ] **Web admin panel** (API-backed): players, bans, item audit search, edit content versions, server status
 - [ ] Anti-cheat sanity: speed / teleport checks, fire-rate checks, LOS checks on hits, rate limiting on inventory requests
 - [ ] Bug reporter (in-game F-key → screenshot + logs to the API)

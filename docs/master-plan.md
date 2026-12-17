@@ -13,14 +13,14 @@ Evening of 2026-12-17. The base for everybody is the local branch **`test/master
 | Right-click equips (wish 1) | `feat/lead-foundation` | done, tested |
 | Foundation (F1-F13) | `feat/lead-foundation` | done, tested, reviewed |
 | Missions (ADR 013) | `feat/missions` | finished there; a snapshot of it is in the test branch |
-| B: API for everything | `feat/social-api` | built, in review |
-| P1 Limbs, helmets, armor, military zombies | `feat/zombies-armor` | rules built, being connected |
-| P2 Chat | `feat/chat` | core built, screen next |
-| P3 Admin | `feat/admin` | designed and reviewed, to be built |
-| P4 Map and compass | `feat/map-screen` | designed, to be built |
-| P6 Safe zone, stash, quest giver | `feat/safe-zone` | designs and the stash rules done, rest to be built |
-| P7 Party in the game | `feat/party` | designed and reviewed, waits for B |
-| P8 Trade | `feat/trade` | designed and reviewed, waits for P6 |
+| B: API for everything | `feat/social-api` | done, in test/master-plan |
+| P1 Limbs, helmets, armor, military zombies | `feat/zombies-armor` | done, in test/master-plan |
+| P2 Chat | `feat/chat` | done, in test/master-plan |
+| P3 Admin | `feat/admin` | done, in test/master-plan |
+| P4 Map and compass | `feat/map-screen` | done, in test/master-plan |
+| P6 Safe zone, stash, quest giver | `feat/safe-zone` | done, in test/master-plan |
+| P7 Party in the game | `feat/party` | done, in test/master-plan |
+| P8 Trade | `feat/trade` | being built |
 
 ## Decisions after the designs (they win over everything below)
 

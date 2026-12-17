@@ -11,22 +11,23 @@ An ADR records one significant architecture decision: its context, the options w
 | [003](003-third-person-character.md) | Third-person character: input/state model, posture, aim, fire origin and animation | Proposed | 2026-12-13 |
 | [004](004-player-collision.md) | Player-vs-player collision: soft separation, pushed on the server | Proposed | 2026-12-13 |
 | [005](005-weapons-and-combat.md) | Weapons and combat: predicted weapon state, server shot authority, damage, content pipeline and Weapon Creator | Proposed | 2026-12-15 |
-| [006](006-zombies-limb-loss.md) | Zombies with limb loss: server-owned crowd, per-limb health, lag-compensated limb hits, crowd replication and presentation | Proposed | 2026-12-15 |
+| [006](006-zombies-limb-loss.md) | Zombies with limb loss: server-owned crowd, per-limb health, lag-compensated limb hits, crowd replication and presentation (rules 2 to 4 of Z3 and the limb half of Z-Q2 changed by [ADR 015](015-limbs-helmets-armor.md)) | Proposed | 2026-12-15 |
 | [007](007-inventory-and-loot.md) | Inventory and loot: item instances, carry limits, ammo as items, loot tables, bodies | Proposed | 2026-12-15 |
 | [008](008-playable-maps.md) | Playable maps made from paid packs: a generated local scene, collision-only on the server | Proposed | 2026-12-16 |
-| [009](009-aim-senses-and-feel.md) | True aim, one-shot headshots, zombies that hear and find the way, sound and effects | Proposed | 2026-12-16 |
+| [009](009-aim-senses-and-feel.md) | True aim, one-shot headshots, zombies that hear and find the way, sound and effects (item 1 changed by [ADR 015](015-limbs-helmets-armor.md)) | Proposed | 2026-12-16 |
 | [010](010-persistence.md) | Persistence: accounts, characters, stash, join flow, the item journal and crash safety | Proposed | 2026-12-16 |
 | [011](011-saved-characters-in-the-game.md) | The game uses the saved characters: joining, saving, leaving, the menu | Proposed | 2026-12-17 |
 | [012](012-content-editors.md) | The Loot Editor and the Weapon Creator: percentages, placed loot spots, own weapons, models and sounds | Proposed | 2026-12-17 |
 | [013](013-missions.md) | Missions on the map: steps at stations, progress on the server, a reward crate, the Mission Editor | Proposed | 2026-12-17 |
 | [014](014-connection-points.md) | Connection points for party, chat, admin, safe zone, map and trade | Proposed | 2026-12-17 |
-| 015 | One-shot limbs, helmets and armor on zombies | Planned | |
-| 016 | Chat | Planned | |
-| 017 | Admin | Planned | |
-| 018 | Map and compass | Planned | |
-| 019 | Friends, party and lobby | Planned | |
-| 020 | Safe zone, stash in the world, quest giver | Planned | |
-| 021 | Trade | Planned | |
+| [015](015-limbs-helmets-armor.md) | One shot takes a limb, helmets stop one shot, soldiers wear armor | Proposed | 2026-12-17 |
+| [016](016-chat.md) | Chat in the game | Proposed | 2026-12-17 |
+| [017](017-admin.md) | Admin accounts and the admin panel | Proposed | 2026-12-17 |
+| [018](018-map-and-compass.md) | A map on M and markers on the compass | Proposed | 2026-12-17 |
+| [019](019-friends-party-lobby.md) | Friends, party, lobby and moderation in the API | Proposed | 2026-12-17 |
+| [019](019-party-in-the-game.md) | Friends, party and lobby in the game (the game's part of 019) | Proposed | 2026-12-17 |
+| [020](020-safe-zone-stash-quest-giver.md) | Safe zone, the stash in the world, and a quest giver | Proposed | 2026-12-17 |
+| [021](021-trade.md) | Trade between players | Proposed | 2026-12-17 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 

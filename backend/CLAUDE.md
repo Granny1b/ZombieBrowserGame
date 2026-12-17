@@ -14,6 +14,12 @@ Implemented now:
   - `JournalService` is the only writer of items while a character is in the world; `StashService` the only other one, and only when nobody of the account is. Lock order: server row, run row, ticket, account row; never two runs at once.
   - The rules of the journal are in `JournalReplay` (no database, so test them there). A new journal field or reason goes to the API before the game server: unknown fields are refused.
   - The two unique constraints on item places are raw SQL in the `Persistence` migration (deferred, EF Core cannot describe them): `has-pending-model-changes` does not see them.
+- **Friends, party, roles and moderation (ADR 019, read it before changing any of this):** `Social/` (friends, blocks, the one answer `SocialResponse`), `Parties/`, `Moderation/`, `GameServers/StandingService` (what a game server hears about an account), `Auth/AccountCommands` (the `role`, `ban` and `unban` commands, see `infra/README.md`).
+  - Players see character names, never account names: those are half of a login.
+  - Lock order: advisory lock on "the party of this player", party rows by id, account rows by id; never a run or a ticket. Every change of a party goes through `PartyService.ChangeAsync`.
+  - A role changes only with the command on the machine. No route, no token.
+  - `Presence` (who is online) and `PartyCalls` (who is to go in now) are in memory: the API is one process.
+  - New characters cannot have the names in `Names.IsReserved`.
 
 Planned:
 - **Clients** (JWT): server list.

@@ -402,6 +402,24 @@ different), else the server does not start. Back up the database first (section 
   characters come back as they were up to a minute before, with every item as it was about a second before.
 - Empty the variable again to play without accounts. The stored characters stay.
 
+### Admins and bans
+
+Who may use the admin panel (ADR 017), and bans for who is not in the game (ADR 019). Run in `infra/`:
+
+```bash
+docker compose exec api dotnet Api.dll role <account name> admin
+docker compose exec api dotnet Api.dll role <account name> player
+docker compose exec api dotnet Api.dll ban <account or character> <minutes> <reason>
+docker compose exec api dotnet Api.dll unban <account or character>
+```
+
+- The account name is what somebody logs in with. If a name is one player's account and another player's
+  character, the command refuses and says what to write instead (`account:Name` or `character:Name`).
+- The last line says which account it was, with its characters. Each change is in the table `moderation_log`.
+- Players of a run before a server restart can only be banned with this command.
+- Optional setting: `FRIEND_REQUESTS_PER_MINUTE` (default 20).
+- Deploy order for party and social changes: API first, then game server and WebGL build together.
+
 ### Logs and stats lines
 
 ```bash
