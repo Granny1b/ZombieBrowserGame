@@ -80,7 +80,8 @@ namespace Game.Player
             }
 
             _nextHit = now + HitGap;
-            if (info.Region == HitboxRegion.Head) GameAudio.PlayOwn("sfx.hit.head");
+            if (info.Blocked && !info.Killed) Blocked();
+            else if (info.Region == HitboxRegion.Head) GameAudio.PlayOwn("sfx.hit.head");
             else if (!info.Killed) GameAudio.PlayOwn("sfx.hit.body");
             var local = NetServices.LocalPlayer;
             var motor = local != null ? local.GetComponent<IPlayerMotorView>() : null;
@@ -90,6 +91,13 @@ namespace Game.Player
                 if (audio != null) audio.MeleeContact(true);
                 if (Rig != null) Rig.Shot(GameFeel.Active.MeleeKick);
             }
+        }
+
+        /// <summary>A helmet stopped it: it must not sound like a hit on the head. Without a sound of its own, a dull body hit.</summary>
+        private static void Blocked()
+        {
+            if (GameAudio.Has("sfx.hit.blocked")) GameAudio.PlayOwn("sfx.hit.blocked");
+            else GameAudio.PlayOwn("sfx.hit.body", 0.9f, 1.6f);
         }
 
         private void OnDamaged(DamagedInfo info)

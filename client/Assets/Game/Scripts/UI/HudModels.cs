@@ -186,6 +186,9 @@ namespace Game.UI
         Body = 1,
         Head = 2,
         Kill = 3,
+
+        /// <summary>A helmet stopped the shot: the head is still alive (ADR 015).</summary>
+        Blocked = 4,
     }
 
     /// <summary>
@@ -202,7 +205,17 @@ namespace Game.UI
         public float StartedAt;
 
         public static HitMarkerKind Classify(in HitConfirmInfo info) =>
-            info.Killed ? HitMarkerKind.Kill : info.Region == HitboxRegion.Head ? HitMarkerKind.Head : HitMarkerKind.Body;
+            info.Killed ? HitMarkerKind.Kill : info.Blocked ? HitMarkerKind.Blocked : info.Region == HitboxRegion.Head ? HitMarkerKind.Head : HitMarkerKind.Body;
+
+        /// <summary>Which marker stays when two meet: the numbers of the kinds are in the order they were added.</summary>
+        private static int Rank(HitMarkerKind kind) => kind switch
+        {
+            HitMarkerKind.Kill => 4,
+            HitMarkerKind.Head => 3,
+            HitMarkerKind.Blocked => 2,
+            HitMarkerKind.Body => 1,
+            _ => 0,
+        };
 
         public static float Duration(HitMarkerKind kind) =>
             kind == HitMarkerKind.Kill ? KillSeconds : kind == HitMarkerKind.None ? 0f : HitSeconds;
@@ -210,7 +223,7 @@ namespace Game.UI
         public void Trigger(in HitConfirmInfo info, float now)
         {
             var kind = Classify(info);
-            if (Alpha(now) <= 0f || kind >= Kind)
+            if (Alpha(now) <= 0f || Rank(kind) >= Rank(Kind))
             {
                 Kind = kind;
             }
@@ -237,7 +250,7 @@ namespace Game.UI
         public float Scale(float now)
         {
             var left = 1f - Mathf.Clamp01((now - StartedAt) / PopSeconds);
-            var size = Kind == HitMarkerKind.Kill ? 1.6f : Kind == HitMarkerKind.Head ? 1.25f : 1f;
+            var size = Kind == HitMarkerKind.Kill ? 1.6f : Kind == HitMarkerKind.Head ? 1.25f : Kind == HitMarkerKind.Blocked ? 1.1f : 1f;
             return size * (1f + 0.75f * left * left);
         }
     }
