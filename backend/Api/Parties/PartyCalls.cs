@@ -8,7 +8,7 @@ namespace Game.Api.Parties;
 /// <para>
 /// Changed only by who holds the lock on the party, before the transaction ends. So a call and an answer to it cannot
 /// overtake each other, and a start that fails after all calls nobody: its number was never stored. (A join ends a call
-/// without that lock; who is in the world is never called anyway.)
+/// without that lock, after it is stored; so a start looks once more who is in the world after it has called.)
 /// </para>
 /// </summary>
 internal sealed class PartyCalls(TimeProvider time)

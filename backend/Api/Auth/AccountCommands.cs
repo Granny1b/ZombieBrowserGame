@@ -50,6 +50,7 @@ internal static class AccountCommands
             return 2;
         }
 
+        var isCertain = true;
         try
         {
             await using var scope = services.CreateAsyncScope();
@@ -64,26 +65,27 @@ internal static class AccountCommands
             // Locked, so that it does not cross with a mute or ban from the game.
             await using var transaction = await db.Database.BeginTransactionAsync();
             var account = (await db.Accounts.FromSql($"SELECT * FROM accounts WHERE id = {id.Value} FOR NO KEY UPDATE").ToListAsync()).Single();
-            problem = change(db, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow(), account);
+            var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+            problem = change(db, now, account);
             if (problem is not null)
             {
                 await output.WriteLineAsync($"Nothing changed: {problem}");
                 return 1;
             }
 
-            await db.SaveChangesAsync();
-            await transaction.CommitAsync();
-
-            // Who it was: a name is typed wrong easily.
+            // To say who it was: a name is typed wrong easily.
             var characters = await db.Characters.Where(c => c.AccountId == id).OrderBy(c => c.CreatedAt).Select(c => c.Name).ToListAsync();
-            var banned = StandingText(account.BannedUntil, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow());
+            await db.SaveChangesAsync();
+            isCertain = false;
+            await transaction.CommitAsync();
             await output.WriteLineAsync(
-                $"Account '{account.Name}' (characters: {(characters.Count == 0 ? "none" : string.Join(", ", characters))}) is now: {account.Role}, {banned}.");
+                $"Account '{account.Name}' (characters: {(characters.Count == 0 ? "none" : string.Join(", ", characters))}) is now: {account.Role}, {StandingText(account.BannedUntil, now)}.");
             return 0;
         }
         catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
         {
-            await output.WriteLineAsync($"Nothing changed, the database did not answer as it should: {ex.Message}");
+            await output.WriteLineAsync((isCertain ? "Nothing changed" : "Not certain whether it was changed, so do it again")
+                + $". The database did not answer as it should: {ex.GetBaseException().Message}");
             return 1;
         }
     }

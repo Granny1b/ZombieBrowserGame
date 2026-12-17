@@ -192,6 +192,45 @@ public sealed class SocialRaceTests(PostgresFixture postgres)
         }
     }
 
+    /// <summary>Somebody goes in alone while the leader starts: no call is left over that pulls them back in afterwards.</summary>
+    [Fact]
+    public async Task Start_AgainstAJoin_LeavesNoCall()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var server = await api.StartServerAsync("1");
+        var people = await api.PartyAsync(2);
+        var bob = people[1];
+        await api.SocialAsync(bob, ApiRoutes.PartyReady, Ready());
+        await api.DbAsync(db => db.Database.ExecuteSqlRawAsync(
+            """
+            CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1.5); RETURN NEW; END $$;
+            CREATE TRIGGER slow BEFORE UPDATE ON parties FOR EACH ROW EXECUTE FUNCTION slow();
+            """, Ct));
+        var start = api.SocialAsync(people[0], ApiRoutes.PartyStart, To("1"));
+        await Task.Delay(500, Ct);
+        await server.JoinAsync(bob.Player, bob.Character);
+        Assert.True((await start).party.called);
+        await server.StoreAsync(Journal.Left(bob.Character));
+        Assert.False((await api.SocialAsync(bob)).party.called);
+    }
+
+    /// <summary>The order of the locks rules a deadlock out. Should one happen all the same, the player does not notice.</summary>
+    [Fact]
+    public async Task Deadlock_IsTriedAgain()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var people = await api.FriendsAsync(2);
+        await api.DbAsync(db => db.Database.ExecuteSqlRawAsync(
+            """
+            CREATE SEQUENCE once;
+            CREATE FUNCTION pretend() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+              IF nextval('once') = 1 THEN RAISE EXCEPTION 'pretend' USING ERRCODE = '40P01'; END IF; RETURN NEW; END $$;
+            CREATE TRIGGER pretend BEFORE INSERT ON party_invites FOR EACH ROW EXECUTE FUNCTION pretend();
+            """, Ct));
+        Assert.Single((await api.SocialAsync(people[0], ApiRoutes.PartyInvite, people[1].Account)).party.members);
+        Assert.Single((await api.SocialAsync(people[1])).invites);
+    }
+
     /// <summary>Somebody leaves or is no longer ready while the leader starts: the party starts without them, or not at all.</summary>
     [Fact]
     public async Task Start_AgainstLeavingAndUnready_IsOneOrTheOther()

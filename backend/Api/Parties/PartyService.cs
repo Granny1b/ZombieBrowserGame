@@ -220,6 +220,13 @@ internal sealed partial class PartyService(
             await db.PartyMembers.Where(m => m.PartyId == party.Id)
                 .ExecuteUpdateAsync(set => set.SetProperty(m => m.Ready, false), cancellationToken);
             calls.Start(party.Id, party.StartNo + 1, called);
+
+            // Who went in since the look above may have ended their call before it was made.
+            foreach (var account in (await reader.InWorldAsync(called, cancellationToken)).Keys)
+            {
+                calls.End(account);
+            }
+
             LogStarted(logger, party.Id, called.Length, members.Count, serverId);
             return null;
         }, cancellationToken);
@@ -305,7 +312,7 @@ internal sealed partial class PartyService(
     }
 
     private static bool IsDeadlock(Exception exception) =>
-        (exception as PostgresException ?? exception.InnerException as PostgresException)?.SqlState == PostgresErrorCodes.DeadlockDetected;
+        exception.GetBaseException() is PostgresException { SqlState: PostgresErrorCodes.DeadlockDetected };
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Party {PartyId} starts on server {ServerId}: {Called} of {Count} called")]
     private static partial void LogStarted(ILogger logger, Guid partyId, int called, int count, string serverId);

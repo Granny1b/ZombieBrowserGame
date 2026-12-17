@@ -107,7 +107,7 @@ internal sealed class SocialReader(AppDbContext db, RunService runs, Presence pr
     private bool IsOnline(Guid id, Dictionary<Guid, Guid> inWorld) => inWorld.ContainsKey(id) || presence.IsOnline(id);
 
     /// <summary>The character each of these accounts has in the world. A server that counts as lost has no world any more.</summary>
-    private async Task<Dictionary<Guid, Guid>> InWorldAsync(Guid[] ids, CancellationToken cancellationToken)
+    public async Task<Dictionary<Guid, Guid>> InWorldAsync(Guid[] ids, CancellationToken cancellationToken)
     {
         var sessions = await (
             from session in db.WorldSessions

@@ -61,7 +61,7 @@ The account name is half of a login. So people are found by, and shown as, **cha
 - **Start** is for the leader, while the server runs. Everybody who **waits in the menu** (online, not in the world) has to be ready; for the leader, pressing start says it. Who is offline or plays already holds nobody up: else one closed laptop would stop the evening. So the leader can also start alone, or call the others from inside the game.
 - A start raises `startNo`, stores the server, and nobody is ready any more. Pressing twice is one start, and the second gets `not_ready`, as long as somebody had to be ready. When nobody had to be, it is a second start that calls the same people again.
 - **The call.** `PartyDto.called` is each member's own answer to "am I to go in now?". It is true for 30 seconds for everybody who waited in the menu. It ends with that member's next `ready` (yes or no), when they are in the world, or when they are out of the party, and does not come back. The page need not guess from two values of `startNo` whether it was ready.
-- A call is kept in memory, with the number of its start. It is written under the lock of the party and counts only with the stored `startNo`, so it cannot overtake an answer, and a start that fails calls nobody. After an API restart in those 30 seconds the player presses a button.
+- A call is kept in memory, with the number of its start. It is written under the lock of the party and counts only with the stored `startNo`, so it cannot overtake an answer, and a start that fails calls nobody. Who went in at that very moment is looked for once more. After an API restart in those 30 seconds the player presses a button.
 - A start lets nobody in. Each member gets an own ticket, and everything of ADR 010 P5 applies: the ban, the character, one character per account in the world.
 
 ### S6. Online
@@ -137,7 +137,7 @@ Not checked: on PostgreSQL 18, which the server runs (locally it was 16; CI uses
 The draft of the game half is `019-party-in-the-game.md` on `feat/party`. What it can rely on and has to mind:
 
 1. **`startNo` belongs to one party.** The first value a page sees of a party id is only its baseline; another party has an own number.
-2. **The page should say "not ready" when it opens**, or `ready` and a call from before a reload still count.
+2. **The page should say "not ready" whenever the menu appears**, also after a game. Going in alone does not take `ready` back, and after a reload `ready` and a call from before still count.
 3. **Go in when `called` is true** and this `startNo` was not handled yet. Right after an API restart everybody is offline for a few seconds; who is not called then has the button.
 4. **Protection** goes by `standing.partyId`. Empty is never the same party as empty.
 5. A leader who is banned or away cannot be voted out. The others leave and make a new party.
