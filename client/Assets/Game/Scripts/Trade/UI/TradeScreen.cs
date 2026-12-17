@@ -1,0 +1,508 @@
+using System.Collections.Generic;
+using Game.Core;
+using Game.Inventory;
+using Game.Net;
+using Game.Player;
+using Game.UI;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Scripting;
+using UnityEngine.UI;
+using static Game.UI.HudBuilder;
+
+// Nothing references this assembly: it installs itself, so the linker has to be told to keep it.
+[assembly: AlwaysLinkAssembly]
+
+namespace Game.Trade.UI
+{
+    /// <summary>
+    /// Trade between players (ADR 021): F near another player in a safe zone asks, the one asked answers with Y or N, and
+    /// while they trade this screen shows both sides. The client only asks: what is on the table, the number of the offer
+    /// and whether it was handed over is the server's word.
+    /// </summary>
+    public sealed class TradeScreen : IHudPart, IInteraction, IGameScreen
+    {
+        private const float AskMetres = 3f;
+        private const float NoticeSeconds = 5f;
+        private const float Width = 1400f;
+        private const float Height = 760f;
+        private const float RowHeight = 40f;
+        private const int BackpackRows = 12;
+
+        private readonly ClientInventory _inventory;
+        private readonly TradeTable _table = new TradeTable();
+        private readonly List<Row> _backpack = new List<Row>();
+        private readonly List<Row> _mine = new List<Row>();
+        private readonly List<Row> _theirs = new List<Row>();
+        private readonly List<uint> _offerable = new List<uint>();
+        private Canvas _canvas;
+        private Text _title;
+        private Text _state;
+        private Text _theirsTitle;
+        private Button _confirm;
+        private Text _confirmText;
+        private Text _line;
+        private string _prompt = string.Empty;
+        private int _near = -1;
+        private int _promptedFor = -2;
+        private int _shownVersion = -1;
+        private bool _cancelAsked;
+        private bool _confirmAsked;
+        private float _openedAt;
+        private string _notice = string.Empty;
+        private float _noticeUntil;
+
+        private sealed class Row
+        {
+            public Text Text;
+            public Button Button;
+            public uint Handle;
+        }
+
+        public TradeScreen(ClientInventory inventory)
+        {
+            _inventory = inventory;
+            _inventory.TradeEnded += OnEnded;
+            _inventory.Answered += OnAnswered;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void Install()
+        {
+            if (!GameInfo.IsDedicatedServer)
+            {
+                HudParts.Register(() => new TradeScreen(ClientInventory.Local));
+            }
+        }
+
+        public bool IsOpen => ReferenceEquals(GameScreens.Current, this);
+
+        internal TradeTable Table => _table;
+
+        internal string Line => _line != null ? _line.text : string.Empty;
+
+        private string PartnerName(int clientId) => TradeWords.NameOf(ClientPlayers.NameOf(clientId), clientId);
+
+        // ------------------------------------------------------------------ the F key
+
+        public bool TryOffer(in HudFrame frame, out string prompt, out float metres)
+        {
+            prompt = string.Empty;
+            metres = 0f;
+            var trade = _inventory.Trade;
+            if (frame.Motor == null || TradePartners.Finder == null || trade.IsTrading || trade.Asking >= 0 || trade.AskedBy >= 0)
+            {
+                return false;
+            }
+
+            var feet = frame.Motor.State.Position;
+            if (!MapInfo.IsSafe(feet) || !TradePartners.Finder.TryFindNearest(feet, AskMetres, out _near, out metres))
+            {
+                return false;
+            }
+
+            if (_near != _promptedFor)
+            {
+                _promptedFor = _near;
+                _prompt = TradeWords.Prompt(PartnerName(_near));
+            }
+
+            prompt = _prompt;
+            return true;
+        }
+
+        public void Press(in HudFrame frame)
+        {
+            if (_near >= 0)
+            {
+                _inventory.RequestTrade(InventoryRequestKind.TradeAsk, (uint)_near);
+            }
+        }
+
+        // ------------------------------------------------------------------ every frame
+
+        public void Update(in HudFrame frame)
+        {
+            var trade = _inventory.Trade;
+            if (trade.IsTrading && !IsOpen && frame.IsAlive)
+            {
+                Open(frame.Now);
+            }
+            else if (!trade.IsTrading && IsOpen)
+            {
+                GameScreens.Close(this, true);
+            }
+
+            if (IsOpen)
+            {
+                UpdateOpen(frame);
+            }
+            else
+            {
+                Answer(frame);
+            }
+
+            ShowLine(frame.Now);
+        }
+
+        /// <summary>The question of another player: Y, N, or Shift + N.</summary>
+        private void Answer(in HudFrame frame)
+        {
+            var trade = _inventory.Trade;
+            var keyboard = Keyboard.current;
+            if (trade.AskedBy < 0 || !frame.KeysAreFree || keyboard == null)
+            {
+                return;
+            }
+
+            if (keyboard.yKey.wasPressedThisFrame)
+            {
+                _inventory.RequestTrade(InventoryRequestKind.TradeAnswer, (uint)trade.AskedBy, (int)TradeAnswer.Yes);
+            }
+            else if (keyboard.nKey.wasPressedThisFrame)
+            {
+                var never = keyboard.shiftKey.isPressed;
+                _inventory.RequestTrade(InventoryRequestKind.TradeAnswer, (uint)trade.AskedBy, (int)(never ? TradeAnswer.ShutOut : TradeAnswer.No));
+            }
+        }
+
+        private void ShowLine(float now)
+        {
+            var trade = _inventory.Trade;
+            var text = now < _noticeUntil ? _notice
+                : !IsOpen && trade.AskedBy >= 0 ? TradeWords.Question(PartnerName(trade.AskedBy))
+                : !IsOpen && trade.Asking >= 0 ? TradeWords.Asking(PartnerName(trade.Asking))
+                : string.Empty;
+            if (_line.text != text)
+            {
+                _line.text = text;
+            }
+        }
+
+        private void OnEnded(TradeEnd end, bool theirs)
+        {
+            var partner = _inventory.Trade.Partner >= 0 ? _inventory.Trade.Partner : _promptedFor;
+            Notice(TradeWords.Ended(end, theirs, PartnerName(partner)));
+        }
+
+        private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount)
+        {
+            if (request.Kind >= InventoryRequestKind.TradeAsk && reply != InventoryReply.Done)
+            {
+                Notice(TradeWords.Refused(reply));
+            }
+        }
+
+        private void Notice(string text)
+        {
+            if (!string.IsNullOrEmpty(text))
+            {
+                _notice = text;
+                _noticeUntil = Time.unscaledTime + NoticeSeconds;
+            }
+        }
+
+        // ------------------------------------------------------------------ the screen
+
+        private void Open(float now)
+        {
+            GameScreens.Open(this);
+            _openedAt = now;
+            _cancelAsked = _confirmAsked = false;
+            _shownVersion = -1;
+            _table.Begin(now);
+            _canvas.gameObject.SetActive(true);
+            UiEvents.Need(this, true);
+        }
+
+        void IGameScreen.OnClosed()
+        {
+            _canvas.gameObject.SetActive(false);
+            UiEvents.Need(this, false);
+            if (_inventory.Trade.IsTrading)
+            {
+                _inventory.RequestTrade(InventoryRequestKind.TradeCancel); // closed by another screen or a death: no trade
+            }
+        }
+
+        private void UpdateOpen(in HudFrame frame)
+        {
+            var keyboard = PlayerInputSampler.TypedThisFrame || frame.Now <= _openedAt ? null : Keyboard.current;
+            if (_cancelAsked || keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            {
+                _cancelAsked = false;
+                _inventory.RequestTrade(InventoryRequestKind.TradeCancel);
+                GameScreens.Close(this, true);
+                return;
+            }
+
+            var trade = _inventory.Trade;
+            if (_confirmAsked)
+            {
+                _confirmAsked = false;
+                if (_table.MayConfirm(trade, frame.Now))
+                {
+                    _inventory.RequestTrade(InventoryRequestKind.TradeConfirm, trade.Number);
+                }
+            }
+
+            if (_shownVersion != _inventory.Version)
+            {
+                _shownVersion = _inventory.Version;
+                _table.Look(_inventory, frame.Now);
+                Refresh();
+            }
+
+            var may = _table.MayConfirm(trade, frame.Now);
+            if (_confirm.interactable != may)
+            {
+                _confirm.interactable = may;
+            }
+        }
+
+        private void Refresh()
+        {
+            var trade = _inventory.Trade;
+            var content = ItemContent.Active;
+            var partner = PartnerName(trade.Partner);
+            _title.text = TradeWords.Title + partner;
+            _theirsTitle.text = partner.ToUpperInvariant() + TradeWords.Gives;
+            _state.text = TradeWords.State(new TradeShown
+            {
+                MineConfirmed = trade.MineConfirmed, TheirsConfirmed = trade.TheirsConfirmed, Carrying = trade.Carrying,
+                Changed = _table.AnyNew,
+            }, partner);
+            _confirmText.text = trade.MineConfirmed ? TradeWords.Confirmed : TradeWords.Confirm;
+
+            _offerable.Clear();
+            foreach (var item in _inventory.Backpack)
+            {
+                if (!item.IsEmpty && !trade.Mine.Contains(item.Handle))
+                {
+                    _offerable.Add(item.Handle);
+                }
+            }
+
+            for (var i = 0; i < _backpack.Count; i++)
+            {
+                Show(_backpack[i], i < _offerable.Count ? _offerable[i] : 0u, content, string.Empty);
+            }
+
+            for (var i = 0; i < _mine.Count; i++)
+            {
+                Show(_mine[i], i < trade.Mine.Count ? trade.Mine[i] : 0u, content, string.Empty);
+            }
+
+            for (var i = 0; i < _theirs.Count; i++)
+            {
+                var row = _theirs[i];
+                var shown = i < trade.Theirs.Count;
+                row.Text.transform.parent.gameObject.SetActive(shown || i == 0);
+                if (!shown)
+                {
+                    row.Text.text = i == 0 ? TradeWords.Nothing : string.Empty;
+                    row.Text.color = UiKit.Quiet;
+                    continue;
+                }
+
+                var item = trade.Theirs[i];
+                var isNew = _table.IsNew(i);
+                row.Text.text = (isNew ? TradeWords.New : string.Empty) +
+                                TradeWords.Item(content, item.Item, item.Quantity, item.Durability, item.LoadedRounds, item.LoadedAmmo);
+                row.Text.color = isNew ? UiKit.Amber : Color.white;
+            }
+        }
+
+        private void Show(Row row, uint handle, ItemContent content, string prefix)
+        {
+            row.Handle = handle;
+            row.Button.gameObject.SetActive(handle != 0u);
+            if (handle == 0u || !Find(handle, out var item))
+            {
+                return;
+            }
+
+            row.Text.text = prefix + TradeWords.Item(content, item.Item, item.Quantity, item.Durability, item.LoadedRounds, -1);
+            row.Button.interactable = !_inventory.Trade.Carrying;
+        }
+
+        private bool Find(uint handle, out ItemView found)
+        {
+            foreach (var item in _inventory.Backpack)
+            {
+                if (item.Handle == handle)
+                {
+                    found = item;
+                    return true;
+                }
+            }
+
+            found = default;
+            return false;
+        }
+
+        /// <summary>A row of the backpack or of the own side was clicked.</summary>
+        internal void Click(bool offer, int index)
+        {
+            var rows = offer ? _backpack : _mine;
+            if (index < rows.Count && rows[index].Handle != 0u && !_inventory.Trade.Carrying)
+            {
+                _inventory.RequestTrade(offer ? InventoryRequestKind.TradeOffer : InventoryRequestKind.TradeTakeBack, rows[index].Handle);
+            }
+        }
+
+        internal void AskConfirm() => _confirmAsked = true;
+
+        internal void AskCancel() => _cancelAsked = true;
+
+        public void Build(HudContext context)
+        {
+            _line = Label("TradeLine", context.Under, 24, TextAnchor.MiddleCenter, UiKit.Amber, context.Font);
+            var line = _line.rectTransform;
+            line.anchorMin = line.anchorMax = new Vector2(0.5f, 0.72f);
+            line.sizeDelta = new Vector2(1400f, 90f);
+            _line.text = string.Empty;
+
+            _canvas = UiKit.Canvas("Trade", 20, context.Over);
+            var panel = Img("Panel", _canvas.transform, UiKit.Panel).rectTransform;
+            panel.sizeDelta = new Vector2(Width, Height);
+            _title = Text("Title", panel, 30, UiKit.Amber, 24f, 30f, Width - 60f, context.Font);
+            _state = Text("State", panel, 20, UiKit.Quiet, 70f, 30f, Width - 60f, context.Font);
+            const float column = (Width - 80f) / 3f;
+            Text("Backpack", panel, 18, UiKit.Quiet, 120f, 30f, column, context.Font).text = TradeWords.YourBackpack;
+            Text("Mine", panel, 18, UiKit.Quiet, 120f, 40f + column, column, context.Font).text = TradeWords.YouGive;
+            _theirsTitle = Text("TheirsTitle", panel, 18, UiKit.Quiet, 120f, 50f + 2f * column, column, context.Font);
+            for (var i = 0; i < BackpackRows; i++)
+            {
+                _backpack.Add(BuildRow(panel, "Offer", 30f, i, column, context.Font, true));
+            }
+
+            for (var i = 0; i < TradeRules.MaxOffers; i++)
+            {
+                _mine.Add(BuildRow(panel, "Mine", 40f + column, i, column, context.Font, false));
+            }
+
+            for (var i = 0; i < TradeRules.MaxOffers; i++)
+            {
+                var back = Img("Theirs", panel, UiKit.Plain).rectTransform;
+                Place(back, 50f + 2f * column, i, column);
+                var text = Label("Item", back, 18, TextAnchor.MiddleLeft, Color.white, context.Font);
+                Fill(text.rectTransform);
+                _theirs.Add(new Row { Text = text });
+            }
+
+            _confirm = UiKit.Button(TradeWords.Confirm, panel, UiKit.Main, context.Font, AskConfirm);
+            UiKit.Place((RectTransform)_confirm.transform, Width * 0.5f - 145f, -Height * 0.5f + 46f, 230f, 50f);
+            _confirmText = _confirm.GetComponentInChildren<Text>(true);
+            var cancel = UiKit.Button(TradeWords.Cancel, panel, UiKit.Plain, context.Font, AskCancel);
+            UiKit.Place((RectTransform)cancel.transform, Width * 0.5f - 395f, -Height * 0.5f + 46f, 230f, 50f);
+            _canvas.gameObject.SetActive(false);
+            Interactions.Register(this);
+        }
+
+        private Row BuildRow(RectTransform panel, string name, float right, int index, float width, Font font, bool offer)
+        {
+            var button = UiKit.Button(string.Empty, panel, UiKit.Raised, font, () => Click(offer, index));
+            var rect = (RectTransform)button.transform;
+            Place(rect, right, index, width);
+            var text = button.GetComponentInChildren<Text>(true);
+            text.name = name;
+            text.fontSize = 18;
+            text.alignment = TextAnchor.MiddleLeft;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Fill(text.rectTransform);
+            button.gameObject.SetActive(false);
+            return new Row { Text = text, Button = button };
+        }
+
+        private static void Place(RectTransform rect, float right, int index, float width)
+        {
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(right, -(155f + index * RowHeight));
+            rect.sizeDelta = new Vector2(width, RowHeight - 6f);
+        }
+
+        private static void Fill(RectTransform rect)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(12f, 0f);
+            rect.offsetMax = new Vector2(-8f, 0f);
+        }
+
+        private static Text Text(string name, RectTransform parent, int size, Color colour, float down, float right, float width, Font font)
+        {
+            var text = Label(name, parent, size, TextAnchor.UpperLeft, colour, font);
+            var rect = text.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(right, -down);
+            rect.sizeDelta = new Vector2(width, size + 10f);
+            return text;
+        }
+
+        public void Dispose()
+        {
+            _inventory.TradeEnded -= OnEnded;
+            _inventory.Answered -= OnAnswered;
+            GameScreens.Close(this, false);
+            UiEvents.Need(this, false);
+        }
+    }
+
+    /// <summary>
+    /// What the trade screen marks and allows, without the screen: which of the other one's items are new since the last
+    /// look, and when confirming is possible (1.5 s after a change, for comfort; the offer's number is what protects).
+    /// </summary>
+    public sealed class TradeTable
+    {
+        private readonly List<TradeItem> _seen = new List<TradeItem>();
+        private readonly List<bool> _new = new List<bool>();
+        private uint _number;
+        private float _changedAt = float.NegativeInfinity;
+
+        public bool AnyNew => _new.Contains(true);
+
+        public bool IsNew(int index) => index >= 0 && index < _new.Count && _new[index];
+
+        public void Begin(float now)
+        {
+            _seen.Clear();
+            _new.Clear();
+            _number = 0u;
+            _changedAt = now;
+        }
+
+        /// <summary>A new message: marks what the other side has that it did not have before.</summary>
+        public void Look(ClientInventory inventory, float now) => Look(inventory.Trade, now);
+
+        public void Look(TradeView trade, float now)
+        {
+            if (trade.Number == _number)
+            {
+                return;
+            }
+
+            _number = trade.Number;
+            _changedAt = now;
+            var before = new List<TradeItem>(_seen);
+            _new.Clear();
+            foreach (var item in trade.Theirs)
+            {
+                var at = before.FindIndex(b => b.Item == item.Item && b.Quantity == item.Quantity && b.Durability == item.Durability &&
+                                               b.LoadedRounds == item.LoadedRounds && b.LoadedAmmo == item.LoadedAmmo);
+                _new.Add(at < 0);
+                if (at >= 0)
+                {
+                    before.RemoveAt(at);
+                }
+            }
+
+            _seen.Clear();
+            _seen.AddRange(trade.Theirs);
+        }
+
+        public bool MayConfirm(TradeView trade, float now) =>
+            trade.IsTrading && !trade.Carrying && !trade.MineConfirmed && trade.Number == _number &&
+            now - _changedAt >= TradeRules.ConfirmDelaySeconds;
+    }
+}
