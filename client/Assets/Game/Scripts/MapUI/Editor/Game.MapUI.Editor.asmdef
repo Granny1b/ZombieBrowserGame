@@ -1,0 +1,7 @@
+{
+    "name": "Game.MapUI.Editor",
+    "rootNamespace": "Game.MapUI.Editor",
+    "references": ["Game.Core", "Game.Net", "Game.MapUI", "Game.DevTools.Editor", "UnityEngine.UI"],
+    "includePlatforms": ["Editor"],
+    "autoReferenced": false
+}
