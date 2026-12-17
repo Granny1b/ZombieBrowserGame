@@ -653,7 +653,7 @@ namespace Game.UI
             }
             else
             {
-                Send(InventoryActions.Transfer(_inventory, content, slot.Spot, slot.Item, _containerSeen));
+                Send(InventoryActions.Transfer(_inventory, content, slot.Spot, slot.Item, _containerSeen, _held.Slot));
             }
         }
 

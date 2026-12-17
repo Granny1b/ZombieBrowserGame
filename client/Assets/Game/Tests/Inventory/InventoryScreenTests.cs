@@ -78,6 +78,47 @@ namespace Game.Inventory.Tests
             match.AssertBooksBalance();
         }
 
+        /// <summary>The owner's wish of 2026-12-17: a right-click equips, also when a weapon is there already.</summary>
+        [TestCase(-1, 0)]
+        [TestCase(0, 0)]
+        [TestCase(1, 1)]
+        [TestCase(2, 0)]
+        public void ARightClick_ChangesPlacesWithAWornWeapon(int inHands, int expected)
+        {
+            var match = new TestMatch();
+            var givers = new[] { "weapon.ar_carbine", "weapon.shotgun_pump", "weapon.ar_battle" }
+                .Select((id, i) => (Item: Item(id), Player: match.Join(new Vector3(0.2f * i, 0f, 0.2f), Content.WeaponOf(Item(id))))).ToArray();
+            var p = match.Join(new Vector3(0f, 0f, 2.5f)); // where the weapons land: a weapon in the hands is thrown
+            match.Run(20);
+            foreach (var (item, giver) in givers)
+            {
+                Assert.That(giver.Inventory.Request(InventoryRequestKind.Drop, giver.Inventory.Equipment.Single(e => !e.IsEmpty && e.Item == item).Handle));
+                match.Run(60);
+                Assert.That(p.Inventory.Request(InventoryRequestKind.Pickup, p.Inventory.Ground.Values.Single(g => g.Item == item).Handle));
+                match.Run(60);
+            }
+
+            var packed = Enumerable.Range(0, p.Inventory.Backpack.Count).Single(i => !p.Inventory.Backpack[i].IsEmpty && p.Inventory.Backpack[i].Item == givers[2].Item);
+            var gun = p.Inventory.Backpack[packed];
+            var worn = p.Inventory.Equipment[expected];
+            var other = p.Inventory.Equipment[1 - expected];
+            Assert.That(worn.IsEmpty || other.IsEmpty, Is.False, "both places for long guns are taken");
+
+            // An impatient second click must not undo the first.
+            var plan = InventoryActions.Transfer(p.Inventory, Content, Pack(packed), gun, false, inHands);
+            Assert.That((plan.Valid, plan.Slot), Is.EqualTo((true, expected)));
+            Assert.That(plan.Send(p.Inventory));
+            Assert.That(plan.Send(p.Inventory), Is.False, "the first is still on its way");
+            match.Run(80);
+            Assert.That(p.Inventory.Equipment[expected].Item, Is.EqualTo(gun.Item));
+            Assert.That(p.Inventory.Equipment[expected].LoadedRounds, Is.EqualTo(gun.LoadedRounds));
+            Assert.That(p.Inventory.Equipment[1 - expected].Item, Is.EqualTo(other.Item));
+            Assert.That(p.Inventory.Backpack[packed].Item, Is.EqualTo(worn.Item), "they changed places");
+            Assert.That(p.Inventory.Backpack[packed].LoadedRounds, Is.EqualTo(worn.LoadedRounds));
+            Assert.That(p.Loadout.WeaponIndexAt(expected), Is.EqualTo(Content.WeaponOf(gun.Item)));
+            match.AssertBooksBalance();
+        }
+
         [Test]
         public void ADrag_GoesToTheNamedSlot_AndHalfSplitsAStack()
         {

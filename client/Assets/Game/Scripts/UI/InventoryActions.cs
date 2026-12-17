@@ -84,8 +84,10 @@ namespace Game.UI
         /// <summary>
         /// The quick way (right-click): take it, wear it, put it in the open crate, or take it off.
         /// <paramref name="intoOpen"/>: the player sees the open body or crate, so things go there.
+        /// <paramref name="inHands"/>: the weapon slot in the hands (-1 = none), which is exchanged first when all are taken.
         /// </summary>
-        public static ItemPlan Transfer(ClientInventory inventory, ItemContent content, ItemSpot from, in ItemView item, bool intoOpen)
+        public static ItemPlan Transfer(ClientInventory inventory, ItemContent content, ItemSpot from, in ItemView item, bool intoOpen,
+            int inHands = -1)
         {
             if (item.IsEmpty || !content.Catalog.IsItem(item.Item))
             {
@@ -101,11 +103,38 @@ namespace Game.UI
                     return Into(inventory, content, intoOpen ? ItemArea.Open : ItemArea.Backpack, item, 0);
                 case ItemArea.Backpack:
                     return intoOpen ? Into(inventory, content, ItemArea.Open, item, 0)
-                        : content.Catalog[item.Item].EquipSlots == EquipSlotFlags.None ? ItemPlan.Nothing
-                        : ItemPlan.Move(item.Handle, InventoryPlace.Equipment, InventoryRequest.AnySlot);
+                        : Wear(inventory, content.Catalog[item.Item], item, inHands);
                 default:
                     return ItemPlan.Nothing;
             }
+        }
+
+        /// <summary>
+        /// Worn from the backpack. A free slot is the server's choice (two quick clicks must not name the same one). When
+        /// every slot it fits is taken it changes places with what is there: the weapon in the hands if it fits, else the first.
+        /// </summary>
+        private static ItemPlan Wear(ClientInventory inventory, ItemSettings settings, in ItemView item, int inHands)
+        {
+            var taken = -1;
+            for (var slot = 0; slot < CarryRules.EquipSlotCount; slot++)
+            {
+                if (!CarryRules.Fits(settings, (EquipSlot)slot))
+                {
+                    continue;
+                }
+
+                if (Get(inventory.Equipment, slot).IsEmpty)
+                {
+                    return ItemPlan.Move(item.Handle, InventoryPlace.Equipment, InventoryRequest.AnySlot);
+                }
+
+                if (taken < 0 || slot == inHands)
+                {
+                    taken = slot;
+                }
+            }
+
+            return taken < 0 ? ItemPlan.Nothing : ItemPlan.Move(item.Handle, InventoryPlace.Equipment, taken);
         }
 
         /// <summary>An item dragged from one place to another; <paramref name="half"/> takes half of a stack.</summary>
