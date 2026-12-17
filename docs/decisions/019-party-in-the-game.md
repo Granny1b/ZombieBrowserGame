@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted and built on `feat/party`; see "Results" for what was checked. The lead joins it with the API part of ADR 019 |
+| **Status** | Accepted and built on `feat/party`; see "Results" for what was checked. The API part is `019-friends-party-lobby.md` |
 | **Date** | 2026-12-17 |
 | **Package** | P7 of `docs/master-plan.md`, branch `feat/party` |
 | **Builds on** | ADR 011 (joining), 013 (missions), 014 (player directory, damage rules, HUD parts) |
@@ -228,4 +228,6 @@ Real run on 2026-12-17: the API of `feat/social-api` (1eaefaf) with its own data
 
 Seen and not changed here: the grey connection panel (`NetConnectPanel`) lies over the party list for as long as the mouse is free.
 
-Not checked: the mouse going back to the game after P in a browser (the test browser was hidden, and a hidden page may not capture the mouse), the compass (its picture is in another package), the bought HUD and the real map.
+After the API part was merged in, all EditMode tests ran again (1,476 of 1,489 passed, 13 skipped, none failed) and the web page was built and opened. The real run was not repeated: the API's contracts changed in their comments only.
+
+Not checked: the mouse going back to the game after P in a browser (the test browser was hidden, and a hidden page may not capture the mouse; that such a refusal shows no error box was seen), the compass (its picture is in another package), the bought HUD and the real map.
