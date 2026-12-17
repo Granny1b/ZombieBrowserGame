@@ -316,7 +316,7 @@ A review of round 1 found no way to duplicate or lose an item. It found three sm
 
 **Limits and differences from the design:**
 
-- A character that leaves is gone after its 15 s, with everything it carried (recorded). Coming back, also within the 15 s, gives a new character. Phase 5 has to store it and give it back.
+- A character that leaves is gone after its 15 s, with everything it carried (recorded). Coming back, also within the 15 s, gives a new character. Phase 5 has to store it and give it back. **Since ADR 011:** on a server that saves, the character and its items are stored, and coming back (also within the 15 s) gives the same character back.
 - A player who leaves while dead gets no 15 s: the body already holds everything.
 - Armor, helmet and backpack of other players are not shown yet, and armor does not reduce damage yet (it does since round 3).
 - Not tried by a person yet, only by bots, and not on the VM.

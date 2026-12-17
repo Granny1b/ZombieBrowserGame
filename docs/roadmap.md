@@ -240,14 +240,14 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 - **Milestone:** players loot, fight, and loot each other's bodies.
 
 ### Phase 5 — Persistence (PostgreSQL)
-Status: API side built and tested, [ADR 010](decisions/010-persistence.md) (Proposed): accounts, characters, stash, join tickets and the item journal. The game server and the client do not use it yet, so nothing below is done for players.
-- [ ] Accounts + auth (JWT); game servers authenticate to the API with a service token
-- [ ] Characters (multiple per account), position, health/needs, backpack, equipment
-- [ ] **Global stash** per account (Infestation-style) — accessible only in safe zones / main menu
-- [ ] Join flow: client → API (pick server) → game server pulls the character from the API → play
-- [ ] Save strategy: on logout, on death, on stash transfer, plus a periodic checkpoint for position, health and needs; items are saved through one ordered journal per game server (ADR 007 I10)
-- [ ] **Anti-dupe:** every item instance has a UUID and a single owner (stash / character / world); all moves are transactional in the API; an audit log of item movements
-- [ ] Crash safety: server crash → characters restored to their last checkpoint; no item exists in two places
+Status: API side built and tested, [ADR 010](decisions/010-persistence.md) (Proposed): accounts, characters, stash, join tickets and the item journal. Game server and client use it since [ADR 011](decisions/011-saved-characters-in-the-game.md) (Proposed): login, character and stash screens, loading, saving, coming back. Not online yet.
+- [x] Accounts + auth (JWT); game servers authenticate to the API with a service token
+- [x] Characters (multiple per account), position, health, backpack, equipment (needs come in Phase 7)
+- [ ] **Global stash** per account (Infestation-style) — accessible only in safe zones / main menu. Done in the menu; in the world it waits for the safe zones (Phase 7)
+- [x] Join flow: client → API (pick server) → game server pulls the character from the API → play
+- [x] Save strategy: on logout, on death, on stash transfer, plus a periodic checkpoint for position, health and needs; items are saved through one ordered journal per game server (ADR 007 I10)
+- [x] **Anti-dupe:** every item instance has a UUID and a single owner (stash / character / world); all moves are transactional in the API; an audit log of item movements
+- [x] Crash safety: server crash → characters restored to their last checkpoint; no item exists in two places
 - [ ] Content definitions served from the API; clients/servers cache them by version
 - **Milestone:** log out with loot, log back in tomorrow, and it's still there; die and it's gone.
 
