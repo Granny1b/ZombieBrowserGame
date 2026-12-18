@@ -169,6 +169,9 @@ Two reviews of the finished code by independent agents, one looking only for way
 - **The question can be answered with a screen open.** Y and N also work while the inventory, the stash or the map is open, as long as nobody types; the question line is drawn above those screens, below the mission bar, away from the party and mission notices. A question nobody answers ends with the new `TradeEnd.NoAnswer` and no pause, so the inventory message version (`itemMessages` in the join hash) is 4.
 - **The API's list in every journal answer** (T6 above) and the rollback order.
 - **A HUD part that is switched off after an error** is also taken off the F key and the compass.
+- A question whose other side died or left ends as "gone", without the pause meant for a "no".
+- One review round with two agents, one looking only for ways to double or lose an item: none found. Fixed from it: a cancel that could not be sent (too many requests waiting) is sent again, and the question line has its own canvas, over every game screen.
+- Tests: EditMode 1849 passed, 6 skipped, 0 failed; PlayMode 8 passed; `backend/Api.Tests` on PostgreSQL 16: 383 passed, 1 skipped (needs Docker). The screen's behaviour is tested through `TradeScreenRules`; the screen itself, the browser and two people trading were not tried.
 
 **Trying it:** F on a player in a safe zone asks; Y, N or Shift + N answers, also with the inventory open. The bot option `-botTrade S` trades for S seconds, then stays and logs what it has (0 = for ever). Server stats: `items.trades`.
 
