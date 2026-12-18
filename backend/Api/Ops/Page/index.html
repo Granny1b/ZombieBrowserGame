@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ZombieGrandZ dashboard</title>
+  <link rel="stylesheet" href="/api/admin/ops/ops.css">
+  <script type="module" src="/api/admin/ops/ops.js"></script>
+</head>
+<body>
+  <header class="top">
+    <span class="brand">ZombieGrandZ <span class="muted">dashboard</span></span>
+    <nav id="nav">
+      <a href="#/">Overview</a>
+      <a href="#/runs">Runs</a>
+      <a href="#/refusals">Refusals</a>
+      <a href="#/players">Players</a>
+      <a href="#/moderation">Moderation</a>
+      <a href="#/content">Content</a>
+    </nav>
+    <button id="forget" class="quiet" type="button" hidden>Forget key</button>
+  </header>
+  <main id="view"><p class="muted">Loading…</p></main>
+  <noscript>The dashboard needs JavaScript.</noscript>
+</body>
+</html>

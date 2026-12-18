@@ -88,6 +88,9 @@ services:
       # 503 on the routes that need it.
       Auth__JwtSecret: ${JWT_SECRET:?set JWT_SECRET in infra/.env}
       Auth__GameServerServiceToken: ${GAMESERVER_SERVICE_TOKEN:?set GAMESERVER_SERVICE_TOKEN in infra/.env}
+      # Developer dashboard key (ADR 022). Not required, like the admin token: without a usable one the dashboard's data
+      # answers 503 and everything else works.
+      Auth__OpsToken: ${OPS_TOKEN:-}
       Auth__RegistrationOpen: ${REGISTRATION_OPEN:-true}
       Persistence__CharactersPerAccount: ${CHARACTERS_PER_ACCOUNT:-3}
       Persistence__StashSlots: ${STASH_SLOTS:-200}

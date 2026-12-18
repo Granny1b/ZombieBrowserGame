@@ -1,0 +1,199 @@
+using System.Globalization;
+using System.Reflection;
+using Game.Api.Http;
+using Game.Contracts.Api;
+using Npgsql;
+using static Game.Api.ApiRouteGroupExtensions;
+
+namespace Game.Api.Ops;
+
+/// <summary>
+/// The developer dashboard (ADR 022): a page the API serves itself, and read-only data for it. Everything is under
+/// <c>/api/admin/ops</c>, which the public HTTPS site answers with 404; both filters say 404 to what the proxy marked as
+/// public as well. Only GET routes: the dashboard changes nothing, and a ban or a role stays a command on the machine.
+/// </summary>
+internal static class OpsEndpoints
+{
+    public const string Slow = "ops_slow";
+    public const string BadQuery = "ops_query";
+
+    private static readonly string Version =
+        typeof(OpsEndpoints).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? typeof(OpsEndpoints).Assembly.GetName().Version?.ToString()
+        ?? "unknown";
+
+    public static IServiceCollection AddOps(this IServiceCollection services) => services.AddScoped<OpsReader>();
+
+    public static void MapOpsEndpoints(this RouteGroupBuilder api)
+    {
+        var page = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, OpsPageFilter>();
+        page.MapGet(RelativeToPrefix(ApiRoutes.Ops), (HttpContext http) => OpsPage.Serve(http, "index.html"));
+        page.MapGet(RelativeToPrefix(ApiRoutes.Ops) + "/ops.js", (HttpContext http) => OpsPage.Serve(http, "ops.js"));
+        page.MapGet(RelativeToPrefix(ApiRoutes.Ops) + "/ops.css", (HttpContext http) => OpsPage.Serve(http, "ops.css"));
+
+        var data = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, OpsTokenFilter>();
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsOverview), (OpsReader ops, CancellationToken ct) =>
+            Read(ops, c => ops.OverviewAsync(Version, c), ct));
+
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsRuns), (HttpRequest request, OpsReader ops, CancellationToken ct) =>
+            TryTime(request, "before", out var before) && TryGuid(request, "beforeId", out var beforeId)
+                ? Read(ops, c => ops.RunsAsync(before, beforeId, c), ct)
+                : Task.FromResult<IResult>(ApiErrors.Result(400, BadQuery, "before must be a time like 2026-12-18T06:00:00Z, beforeId a run id.")));
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsRun), (Guid id, OpsReader ops, CancellationToken ct) =>
+            ReadOrNotFound(ops, c => ops.RunAsync(id, c), ct));
+
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsRefusals), (HttpRequest request, OpsReader ops, CancellationToken ct) =>
+            TryLong(request, "beforeId", out var beforeId)
+                ? Read(ops, c => ops.RefusalsAsync(beforeId, c), ct)
+                : Task.FromResult<IResult>(ApiErrors.Result(400, BadQuery, "beforeId must be a number.")));
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsRefusal), (long id, OpsReader ops, CancellationToken ct) =>
+            ReadOrNotFound(ops, c => ops.RefusalAsync(id, c), ct));
+
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsPlayers), (HttpRequest request, OpsReader ops, CancellationToken ct) =>
+        {
+            var text = request.Query["q"].ToString().Trim();
+            return text.Length is 0 or > OpsReader.MaxQueryLength
+                ? Task.FromResult<IResult>(ApiErrors.Result(400, BadQuery, $"q must have 1 to {OpsReader.MaxQueryLength} characters."))
+                : Read(ops, c => ops.PlayersAsync(text, c), ct);
+        });
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsAccount), (Guid id, OpsReader ops, CancellationToken ct) =>
+            ReadOrNotFound(ops, c => ops.AccountAsync(id, c), ct));
+
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsItems), (HttpRequest request, OpsReader ops, CancellationToken ct) =>
+            Guid.TryParse(request.Query["id"].ToString(), out var ownerId)
+                ? ReadOrNotFound(ops, c => ops.ItemsAsync(request.Query["owner"].ToString(), ownerId, c), ct)
+                : Task.FromResult<IResult>(ApiErrors.Result(400, BadQuery, "id must be the owner's id.")));
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsItem), (Guid id, OpsReader ops, CancellationToken ct) =>
+            Read(ops, c => ops.ItemAsync(id, c), ct));
+
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsModeration), (HttpRequest request, OpsReader ops, CancellationToken ct) =>
+            TryLong(request, "beforeId", out var beforeId)
+                ? Read(ops, c => ops.ModerationAsync(beforeId, c), ct)
+                : Task.FromResult<IResult>(ApiErrors.Result(400, BadQuery, "beforeId must be a number.")));
+    }
+
+    private static Task<IResult> Read<T>(OpsReader ops, Func<CancellationToken, Task<T>> work, CancellationToken ct) =>
+        ReadOrNotFound(ops, async c => (T?)await work(c), ct);
+
+    private static async Task<IResult> ReadOrNotFound<T>(OpsReader ops, Func<CancellationToken, Task<T?>> work, CancellationToken ct)
+    {
+        try
+        {
+            var result = await ops.ReadAsync(work, ct);
+            return result is null
+                ? ApiErrors.Result(StatusCodes.Status404NotFound, "ops_unknown", "There is no such thing.")
+                : TypedResults.Ok(result);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.QueryCanceled && !ct.IsCancellationRequested)
+        {
+            return ApiErrors.Result(
+                StatusCodes.Status503ServiceUnavailable,
+                Slow,
+                $"The query took longer than {OpsReader.StatementTimeoutMs / 1000} s and was stopped, so the game is not held up.");
+        }
+    }
+
+    private static bool TryTime(HttpRequest request, string name, out DateTimeOffset? value)
+    {
+        value = null;
+        var text = request.Query[name].ToString();
+        if (text.Length == 0)
+        {
+            return true;
+        }
+
+        if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+        {
+            return false;
+        }
+
+        value = parsed.ToUniversalTime(); // Npgsql writes only offset 0 to timestamptz
+        return true;
+    }
+
+    private static bool TryGuid(HttpRequest request, string name, out Guid? value)
+    {
+        value = null;
+        var text = request.Query[name].ToString();
+        if (text.Length == 0)
+        {
+            return true;
+        }
+
+        if (!Guid.TryParse(text, out var parsed))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+
+    private static bool TryLong(HttpRequest request, string name, out long? value)
+    {
+        value = null;
+        var text = request.Query[name].ToString();
+        if (text.Length == 0)
+        {
+            return true;
+        }
+
+        if (!long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+}
+
+/// <summary>
+/// The dashboard's three files, embedded in Api.dll (backend/Api/Ops/Page). Served with a strict Content-Security-Policy:
+/// scripts and styles only from these files, data only from this origin, no frames, no forms.
+/// </summary>
+internal static class OpsPage
+{
+    public const string ContentSecurityPolicy =
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
+        + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+    private static readonly Dictionary<string, (byte[] Bytes, string Type)> Files = Load();
+
+    public static IResult Serve(HttpContext http, string name)
+    {
+        if (!Files.TryGetValue(name, out var file))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var headers = http.Response.Headers;
+        headers.ContentSecurityPolicy = ContentSecurityPolicy;
+        headers.XContentTypeOptions = "nosniff";
+        headers.XFrameOptions = "DENY";
+        headers["Referrer-Policy"] = "no-referrer";
+        headers.CacheControl = "no-cache";
+        return TypedResults.Bytes(file.Bytes, file.Type);
+    }
+
+    private static Dictionary<string, (byte[], string)> Load()
+    {
+        var assembly = typeof(OpsPage).Assembly;
+        var files = new Dictionary<string, (byte[], string)>(StringComparer.Ordinal);
+        foreach (var (name, type) in new[]
+                 {
+                     ("index.html", "text/html; charset=utf-8"),
+                     ("ops.js", "text/javascript; charset=utf-8"),
+                     ("ops.css", "text/css; charset=utf-8"),
+                 })
+        {
+            using var stream = assembly.GetManifestResourceStream("ops/" + name)
+                               ?? throw new InvalidOperationException($"The dashboard file {name} is not embedded in Api.dll.");
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            files[name] = (copy.ToArray(), type);
+        }
+
+        return files;
+    }
+}

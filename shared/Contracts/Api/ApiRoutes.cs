@@ -34,11 +34,14 @@ namespace Game.Contracts.Api
         /// </summary>
         public const string ContentVersionWeapons = ContentVersions + "/{id}/weapons";
 
-        /// <summary>Common prefix of the admin routes (admin role required).</summary>
+        /// <summary>
+        /// Common prefix of the admin routes. Each group has its own static token (content publishing: CONTENT_ADMIN_TOKEN; the
+        /// developer dashboard: OPS_TOKEN), not the admin role; the public HTTPS site answers 404 for all of them.
+        /// </summary>
         public const string AdminPrefix = Prefix + "/admin";
 
         /// <summary>
-        /// POST. Publishes the whole weapon catalog as a new content version. Admin only. Body
+        /// POST. Publishes the whole weapon catalog as a new content version. Content admin token. Body
         /// <see cref="Content.PublishContentRequest"/>, returns <see cref="Content.PublishContentResponse"/>.
         /// </summary>
         public const string AdminContentWeapons = AdminPrefix + "/content/weapons";

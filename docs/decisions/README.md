@@ -28,12 +28,13 @@ An ADR records one significant architecture decision: its context, the options w
 | [019](019-party-in-the-game.md) | ADR 019, game half: friends, party and lobby in the game | Proposed | 2026-12-17 |
 | [020](020-safe-zone-stash-quest-giver.md) | Safe zone, the stash in the world, and a quest giver | Proposed | 2026-12-17 |
 | [021](021-trade.md) | Trade between players | Proposed | 2026-12-17 |
+| [022](022-developer-dashboard.md) | The developer dashboard: read-only pages inside the API, behind its own key, through the SSH tunnel | Proposed | 2026-12-18 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 
-013 to 021 are built and tested on the branch `test/master-plan`, but none of it is live or merged to `main`, so all of them are `Proposed` until the owner says otherwise.
+013 to 021 are merged to `main` and live since 2026-12-18. They stay `Proposed` until the owner says otherwise.
 
-The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. The next free number is 022.
+The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. The next free number is 023.
 
 ## Rules
 

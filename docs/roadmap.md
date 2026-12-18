@@ -288,7 +288,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [ ] Production Docker Compose on the VM: proxy (TLS via Let's Encrypt), API, PostgreSQL, N game-server containers. Since Phase 1: proxy with Let's Encrypt, API, PostgreSQL and one game-server container on the VM
 - [ ] Server registry: game servers register/heartbeat with the API; the server list shows player counts
 - [ ] Nightly PostgreSQL backups + restore test
-- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard
+- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only); open: host facts and alerts (phase 2), tick time and bandwidth from the game server (phase 4)
 - [ ] Deploy script: build → upload → rolling restart; version check (client must match server)
 - [ ] Desktop client download page + auto-version check
 - **Milestone:** friends can play from a URL without you touching anything.
@@ -296,7 +296,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 ### Phase 10 — Admin tools, anti-cheat basics, alpha
 - [x] Admin accounts and the in-game admin panel (F10, role admin only; [ADR 017](decisions/017-admin.md)). Not online yet. Open: Firefox, and "Go to" / "Teleport here" on the real map
 - [ ] **In-game admin console:** spawn item / zombie, teleport, god mode, kick / ban, inspect a player's inventory, server time scale. All but inspecting an inventory and the time scale are in the admin panel (ADR 017)
-- [ ] **Web admin panel** (API-backed): players, bans, item audit search, edit content versions, server status
+- [ ] **Web admin panel** (API-backed): players, bans, item audit search, edit content versions, server status. Phase 1 of the developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) reads players, items with their audit, runs and the moderation log; bans stay commands, content is edited in the Unity tools
 - [ ] Anti-cheat sanity: speed / teleport checks, fire-rate checks, LOS checks on hits, rate limiting on inventory requests
 - [ ] Bug reporter (in-game F-key → screenshot + logs to the API)
 - [ ] Closed alpha with a 20-player session; collect metrics; balance pass via the Weapon Creator

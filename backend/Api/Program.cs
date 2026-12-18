@@ -7,6 +7,7 @@ using Game.Api.GameServers;
 using Game.Api.Health;
 using Game.Api.Http;
 using Game.Api.Moderation;
+using Game.Api.Ops;
 using Game.Api.Social;
 using Game.Api.Stash;
 using Microsoft.AspNetCore.Mvc;
@@ -42,6 +43,7 @@ builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<JoinService>();
 builder.Services.AddScoped<JournalService>();
 builder.Services.AddSocial(); // friends, party, roles and moderation (ADR 019)
+builder.Services.AddOps(); // the developer dashboard, read only (ADR 022)
 
 var app = builder.Build();
 
@@ -56,8 +58,8 @@ var api = app.MapGroup(Game.Contracts.Api.ApiRoutes.Prefix);
 api.MapHealthEndpoints();
 api.MapContentEndpoints();
 
-// Every player route goes on one of these two groups and every game-server route on the third, so none can be mapped
-// without its checks.
+// Every player route goes on one of these two groups, every game-server route on the third and every dashboard route on
+// the groups of MapOpsEndpoints, so none can be mapped without its checks.
 var open = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayersEnabledFilter>()
     .WithMetadata(new RequestSizeLimitAttribute(JsonBody.SmallBytes));
 var player = open.MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayerFilter>();
@@ -68,6 +70,9 @@ player.MapSocialEndpoints();
 var servers = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>();
 servers.MapGameServerEndpoints();
 servers.MapModerationEndpoints();
+
+// The developer dashboard (ADR 022): its page, and read-only data behind the dashboard key. Never through the public site.
+api.MapOpsEndpoints();
 app.Services.GetRequiredService<DatabaseWatch>(); // starts its clock now, not at the first question
 
 await app.MigrateDatabaseIfEnabledAsync();

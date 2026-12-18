@@ -114,18 +114,22 @@ public sealed class AccessTests
         [
             ApiRoutes.Health, ApiRoutes.HealthLive, ApiRoutes.ContentVersions, ApiRoutes.ContentVersionsLatest, ApiRoutes.ContentVersionWeapons,
             ApiRoutes.Accounts, ApiRoutes.AuthLogin, ApiRoutes.AuthRefresh,
+
+            // The dashboard's page and files hold no data (ADR 022); its data routes want the dashboard key like any other.
+            ApiRoutes.Ops, ApiRoutes.Ops + "/ops.js", ApiRoutes.Ops + "/ops.css",
         ];
         var routes = api.Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Select(e => (Route: Regex.Replace("/" + e.RoutePattern.RawText!.TrimStart('/'), "{id[^}]*}", "{id}"),
-                e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)).ToList();
+                e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods,
+                Id: e.RoutePattern.RawText!.Contains("{id:long}", StringComparison.Ordinal) ? "1" : Journal.NewId())).ToList();
         Assert.All(open, o => Assert.Contains(routes, r => r.Route == o));
         Assert.Contains(routes, r => r.Route == ApiRoutes.GameServerModeration);
-        foreach (var (route, methods) in routes.Where(r => !open.Contains(r.Route)))
+        foreach (var (route, methods, id) in routes.Where(r => !open.Contains(r.Route)))
         {
             foreach (var method in methods)
             {
                 using var response = await api.SendAsync(
-                    new HttpMethod(method), ApiRoutes.WithId(route, Journal.NewId()), method == "POST" ? "{}" : null);
+                    new HttpMethod(method), ApiRoutes.WithId(route, id), method == "POST" ? "{}" : null);
                 Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{method} {route}: {response.StatusCode}");
             }
         }

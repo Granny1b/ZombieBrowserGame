@@ -51,6 +51,7 @@ internal sealed class TestApi : IAsyncDisposable
             ["Auth:ContentAdminToken"] = ContentTestClient.AdminToken,
             ["Auth:JwtSecret"] = JwtSecret,
             ["Auth:GameServerServiceToken"] = ServiceToken,
+            ["Auth:OpsToken"] = Ops.OpsAccessTests.OpsKey,
             ["RateLimits:RegisterPerHour"] = "100000",
             ["RateLimits:LoginPerMinute"] = "100000",
             ["RateLimits:LoginPerNameAndAddressPerQuarter"] = "100000",
