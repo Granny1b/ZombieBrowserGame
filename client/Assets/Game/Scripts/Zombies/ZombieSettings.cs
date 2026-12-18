@@ -102,6 +102,8 @@ namespace Game.Zombies
         public int HearingPermille = 400;
         [Tooltip("The longest it takes to react to a sound, ms (each zombie and time a random part of it).")]
         public int HearingDelayMs = 700;
+        [Tooltip("It hears a sprinting player this close and goes to look, cm (through walls too, like a shot). 0 = never.")]
+        public int SprintHeardCm = 1200;
         public int WanderRadiusCm = 800;
         public int WanderPauseMinMs = 2000;
         public int WanderPauseMaxMs = 7000;

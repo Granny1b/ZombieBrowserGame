@@ -105,6 +105,64 @@ namespace Game.Tests.Zombies
         }
 
         [Test]
+        public void RunningFeet_AreHeardNearby_ButNotWalkingOnes_NorTheOnesTheyIgnore_NorFarOff()
+        {
+            _world.Level.Walls.Add(new Bounds(new Vector3(0f, 1.5f, 5f), new Vector3(400f, 3f, 0.5f))); // nobody sees the player
+            var near = _world.Spawn(new Vector3(0f, 0f, 10f));
+            var far = _world.Spawn(new Vector3(0f, 0f, 20f));
+            Assert.That(_world.Zombie(near).Settings.SprintHeardCm, Is.InRange(1001, 1999), "the distances here assume 10 to 20 m");
+
+            void Run(bool sprinting, bool ignored, int ticks)
+            {
+                _world.Players.Clear();
+                _world.Players.Add(new ZombiePrey { EntityId = PlayerId, Feet = Vector3.zero, Sprinting = sprinting, Ignored = ignored });
+                _world.Step(ticks);
+            }
+
+            Run(false, false, 40);
+            Assert.That(_world.Zombie(near).Target, Is.EqualTo(-1), "walking is quiet");
+            Run(true, true, 40);
+            Assert.That(_world.Zombie(near).Target, Is.EqualTo(-1), "a player they ignore (safe zone, god mode) is not heard");
+            Assert.That(_world.Server.Stats.SprintHeard, Is.Zero);
+
+            var before = _world.Zombie(near).To.Position.z;
+            Run(true, false, 40);
+            Assert.That(_world.Zombie(near).Target, Is.EqualTo(PlayerId));
+            Assert.That(_world.Zombie(near).To.Position.z, Is.LessThan(before - 0.5f), "it goes to look");
+            Assert.That(_world.Zombie(far).Target, Is.EqualTo(-1), "beyond its sprint hearing");
+            Assert.That(_world.Server.Stats.SprintHeard, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void AZombieThatSawTheSprinter_KeepsTrackingTheirFeet_AndRunningFeetDoNotCutThatShort()
+        {
+            Wall();
+            var index = _world.Spawn(new Vector3(0f, 0f, 9f), 0f);
+            var z = _world.Zombie(index);
+            Assert.That(z.Settings.TrackMs, Is.GreaterThan(1500), "the steps below assume a few seconds of tracking");
+
+            void Sprinter(Vector3 feet, bool sprinting)
+            {
+                _world.Players.Clear();
+                _world.Players.Add(new ZombiePrey { EntityId = PlayerId, Feet = feet, Sprinting = sprinting });
+            }
+
+            Sprinter(new Vector3(0f, 0f, 11f), true);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId), "it sees them");
+            var heardBefore = _world.Server.Stats.SprintHeard; // it may have heard them in the ticks before it saw them
+
+            Sprinter(new Vector3(0f, 0f, 1f), true); // behind the wall, within its sprint hearing
+            _world.Step(30); // longer than any hearing delay
+            Sprinter(new Vector3(3f, 0f, 1f), false); // and now walking
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+            Assert.That((z.TargetFeet - new Vector3(3f, 0f, 1f)).magnitude, Is.LessThan(0.01f),
+                "within its tracking time it knows where they are, not only where it heard them run");
+            Assert.That(_world.Server.Stats.SprintHeard, Is.EqualTo(heardBefore), "a zombie that tracks them does not need its ears");
+        }
+
+        [Test]
         public void ANoiseOfTheWorld_LikeABell_DrawsThemToItsPlace()
         {
             _world.Level.Walls.Add(new Bounds(new Vector3(0f, 1.5f, -20f), new Vector3(400f, 3f, 0.5f)));

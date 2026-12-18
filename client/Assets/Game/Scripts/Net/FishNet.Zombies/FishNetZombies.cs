@@ -314,6 +314,7 @@ namespace Game.Net.FishNet.Zombies
                     _prey.Add(new ZombiePrey
                     {
                         EntityId = player.ObjectId, Feet = state.Position, Crouched = state.Posture == Posture.Crouch,
+                        Sprinting = state.Sprinting,
                         Ignored = !DamageRules.IsPrey(player.ObjectId, state.Position),
                     });
                 }
@@ -383,7 +384,7 @@ namespace Game.Net.FishNet.Zombies
                 .Append(",\"deaths\":").Append(s.Deaths).Append(",\"hits\":").Append(s.Hits).Append(",\"severed\":").Append(s.Severed)
                 .Append(",\"helmetHits\":").Append(s.HelmetHits).Append(",\"helmetsLost\":").Append(s.HelmetsLost)
                 .Append(",\"hitsOnGone\":").Append(s.HitsOnGone).Append(",\"hp\":").Append(s.DamageCentiHp / 100)
-                .Append(",\"attacks\":").Append(s.AttacksStarted).Append(",\"attacksLanded\":").Append(s.AttacksLanded)
+                .Append(",\"attacks\":").Append(s.AttacksStarted).Append(",\"attacksLanded\":").Append(s.AttacksLanded).Append(",\"sprintHeard\":").Append(s.SprintHeard)
                 .Append(",\"enters\":").Append(s.Enters).Append(",\"moves\":").Append(s.Moves).Append(",\"events\":").Append(s.Events)
                 .Append(",\"tickMsMean\":").Append(F(_tickSamples > 0 ? _tickMsSum / _tickSamples : 0d))
                 .Append(",\"tickMsMax\":").Append(F(_tickMsMax)).Append('}');

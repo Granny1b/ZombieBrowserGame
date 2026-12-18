@@ -406,5 +406,25 @@ namespace Game.Tests.EditMode
             Assert.That(Run(ref w, false, false, 2), Is.False, "it came up: the browser gives the mouse back now");
             Assert.That(Run(ref w, false, false, 2), Is.True, "or it does not");
         }
+
+        [Test]
+        public void ThePauseMenu_StaysShut_WhileTheButtonThatClosedTheMapIsHeld()
+        {
+            const float frame = 0.1f;
+            var w = default(PauseWatch);
+            for (var i = 0; i < 10; i++)
+            {
+                Assert.That(w.Step(true, false, false, false, frame), Is.False);
+            }
+
+            Assert.That(w.Step(false, true, false, true, frame), Is.False, "the map is open; its X goes down");
+            for (var i = 0; i < 10; i++)
+            {
+                Assert.That(w.Step(false, false, false, true, frame), Is.False, "the map closed on button down; the button is held");
+            }
+
+            Assert.That(w.Step(true, false, false, false, frame), Is.False, "it came up and the browser caught the mouse");
+            Assert.That(w.Step(false, false, false, false, frame), Is.False);
+        }
     }
 }

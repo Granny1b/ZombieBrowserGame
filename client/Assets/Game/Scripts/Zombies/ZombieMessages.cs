@@ -121,6 +121,9 @@ namespace Game.Zombies
         public Vector3 Feet;
         public bool Crouched;
 
+        /// <summary>It sprinted in this tick: zombies within their <see cref="ZombieSettings.SprintHeardCm"/> hear it.</summary>
+        public bool Sprinting;
+
         /// <summary>It is there and sees them, but they do not notice it (<see cref="DamageRules.IsPrey"/>).</summary>
         public bool Ignored;
     }
@@ -138,6 +141,9 @@ namespace Game.Zombies
         public int HitsOnGone;
         public int AttacksStarted;
         public int AttacksLanded;
+
+        /// <summary>Times a zombie that was hearing nothing began to hear a sprinting player (again after each time it went to look).</summary>
+        public long SprintHeard;
         public long Enters;
         public long Moves;
         public long Events;

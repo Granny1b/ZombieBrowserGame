@@ -89,7 +89,7 @@ namespace Game.UI
         private bool _closing;
 
         /// <param name="otherScreen">A screen that needs the mouse is open, so it is free for that.</param>
-        /// <param name="keyDown">Any key is held.</param>
+        /// <param name="keyDown">Any key or mouse button is held.</param>
         /// <returns>True once: open the menu.</returns>
         public bool Step(bool locked, bool otherScreen, bool escape, bool keyDown, float seconds)
         {
