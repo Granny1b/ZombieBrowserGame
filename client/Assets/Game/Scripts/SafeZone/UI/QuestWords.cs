@@ -9,6 +9,7 @@ namespace Game.SafeZone.UI
         public const string Nothing = "I have nothing for you right now.";
         public const string Follow = "Follow";
         public const string StopFollowing = "Following";
+        public const string BackToTheGame = "F or Esc: back to the game";
         public const string Hello = "There is work for those who dare to go out. Pick one and I will show you the way.";
 
         public static string Prompt(string name) => $"[F]  Talk to {(string.IsNullOrWhiteSpace(name) ? "the stranger" : name)}";

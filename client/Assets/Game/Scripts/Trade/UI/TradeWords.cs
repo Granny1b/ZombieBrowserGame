@@ -14,6 +14,8 @@ namespace Game.Trade.UI
         public const string Confirm = "Confirm";
         public const string Confirmed = "Confirmed";
         public const string Cancel = "Cancel  [Esc]";
+        public const string Over = "This trade is over.";
+        public const string BackToTheGame = "Esc: back to the game";
         public const string New = "NEW  ";
         public const string Nothing = "Nothing";
 
@@ -75,6 +77,7 @@ namespace Game.Trade.UI
             TradeEnd.NoRoom => (theirs ? partner + "'s backpack" : "Your backpack") + " has no room for it. Nothing changed hands.",
             TradeEnd.TooHeavy => (theirs ? partner : "You") + " could not carry that much. Nothing changed hands.",
             TradeEnd.Busy => partner + " is trading with somebody else now.",
+            TradeEnd.NoAnswer => "No answer.",
             _ => string.Empty,
         };
 

@@ -196,6 +196,18 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void AQuestionNobodyAnswers_EndsWithNoAnswer_AndMayBeAskedAgainAtOnce()
+        {
+            Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);
+            _match.Run((int)(TradeRules.QuestionSeconds * 30) + 5);
+            Assert.That(_ends[_ann], Is.EqualTo(new[] { TradeEnd.NoAnswer }), "not a no: maybe it was not seen");
+            Assert.That(_bob.Inventory.Trade.AskedBy, Is.EqualTo(-1));
+            Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);
+            Assert.That(LastAnswer(_ann), Is.EqualTo(InventoryReply.Done), "no pause after no answer");
+            Assert.That(_bob.Inventory.Trade.AskedBy, Is.EqualTo(_ann.ClientId));
+        }
+
+        [Test]
         public void TakingBackAQuestion_PausesAskingAgain_ForAMoment()
         {
             Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);

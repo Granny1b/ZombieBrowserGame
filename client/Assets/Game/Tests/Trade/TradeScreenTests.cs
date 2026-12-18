@@ -76,6 +76,45 @@ namespace Game.Tests.Trade
         }
 
         [Test]
+        public void WhenTheTradeEnds_TheScreenStaysOpen_AndOnlyEscapeCloses_WithoutACancel()
+        {
+            Assert.That(TradeScreenRules.WhileOpen(false, false, false), Is.EqualTo(TradeScreenStep.None),
+                "the server's end does not close it: a browser would not give the mouse back");
+            Assert.That(TradeScreenRules.Opens(false, true, false, true, true, true), Is.False);
+            Assert.That(TradeScreenRules.WhileOpen(false, true, false), Is.EqualTo(TradeScreenStep.Close), "Escape after the end");
+            Assert.That(TradeScreenRules.WhileOpen(false, false, true), Is.EqualTo(TradeScreenStep.None), "nothing left to cancel");
+        }
+
+        [Test]
+        public void Cancel_OnlyTellsTheServer_AndEscapeCancelsAndCloses()
+        {
+            Assert.That(TradeScreenRules.WhileOpen(true, false, true), Is.EqualTo(TradeScreenStep.Cancel), "the screen stays");
+            Assert.That(TradeScreenRules.WhileOpen(true, true, false), Is.EqualTo(TradeScreenStep.CancelAndClose));
+            Assert.That(TradeScreenRules.WhileOpen(true, false, false), Is.EqualTo(TradeScreenStep.None));
+        }
+
+        [Test]
+        public void ATrade_DoesNotOpenUnderThePauseMenu_ButTheFrameAfterItCloses()
+        {
+            Assert.That(TradeScreenRules.Opens(true, false, false, true, screenOpen: true, gameScreenOpen: false), Is.False, "the menu is up");
+            Assert.That(TradeScreenRules.Opens(true, false, false, true, screenOpen: false, gameScreenOpen: false), Is.True, "it closed");
+            Assert.That(TradeScreenRules.Opens(true, false, false, true, screenOpen: true, gameScreenOpen: true), Is.True, "over the inventory");
+            Assert.That(TradeScreenRules.Opens(true, false, true, true, false, false), Is.False, "another screen closed it");
+            Assert.That(TradeScreenRules.Opens(true, false, false, false, false, false), Is.False, "dead");
+        }
+
+        [Test]
+        public void YOrN_AnswerAlsoWithTheStashOpen_ButNotWhileTyping_OrUnderTheMenu()
+        {
+            Assert.That(TradeScreenRules.MayAnswer(true, true, keysAreFree: false, gameScreenOpen: true, typed: false), Is.True, "stash open");
+            Assert.That(TradeScreenRules.MayAnswer(true, true, false, true, typed: true), Is.False, "a letter for a text");
+            Assert.That(TradeScreenRules.MayAnswer(true, true, false, gameScreenOpen: false, typed: false), Is.False, "the pause menu");
+            Assert.That(TradeScreenRules.MayAnswer(true, true, keysAreFree: true, gameScreenOpen: false, typed: false), Is.True, "in the game");
+            Assert.That(TradeScreenRules.MayAnswer(false, true, true, false, false), Is.False, "nobody asked");
+            Assert.That(TradeScreenRules.MayAnswer(true, false, true, false, false), Is.False, "dead");
+        }
+
+        [Test]
         public void EveryEndAndRefusal_HasPlainWords()
         {
             foreach (TradeEnd end in Enum.GetValues(typeof(TradeEnd)))

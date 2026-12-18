@@ -391,9 +391,13 @@ namespace Game.Inventory.Match
             for (var i = _questions.Count - 1; i >= 0; i--)
             {
                 var question = _questions[i];
-                if (_tick >= question.Ends || !IsPlaying(question.From, question.FromClient) || !IsPlaying(question.To, question.ToClient))
+                if (!IsPlaying(question.From, question.FromClient) || !IsPlaying(question.To, question.ToClient))
                 {
                     Drop(question, TradeEnd.Declined, TradeEnd.None);
+                }
+                else if (_tick >= question.Ends)
+                {
+                    Drop(question, TradeEnd.NoAnswer, TradeEnd.None); // no pause: maybe the question was not seen
                 }
             }
 

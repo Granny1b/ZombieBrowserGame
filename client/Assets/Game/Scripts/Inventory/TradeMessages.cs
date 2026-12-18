@@ -49,7 +49,7 @@ namespace Game.Inventory
         None = 0,
         Done,
 
-        /// <summary>The other one said no, did not answer, or cancelled the question.</summary>
+        /// <summary>The other one said no, or cancelled the question. Asking the same one again waits a while.</summary>
         Declined,
 
         CancelledByMe,
@@ -79,6 +79,9 @@ namespace Game.Inventory
 
         /// <summary>The other one started a trade with somebody else.</summary>
         Busy,
+
+        /// <summary>The other one did not answer in time. Asking again is fine at once: maybe they did not see it.</summary>
+        NoAnswer,
     }
 
     /// <summary>One item on the other player's side, exactly as the server will hand it over.</summary>
