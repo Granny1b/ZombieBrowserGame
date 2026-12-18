@@ -34,7 +34,8 @@ namespace Game.Admin.UI
         }
 
         /// <summary>What was asked, until its answer is here.</summary>
-        private static readonly Dictionary<ushort, (string What, float Until)> Asked = new Dictionary<ushort, (string, float)>();
+        private static readonly Dictionary<ushort, (string What, AdminAction Action, float Until)> Asked =
+            new Dictionary<ushort, (string, AdminAction, float)>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => Asked.Clear();
@@ -57,7 +58,7 @@ namespace Game.Admin.UI
 
         /// <summary>Sends a request and shows its answer later, with the panel open or closed.</summary>
         public static void Ask(string what, in AdminRequest request) =>
-            Asked[ClientAdmin.Local.Send(request)] = (what, Time.unscaledTime + AnswerSeconds);
+            Asked[ClientAdmin.Local.Send(request)] = (what, request.Action, Time.unscaledTime + AnswerSeconds);
 
         public void Build(HudContext context)
         {
@@ -154,7 +155,7 @@ namespace Game.Admin.UI
         {
             if (Asked.Remove(number, out var asked))
             {
-                Tell($"{asked.What}: {AdminWords.Of(answer)}");
+                Tell($"{asked.What}: {AdminWords.Of(answer, asked.Action)}");
             }
         }
 

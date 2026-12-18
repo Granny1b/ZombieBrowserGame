@@ -45,14 +45,10 @@ namespace Game.SafeZone.Server
             // Where it is now: it has got there, however old the shot is. Where it was hit: it was inside when the shot was
             // fired, and has stepped out since.
             var inside = MapInfo.IsSafe(hit.VictimFeet) || _find(hit.VictimId, out var feet) && MapInfo.IsSafe(feet);
-            if (inside && !HasHurt(hit.VictimId))
-            {
-                return false;
-            }
-
-            Remember(hit);
-            return true;
+            return !inside || HasHurt(hit.VictimId);
         }
+
+        public void Landed(in ShotHit hit) => Remember(hit);
 
         public bool IsPrey(int entityId, Vector3 feet) => !MapInfo.IsSafe(feet);
 
@@ -69,7 +65,7 @@ namespace Game.SafeZone.Server
                 return; // a zombie, or a party: their shots at each other do nothing
             }
 
-            // The attack counts, also when armor or another rule leaves nothing of it.
+            // The attack counts, also when armor leaves nothing of it; one that another rule refused never happened.
             var now = _now();
             if (_hurtAt.Count >= MaxKept && !_hurtAt.ContainsKey(attacker.Character))
             {

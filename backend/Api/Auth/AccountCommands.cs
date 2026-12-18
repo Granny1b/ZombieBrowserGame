@@ -9,14 +9,17 @@ using Npgsql;
 namespace Game.Api.Auth;
 
 /// <summary>
-/// Commands for whoever has the machine (ADR 019): <c>dotnet Api.dll role|ban|unban …</c>. They are the only way to make an
-/// admin, on purpose: no route does it and no token carries it. And the way to ban, or to forgive, who is not in the game.
+/// Commands for whoever has the machine (ADR 019): <c>dotnet Api.dll role|ban|unban|mute|unmute …</c>. They are the only way
+/// to make an admin, on purpose: no route does it and no token carries it. And the way to ban or mute, or to forgive, who is
+/// not in the game, or was not in it since the game server started.
 /// </summary>
 internal static class AccountCommands
 {
     private const string Role = "role";
     private const string Ban = "ban";
     private const string Unban = "unban";
+    private const string Mute = "mute";
+    private const string Unmute = "unmute";
     private const string AccountPrefix = "account:";
     private const string CharacterPrefix = "character:";
 
@@ -24,9 +27,11 @@ internal static class AccountCommands
         Use: {Role} <account name> {AccountRoles.Admin}|{AccountRoles.Player}
              {Ban} <account or character> <minutes, 1 to {ModerationService.MaxMinutes}> <reason>
              {Unban} <account or character>
+             {Mute} <account or character> <minutes, 1 to {ModerationService.MaxMinutes}> <reason>
+             {Unmute} <account or character>
         """;
 
-    public static bool IsCommand(string[] args) => args is [Role or Ban or Unban, ..];
+    public static bool IsCommand(string[] args) => args is [Role or Ban or Unban or Mute or Unmute, ..];
 
     /// <param name="services">The API's services.</param>
     /// <param name="args">The whole command line, see <see cref="IsCommand"/>.</param>
@@ -34,14 +39,14 @@ internal static class AccountCommands
     /// <returns>The exit code: 0 = it is now as asked, 1 = it is not, 2 = wrongly called.</returns>
     public static async Task<int> RunAsync(IServiceProvider services, string[] args, TextWriter output)
     {
-        var reason = args is [Ban, _, _, .. var words] ? string.Join(' ', words).Trim() : "";
+        var reason = args is [Ban or Mute, _, _, .. var words] ? string.Join(' ', words).Trim() : "";
         Func<AppDbContext, DateTimeOffset, Account, string?>? change = args switch
         {
             [Role, _, AccountRoles.Admin or AccountRoles.Player] => (db, now, account) => SetRole(db, now, account, args[2]),
-            [Ban, _, var text, ..] when int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes)
+            [Ban or Mute, _, var text, ..] when int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes)
                 && minutes is > 0 and <= ModerationService.MaxMinutes && reason.Length > 0 && ModerationService.IsReason(reason)
-                => (db, now, account) => SetBan(db, now, account, minutes, reason),
-            [Unban, _] => (db, now, account) => SetBan(db, now, account, 0, "unban command"),
+                => (db, now, account) => Moderate(db, now, account, ActionOf(args[0]), minutes, reason),
+            [Unban or Unmute, _] => (db, now, account) => Moderate(db, now, account, ActionOf(args[0]), 0, $"{args[0]} command"),
             _ => null,
         };
         if (change is null)
@@ -79,7 +84,7 @@ internal static class AccountCommands
             isCertain = false;
             await transaction.CommitAsync();
             await output.WriteLineAsync(
-                $"Account '{account.Name}' (characters: {(characters.Count == 0 ? "none" : string.Join(", ", characters))}) is now: {account.Role}, {StandingText(account.BannedUntil, now)}.");
+                $"Account '{account.Name}' (characters: {(characters.Count == 0 ? "none" : string.Join(", ", characters))}) is now: {account.Role}, {StandingText(account, now)}.");
             return 0;
         }
         catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
@@ -90,9 +95,14 @@ internal static class AccountCommands
         }
     }
 
-    private static string StandingText(DateTimeOffset? bannedUntil, DateTimeOffset now) => bannedUntil > now
-        ? string.Create(CultureInfo.InvariantCulture, $"banned until {bannedUntil.Value.UtcDateTime:yyyy-MM-dd HH:mm} UTC")
-        : "not banned";
+    private static string StandingText(Account account, DateTimeOffset now) =>
+        Until("banned", account.BannedUntil, now) + ", " + Until("muted", account.MutedUntil, now);
+
+    private static string Until(string what, DateTimeOffset? until, DateTimeOffset now) => until > now
+        ? string.Create(CultureInfo.InvariantCulture, $"{what} until {until.Value.UtcDateTime:yyyy-MM-dd HH:mm} UTC")
+        : $"not {what}";
+
+    private static string ActionOf(string command) => command is Ban or Unban ? ModerationActions.Ban : ModerationActions.Mute;
 
     private static string? SetRole(AppDbContext db, DateTimeOffset now, Account account, string role)
     {
@@ -105,16 +115,18 @@ internal static class AccountCommands
         return null;
     }
 
-    private static string? SetBan(AppDbContext db, DateTimeOffset now, Account account, int minutes, string reason)
+    /// <summary>A ban or a mute (<see cref="ModerationActions"/>), or with 0 minutes its end. Written down like one from the game.</summary>
+    private static string? Moderate(AppDbContext db, DateTimeOffset now, Account account, string action, int minutes, string reason)
     {
         if (minutes > 0 && account.Role == AccountRoles.Admin)
         {
             return $"'{account.Name}' is an admin. Take the role away first.";
         }
 
-        if (minutes > 0 || account.BannedUntil > now)
+        var until = action == ModerationActions.Ban ? account.BannedUntil : account.MutedUntil;
+        if (minutes > 0 || until > now)
         {
-            ModerationService.Set(db, account, ModerationActions.Ban, minutes, actorId: null, reason, now);
+            ModerationService.Set(db, account, action, minutes, actorId: null, reason, now);
         }
 
         return null;

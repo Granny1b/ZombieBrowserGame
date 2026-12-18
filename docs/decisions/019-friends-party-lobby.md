@@ -80,13 +80,15 @@ Online = any request with a valid login in the last 30 seconds, or a character i
 
 ### S8. Roles, and the commands on the machine
 
-`player` or `admin`. A role changes only through a command on the machine itself. It is in no token and no player's answer, and no route changes it. Two more commands are for who is not in the game, where no admin can pick them from a list:
+`player` or `admin`. A role changes only through a command on the machine itself. It is in no token and no player's answer, and no route changes it. Four more commands are for who is not in the game, where no admin can pick them from a list:
 
 | `docker compose exec api dotnet Api.dll …` | Does |
 |---|---|
 | `role <account> admin` (or `player`) | gives or takes the role |
 | `ban <account or character> <minutes> <reason>` | bans, at most ten years (5,256,000 minutes); never an admin |
 | `unban <account or character>` | ends the ban |
+| `mute <account or character> <minutes> <reason>` | mutes in the chat, same limits; never an admin |
+| `unmute <account or character>` | ends the mute |
 
 - They start no web server and migrate nothing. They end with 0 when it is now as asked, 1 when it is not (no such name, no database), 2 when called wrongly, and say which account it was, with its characters.
 - **One name, two people.** Anybody can register an account with the name of somebody else's character and wait for the owner to type it. So a name that is the account of one and the character of another is refused, with a hint to write `account:Name` or `character:Name`. `role` takes only the name somebody logs in with.

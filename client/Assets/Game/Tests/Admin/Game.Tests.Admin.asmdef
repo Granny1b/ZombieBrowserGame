@@ -13,6 +13,8 @@
         "Game.Admin.Server",
         "Game.Admin.UI",
         "Game.Admin.Editor",
+        "Game.SafeZone",
+        "Game.Social",
         "Game.UI",
         "UnityEngine.UI"
     ],

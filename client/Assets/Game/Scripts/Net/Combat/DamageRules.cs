@@ -9,18 +9,23 @@ namespace Game.Net.Combat
     {
         /// <summary>
         /// False = this hit on a player never happened: no damage, no worn armor, no hit marker. Find both players by entity id
-        /// (<see cref="PlayerDirectory.TryGetEntity"/>): a body outlives its client.
+        /// (<see cref="PlayerDirectory.TryGetEntity"/>): a body outlives its client. Only a question: remember nothing here,
+        /// another rule may still say no. What a hit leaves behind belongs in <see cref="Landed"/>.
         /// </summary>
         bool Allows(in ShotHit hit);
+
+        /// <summary>Every rule said yes, so the hit happened (also when armor leaves nothing of it): remember what it means.</summary>
+        void Landed(in ShotHit hit);
 
         /// <summary>False = zombies take no notice of the player standing at <paramref name="feet"/>.</summary>
         bool IsPrey(int entityId, Vector3 feet);
     }
 
     /// <summary>
-    /// Server: every rule there is. One "no" is enough, so their order never matters, and without rules everything is
-    /// allowed. A rule that throws says "no": nobody dies of a mistake in it. Main thread only; do not add or remove one from
-    /// inside a rule.
+    /// Server: every rule there is. One "no" is enough, and only when all of them said yes is every rule told that the hit
+    /// landed, so their order never matters. Without rules everything is allowed. A rule that throws says "no": nobody dies
+    /// of a mistake in it; one that throws when told only misses that one hit. Main thread only; do not add or remove one
+    /// from inside a rule.
     /// </summary>
     public static class DamageRules
     {
@@ -52,6 +57,18 @@ namespace Game.Net.Combat
                 {
                     Tell(Rules[i], wrong);
                     return false;
+                }
+            }
+
+            for (var i = 0; i < Rules.Count; i++)
+            {
+                try
+                {
+                    Rules[i].Landed(hit);
+                }
+                catch (Exception wrong)
+                {
+                    Tell(Rules[i], wrong);
                 }
             }
 

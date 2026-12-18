@@ -12,6 +12,15 @@ namespace Game.Admin.UI
             ("10 minutes", 10), ("1 hour", 60), ("1 day", 1440), ("7 days", 10080), ("30 days", 43200), ("10 years", 5256000),
         };
 
+        /// <summary>The answer to a request for <paramref name="asked"/>: a refusal names the command on the machine that can do it.</summary>
+        public static string Of(AdminAnswer answer, AdminAction asked) => answer != AdminAnswer.NotThisRun ? Of(answer)
+            : asked == AdminAction.Mute ? NotThisRun("mute or unmute")
+            : asked == AdminAction.Ban ? NotThisRun("ban or unban")
+            : Of(answer);
+
+        private static string NotThisRun(string command) =>
+            $"refused: an admin, or not here since the server started. Only the {command} command on the machine can do that.";
+
         public static string Of(AdminAnswer answer) => answer switch
         {
             AdminAnswer.Done => "done.",
@@ -25,7 +34,7 @@ namespace Game.Admin.UI
             AdminAnswer.Refused => "the account service said no.",
             AdminAnswer.NoZombies => "this server has no zombies.",
             AdminAnswer.Some => "only some of them: there is no room for more.",
-            AdminAnswer.NotThisRun => "refused: an admin, or not here since the server started. Only the ban command on the machine can do that.",
+            AdminAnswer.NotThisRun => NotThisRun("ban, unban, mute or unmute"),
             _ => "the server did not accept it.",
         };
 

@@ -143,6 +143,58 @@ public sealed class ModerationTests(PostgresFixture postgres)
         Assert.All(log, l => Assert.Equal((null, Guid.Parse(bob.Id)), (l.ActorAccountId, l.TargetAccountId)));
     }
 
+    /// <summary>For who is not in the game, or not since the game server started: the panel cannot reach them (ADR 017).</summary>
+    [Fact]
+    public async Task MuteCommand_AndUnmute_WorkByEitherName_AndAreLogged()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var bob = await api.PersonAsync();
+        Task<DateTimeOffset?> MutedUntilAsync() => api.DbAsync(db => db.Accounts.AsNoTracking().Where(a => a.Id == Guid.Parse(bob.Id))
+            .Select(a => a.MutedUntil).SingleAsync(Ct));
+
+        var (exit, said) = await CommandAsync(api, "mute", bob.Name, "90", "shouting");
+        Assert.Equal(0, exit);
+        Assert.Contains("is now: player, not banned, muted until 2027-01-01 13:30 UTC", said, StringComparison.Ordinal);
+        Assert.Equal(api.Clock.GetUtcNow().AddMinutes(90), await MutedUntilAsync());
+        Assert.False((await StandingOfAsync(api, bob.Id)).IsBanned, "a mute is no ban");
+        (exit, said) = await CommandAsync(api, "unmute", bob.Player.Name);
+        Assert.Equal(0, exit);
+        Assert.Contains("not banned, not muted", said, StringComparison.Ordinal);
+        Assert.Null(await MutedUntilAsync());
+        Assert.Equal(0, (await CommandAsync(api, "unmute", bob.Name)).Exit); // nothing to take away: nothing to write down
+
+        var log = await api.DbAsync(db => db.ModerationLog.AsNoTracking().OrderBy(l => l.Id).ToListAsync(Ct));
+        Assert.Equal(["mute", "unmute"], log.Select(l => l.Action));
+        Assert.Equal(("shouting", "unmute command"), (log[0].Reason, log[1].Reason));
+        Assert.All(log, l => Assert.Equal((null, Guid.Parse(bob.Id)), (l.ActorAccountId, l.TargetAccountId)));
+    }
+
+    [Fact]
+    public async Task MuteCommand_UnknownNameWrongWordsOrAnAdmin_ChangesNothing_AndSaysWhy()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var (ann, bob) = (await api.PersonAsync(), await api.PersonAsync());
+        await MakeAdminAsync(api, ann);
+        var before = await SnapshotAsync(api);
+        foreach (var args in new string[][]
+                 {
+                     ["mute"], ["mute", bob.Name], ["mute", bob.Name, "10"], ["mute", bob.Name, "0", "x"], ["mute", bob.Name, "5256001", "x"],
+                     ["mute", bob.Name, "1", "two\nlines"], ["unmute"], ["unmute", bob.Name, "now"],
+                 })
+        {
+            Assert.Equal(2, (await CommandAsync(api, args)).Exit);
+        }
+
+        var (exit, said) = await CommandAsync(api, "mute", "nobody", "10", "x");
+        Assert.Equal(1, exit);
+        Assert.Contains("There is no account 'nobody', and no character.", said, StringComparison.Ordinal);
+        Assert.Equal(1, (await CommandAsync(api, "unmute", "nobody")).Exit);
+        (exit, said) = await CommandAsync(api, "mute", ann.Name, "10", "x");
+        Assert.Equal(1, exit);
+        Assert.Contains("is an admin", said, StringComparison.Ordinal);
+        Assert.Equal(before, await SnapshotAsync(api));
+    }
+
     [Fact]
     public async Task BanCommand_WrongWordsOrAnAdmin_ChangesNothing()
     {

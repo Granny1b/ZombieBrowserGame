@@ -102,8 +102,18 @@ namespace Game.Tests.Social
             }
         }
 
-        private bool CanHurt(Person attacker, Person victim, ShotKind kind = default) =>
-            _server.Allows(new ShotHit { AttackerId = attacker.Entity, VictimId = victim.Entity, AttackerClientId = attacker.Client, Kind = kind });
+        /// <summary>As <see cref="DamageRules"/> does it: a hit that is allowed lands.</summary>
+        private bool CanHurt(Person attacker, Person victim, ShotKind kind = default)
+        {
+            var hit = new ShotHit { AttackerId = attacker.Entity, VictimId = victim.Entity, AttackerClientId = attacker.Client, Kind = kind };
+            if (!_server.Allows(hit))
+            {
+                return false;
+            }
+
+            _server.Landed(hit);
+            return true;
+        }
 
         private void AssertProtected(bool isProtected, string why = "")
         {
