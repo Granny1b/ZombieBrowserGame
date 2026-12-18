@@ -52,7 +52,6 @@ namespace Game.SafeZone.UI
         private QuestGiver _prompted;
         private string _prompt = string.Empty;
         private int _page;
-        private bool _closeAsked;
         private float _openedAt;
         private int _shownSecond = -1;
 
@@ -131,7 +130,6 @@ namespace Game.SafeZone.UI
         {
             GameScreens.Open(this);
             _openedAt = now;
-            _closeAsked = false;
             _page = 0;
             _shownSecond = -1;
             _name.text = string.IsNullOrWhiteSpace(giver.Name) ? "Stranger" : giver.Name;
@@ -154,7 +152,7 @@ namespace Game.SafeZone.UI
             }
 
             var keyboard = PlayerInputSampler.TypedThisFrame || frame.Now <= _openedAt ? null : Keyboard.current;
-            if (_closeAsked || keyboard != null && (keyboard.escapeKey.wasPressedThisFrame || keyboard.fKey.wasPressedThisFrame))
+            if (keyboard != null && (keyboard.escapeKey.wasPressedThisFrame || keyboard.fKey.wasPressedThisFrame))
             {
                 GameScreens.Close(this, true);
                 return;
@@ -234,8 +232,10 @@ namespace Game.SafeZone.UI
                 _rows[i] = BuildRow(panel, i, context.Font);
             }
 
-            var close = UiKit.Button("Close  [F]", panel, UiKit.Plain, context.Font, () => _closeAsked = true);
-            UiKit.Place((RectTransform)close.transform, Width * 0.5f - 145f, -height * 0.5f + 46f, 230f, 50f);
+            // No close button: a browser gives the mouse back at a key, not after a click, and then the pause menu would open.
+            var hint = Label("Hint", panel, 20, TextAnchor.MiddleCenter, Color.white, context.Font);
+            UiKit.Place(hint.rectTransform, Width * 0.5f - 175f, -height * 0.5f + 46f, 290f, 50f);
+            hint.text = QuestWords.BackToTheGame;
             var more = UiKit.Button("More", panel, UiKit.Plain, context.Font, NextPage);
             UiKit.Place((RectTransform)more.transform, -Width * 0.5f + 145f, -height * 0.5f + 46f, 230f, 50f);
             _more = more.gameObject;
@@ -291,6 +291,7 @@ namespace Game.SafeZone.UI
 
         public void Dispose()
         {
+            Interactions.Remove(this);
             GameScreens.Close(this, false);
             UiEvents.Need(this, false);
             HudMarkers.Remove(this);

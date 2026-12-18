@@ -1,0 +1,20 @@
+{
+    "name": "Game.SafeZone.LocalLook.Editor",
+    "rootNamespace": "Game.SafeZone.Editor",
+    "references": [
+        "Game.Core",
+        "Game.SafeZone",
+        "Game.DevTools.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -210,6 +210,23 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void APartSwitchedOff_NoLongerGetsTheKeyF_NorDrawsMarkers()
+        {
+            var broken = new UsablePart();
+            var parts = new HudPartList(new Func<IHudPart>[] { () => broken }, _under, _over, null, null);
+            Assert.That(Interactions.Find(false, Alive, out _), Is.SameAs(broken));
+
+            LogAssert.Expect(LogType.Error, new Regex("UsablePart is switched off.*boom"));
+            broken.Throws = true;
+            parts.Update(Alive);
+            Assert.That(Interactions.Find(false, Alive, out var prompt), Is.Null, "a part that is off does not answer F");
+            Assert.That(prompt, Is.Empty);
+            var markers = new List<HudMarker>();
+            HudMarkers.Collect(markers);
+            Assert.That(markers, Is.Empty);
+        }
+
+        [Test]
         public void AnInteractionThatThrows_IsNotAskedAgain()
         {
             Interactions.Register(new Use { OnAsked = () => throw new InvalidOperationException("boom") });
@@ -395,6 +412,42 @@ namespace Game.Tests.EditMode
                 Closed++;
                 OnClose?.Invoke();
             }
+        }
+
+        /// <summary>Like the trade screen: a part that registers itself for the F key and the compass when it is built.</summary>
+        private sealed class UsablePart : IHudPart, IInteraction, IMarkerSource
+        {
+            public bool Throws;
+
+            public void Build(HudContext context)
+            {
+                Interactions.Register(this);
+                HudMarkers.Add(this);
+            }
+
+            public void Update(in HudFrame frame)
+            {
+                if (Throws)
+                {
+                    throw new InvalidOperationException("boom");
+                }
+            }
+
+            public void Dispose()
+            {
+            }
+
+            public bool TryOffer(in HudFrame frame, out string prompt, out float metres)
+            {
+                (prompt, metres) = ("use", 1f);
+                return true;
+            }
+
+            public void Press(in HudFrame frame)
+            {
+            }
+
+            public void AddMarkers(List<HudMarker> into) => into.Add(new HudMarker { Label = "here" });
         }
 
         private sealed class Use : IInteraction

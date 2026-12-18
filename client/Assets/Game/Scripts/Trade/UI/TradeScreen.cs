@@ -45,8 +45,19 @@ namespace Game.Trade.UI
         private Text _line;
         private Text _panelLine;
         private Text _backpackTitle;
+        private GameObject _cancel;
+        private Text _hint;
         private int _firstRow;
         private bool _leftOpen;
+        private bool _over; // open, but the trade has ended: its result stays until Escape
+        private bool _cancelSent;
+        private string _result = string.Empty;
+        private int _questionFor = -2;
+        private string _questionName;
+        private string _question = string.Empty;
+        private int _askingFor = -2;
+        private string _askingName;
+        private string _asking = string.Empty;
         private string _prompt = string.Empty;
         private int _near = -1;
         private int _promptedFor = -2;
@@ -134,22 +145,26 @@ namespace Game.Trade.UI
                 _leftOpen = false;
             }
 
-            // Closed by another screen: the cancel is on its way, so the trade is still shown for a round trip. Opening it
-            // again would close the screen the player just opened.
-            if (trade.IsTrading && !IsOpen && !_leftOpen && frame.IsAlive)
+            if (TradeScreenRules.Opens(trade.IsTrading, IsOpen, _leftOpen, frame.IsAlive, PlayerInputSampler.ScreenOpen,
+                    GameScreens.Current != null))
             {
                 Open(frame.Now);
             }
-            else if (!trade.IsTrading && IsOpen)
+            else if (IsOpen && trade.IsTrading && _over)
             {
-                GameScreens.Close(this, true);
+                Begin(frame.Now); // a new trade while the result of the last one was shown
+            }
+            else if (IsOpen && !trade.IsTrading && !_over)
+            {
+                ShowOver(); // never closes by itself: a browser would not give the mouse back to the game
             }
 
             if (IsOpen)
             {
                 UpdateOpen(frame);
             }
-            else
+
+            if (!IsOpen || _over)
             {
                 Answer(frame);
             }
@@ -162,7 +177,8 @@ namespace Game.Trade.UI
         {
             var trade = _inventory.Trade;
             var keyboard = Keyboard.current;
-            if (trade.AskedBy < 0 || !frame.KeysAreFree || keyboard == null)
+            if (keyboard == null || !TradeScreenRules.MayAnswer(trade.AskedBy >= 0, frame.IsAlive, frame.KeysAreFree,
+                    GameScreens.Current != null, PlayerInputSampler.TypedThisFrame))
             {
                 return;
             }
@@ -181,28 +197,59 @@ namespace Game.Trade.UI
         private void ShowLine(float now)
         {
             var trade = _inventory.Trade;
-            var text = now < _noticeUntil ? _notice
-                : !IsOpen && trade.AskedBy >= 0 ? TradeWords.Question(PartnerName(trade.AskedBy))
-                : !IsOpen && trade.Asking >= 0 ? TradeWords.Asking(PartnerName(trade.Asking))
-                : string.Empty;
-            // While the panel is open it covers the line: the notice is shown inside the panel then.
-            var under = IsOpen ? string.Empty : text;
+            var notice = now < _noticeUntil ? _notice : null;
+            var question = trade.AskedBy >= 0 ? Question(trade.AskedBy) : null;
+
+            // While the panel is open it covers the line: what it would say is shown inside the panel then.
+            var under = IsOpen ? string.Empty
+                : notice ?? question ?? (trade.Asking >= 0 ? Asking(trade.Asking) : string.Empty);
             if (_line.text != under)
             {
                 _line.text = under;
             }
 
-            var inside = IsOpen && now < _noticeUntil ? _notice : string.Empty;
+            var inside = !IsOpen ? string.Empty : notice ?? (_over ? question ?? _result : string.Empty);
             if (_panelLine.text != inside)
             {
                 _panelLine.text = inside;
             }
         }
 
+        // Built again only when the player or the name changes (a name may arrive late; client numbers are used again).
+        private string Question(int clientId)
+        {
+            var name = ClientPlayers.NameOf(clientId);
+            if (_questionFor != clientId || !ReferenceEquals(_questionName, name))
+            {
+                (_questionFor, _questionName) = (clientId, name);
+                _question = TradeWords.Question(PartnerName(clientId));
+            }
+
+            return _question;
+        }
+
+        private string Asking(int clientId)
+        {
+            var name = ClientPlayers.NameOf(clientId);
+            if (_askingFor != clientId || !ReferenceEquals(_askingName, name))
+            {
+                (_askingFor, _askingName) = (clientId, name);
+                _asking = TradeWords.Asking(PartnerName(clientId));
+            }
+
+            return _asking;
+        }
+
         private void OnEnded(TradeEnd end, bool theirs)
         {
             var partner = _inventory.Trade.Partner >= 0 ? _inventory.Trade.Partner : _promptedFor;
-            Notice(TradeWords.Ended(end, theirs, PartnerName(partner)));
+            var text = TradeWords.Ended(end, theirs, PartnerName(partner));
+            if (IsOpen && !_over && !string.IsNullOrEmpty(text))
+            {
+                _result = text; // the end of this trade, shown until the player goes back to the game
+            }
+
+            Notice(text);
         }
 
         private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount)
@@ -228,12 +275,53 @@ namespace Game.Trade.UI
         {
             GameScreens.Open(this);
             _openedAt = now;
-            _cancelAsked = _confirmAsked = false;
+            Begin(now);
+            _canvas.gameObject.SetActive(true);
+            UiEvents.Need(this, true);
+        }
+
+        /// <summary>A new trade on the open screen.</summary>
+        private void Begin(float now)
+        {
+            _cancelAsked = _confirmAsked = _over = _cancelSent = false;
+            _result = TradeWords.Over;
             _shownVersion = -1;
             _firstRow = 0;
             _table.Begin(now);
-            _canvas.gameObject.SetActive(true);
-            UiEvents.Need(this, true);
+            _cancel.SetActive(true);
+            _hint.text = string.Empty;
+        }
+
+        /// <summary>The trade has ended: what is on the table stays, greyed, with the result, until Escape.</summary>
+        private void ShowOver()
+        {
+            _over = true;
+            _cancel.SetActive(false);
+            _confirm.interactable = false;
+            _state.text = TradeWords.Over;
+            _hint.text = TradeWords.BackToTheGame;
+            foreach (var row in _backpack)
+            {
+                row.Button.interactable = false;
+            }
+
+            foreach (var row in _mine)
+            {
+                row.Button.interactable = false;
+            }
+
+            foreach (var row in _theirs)
+            {
+                row.Text.color = UiKit.Quiet;
+            }
+        }
+
+        private void Cancel()
+        {
+            if (!_cancelSent)
+            {
+                _cancelSent = _inventory.RequestTrade(InventoryRequestKind.TradeCancel); // not sent (too many waiting): again
+            }
         }
 
         void IGameScreen.OnClosed()
@@ -243,22 +331,32 @@ namespace Game.Trade.UI
             if (_inventory.Trade.IsTrading)
             {
                 _leftOpen = true;
-                _inventory.RequestTrade(InventoryRequestKind.TradeCancel); // closed by another screen or a death: no trade
+                Cancel(); // closed by another screen or a death: no trade
             }
         }
 
         private void UpdateOpen(in HudFrame frame)
         {
             var keyboard = PlayerInputSampler.TypedThisFrame || frame.Now <= _openedAt ? null : Keyboard.current;
-            if (_cancelAsked || keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            var trade = _inventory.Trade;
+            var step = TradeScreenRules.WhileOpen(trade.IsTrading, keyboard != null && keyboard.escapeKey.wasPressedThisFrame, _cancelAsked);
+            _cancelAsked = false;
+            if (step == TradeScreenStep.Cancel || step == TradeScreenStep.CancelAndClose)
             {
-                _cancelAsked = false;
-                _inventory.RequestTrade(InventoryRequestKind.TradeCancel);
-                GameScreens.Close(this, true);
+                Cancel();
+            }
+
+            if (step == TradeScreenStep.Close || step == TradeScreenStep.CancelAndClose)
+            {
+                GameScreens.Close(this, true); // on the key: the browser gives the mouse back when it comes up
                 return;
             }
 
-            var trade = _inventory.Trade;
+            if (_over)
+            {
+                return;
+            }
+
             if (_confirmAsked)
             {
                 _confirmAsked = false;
@@ -390,10 +488,15 @@ namespace Game.Trade.UI
 
         public void Build(HudContext context)
         {
-            _line = Label("TradeLine", context.Under, 24, TextAnchor.MiddleCenter, UiKit.Amber, context.Font);
+            // Over the inventory, the stash and the map, so a question can be read and answered there; below the
+            // centre, under the mission bar, away from the party (+260) and mission (+210) notices.
+            // Its own canvas, so it is drawn over every game screen, whatever order the parts were built in: Y and N work there.
+            var layer = UiKit.Canvas("TradeQuestion", 25, context.Over);
+            _line = Label("TradeLine", layer.transform, 24, TextAnchor.MiddleCenter, UiKit.Amber, context.Font);
             var line = _line.rectTransform;
-            line.anchorMin = line.anchorMax = new Vector2(0.5f, 0.72f);
-            line.sizeDelta = new Vector2(1400f, 90f);
+            line.anchorMin = line.anchorMax = new Vector2(0.5f, 0.5f);
+            line.anchoredPosition = new Vector2(0f, -300f);
+            line.sizeDelta = new Vector2(1400f, 60f);
             _line.text = string.Empty;
 
             _canvas = UiKit.Canvas("Trade", 20, context.Over);
@@ -434,8 +537,13 @@ namespace Game.Trade.UI
             notice.anchoredPosition = new Vector2(30f, 20f);
             notice.sizeDelta = new Vector2(Width - 560f, 56f);
             _panelLine.text = string.Empty;
+            // Cancel only says no: the screen stays until Escape, because a browser gives the mouse back at a key, not a click.
             var cancel = UiKit.Button(TradeWords.Cancel, panel, UiKit.Plain, context.Font, AskCancel);
             UiKit.Place((RectTransform)cancel.transform, Width * 0.5f - 395f, -Height * 0.5f + 46f, 230f, 50f);
+            _cancel = cancel.gameObject;
+            _hint = Label("Hint", panel, 20, TextAnchor.MiddleCenter, Color.white, context.Font);
+            UiKit.Place(_hint.rectTransform, Width * 0.5f - 270f, -Height * 0.5f + 46f, 480f, 50f);
+            _hint.text = string.Empty;
             _canvas.gameObject.SetActive(false);
             Interactions.Register(this);
         }
@@ -484,9 +592,52 @@ namespace Game.Trade.UI
         {
             _inventory.TradeEnded -= OnEnded;
             _inventory.Answered -= OnAnswered;
+            Interactions.Remove(this);
             GameScreens.Close(this, false);
             UiEvents.Need(this, false);
         }
+    }
+
+    /// <summary>What the trade screen does in a frame (<see cref="TradeScreenRules.WhileOpen"/>).</summary>
+    public enum TradeScreenStep
+    {
+        None,
+
+        /// <summary>Tell the server no; the screen stays and shows how it ended.</summary>
+        Cancel,
+
+        CancelAndClose,
+
+        /// <summary>The trade is over already: only back to the game.</summary>
+        Close,
+    }
+
+    /// <summary>When the trade screen opens, closes and takes an answer, without the screen.</summary>
+    public static class TradeScreenRules
+    {
+        /// <summary>
+        /// It opens by itself over the game or another game screen, but never under the pause menu: there it would be
+        /// hidden, and the menu's way back would capture the mouse over it. It opens the first frame after the menu closed.
+        /// A screen that closed it while the trade still runs (<paramref name="leftOpen"/>) keeps its place.
+        /// </summary>
+        public static bool Opens(bool trading, bool isOpen, bool leftOpen, bool alive, bool screenOpen, bool gameScreenOpen) =>
+            trading && !isOpen && !leftOpen && alive && (!screenOpen || gameScreenOpen);
+
+        /// <summary>
+        /// Only a key closes it (a browser gives the mouse back at a key, not after a click or by itself): Escape cancels a
+        /// running trade and closes, after the end it only closes. The Cancel button only tells the server.
+        /// </summary>
+        public static TradeScreenStep WhileOpen(bool trading, bool escape, bool cancelClicked) =>
+            escape ? (trading ? TradeScreenStep.CancelAndClose : TradeScreenStep.Close)
+            : cancelClicked && trading ? TradeScreenStep.Cancel
+            : TradeScreenStep.None;
+
+        /// <summary>
+        /// Y and N answer a question in the game and also with a game screen open (the inventory, the stash, the map; none of
+        /// them uses those keys), but not while somebody types, and not under the pause menu.
+        /// </summary>
+        public static bool MayAnswer(bool asked, bool alive, bool keysAreFree, bool gameScreenOpen, bool typed) =>
+            asked && alive && (keysAreFree || gameScreenOpen && !typed);
     }
 
     /// <summary>

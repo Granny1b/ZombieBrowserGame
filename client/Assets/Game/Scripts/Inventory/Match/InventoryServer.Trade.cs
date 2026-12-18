@@ -73,7 +73,7 @@ namespace Game.Inventory.Match
         }
 
         /// <summary>What the trade means for one character, for its client's view.</summary>
-        /// <summary>(asker, asked): the asker may not ask again before the tick (after a "no", no answer or taking it back).
+        /// <summary>(asker, asked): the asker may not ask again before the tick (30 s after a "no", 5 s after taking it back; none after no answer).
         /// By character id: a respawn is a new object, the same person.</summary>
         private readonly Dictionary<(Guid, Guid), uint> _tradePauses = new Dictionary<(Guid, Guid), uint>();
 
@@ -391,9 +391,13 @@ namespace Game.Inventory.Match
             for (var i = _questions.Count - 1; i >= 0; i--)
             {
                 var question = _questions[i];
-                if (_tick >= question.Ends || !IsPlaying(question.From, question.FromClient) || !IsPlaying(question.To, question.ToClient))
+                if (!IsPlaying(question.From, question.FromClient) || !IsPlaying(question.To, question.ToClient))
                 {
-                    Drop(question, TradeEnd.Declined, TradeEnd.None);
+                    Drop(question, TradeEnd.Gone, TradeEnd.None);
+                }
+                else if (_tick >= question.Ends)
+                {
+                    Drop(question, TradeEnd.NoAnswer, TradeEnd.None); // no pause: maybe the question was not seen
                 }
             }
 
@@ -736,7 +740,7 @@ namespace Game.Inventory.Match
 
             if (character.Trade.Asked != null)
             {
-                Drop(character.Trade.Asked, TradeEnd.Declined, TradeEnd.None);
+                Drop(character.Trade.Asked, TradeEnd.Gone, TradeEnd.None); // not a "no": no pause for the asker
             }
         }
 

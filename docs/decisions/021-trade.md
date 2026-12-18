@@ -30,7 +30,7 @@ A trade has two dangers: an item that exists twice or not at all, and a player w
 
 ### T1. The course of a trade
 
-1. A asks B (in reach, both in the zone, neither in a trade). B sees the question for 20 s and accepts or not. A can have one question open at a time, and after a "no" or no answer cannot ask B again for 30 s. A question blocks nothing for B: B can ask somebody else meanwhile, and can shut out a player for as long as this server runs (a respawn does not undo it). Taking back one's own question pauses asking that player again for 5 s; a question overtaken by another trade is answered "busy", without a pause.
+1. A asks B (in reach, both in the zone, neither in a trade). B sees the question for 20 s and accepts or not. A can have one question open at a time, and after a "no" cannot ask B again for 30 s. A question nobody answers ends as "no answer" without a pause: maybe B did not see it. A question blocks nothing for B: B can ask somebody else meanwhile, and can shut out a player for as long as this server runs (a respawn does not undo it). Taking back one's own question pauses asking that player again for 5 s; a question overtaken by another trade is answered "busy", without a pause.
 2. Each puts stacks on their own side. Nothing moves and nothing is reserved: an offer is a list of items the server remembers, each with **a full copy of the item as the other one sees it** (kind, quantity, wear, rounds and their kind). The message needs a field for the kind of rounds; the inventory's own view of an item has none.
 3. Both confirm, then the server carries it out. Either can cancel until then.
 
@@ -92,7 +92,7 @@ Death and leaving end the trade from `InventoryServer.Finish`, which runs before
 
 Every other reason still refuses player to player, and `trade` never touches the world or a stash.
 
-**Order of deployment: the API first, then the game server.** An API without `trade` would refuse the batch, and a refused batch stops the server for everybody; two players could do that again and again. A checklist does not help when the API is rolled back later, so the server asks: the answer to starting a run gets a list of the reasons the API knows beyond the first ones (`StartRunResponse.reasons`). An old API does not send it, and then trading is switched off and everything else works.
+**Order of deployment: the API first, then the game server.** An API without `trade` would refuse the batch, and a refused batch stops the server for everybody; two players could do that again and again. A checklist does not help when the API is rolled back later, so the server asks: the answer to starting a run gets a list of the reasons the API knows beyond the first ones (`StartRunResponse.reasons`). An old API does not send it, and then trading is switched off and everything else works. Every journal answer carries the same list (`JournalResponse.reasons`, added after the inspection of 2026-12-18), so a rolled-back API turns trading off at the game server's next stored batch, not only after its run restarts. That cannot save trades that are already waiting in the queue: the old API refuses that batch, and the server stops. So an API rollback stops the game servers cleanly first (they send their last batch), then rolls back the API, then starts the game servers again (procedure in `infra/README.md`).
 
 In the game `JournalEntries.ReasonOf` gets the new reason in the same change; without it the first trade would throw.
 
@@ -102,7 +102,7 @@ In the game `JournalEntries.ReasonOf` gets the new reason in the same change; wi
 |---|---|
 | Swap a good item for a bad one in the last moment | T2: the number |
 | The same item with fewer rounds or worn armor | The copy has everything, the other side shows it, and any difference raises the number |
-| Ask again and again | One question at a time, 30 s pause after a "no", shut out one player; the request limit of the inventory applies. A question never keeps anybody from trading with others |
+| Ask again and again | One question at a time, 30 s pause after a "no" (none after no answer, 20 s are the wait already), shut out one player; the request limit of the inventory applies. A question never keeps anybody from trading with others |
 | Confirm, then pull the plug, so that the trade runs with a body nobody plays | T5: the same player must still be there |
 | Get rounds announced, load them, and let the trade fail | T4: gains are announced after the commit only |
 | Regret a trade and have the run ended while the API is silent | No commit unless the server is saving |
@@ -129,7 +129,7 @@ In the game `JournalEntries.ReasonOf` gets the new reason in the same change; wi
 | 13 | Somebody is over the limit already (content changed) | May trade if it gets no heavier; as with every operation |
 | 14 | A reconnect in the middle | Another connection: the trade has ended. Nothing to resume |
 | 15 | A trade, then a move to the stash, then a crash | The journal is in order, so the API has a beginning of what happened: none, the trade, or both |
-| 16 | The API is old, or was rolled back | Trading is off |
+| 16 | The API is old, or was rolled back | Trading is off after the next stored batch. Trades still waiting in the queue would be refused, so a rollback stops the game servers first |
 | 17 | Half a trade reaches the API | Refused: the ring is broken |
 | 18 | One client sends no input at all after both confirmed | The attempt ends after 2 s. Its late tick finds an attempt that is over |
 
@@ -163,7 +163,18 @@ Two reviews of the finished code by independent agents, one looking only for way
 | V5 | In `TradeMatchTests`, with the weapon step and the owner's prediction checked after every tick: no weapon mismatch, no corrected rounds, no late change |
 | V6 | 6 rounds on the grey box, each ended by killing the server process, with four bots that trade at random (offer, take back, confirm, cancel, walk off, move weapons between hands and backpack during the trade): 25 trades done, 71 trade rows in `item_audit`, 24 different items changed hands, every row's ring correct. After each kill every item had one owner, one place and a history without a gap; each new server left every kept item as it was; in the two rounds in which the bots stood still at the end, what they saw last was stored exactly; the API refused nothing; `problems`, `mismatches` and `internalErrors` stayed 0 |
 
-**Trying it:** F on a player in a safe zone asks; Y, N or Shift + N answers. The bot option `-botTrade S` trades for S seconds, then stays and logs what it has (0 = for ever). Server stats: `items.trades`.
+## Changes after the inspection (2026-12-18)
+
+- **The screen never closes by itself.** A browser gives the mouse back to the game only at a key, so a screen that closed when the server ended the trade, or on a click, left the player with a free mouse and the pause menu at the next click. Now the end of a trade (done, cancelled, walked away) keeps the panel open, greyed, with the result and "Esc: back to the game". Escape cancels a running trade and closes; after the end it only closes. The Cancel button only tells the server. The quest giver's screen has no close button any more, only "F or Esc: back to the game".
+- **Not under the pause menu.** A trade that starts while the pause menu is open opens its screen in the first frame after the menu closed.
+- **The question can be answered with a screen open.** Y and N also work while the inventory, the stash or the map is open, as long as nobody types; the question line is drawn above those screens, below the mission bar, away from the party and mission notices. A question nobody answers ends with the new `TradeEnd.NoAnswer` and no pause, so the inventory message version (`itemMessages` in the join hash) is 4.
+- **The API's list in every journal answer** (T6 above) and the rollback order.
+- **A HUD part that is switched off after an error** is also taken off the F key and the compass.
+- A question whose other side died or left ends as "gone", without the pause meant for a "no".
+- One review round with two agents, one looking only for ways to double or lose an item: none found. Fixed from it: a cancel that could not be sent (too many requests waiting) is sent again, and the question line has its own canvas, over every game screen.
+- Tests: EditMode 1849 passed, 6 skipped, 0 failed; PlayMode 8 passed; `backend/Api.Tests` on PostgreSQL 16: 383 passed, 1 skipped (needs Docker). The screen's behaviour is tested through `TradeScreenRules`; the screen itself, the browser and two people trading were not tried.
+
+**Trying it:** F on a player in a safe zone asks; Y, N or Shift + N answers, also with the inventory open. The bot option `-botTrade S` trades for S seconds, then stays and logs what it has (0 = for ever). Server stats: `items.trades`.
 
 **Not checked:** the look and the feel of it with a person at the screen, the browser build, two people trading on the VM, and the Alder Vale map (the runs used the grey box).
 
