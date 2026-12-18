@@ -25,7 +25,10 @@ builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOpt
 builder.Services.AddScoped<ContentService>();
 
 // Accounts, characters, stash and game servers (ADR 010).
-builder.Services.Configure<PersistenceOptions>(builder.Configuration.GetSection(PersistenceOptions.SectionName));
+builder.Services.AddOptions<PersistenceOptions>()
+    .Bind(builder.Configuration.GetSection(PersistenceOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart(); // STASH_SLOTS above what the game can show stops the API at once, with the reason
 builder.Services.Configure<RateLimitOptions>(builder.Configuration.GetSection(RateLimitOptions.SectionName));
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<DatabaseWatch>();
