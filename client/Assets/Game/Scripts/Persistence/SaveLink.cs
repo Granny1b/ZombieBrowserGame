@@ -73,8 +73,8 @@ namespace Game.Persistence
         public string RunId => _runId;
 
         /// <summary>
-        /// Whether the API accepts this reason beyond the first ones (ADR 021 T6): only what it listed when the run started. An
-        /// older API lists nothing, so nothing that it would refuse is ever sent to it.
+        /// Whether the API accepts this reason beyond the first ones (ADR 021 T6): only what it listed in its last answer, when
+        /// the run started or a batch was stored. An older API lists nothing, so this stops using a reason after one batch.
         /// </summary>
         public bool Knows(string reason) => _reasons != null && Array.IndexOf(_reasons, reason) >= 0;
 
@@ -358,6 +358,16 @@ namespace Game.Persistence
                 }
 
                 SkippedStates += answer.Value.skippedStates;
+
+                // Every answer says again what the API takes (ADR 021 T6): one that was rolled back says less, an older one
+                // nothing. What is already waiting cannot be taken back, which is why a rollback stops the game servers first.
+                var reasons = answer.Value.reasons ?? Array.Empty<string>();
+                if (_reasons != null && _reasons.Length > reasons.Length)
+                {
+                    Log?.Invoke($"the API takes fewer kinds of item change now ({string.Join(",", reasons)})");
+                }
+
+                _reasons = reasons;
                 _batchGroups = 0;
                 _journalFailures = 0;
                 _journalNotBefore = 0d;

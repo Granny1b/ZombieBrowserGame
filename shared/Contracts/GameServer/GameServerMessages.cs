@@ -189,5 +189,11 @@ namespace Game.Contracts.GameServer
 
         /// <summary>Checkpoints that were skipped because their numbers made no sense.</summary>
         public int skippedStates;
+
+        /// <summary>
+        /// The same list as <see cref="StartRunResponse.reasons"/>, in every answer (ADR 021 T6): a game server whose API was
+        /// rolled back stops using a reason after its next batch. An older API sends none: then the game server uses none.
+        /// </summary>
+        public string[] reasons;
     }
 }

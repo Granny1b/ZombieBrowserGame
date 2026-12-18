@@ -263,7 +263,7 @@ internal sealed class MemoryStore : IStore
     public Task<string> SnapshotAsync() => Task.FromResult(System.Text.Json.JsonSerializer.Serialize(_items.Values.OrderBy(i => i.Id)));
 
     private Task<(HttpStatusCode Status, JournalResponse Answer)> Answer(HttpStatusCode status, string code, string error) =>
-        Task.FromResult((status, new JournalResponse { lastSeq = _lastSeq, code = code, error = error }));
+        Task.FromResult((status, new JournalResponse { lastSeq = _lastSeq, code = code, error = error, reasons = RunService.ExtraReasons }));
 }
 
 /// <summary>A game server with three players, as the Unity side will have to be.</summary>

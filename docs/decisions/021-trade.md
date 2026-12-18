@@ -91,7 +91,7 @@ Death and leaving end the trade from `InventoryServer.Finish`, which runs before
 
 Every other reason still refuses player to player, and `trade` never touches the world or a stash.
 
-**Order of deployment: the API first, then the game server.** An API without `trade` would refuse the batch, and a refused batch stops the server for everybody; two players could do that again and again. A checklist does not help when the API is rolled back later, so the server asks: the answer to starting a run gets a list of the reasons the API knows beyond the first ones (`StartRunResponse.reasons`). An old API does not send it, and then trading is switched off and everything else works.
+**Order of deployment: the API first, then the game server.** An API without `trade` would refuse the batch, and a refused batch stops the server for everybody; two players could do that again and again. A checklist does not help when the API is rolled back later, so the server asks: the answer to starting a run gets a list of the reasons the API knows beyond the first ones (`StartRunResponse.reasons`). An old API does not send it, and then trading is switched off and everything else works. Every journal answer carries the same list (`JournalResponse.reasons`, added after the inspection of 2026-12-18), so a rolled-back API turns trading off at the game server's next stored batch, not only after its run restarts. That cannot save trades that are already waiting in the queue: the old API refuses that batch, and the server stops. So an API rollback stops the game servers cleanly first (they send their last batch), then rolls back the API, then starts the game servers again (procedure in `infra/README.md`).
 
 In the game `JournalEntries.ReasonOf` gets the new reason in the same change; without it the first trade would throw.
 
@@ -128,7 +128,7 @@ In the game `JournalEntries.ReasonOf` gets the new reason in the same change; wi
 | 13 | Somebody is over the limit already (content changed) | May trade if it gets no heavier; as with every operation |
 | 14 | A reconnect in the middle | Another connection: the trade has ended. Nothing to resume |
 | 15 | A trade, then a move to the stash, then a crash | The journal is in order, so the API has a beginning of what happened: none, the trade, or both |
-| 16 | The API is old, or was rolled back | Trading is off |
+| 16 | The API is old, or was rolled back | Trading is off after the next stored batch. Trades still waiting in the queue would be refused, so a rollback stops the game servers first |
 | 17 | Half a trade reaches the API | Refused: the ring is broken |
 | 18 | One client sends no input at all after both confirmed | The attempt ends after 2 s. Its late tick finds an attempt that is over |
 

@@ -41,6 +41,9 @@ namespace Game.Inventory.Tests
         public PlayerStandingDto Standing;
         public int StashSlots = 200;
 
+        /// <summary>An API from before ADR 021: its answers have no <c>reasons</c> at all, as a rolled-back API sends them.</summary>
+        public bool OldApi;
+
         private static T Wire<T>(T value) => JsonUtility.FromJson<T>(JsonUtility.ToJson(value));
 
         /// <summary>The ticket is the character's id.</summary>
@@ -95,7 +98,9 @@ namespace Game.Inventory.Tests
             var down = IsDown;
             _answers.Enqueue(() => answer(down
                 ? new ApiAnswer<StartRunResponse>(0, null)
-                : new ApiAnswer<StartRunResponse>(201, Wire(new StartRunResponse { runId = "run" }))));
+                : new ApiAnswer<StartRunResponse>(201, OldApi
+                    ? JsonUtility.FromJson<StartRunResponse>("{\"runId\":\"run\"}")
+                    : Wire(new StartRunResponse { runId = "run", reasons = new[] { ItemReasons.Trade } }))));
         }
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer)
@@ -140,8 +145,10 @@ namespace Game.Inventory.Tests
                 }
             }
 
-            var answered = new JournalResponse { lastSeq = _lastSeq };
-            _answers.Enqueue(() => answer(new ApiAnswer<JournalResponse>(200, Wire(answered))));
+            var answered = OldApi
+                ? JsonUtility.FromJson<JournalResponse>("{\"lastSeq\":" + _lastSeq + "}")
+                : Wire(new JournalResponse { lastSeq = _lastSeq, reasons = new[] { ItemReasons.Trade } });
+            _answers.Enqueue(() => answer(new ApiAnswer<JournalResponse>(200, answered)));
         }
 
         public void Redeem(string runId, RedeemTicketRequest request, Action<ApiAnswer<RedeemTicketResponse>> answer)
@@ -309,6 +316,31 @@ namespace Game.Inventory.Tests
             }
 
             Assert.That(player.State.Magazine, Is.EqualTo(loaded - shots));
+        }
+
+        [Test]
+        public void AnApiThatWasRolledBack_TurnsTradingOff_AfterItsNextBatch_WithoutARestart()
+        {
+            var character = _api.NewCharacter();
+            var player = Join(character);
+            Run(60);
+            Assert.That(_match.Server.MayTrade, "this API takes trades (ADR 021 T6)");
+
+            // The API is rolled back under a running game server: no new run, only the next batch tells it.
+            _api.OldApi = true;
+            Assert.That(_match.Server.DropCrate(player, new[] { ("helmet.combat", 1) }));
+            Run(60);
+            Assert.That(_match.Server.MayTrade, Is.False, "an answer without reasons takes trading away");
+
+            _api.OldApi = false;
+            Assert.That(_match.Server.DropCrate(player, new[] { ("helmet.combat", 1) }));
+            Run(60);
+            Assert.That(_match.Server.MayTrade, "the new API again: trading comes back");
+
+            _api.OldApi = true;
+            _api.Restart();
+            StartServer();
+            Assert.That(_match.Server.MayTrade, Is.False, "an old API from the start: never");
         }
 
         [Test]

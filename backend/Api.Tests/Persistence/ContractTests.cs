@@ -48,7 +48,7 @@ public sealed class ContractTests
         { typeof(ItemChangeDto), "itemId definitionId reason relatedId before after" },
         { typeof(JournalEntryDto), "kind item characterId state" },
         { typeof(JournalRequest), "firstSeq entries" },
-        { typeof(JournalResponse), "lastSeq code error skippedStates" },
+        { typeof(JournalResponse), "lastSeq code error skippedStates reasons" },
         { typeof(PlayerStandingDto), "accountId characterId role partyId mutedUntil bannedUntil" },
         { typeof(RunPlayersResponse), "players" },
         { typeof(ModerationRequest), "actorAccountId targetAccountId action minutes reason" },
