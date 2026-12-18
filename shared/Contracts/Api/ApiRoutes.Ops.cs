@@ -11,10 +11,13 @@ namespace Game.Contracts.Api
         /// <summary>Common prefix of the dashboard's data. GET only. <c>Authorization: Bearer</c> with the dashboard key (OPS_TOKEN).</summary>
         public const string OpsData = Ops + "/data";
 
-        /// <summary>GET. Health, open runs, counts, refusals of the last day and table sizes.</summary>
+        /// <summary>GET. Alerts, open runs, counts, refusals of the last day and table sizes.</summary>
         public const string OpsOverview = OpsData + "/overview";
 
-        /// <summary>GET. Runs, newest first. Query <c>before</c> = the start time of the last run of the page before.</summary>
+        /// <summary>GET. The server's own facts (disk, containers, backups, releases, game-server stats) and every alert.</summary>
+        public const string OpsHost = OpsData + "/host";
+
+        /// <summary>GET. Runs, newest first. Query <c>before</c> and <c>beforeId</c> = the start time and id of the last run of the page before.</summary>
         public const string OpsRuns = OpsData + "/runs";
 
         /// <summary>GET. One run: who was in it, its refusals and what lies in its world.</summary>

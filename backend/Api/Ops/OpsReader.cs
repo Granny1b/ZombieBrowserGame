@@ -80,7 +80,23 @@ internal sealed class OpsReader(
             await db.JournalRefusals.CountAsync(r => r.At > dayAgo, ct),
             await RefusalRows(db.JournalRefusals.AsNoTracking().OrderByDescending(r => r.Id)).FirstOrDefaultAsync(ct),
             latestContent,
-            await TablesAsync(ct));
+            await TablesAsync(ct),
+            []);
+    }
+
+    /// <summary>What the alerts need from the database (ADR 022 D7): the open runs and the newest refusals of the last day.</summary>
+    public async Task<OpsAlertFacts> AlertFactsAsync(CancellationToken ct)
+    {
+        var dayAgo = time.GetUtcNow().AddDays(-1);
+        var open = await RunRows(db.GameServerRuns.AsNoTracking().Where(r => r.EndedAt == null)
+                .OrderBy(r => r.ServerId)
+                .Take(PageSize))
+            .ToListAsync(ct);
+        var refusals = await RefusalRows(db.JournalRefusals.AsNoTracking().Where(r => r.At > dayAgo)
+                .OrderByDescending(r => r.Id)
+                .Take(OpsAlertSource.MaxRefusals))
+            .ToListAsync(ct);
+        return new OpsAlertFacts(open.Select(WithLost).ToList(), refusals);
     }
 
     /// <summary>The tables of the API's schema, biggest first, from the catalog (no table is read).</summary>

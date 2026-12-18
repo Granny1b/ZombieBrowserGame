@@ -26,7 +26,10 @@ public sealed class OpsDataTests(PostgresFixture postgres)
         TestApi.CreateAsync(postgres, new Dictionary<string, string?> { ["Auth:OpsToken"] = OpsAccessTests.OpsKey });
 
     /// <summary>A dashboard answer that must work. No answer may carry a hash of any kind.</summary>
-    private static async Task<T> ReadAsync<T>(TestApi api, string route)
+    private static async Task<T> ReadAsync<T>(TestApi api, string route) =>
+        JsonSerializer.Deserialize<T>(await RawAsync(api, route), Json)!;
+
+    private static async Task<string> RawAsync(TestApi api, string route)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, route);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", OpsAccessTests.OpsKey);
@@ -37,7 +40,7 @@ public sealed class OpsDataTests(PostgresFixture postgres)
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.DoesNotContain("hash", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("argon", text, StringComparison.OrdinalIgnoreCase);
-        return JsonSerializer.Deserialize<T>(text, Json)!;
+        return text;
     }
 
     private static async Task<HttpStatusCode> StatusAsync(TestApi api, string route)
@@ -163,6 +166,51 @@ public sealed class OpsDataTests(PostgresFixture postgres)
         var players = await ReadAsync<OpsPlayerList>(api, ApiRoutes.OpsPlayers + "?q=login_"); // PersonAsync names every account login_...
         Assert.Equal(OpsReader.PageSize, players.Players.Count);
         Assert.True(players.More);
+    }
+
+    [Fact]
+    public async Task TheServerPage_ShowsTheSnapshot_AndTheAlerts_WithoutPositions()
+    {
+        var dir = Directory.CreateTempSubdirectory("zgz-ops-").FullName;
+        try
+        {
+            await using var api = await TestApi.CreateAsync(postgres, new Dictionary<string, string?>
+            {
+                ["Auth:OpsToken"] = OpsAccessTests.OpsKey,
+                ["Ops:HostDir"] = dir,
+            });
+            var missing = await ReadAsync<OpsHostView>(api, ApiRoutes.OpsHost);
+            Assert.True(missing.Configured);
+            Assert.Null(missing.Host);
+            Assert.Equal(["host-missing", "restore-none"], missing.Alerts.Select(a => a.Key));
+
+            var now = api.Clock.GetUtcNow();
+            await File.WriteAllTextAsync(Path.Combine(dir, OpsHostReader.HostFile), OpsAlertTests.HostJson(now), Ct);
+            await File.WriteAllTextAsync(Path.Combine(dir, OpsHostReader.RestoreTestFile), OpsAlertTests.RestoreJson(now, ok: false), Ct);
+            var (server, _, character) = await api.PlayingAsync();
+            var item = NewId();
+            await server.StoreAsync(Found(item, "weapon.ak47", character, 0));
+            await server.RefusedAsync(Found(item, "weapon.ak47", character, 1));
+
+            var view = await ReadAsync<OpsHostView>(api, ApiRoutes.OpsHost);
+            Assert.Equal(2, Assert.Single(view.Host!.GameServers).Players);
+            Assert.False(view.RestoreTest!.Ok);
+            Assert.Equal(["restore-failed"], view.Alerts.Where(a => !a.Key.StartsWith("refusal:", StringComparison.Ordinal)).Select(a => a.Key));
+            var refusal = Assert.Single(view.Alerts, a => a.Key.StartsWith("refusal:", StringComparison.Ordinal));
+            Assert.Equal(OpsAlertLevels.Critical, refusal.Level);
+
+            var overview = await ReadAsync<OpsOverview>(api, ApiRoutes.OpsOverview);
+            Assert.Equal(view.Alerts.Select(a => a.Key), overview.Alerts.Select(a => a.Key));
+
+            // The stats line has every player's position; no answer may.
+            var text = await RawAsync(api, ApiRoutes.OpsHost);
+            Assert.DoesNotContain("101.5", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"pos\"", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]

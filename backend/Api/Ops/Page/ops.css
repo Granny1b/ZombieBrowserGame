@@ -110,4 +110,13 @@ pre {
 
 .error { border: 1px solid var(--bad); background: #2a1715; padding: 10px 12px; border-radius: 6px; }
 .note { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
+
+.alerts { display: grid; gap: 6px; margin: 6px 0 4px; }
+.alert { background: var(--panel); border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; padding: 8px 12px; }
+.alert.critical { border-left-color: var(--bad); }
+.alert.warning { border-left-color: var(--warn); }
+.alert.info { border-left-color: var(--muted); }
+.alert .title { font-weight: 600; }
+.alert .detail { color: var(--muted); font-size: 12.5px; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
 .keybox { max-width: 560px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; }

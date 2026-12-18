@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Proposed |
-| **State** | Phase 1 built on `feat/api-ops-dashboard` (2026-12-18), not merged and not live |
+| **State** | Phase 1 merged to `main` (PR 21, 2026-12-18), not live yet. Phase 2 (D6 to D8) built on `feat/ops-dashboard-phase2` (2026-12-18), not merged |
 | **Date** | 2026-12-18 |
 | **Deciders** | Project owner. Plan, draft and implementation by Claude Code (three designs compared and reviewed, see "Options") |
 | **Roadmap item** | Phase 9 "Logs + metrics" and Phase 10 "Web admin panel" (first part of each) |
@@ -67,25 +67,63 @@ Plain HTML, CSS and JavaScript, no libraries and no build step. All data is set 
 
 The route paths are in `shared/Contracts/Api/ApiRoutes.Ops.cs` (backend rule: routes come from there). The answers are the API's own types (`backend/Api/Ops/OpsDtos.cs`), not contracts: only the page the API serves reads them, and Unity never will. This is a deliberate exception to "Contracts come from shared/Contracts".
 
+### D6. Phase 2: the server's own facts
+
+`infra/scripts/ops-snapshot.sh` runs on the VM once a minute (cron, `setup-vm.sh --ops-cron`) and writes `infra/ops-host/host.json`: uptime, load, memory, the disks of `/`, Docker's data and the backups, every container of the compose project with its state and health, the current and previous game-server release, the backup files, and the newest stats line of each running game server. It only reads (`/proc`, `df`, `docker compose ps`, `docker compose logs --since 5m`), never `.env`, and writes the file next to itself and renames it, so the API never reads half a file (a lock taken before the first slow call keeps a late run from overwriting a newer file, and bytes that are not UTF-8 are dropped, because the API refuses a whole file for one). The stats line is read without `--timestamps`, because Docker joins a line longer than 16 KB again only then, and its `perClient` part (every player's position) is cut out before the line is written: positions stay in the container log, readable only by the docker group.
+
+The API sees that folder read-only at `/run/zgz-ops` (`Ops:HostDir`) and nothing else of the machine: no `docker.sock`, no `.env`. `OpsHostReader` reads `host.json` and `restore-test.json` on every request (each at most 1 MB, version 1, anything else is shown as a problem, not an error). From a stats line it keeps only the numbers (players, clients, dummies, objects, ticks per second, tick time, bytes per second, memory), and no answer carries a position even if one got into the file (a test checks it). Entries that are null or have no name are left out, so one bad entry cannot take the page down. New page "Server" (`/api/admin/ops/data/host`), refreshed every 30 s.
+
+The obvious alternative, the API asking Docker itself, needs `docker.sock`, which is root on the machine: never. Reading the game server's numbers from its log is a stopgap until phase 4 has the game server report them.
+
+### D7. Phase 2: alerts
+
+The rules are C# in the API (`OpsAlertRules`, tested without a database), from the snapshot and the database:
+
+| Alert | Level |
+|---|---|
+| A save batch refused in the last 24 h (that game server stopped saving) | critical |
+| An open run is lost (silent for `ServerLostAfterSeconds`) | critical |
+| No backup, or the newest is older than 26 h | critical |
+| A disk with less than 15 % free | critical |
+| `postgres`, `api` or `proxy` missing, not running or unhealthy; a game-server container not running or unhealthy | critical |
+| The last restore test failed | critical |
+| The snapshot is older than 5 min (the cron job stopped; containers and game servers are then not judged from it); no snapshot | warning |
+| The snapshot has no containers (`docker compose ps` failed): one warning instead of "every container missing" | warning |
+| A running game server wrote no stats line for 3 min, or runs fewer than 25 ticks a second | warning |
+| Less than 10 % of the memory available | warning |
+| No restore test, or the last is older than 8 days | warning |
+| The snapshot is not set up (`Ops:HostDir` empty) | info (never sent) |
+
+They are shown on the overview and the server page as they are now. `OpsAlertSender` checks them every minute and posts what started and what ended to `ALERT_WEBHOOK_URL`, once a change has lasted two checks in a row (`AlertConfirmRounds`), so a value hovering at a limit does not flood the channel. A refusal is an event: it is sent once and never as ended. The format is plain text (ntfy), or JSON for Discord or Slack (`ALERT_WEBHOOK_FORMAT`). Empty = nothing is sent; that is the default until the owner picks a channel. Only the titles leave the machine, never a player's name or an error text; only https URLs are used, and the URL is never logged (the HTTP client's own log lines are switched off, because they name the URL; a test checks it). An exception in a round is logged and the next round runs: a background service that throws would stop the whole API. The files are judged without the database: when it cannot be read, that is an alert of its own (`api-database`), and the server page still works. What a check cannot judge (runs and refusals without the database; containers and game servers from an old snapshot or one without containers; everything of a missing snapshot) is not sent as ended: an alert sent under it stays open until it can be judged again. A game server's stats line is judged against the snapshot's time, so a late snapshot does not make every game server look hung. The settings are checked when the API starts (`[Range]`), so a wrong value stops it with the reason instead of breaking the alerts later. What was sent is kept in memory, so after an API restart the open problems are sent once more.
+
+### D8. Phase 2: the weekly restore test
+
+`infra/scripts/restore-test.sh` (Sundays 04:30, after the nightly backup at 03:30) runs `restore-db.sh latest`, which restores the newest backup into the scratch database `zgz_restore_scratch` and drops it again; the real database is never touched. It writes the result (worked or not, which backup, tables, last migration, and on failure the last lines of restore-db.sh's own log and the first line of each psql `ERROR`, with every quoted value replaced by `[...]` and each line cut at 200 characters: psql quotes the backup's values, and they are players' data) to `infra/ops-host/restore-test.json`, and the dashboard alerts when it failed or is older than 8 days. This finishes the roadmap item "nightly backups + restore test".
+
 ## Phases after this one
 
 | Phase | Contents | Needs |
 |---|---|---|
-| 2 | A script on the VM writes a snapshot once a minute (backups and their age, current and previous release, container states, disk, the newest server stats line) to a folder mounted read-only into the API. The same script sends alerts (backup older than 26 h, a new refusal, a stalled save, a silent run, disk under 15 %) to a place the owner picks. A weekly test restore into a scratch database | The owner's choice of alert channel. Never `docker.sock`, never `.env` |
+| ~~2~~ | Built: D6 to D8 | |
 | 3 | Indexes for audit search, the moderation log and `world_sessions (account_id, started_at)` for the account page (back up first; measure the tables, which the overview now shows). Optional ban, mute and "end all logins" by HTTP | An amendment to ADR 019 for the HTTP part |
 | 4 | A status report from the game server to the API (players, zombies, tick time) instead of reading logs; a few switched-off-by-default host actions through an allow-list | A game-server change, deployed API first |
 
-Never: a route on the public site, `docker.sock`, a restore button, role changes by HTTP.
+Never: a route on the public site, `docker.sock`, a restore button, role changes by HTTP, players' positions.
 
 ## Consequences
 
 - Every change to the dashboard is an API release. A restart of the API stalls joins for a few seconds, so ship it when nobody plays.
 - The overview counts rows of a few tables on every refresh. The tables are small now; the timeout protects the game when they are not, and phase 3 adds indexes when the sizes say so.
 - "Logged in" counts logins whose refresh token is still valid (30 days), not people online. An online count needs a filtered `Presence` count (later).
-- One more secret to keep: `OPS_TOKEN` in `infra/.env`. `setup-vm.sh` generates it for a new `.env`; an existing one needs the line added once.
+- One more secret to keep: `OPS_TOKEN` in `infra/.env`. `setup-vm.sh` generates it for a new `.env`; an existing one needs the line added once. With alerts on, `ALERT_WEBHOOK_URL` is a second one.
+- Nothing alerts when the API itself or the whole machine is down: the alerts come from the API. That needs a check from outside (an uptime service polling `https://<PUBLIC_HOST>/api/health`), the owner's choice.
+- The snapshot and the restore test run as cron jobs of the owner's user. When cron stops, the dashboard says so within 5 minutes (snapshot) or 8 days (restore test).
 
 ## Validation
 
 - `Api.Tests/Ops/OpsAccessTests.cs` (no database): the page and its policy, 404 through the public site for the page and every data route even with the key, 401 without or with a wrong key (also the other secrets), 503 without a usable key or with a key shared with another secret, only GET.
 - `Api.Tests/Ops/OpsDataTests.cs` (PostgreSQL): a player who plays, picks up an item, gets a refused batch and the admin role is visible on every page with the right numbers and names; lists page by key without overlap; the reader cannot write (SQLSTATE 25006) and a slow query is stopped (57014); no answer contains a hash.
-- On the VM after deploy: the overview loads through the tunnel and shows the running server; `https://<PUBLIC_HOST>/api/admin/ops` answers 404.
+- `Api.Tests/Ops/OpsAlertTests.cs` (no database): every alert rule alone and a healthy server with none, an old snapshot and one without containers; the files read and their problems (missing, not JSON, wrong version, too big, null entries); only the numbers of a stats line kept, no position; the webhook gets what started and what ended once, after two checks, never an info, a detail or a refusal as ended, JSON for Discord and Slack, retries after a failure, only https, a database it cannot read as an alert of its own, and the URL in no log line.
+- `OpsDataTests.TheServerPage_ShowsTheSnapshot_AndTheAlerts_WithoutPositions` (PostgreSQL): the server page and the overview show the same alerts, a refused batch among them; no position in the answer.
+- The two scripts and the cron block of `setup-vm.sh` were run in WSL against a fake `docker`, `restore-db.sh` and `crontab` (2026-12-18): valid JSON, positions cut out, a missing Docker named in `errors`, a failed restore exits 1 and its message and cron log carry none of the backup's values (tested with a value in `ERROR`, `DETAIL` over two lines and `CONTEXT`), a letter cut in half still leaves valid JSON, a held lock means no write, an empty restore log still writes the file, a second run adds no cron line and a commented-out job stays paused. Two independent reviews (API code; scripts and setup) found ten problems, and a second round with three lenses (privacy, logic, scripts and docs), each finding checked by a skeptic, found eleven more; all are fixed above.
+- On the VM after deploy: the overview loads through the tunnel and shows the running server; `https://<PUBLIC_HOST>/api/admin/ops` answers 404; after `--ops-cron` the server page shows a snapshot younger than a minute; `bash infra/scripts/restore-test.sh` once by hand shows "worked".

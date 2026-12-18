@@ -15,6 +15,7 @@ namespace Game.Api.Ops;
 internal static class OpsEndpoints
 {
     public const string Slow = "ops_slow";
+    public const string NoDatabase = "ops_no_database";
     public const string BadQuery = "ops_query";
 
     private static readonly string Version =
@@ -22,7 +23,17 @@ internal static class OpsEndpoints
         ?? typeof(OpsEndpoints).Assembly.GetName().Version?.ToString()
         ?? "unknown";
 
-    public static IServiceCollection AddOps(this IServiceCollection services) => services.AddScoped<OpsReader>();
+    public static IServiceCollection AddOps(this IServiceCollection services)
+    {
+        services.AddOptions<OpsOptions>().BindConfiguration(OpsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddScoped<OpsReader>();
+        services.AddSingleton<OpsHostReader>();
+        services.AddScoped<OpsAlertSource>();
+        // RemoveAllLoggers: the factory's own log lines name the URL, and the webhook URL is a secret.
+        services.AddHttpClient(OpsAlertSender.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10)).RemoveAllLoggers();
+        services.AddHostedService<OpsAlertSender>(); // sends nothing while Ops:AlertWebhookUrl is empty
+        return services;
+    }
 
     public static void MapOpsEndpoints(this RouteGroupBuilder api)
     {
@@ -32,8 +43,11 @@ internal static class OpsEndpoints
         page.MapGet(RelativeToPrefix(ApiRoutes.Ops) + "/ops.css", (HttpContext http) => OpsPage.Serve(http, "ops.css"));
 
         var data = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, OpsTokenFilter>();
-        data.MapGet(RelativeToPrefix(ApiRoutes.OpsOverview), (OpsReader ops, CancellationToken ct) =>
-            Read(ops, c => ops.OverviewAsync(Version, c), ct));
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsOverview), (OpsReader ops, OpsAlertSource alerts, CancellationToken ct) =>
+            Read(ops, async c => (await ops.OverviewAsync(Version, c)) with { Alerts = await alerts.EvaluateAsync(c) }, ct));
+        // Not through Read: the server page must work while the database does not (it says so in an alert).
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsHost), async (OpsAlertSource alerts, CancellationToken ct) =>
+            TypedResults.Ok(await alerts.HostViewAsync(ct)));
 
         data.MapGet(RelativeToPrefix(ApiRoutes.OpsRuns), (HttpRequest request, OpsReader ops, CancellationToken ct) =>
             TryTime(request, "before", out var before) && TryGuid(request, "beforeId", out var beforeId)
@@ -91,7 +105,18 @@ internal static class OpsEndpoints
                 Slow,
                 $"The query took longer than {OpsReader.StatementTimeoutMs / 1000} s and was stopped, so the game is not held up.");
         }
+        catch (Exception e) when (!ct.IsCancellationRequested && IsUnreachable(e))
+        {
+            return ApiErrors.Result(
+                StatusCodes.Status503ServiceUnavailable,
+                NoDatabase,
+                "The API cannot reach its database. The Server page still works without it.");
+        }
     }
+
+    /// <summary>The database cannot be reached (not: it refused a query). EF wraps it after its retries.</summary>
+    private static bool IsUnreachable(Exception e) =>
+        e is NpgsqlException and not PostgresException || e.InnerException is NpgsqlException and not PostgresException;
 
     private static bool TryTime(HttpRequest request, string name, out DateTimeOffset? value)
     {

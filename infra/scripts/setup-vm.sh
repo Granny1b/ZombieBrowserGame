@@ -20,6 +20,8 @@
 #   --authorized-key KEY   append this SSH public key line (the PC's ~/.ssh/id_ed25519.pub)
 #                          to ~/.ssh/authorized_keys if it is not there yet
 #   --backup-cron          install a nightly 03:30 cron job for infra/scripts/backup-db.sh
+#   --ops-cron             install the developer dashboard's cron jobs (ADR 022): ops-snapshot.sh every
+#                          minute, restore-test.sh on Sundays at 04:30
 #   --skip-docker | --skip-dotnet
 #   -h | --help
 
@@ -39,6 +41,7 @@ CHECKOUT_DIR="$HOME/ZombieGrandZ"
 BRANCH=""
 AUTHORIZED_KEY=""
 BACKUP_CRON=0
+OPS_CRON=0
 SKIP_DOCKER=0
 SKIP_DOTNET=0
 NEED_RELOGIN=0
@@ -50,6 +53,7 @@ while [[ $# -gt 0 ]]; do
     --branch)         [[ $# -ge 2 ]] || die "$1 needs a value"; BRANCH="$2"; shift 2 ;;
     --authorized-key) [[ $# -ge 2 ]] || die "$1 needs a value"; AUTHORIZED_KEY="$2"; shift 2 ;;
     --backup-cron)    BACKUP_CRON=1; shift ;;
+    --ops-cron)       OPS_CRON=1; shift ;;
     --skip-docker)    SKIP_DOCKER=1; shift ;;
     --skip-dotnet)    SKIP_DOTNET=1; shift ;;
     -h|--help)        usage; exit 0 ;;
@@ -300,6 +304,32 @@ if [[ $BACKUP_CRON -eq 1 ]]; then
   fi
 fi
 
+# ------------------------------------------------------------------ dashboard cron (ADR 022)
+if [[ $OPS_CRON -eq 1 ]]; then
+  log "Developer dashboard: server snapshot every minute, restore test on Sundays 04:30"
+  mkdir -p "$HOME/backups/zombiegrandz"
+  ops_lines=(
+    "* * * * * bash $INFRA_DIR/scripts/ops-snapshot.sh >> \$HOME/backups/zombiegrandz/ops-snapshot.log 2>&1"
+    "30 4 * * 0 bash $INFRA_DIR/scripts/restore-test.sh >> \$HOME/backups/zombiegrandz/restore-test.log 2>&1"
+  )
+  current_cron="$(crontab -l 2>/dev/null || true)"
+  new_cron="$current_cron"
+  for line in "${ops_lines[@]}"; do
+    script="${line#*bash }"
+    script="${script%% *}"
+    # A commented-out line means the job was paused on purpose: leave it so.
+    if printf '%s\n' "$current_cron" | grep -F -- "$script" | grep -q '^[[:space:]]*#'; then
+      info "left alone: $script is commented out in the crontab (paused); delete that line to install it again"
+      continue
+    fi
+    # Replace an older line for this script, keep everything else.
+    new_cron="$(printf '%s\n' "$new_cron" | grep -vF -- "$script" || true)"
+    new_cron="${new_cron:+$new_cron$'\n'}$line"
+    info "installed: $line"
+  done
+  printf '%s\n' "$new_cron" | crontab -
+fi
+
 # ------------------------------------------------------------------ next steps
 log "Done. Next steps"
 if [[ $NEED_RELOGIN -eq 1 ]]; then
@@ -317,4 +347,5 @@ cat <<EOF
   3. Check infra/.env, then start the dev stack:
        cd $INFRA_DIR && docker compose up -d && docker compose ps
   4. Nightly DB backups: re-run with --backup-cron (or see infra/README.md).
+  5. Developer dashboard snapshot and weekly restore test: re-run with --ops-cron (infra/README.md 2.4).
 EOF

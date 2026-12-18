@@ -55,6 +55,7 @@ public sealed class OpsAccessTests
         ApiRoutes.OpsItems + "?owner=stash&id=" + Guid.NewGuid(),
         ApiRoutes.OpsItem.Replace("{id:guid}", Guid.NewGuid().ToString(), StringComparison.Ordinal),
         ApiRoutes.OpsModeration,
+        ApiRoutes.OpsHost,
     ];
 
     [Fact]

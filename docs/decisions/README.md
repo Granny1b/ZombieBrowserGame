@@ -28,7 +28,7 @@ An ADR records one significant architecture decision: its context, the options w
 | [019](019-party-in-the-game.md) | ADR 019, game half: friends, party and lobby in the game | Proposed | 2026-12-17 |
 | [020](020-safe-zone-stash-quest-giver.md) | Safe zone, the stash in the world, and a quest giver | Proposed | 2026-12-17 |
 | [021](021-trade.md) | Trade between players | Proposed | 2026-12-17 |
-| [022](022-developer-dashboard.md) | The developer dashboard: read-only pages inside the API, behind its own key, through the SSH tunnel | Proposed | 2026-12-18 |
+| [022](022-developer-dashboard.md) | The developer dashboard: read-only pages inside the API, behind its own key, through the SSH tunnel; the server's facts, alerts and a weekly restore test (phase 2) | Proposed | 2026-12-18 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 
