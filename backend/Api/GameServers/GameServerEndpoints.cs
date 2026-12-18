@@ -97,6 +97,7 @@ internal static class GameServerEndpoints
                 {
                     code = ApiErrorCodes.JournalInvalid,
                     error = problem ?? $"At most {GameServerRules.MaxJournalEntries} entries per batch.",
+                    reasons = RunService.ExtraReasons,
                 },
                 statusCode: StatusCodes.Status400BadRequest);
         }

@@ -53,8 +53,10 @@ namespace Game.Trade.UI
         private bool _cancelSent;
         private string _result = string.Empty;
         private int _questionFor = -2;
+        private string _questionName;
         private string _question = string.Empty;
         private int _askingFor = -2;
+        private string _askingName;
         private string _asking = string.Empty;
         private string _prompt = string.Empty;
         private int _near = -1;
@@ -213,12 +215,13 @@ namespace Game.Trade.UI
             }
         }
 
-        // Built once per player asked or asking, not every frame.
+        // Built again only when the player or the name changes (a name may arrive late; client numbers are used again).
         private string Question(int clientId)
         {
-            if (_questionFor != clientId)
+            var name = ClientPlayers.NameOf(clientId);
+            if (_questionFor != clientId || !ReferenceEquals(_questionName, name))
             {
-                _questionFor = clientId;
+                (_questionFor, _questionName) = (clientId, name);
                 _question = TradeWords.Question(PartnerName(clientId));
             }
 
@@ -227,9 +230,10 @@ namespace Game.Trade.UI
 
         private string Asking(int clientId)
         {
-            if (_askingFor != clientId)
+            var name = ClientPlayers.NameOf(clientId);
+            if (_askingFor != clientId || !ReferenceEquals(_askingName, name))
             {
-                _askingFor = clientId;
+                (_askingFor, _askingName) = (clientId, name);
                 _asking = TradeWords.Asking(PartnerName(clientId));
             }
 
@@ -316,8 +320,7 @@ namespace Game.Trade.UI
         {
             if (!_cancelSent)
             {
-                _cancelSent = true;
-                _inventory.RequestTrade(InventoryRequestKind.TradeCancel);
+                _cancelSent = _inventory.RequestTrade(InventoryRequestKind.TradeCancel); // not sent (too many waiting): again
             }
         }
 
@@ -485,9 +488,11 @@ namespace Game.Trade.UI
 
         public void Build(HudContext context)
         {
-            // Over the inventory, the stash and the map's place, so a question can be read and answered there; below the
+            // Over the inventory, the stash and the map, so a question can be read and answered there; below the
             // centre, under the mission bar, away from the party (+260) and mission (+210) notices.
-            _line = Label("TradeLine", context.Over, 24, TextAnchor.MiddleCenter, UiKit.Amber, context.Font);
+            // Its own canvas, so it is drawn over every game screen, whatever order the parts were built in: Y and N work there.
+            var layer = UiKit.Canvas("TradeQuestion", 25, context.Over);
+            _line = Label("TradeLine", layer.transform, 24, TextAnchor.MiddleCenter, UiKit.Amber, context.Font);
             var line = _line.rectTransform;
             line.anchorMin = line.anchorMax = new Vector2(0.5f, 0.5f);
             line.anchoredPosition = new Vector2(0f, -300f);

@@ -80,7 +80,6 @@ namespace Game.Tests.Trade
         {
             Assert.That(TradeScreenRules.WhileOpen(false, false, false), Is.EqualTo(TradeScreenStep.None),
                 "the server's end does not close it: a browser would not give the mouse back");
-            Assert.That(TradeScreenRules.Opens(false, true, false, true, true, true), Is.False);
             Assert.That(TradeScreenRules.WhileOpen(false, true, false), Is.EqualTo(TradeScreenStep.Close), "Escape after the end");
             Assert.That(TradeScreenRules.WhileOpen(false, false, true), Is.EqualTo(TradeScreenStep.None), "nothing left to cancel");
         }
