@@ -408,6 +408,11 @@ namespace Game.Chat.Tests
 
             Run();
             Assert.That(_readers, Has.Count.EqualTo(50));
+            for (var i = 0; i < 20; i++)
+            {
+                Run(); // this test is among the first of a whole run: let the start of the run settle before measuring
+            }
+
             Assert.That(Run, ConstraintExtensions.AllocatingGCMemory(Is.Not));
         }
 
