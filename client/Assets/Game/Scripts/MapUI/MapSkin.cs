@@ -120,7 +120,7 @@ namespace Game.MapUI
 
         public Font Font(string weight, Font otherwise) => _fonts.TryGetValue(weight, out var font) ? font : otherwise;
 
-        public static string SignOf(HudMarkerShape shape) => shape == HudMarkerShape.Person ? MapShapes.Person : MapShapes.Diamond;
+        public static string SignOf(HudMarkerShape shape) => shape == HudMarkerShape.Diamond ? MapShapes.Diamond : MapShapes.Person;
 
         /// <summary>The picture of a map, null without it.</summary>
         public static Texture PictureOf(string id, AssetRegistry local)
@@ -135,7 +135,7 @@ namespace Game.MapUI
     {
         public static readonly Color32 Bone = new Color32(0xF8, 0xF0, 0xD8, 0xFF), Gold = new Color32(0xFF, 0xBC, 0x53, 0xFF),
             Pale = new Color32(0xAF, 0xBE, 0xB8, 0xFF), Teal = new Color32(0x80, 0xDC, 0xC7, 0xFF), Dark = new Color32(0x14, 0x1D, 0x20, 0xF5),
-            You = new Color32(0x6C, 0xFF, 0xEF, 0xFF);
+            You = new Color32(0x6C, 0xFF, 0xEF, 0xFF), Group = new Color32(110, 220, 120, 255), Npc = new Color32(102, 204, 255, 255);
 
         private static readonly Color32[] Risks =
         {

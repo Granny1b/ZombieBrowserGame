@@ -408,6 +408,41 @@ namespace Game.MapUI.Tests
             Assert.That(_screen.IsOpen, Is.False);
         }
 
+        private bool LegendShows(string text)
+        {
+            foreach (var label in _world.Find("Map").GetComponentsInChildren<Text>(true)) // hidden rows too
+            {
+                if (label.text == text && label.transform.parent.name == "Legend")
+                {
+                    return label.gameObject.activeInHierarchy;
+                }
+            }
+
+            throw new InvalidOperationException("no legend row " + text);
+        }
+
+        [Test]
+        public void AQuestGiver_IsNotYourGroup()
+        {
+            _world.Markers.Add(new Vector3(-50f, 0f, 50f), shape: HudMarkerShape.Npc);
+            Open();
+            Step();
+            Assert.That(LegendShows("Your group"), Is.False);
+            Assert.That(LegendShows("Quest giver"), Is.True);
+        }
+
+        [Test]
+        public void AGroupMember_ShowsYourGroup_InTheGroupsGreen()
+        {
+            _world.Markers.Add(new Vector3(-50f, 0f, 50f), shape: HudMarkerShape.Npc);
+            _world.Markers.Add(new Vector3(50f, 0f, 50f), shape: HudMarkerShape.Person);
+            Open();
+            Step();
+            Assert.That(LegendShows("Your group"), Is.True);
+            Assert.That(LegendShows("Quest giver"), Is.False, "one place for both: the group wins");
+            Assert.That(MapSkin.SignOf(HudMarkerShape.Npc), Is.EqualTo(MapShapes.Person));
+        }
+
         [Test]
         public void AnOpenMap_MakesNoGarbage_WhileWalking()
         {

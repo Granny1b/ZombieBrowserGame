@@ -9,6 +9,9 @@ namespace Game.UI
     {
         Diamond = 0,
         Person = 1,
+
+        /// <summary>Someone who is not a player, such as a quest giver: drawn like a person, never counted as the group.</summary>
+        Npc = 2,
     }
 
     /// <summary>A place that the compass and the map show.</summary>

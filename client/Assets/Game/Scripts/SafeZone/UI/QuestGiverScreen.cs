@@ -284,7 +284,7 @@ namespace Game.SafeZone.UI
                 var giver = QuestGiver.All[i];
                 into.Add(new HudMarker
                 {
-                    Place = giver.transform.position, Shape = HudMarkerShape.Person, Colour = MarkerColour, Label = giver.Name, OnMap = true,
+                    Place = giver.transform.position, Shape = HudMarkerShape.Npc, Colour = MarkerColour, Label = giver.Name, OnMap = true,
                 });
             }
         }

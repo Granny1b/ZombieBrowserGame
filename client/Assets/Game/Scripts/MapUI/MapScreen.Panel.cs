@@ -21,7 +21,7 @@ namespace Game.MapUI
         private RectTransform _panel;
         private Text _name, _where, _risk, _missionsHead, _noMissions, _tipName, _tipText;
         private Image _riskMark;
-        private GameObject _tip, _personLegend;
+        private GameObject _tip, _personLegend, _npcLegend;
         private int _saidPin, _saidMetres, _saidHere;
         private string _saidSquare;
 
@@ -90,7 +90,8 @@ namespace Game.MapUI
             Legend(MapShapes.Arrow, MapWords.You, "You and your view", 0, 0);
             Legend(MapShapes.Diamond, MissionMarkers.Amber, "Mission", 0, 1);
             Legend(MapShapes.Ring, MapWords.Teal, "Safe zone", 1, 0);
-            _personLegend = Legend(MapShapes.Person, MapWords.Bone, "Your group", 1, 1);
+            _personLegend = Legend(MapShapes.Person, MapWords.Group, "Your group", 1, 1);
+            _npcLegend = Legend(MapShapes.Person, MapWords.Npc, "Quest giver", 1, 1); // the same place: the group wins when both are there
             for (var i = 1; i <= 5; i++)
             {
                 var box = Box("Risk", _panel, MapWords.ColourOf(i, false));
@@ -174,13 +175,15 @@ namespace Game.MapUI
                 return;
             }
 
-            var hasPerson = false;
+            bool hasPerson = false, hasNpc = false;
             foreach (var marker in _markers)
             {
                 hasPerson |= marker.OnMap && marker.Shape == HudMarkerShape.Person;
+                hasNpc |= marker.OnMap && marker.Shape == HudMarkerShape.Npc;
             }
 
             Show(_personLegend, hasPerson);
+            Show(_npcLegend, hasNpc && !hasPerson);
             DrawMissions(pin, feet);
         }
 
