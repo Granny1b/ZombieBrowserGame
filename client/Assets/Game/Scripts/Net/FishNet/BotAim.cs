@@ -5,6 +5,15 @@ using UnityEngine;
 
 namespace Game.Net.FishNet
 {
+    /// <summary>Something a bot does instead of walking around and fighting (a mission, ADR 013).</summary>
+    public interface IBotErrand
+    {
+        /// <summary>It may pick things up now.</summary>
+        bool MayLoot { get; }
+
+        PlayerInput Plan(PlayerInput input, Vector3 feet, Vector3 eye);
+    }
+
     /// <summary>
     /// Bots only (split out of the Phase 2 debug fire in ADR 005 round 1; combat behaviour in round 2). Before every tick
     /// is simulated it picks the nearest living player it draws, measures whether its eye can see that player's torso and
@@ -42,6 +51,9 @@ namespace Game.Net.FishNet
         private static bool _subscribed;
         private static BotLooter _looter;
 
+        /// <summary>Null = an ordinary bot.</summary>
+        public static IBotErrand Errand { get; set; }
+
         private FishNetPredictedMotor _motor;
         private BotCombat _combat;
 
@@ -64,15 +76,16 @@ namespace Game.Net.FishNet
             ShotsUnaimed = HitConfirms = HeadHits = Kills = DamageTaken = Deaths = Spawns = 0;
             _subscribed = false;
             _looter = null;
+            Errand = null;
         }
 
         private void Awake() => _motor = GetComponent<FishNetPredictedMotor>();
 
         /// <summary>
-        /// <c>-bot -strafe</c>: the M6 shooting target. It never fires, switches or chases (review finding on round 2:
+        /// A bot with an errand, and <c>-bot -strafe</c>: the M6 shooting target. It never fires, switches or chases (review finding on round 2:
         /// combat planning had made the target fight back); the input source's strafing passes through.
         /// </summary>
-        public static bool IsPassiveTarget => NetServices.Launch != null && NetServices.Launch.Strafe;
+        public static bool IsPassiveTarget => NetServices.Launch != null && NetServices.Launch.Strafe || Errand != null;
 
         /// <summary>The bot's own player spawned (first spawn or a respawn): fresh decisions, totals kept.</summary>
         public void OnOwnerSpawned(int seed, int forcedSlot)
@@ -112,6 +125,16 @@ namespace Game.Net.FishNet
             _combat ??= new BotCombat(_motor.ObjectId, -1, Totals, IsPassiveTarget);
             if (_combat.Passive)
             {
+                if (Errand != null && !_motor.IsDeadView)
+                {
+                    var bodyEye = HitboxLayout.Eye(state.Position, state.Posture);
+                    input = Errand.Plan(input, state.Position, bodyEye);
+                    if (_looter != null && Errand.MayLoot)
+                    {
+                        input = _looter.Plan(input, state.Position, bodyEye, state.Weapon.Slot, Time.time);
+                    }
+                }
+
                 return _combat.Plan(input, state, _motor.Loadout, default); // no target, no aim, no chase
             }
 
