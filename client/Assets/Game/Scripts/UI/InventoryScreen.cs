@@ -920,6 +920,7 @@ namespace Game.UI
             var hint = !slot.Spot.IsOwn ? "Right-click: take"
                 : _containerSeen ? "Right-click: put in"
                 : slot.Spot.Area == ItemArea.Equipment ? "Right-click: take off"
+                : InventoryActions.CanUse(settings) ? "Right-click: use"
                 : settings.EquipSlots != EquipSlotFlags.None ? "Right-click: wear"
                 : "G: drop";
             SetText(_tipText, about.Length > 0 ? $"{weight}\n{about}\n{hint}" : $"{weight}\n{hint}");

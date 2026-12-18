@@ -15,8 +15,9 @@ namespace Game.Inventory.Editor
     /// <summary>
     /// Creates the items and loot tables of ADR 007 ("Starting values") when they are missing. An asset that exists keeps
     /// its values (a weapon's item follows its weapon, <see cref="WeaponItemSync"/>), and an existing catalog only gets the
-    /// items it lacks, at the end. Batch:
-    /// <c>-executeMethod Game.Inventory.Editor.ItemContentGenerator.CreateFromCommandLine</c>.
+    /// items it lacks, at the end. ADR 023: a usable item whose use values are all zero gets the ADR's (D7 to D10), and the
+    /// loot rows of a new item are added to the existing tables in the run that adds the item to the catalog. Batch (also
+    /// creates the survival rules): <c>-executeMethod Game.Inventory.Editor.ItemContentGenerator.CreateFromCommandLine</c>.
     /// </summary>
     public static class ItemContentGenerator
     {
@@ -25,7 +26,15 @@ namespace Game.Inventory.Editor
         public const string CatalogPath = Folder + "/Resources/" + ItemCatalogDefinition.ResourcePath + ".asset";
 
         /// <summary>The tables <see cref="Ensure"/> makes: a deleted one comes back with its first values.</summary>
-        public static readonly string[] StarterTables = { "loot.ammo", "loot.house", "loot.military" };
+        public static readonly string[] StarterTables = { "loot.ammo", "loot.house", "loot.military", "loot.clinic" };
+
+        /// <summary>
+        /// <c>SurvivalDefinition.AssetPath</c> (ADR 023). This assembly does not reference the survival feature, so the type is
+        /// found by name.
+        /// </summary>
+        public const string SurvivalRulesPath = "Assets/Game/Content/Survival/Resources/SurvivalRules.asset";
+
+        public const string SurvivalDefinitionType = "Game.Survival.SurvivalDefinition";
 
         [MenuItem("Tools/Setup/Create Item Content", priority = 5)]
         public static ItemCatalogDefinition Ensure()
@@ -67,22 +76,40 @@ namespace Game.Inventory.Editor
             items.Add(Backpack("backpack.large", "Large backpack", 2000, 24, 20000));
             items.Add(Armor("armor.vest_light", "Light vest", ItemCategory.Armor, EquipSlotFlags.Armor, 4000, 100, 200));
             items.Add(Armor("helmet.combat", "Combat helmet", ItemCategory.Helmet, EquipSlotFlags.Helmet, 1500, 60, 250));
-            items.Add(Item("med.bandage", d =>
+            items.Add(Effects(Item("med.bandage", d =>
             {
                 d.DisplayName = "Bandage";
                 d.Category = ItemCategory.Medical;
                 d.MaxStack = 5;
                 d.WeightGrams = 50;
                 d.Usable = true;
-            }));
-            items.Add(Item("food.beans", d =>
+            }), 3f, 5, true, 0, 0));
+            items.Add(Effects(Item("food.beans", d =>
             {
                 d.DisplayName = "Canned beans";
                 d.Category = ItemCategory.Food;
                 d.MaxStack = 4;
                 d.WeightGrams = 400;
                 d.Usable = true;
-            }));
+            }), 2f, 0, false, 35, 0));
+
+            // ADR 023, appended: the catalog's order is the wire's.
+            items.Add(Effects(Item("med.medkit", d =>
+            {
+                d.DisplayName = "Medkit";
+                d.Category = ItemCategory.Medical;
+                d.MaxStack = 3;
+                d.WeightGrams = 400;
+                d.Usable = true;
+            }), 6f, 40, true, 0, 0));
+            items.Add(Effects(Item("drink.water", d =>
+            {
+                d.DisplayName = "Water bottle";
+                d.Category = ItemCategory.Drink;
+                d.MaxStack = 4;
+                d.WeightGrams = 550;
+                d.Usable = true;
+            }), 2f, 0, false, 0, 40));
 
             var catalog = AssetDatabase.LoadAssetAtPath<ItemCatalogDefinition>(CatalogPath);
             if (catalog == null)
@@ -106,6 +133,7 @@ namespace Game.Inventory.Editor
             }
 
             EnsureTables();
+            AddLootOfNewItems(missing.Select(i => i.Id).ToList());
             AssetDatabase.SaveAssets();
             Debug.Log($"[Inventory] item content ready, hash {StableHash.Format(catalog.ComputeHash())}, {FindTables().Length} loot tables");
             return catalog;
@@ -147,6 +175,7 @@ namespace Game.Inventory.Editor
         public static void CreateFromCommandLine()
         {
             Ensure();
+            CreateSurvivalRulesIfMissing();
             var problems = LootProblems();
             foreach (var problem in problems)
             {
@@ -159,7 +188,55 @@ namespace Game.Inventory.Editor
             }
         }
 
+        /// <summary>
+        /// The survival rules with the ADR's values (ADR 023 D2 to D6) at <see cref="SurvivalRulesPath"/>, when missing. Batch:
+        /// part of <see cref="CreateFromCommandLine"/>, or alone
+        /// <c>-executeMethod Game.Inventory.Editor.ItemContentGenerator.CreateSurvivalRulesIfMissing</c>.
+        /// </summary>
+        [MenuItem("Tools/Setup/Create Survival Rules", priority = 6)]
+        public static void CreateSurvivalRulesIfMissing()
+        {
+            if (AssetDatabase.LoadMainAssetAtPath(SurvivalRulesPath) != null)
+            {
+                return;
+            }
+
+            var type = TypeCache.GetTypesDerivedFrom<ScriptableObject>().FirstOrDefault(t => t.FullName == SurvivalDefinitionType);
+            if (type == null)
+            {
+                Debug.LogWarning($"[Survival] no {SurvivalDefinitionType} in this project: no survival rules made.");
+                return;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(SurvivalRulesPath));
+            AssetDatabase.Refresh();
+            AssetDatabase.CreateAsset(ScriptableObject.CreateInstance(type), SurvivalRulesPath); // the code's values are the ADR's
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[Survival] made {SurvivalRulesPath}");
+        }
+
         // ------------------------------------------------------------------ values
+
+        /// <summary>
+        /// ADR 023 D7 to D10: what using the item does, set only while all of it is still zero, so the owner's own values
+        /// stay. The item may be older than the effects.
+        /// </summary>
+        internal static ItemDefinition Effects(ItemDefinition item, float seconds, int healHp, bool stopsBleeding,
+            int foodPercent, int waterPercent)
+        {
+            if (item.UseSeconds != 0f || item.HealHp != 0 || item.StopsBleeding || item.FoodPercent != 0 || item.WaterPercent != 0)
+            {
+                return item;
+            }
+
+            item.UseSeconds = seconds;
+            item.HealHp = healHp;
+            item.StopsBleeding = stopsBleeding;
+            item.FoodPercent = foodPercent;
+            item.WaterPercent = waterPercent;
+            EditorUtility.SetDirty(item);
+            return item;
+        }
 
         /// <summary>The first weight of a weapon's item; the owner changes it in the Weapon Creator.</summary>
         internal static int WeaponGrams(string id) => id switch
@@ -221,6 +298,42 @@ namespace Game.Inventory.Editor
                 Gun("weapon.sniper_bolt", 0, 1, 4, 8), Gun("weapon.shotgun_pump", 5, 8, 8, 6),
                 Gun("weapon.pistol_heavy", 8, 8, 8, 6), Row("backpack.medium", 3, 5, 8, 10), Row("backpack.large", 0, 1, 3, 6),
                 Worn("armor.vest_light", 2, 4, 8, 12), Worn("helmet.combat", 2, 4, 8, 12), Row("med.bandage", 10, 10, 10, 10, 1, 5));
+
+            // ADR 023 S3: what the map's medical places give (LocalMapGenerator.LootFor): medicine first, medkits most of all here.
+            Table("loot.clinic", 1, 3, new LootTableDefinition.Vector4Int(40, 30, 20, 10),
+                Row("med.bandage", 30, 30, 25, 20, 1, 3), Row("med.medkit", 8, 10, 12, 15),
+                Row("drink.water", 10, 10, 10, 10, 1, 2), Row("food.beans", 5, 5, 5, 5));
+        }
+
+        /// <summary>
+        /// ADR 023: the first loot of the survival items, only in the run that puts them in the catalog (a row the owner took
+        /// out later stays out). Medkits in military loot (the clinic's list has them from its start), water in houses.
+        /// </summary>
+        private static void AddLootOfNewItems(ICollection<string> added)
+        {
+            if (added.Contains("med.medkit"))
+            {
+                AddRow("loot.military", Row("med.medkit", 2, 3, 5, 6));
+            }
+
+            if (added.Contains("drink.water"))
+            {
+                AddRow("loot.house", Row("drink.water", 20, 15, 10, 5, 1, 2));
+            }
+        }
+
+        /// <summary>Adds the row to the list with this id when it has no row of that item yet.</summary>
+        private static void AddRow(string tableId, LootTableDefinition.Row row)
+        {
+            foreach (var table in FindTables().Where(t => t.Id == tableId))
+            {
+                var rows = table.Rows ?? Array.Empty<LootTableDefinition.Row>();
+                if (rows.All(r => r.Id != row.Id))
+                {
+                    table.Rows = rows.Append(row).ToArray();
+                    EditorUtility.SetDirty(table);
+                }
+            }
         }
 
         private static LootTableDefinition.Row Row(string id, int t1, int t2, int t3, int t4, int min = 1, int max = 1) =>

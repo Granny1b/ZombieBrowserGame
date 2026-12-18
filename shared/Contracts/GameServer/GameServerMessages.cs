@@ -15,6 +15,12 @@ namespace Game.Contracts.GameServer
 
         /// <summary>Longest <see cref="ModerationRequest.reason"/>, in characters.</summary>
         public const int MaxReasonLength = 200;
+
+        /// <summary>
+        /// Full food or water of <see cref="CharacterStateDto"/>, in per mille (ADR 023 S8): a new life starts with it. Not a
+        /// tuning value: how fast they run out is the game server's to say.
+        /// </summary>
+        public const int FullNeeds = 1000;
     }
 
     /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.GameServerRuns"/>: a game server starts. Ends its previous run.</summary>
@@ -82,7 +88,11 @@ namespace Game.Contracts.GameServer
         /// <summary>False: no usable saved state (new, died, or another map). Start at a spawn point with full health.</summary>
         public bool hasState;
 
-        /// <summary>Where it was; only when <see cref="hasState"/>.</summary>
+        /// <summary>
+        /// Where it was and how it was; only when <see cref="hasState"/>. Its needs come with <see cref="CharacterStateDto.hasNeeds"/>
+        /// true, except from an API that is older than them, or when that older API wrote the last checkpoint (after a
+        /// rollback): then a new life's (full, not bleeding).
+        /// </summary>
         public CharacterStateDto state;
 
         /// <summary>A new life: give the starter kit, with reason <see cref="ItemReasons.StarterKit"/>.</summary>

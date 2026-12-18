@@ -48,7 +48,14 @@ namespace Game.SafeZone.Server
             return !inside || HasHurt(hit.VictimId);
         }
 
-        public void Landed(in ShotHit hit) => Remember(hit);
+        public void Landed(in ShotHit hit)
+        {
+            // Bleeding carries the id of whoever started it (ADR 023 S5): every 2 s of it is no new attack by them.
+            if (hit.Kind != ShotKind.Survival)
+            {
+                Remember(hit);
+            }
+        }
 
         public bool IsPrey(int entityId, Vector3 feet) => !MapInfo.IsSafe(feet);
 

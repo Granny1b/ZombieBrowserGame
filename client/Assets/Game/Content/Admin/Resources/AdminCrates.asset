@@ -19,6 +19,10 @@ MonoBehaviour:
       Amount: 5
     - ItemId: med.bandage
       Amount: 5
+    - ItemId: med.medkit
+      Amount: 2
+    - ItemId: drink.water
+      Amount: 5
   - Name: Ammunition
     Items:
     - ItemId: ammo.9mm

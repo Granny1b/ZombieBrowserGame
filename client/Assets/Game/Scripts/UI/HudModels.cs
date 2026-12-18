@@ -593,6 +593,18 @@ namespace Game.UI
                 return "You drowned";
             }
 
+            if (info.KillerClientId == KillFeed.HungerClientId)
+            {
+                return "You starved";
+            }
+
+            if (info.WeaponIndex == KillFeed.BledOutWeaponIndex)
+            {
+                // ADR 023 S5: the kill belongs to whoever started the bleeding.
+                return info.KillerClientId >= 0 ? "You bled out, wounded by " + Named(info.KillerClientId)
+                    : info.KillerClientId == KillFeed.ZombieClientId ? "You bled out, bitten by a zombie" : "You bled out";
+            }
+
             var who = info.KillerClientId >= 0
                 ? "Killed by " + Named(info.KillerClientId)
                 : info.KillerClientId == KillFeed.ZombieClientId ? "Killed by a zombie" : "You died";
@@ -605,6 +617,14 @@ namespace Game.UI
         /// <summary>"Player 3  [Carbine]  You  HEAD 23 m".</summary>
         public static string KillFeedText(in KillFeedLine line, int localClientId, string weaponName)
         {
+            if (line.WeaponIndex == KillFeed.BledOutWeaponIndex)
+            {
+                // ADR 023 S5: "Player 3  [bled out]  You"; whoever started the bleeding has the kill.
+                return line.KillerClientId >= 0 || line.KillerClientId == KillFeed.ZombieClientId
+                    ? Player(line.KillerClientId, localClientId) + "  [bled out]  " + Player(line.VictimClientId, localClientId)
+                    : Player(line.VictimClientId, localClientId) + " bled out";
+            }
+
             if (line.KillerClientId == KillFeed.ZombieClientId)
             {
                 return "Zombie killed " + Player(line.VictimClientId, localClientId); // no weapon, no distance
@@ -615,9 +635,15 @@ namespace Game.UI
                 return Player(line.VictimClientId, localClientId) + " drowned";
             }
 
+            if (line.KillerClientId == KillFeed.HungerClientId)
+            {
+                return Player(line.VictimClientId, localClientId) + " starved";
+            }
+
             var weapon = string.IsNullOrEmpty(weaponName) ? "?" : weaponName;
+            var killer = line.KillerClientId >= 0 ? Player(line.KillerClientId, localClientId) : "Someone"; // -1: not known
             return string.Format(CultureInfo.InvariantCulture, "{0}  [{1}]  {2}{3}  {4:0} m",
-                Player(line.KillerClientId, localClientId), weapon, Player(line.VictimClientId, localClientId),
+                killer, weapon, Player(line.VictimClientId, localClientId),
                 line.Region == HitboxRegion.Head ? "  HEAD" : string.Empty, line.DistanceMetres);
         }
 

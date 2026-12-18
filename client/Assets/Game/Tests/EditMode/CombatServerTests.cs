@@ -978,10 +978,15 @@ namespace Game.Tests.EditMode
 
             // Unknown weapon and out-of-range ids.
             var unknown = KillFeed.ToWire(new DeathEvent { KillerClientId = -1, VictimClientId = 70000, WeaponIndex = -1 });
-            Assert.That(unknown.KillerClientId, Is.EqualTo(0));
+            Assert.That(unknown.KillerClientId, Is.Not.EqualTo(0), "an unknown killer is never client 0");
             Assert.That(unknown.VictimClientId, Is.EqualTo(ushort.MaxValue));
             Assert.That(unknown.WeaponIndex, Is.EqualTo(255));
             Assert.That(KillFeed.FromWire(unknown).WeaponIndex, Is.EqualTo(-1));
+            Assert.That(KillFeed.FromWire(unknown).KillerClientId, Is.EqualTo(-1), "it stays unknown on the client");
+
+            // Client ids never reach the reserved ids at the top (zombie, water, hunger, unknown).
+            var huge = KillFeed.FromWire(KillFeed.ToWire(new DeathEvent { KillerClientId = 70000, VictimClientId = 1 }));
+            Assert.That(huge.KillerClientId, Is.GreaterThanOrEqualTo(0));
         }
 
         [Test]

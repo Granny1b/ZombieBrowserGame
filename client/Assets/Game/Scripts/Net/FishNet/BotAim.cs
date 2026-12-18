@@ -65,6 +65,9 @@ namespace Game.Net.FishNet
         private bool _targetsZombie;
         private int _zombiePart;
 
+        // The weapon byte of the last tick: kept while a use runs (ADR 023 Q1).
+        private byte _lastWeapon;
+
         /// <summary>This process is a bot (<c>-bot</c>).</summary>
         public static bool IsBot => NetServices.Launch != null && NetServices.Launch.Mode == LaunchMode.Bot;
 
@@ -131,16 +134,18 @@ namespace Game.Net.FishNet
                     input = Errand.Plan(input, state.Position, bodyEye);
                     if (_looter != null && Errand.MayLoot)
                     {
+                        BotLooter.WeaponBusy = IsWeaponBusy(state);
                         input = _looter.Plan(input, state.Position, bodyEye, state.Weapon.Slot, Time.time);
                     }
                 }
 
-                return _combat.Plan(input, state, _motor.Loadout, default); // no target, no aim, no chase
+                return HoldWhileUsing(_combat.Plan(input, state, _motor.Loadout, default)); // no target, no aim, no chase
             }
 
             var eye = HitboxLayout.Eye(state.Position, state.Posture);
             if (_looter != null && !_motor.IsDeadView && state.VaultTicksLeft == 0)
             {
+                BotLooter.WeaponBusy = IsWeaponBusy(state);
                 input = _looter.Plan(input, state.Position, eye, state.Weapon.Slot, Time.time);
             }
 
@@ -185,7 +190,7 @@ namespace Game.Net.FishNet
                 info.CanAim = Mathf.Approximately(_motor.Settings.Pitch(state.Posture).Clamp(pitch), pitch);
             }
 
-            input = _combat.Plan(input, state, _motor.Loadout, info);
+            input = HoldWhileUsing(_combat.Plan(input, state, _motor.Loadout, info));
             if ((target != null || zombie) && input.Has(PlayerButtons.Trigger))
             {
                 // Same world move direction under the new facing.
@@ -197,6 +202,26 @@ namespace Game.Net.FishNet
                 _targetsZombie = zombie;
             }
 
+            return input;
+        }
+
+        // A reload or switch that runs would cancel a use started now (ADR 023 Q1).
+        private static bool IsWeaponBusy(in MotorState state) =>
+            state.Armed && (state.Weapon.Phase == WeaponPhase.Reloading || state.Weapon.Phase == WeaponPhase.Switching);
+
+        /// <summary>
+        /// While the bot uses a bandage, medkit, food or water (ADR 023 Q1), firing, a reload press or a slot switch would
+        /// cancel the use: the trigger is let go and last tick's weapon byte is sent again.
+        /// </summary>
+        private PlayerInput HoldWhileUsing(PlayerInput input)
+        {
+            if (BotLooter.HoldsFire)
+            {
+                input.Buttons &= ~PlayerButtons.Trigger;
+                input.Weapon = _lastWeapon;
+            }
+
+            _lastWeapon = input.Weapon;
             return input;
         }
 

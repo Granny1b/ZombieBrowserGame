@@ -1,0 +1,71 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f17667c911f2fd24eb4a65cccc0d6b21, type: 3}
+  m_Name: loot.clinic
+  m_EditorClassIdentifier: Game.Inventory.Match::Game.Inventory.Match.LootTableDefinition
+  Id: loot.clinic
+  MinRolls: 1
+  MaxRolls: 3
+  EmptyWeights:
+    Tier1: 40
+    Tier2: 30
+    Tier3: 20
+    Tier4: 10
+  Rows:
+  - Id: med.bandage
+    Weights:
+      Tier1: 30
+      Tier2: 30
+      Tier3: 25
+      Tier4: 20
+    MinAmount: 1
+    MaxAmount: 3
+    MinFillPermille: 0
+    MaxFillPermille: 0
+    MinConditionPermille: 1000
+    MaxConditionPermille: 1000
+  - Id: med.medkit
+    Weights:
+      Tier1: 8
+      Tier2: 10
+      Tier3: 12
+      Tier4: 15
+    MinAmount: 1
+    MaxAmount: 1
+    MinFillPermille: 0
+    MaxFillPermille: 0
+    MinConditionPermille: 1000
+    MaxConditionPermille: 1000
+  - Id: drink.water
+    Weights:
+      Tier1: 10
+      Tier2: 10
+      Tier3: 10
+      Tier4: 10
+    MinAmount: 1
+    MaxAmount: 2
+    MinFillPermille: 0
+    MaxFillPermille: 0
+    MinConditionPermille: 1000
+    MaxConditionPermille: 1000
+  - Id: food.beans
+    Weights:
+      Tier1: 5
+      Tier2: 5
+      Tier3: 5
+      Tier4: 5
+    MinAmount: 1
+    MaxAmount: 1
+    MinFillPermille: 0
+    MaxFillPermille: 0
+    MinConditionPermille: 1000
+    MaxConditionPermille: 1000

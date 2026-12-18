@@ -31,10 +31,13 @@ public sealed class SocialMigrationTests(PostgresFixture postgres)
         return 0;
     });
 
+    /// <summary>Of the characters only the columns of that time: later migrations add their own (ADR 023).</summary>
     private static Task<string> AllAsync(TestApi api) => api.DbAsync(async db => string.Join('\n', await db.Database.SqlQuery<string>(
         $"""
          SELECT concat_ws('|', 'a', id, banned_until, created_at, name, name_key, password_hash, selected_character_id) AS "Value" FROM accounts
-         UNION ALL SELECT 'c' || t::text FROM characters t UNION ALL SELECT 'i' || t::text FROM item_instances t
+         UNION ALL SELECT concat_ws('|', 'c', id, account_id, created_at, deaths, health_centi_hp, kit_due, name, name_key, pos_x, pos_y, pos_z,
+             yaw, state_at, map_id) FROM characters
+         UNION ALL SELECT 'i' || t::text FROM item_instances t
          UNION ALL SELECT 'w' || t::text FROM world_sessions t UNION ALL SELECT 'l' || t::text FROM login_sessions t
          UNION ALL SELECT 'r' || t::text FROM game_server_runs t ORDER BY 1
          """).ToListAsync(Ct)));

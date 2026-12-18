@@ -81,12 +81,12 @@ namespace Game.Tests.SafeZone
             DamageRules.Add(_rule);
         }
 
-        private bool Hurts(int attacker, int victim, Vector3 from, Vector3 at, int client = AnnaClient)
+        private bool Hurts(int attacker, int victim, Vector3 from, Vector3 at, int client = AnnaClient, ShotKind kind = ShotKind.Melee)
         {
             var before = _damage.HealthCentiHp(victim);
             _damage.OnHit(new ShotHit
             {
-                AttackerId = attacker, AttackerClientId = client, VictimId = victim, Region = HitboxRegion.Torso, Kind = ShotKind.Melee,
+                AttackerId = attacker, AttackerClientId = client, VictimId = victim, Region = HitboxRegion.Torso, Kind = kind,
                 Origin = from + Vector3.up * 1.6f, VictimFeet = at,
             }, Weapon);
             _damage.Flush(++_tick, new NoOutput());
@@ -221,6 +221,26 @@ namespace Game.Tests.SafeZone
             _places[Anna] = In;
             Assert.That(Hurts(Zombie, Anna, Out, In, KillFeed.ZombieClientId), Is.False);
             Assert.That(Hurts(Bo, Anna, Out, In, BoClient), Is.False);
+        }
+
+        /// <summary>
+        /// Bleeding (ADR 023 S5) carries the id of whoever started it, from the victim's own feet: it is no new attack by them,
+        /// and it hurts nobody inside (D12).
+        /// </summary>
+        [Test]
+        public void Bleeding_IsNoNewAttack_AndHurtsNobodyInside()
+        {
+            Play(AnnaClient, Anna, Who(1));
+            Play(BoClient, Bo, Who(2));
+            Use(10f);
+            Assert.That(Hurts(Anna, Bo, Out, Out));
+            _now += 9d;
+            Assert.That(Hurts(Anna, Bo, Out, Out, AnnaClient, ShotKind.Survival), "Bo bleeds outside");
+            _places[Anna] = In;
+            _now += 2d;
+            Assert.That(Hurts(Bo, Anna, Out, In, BoClient), Is.False, "the bleeding was no new attack by Anna");
+            _places[Bo] = In;
+            Assert.That(Hurts(Anna, Bo, In, In, AnnaClient, ShotKind.Survival), Is.False, "nobody bleeds inside");
         }
 
         [TestCase("", 0f, 0)]

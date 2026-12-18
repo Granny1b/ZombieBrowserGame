@@ -27,7 +27,7 @@ public sealed class ContractTests
         { typeof(RefreshRequest), "refreshToken" },
         { typeof(AuthResponse), "accountId name accessToken accessTokenExpiresAt refreshToken refreshTokenExpiresAt" },
         { typeof(CharacterDto), "id name createdAt deaths inWorld" },
-        { typeof(CharacterStateDto), "x y z yaw healthCentiHp" },
+        { typeof(CharacterStateDto), "x y z yaw healthCentiHp hasNeeds food water bleeding" },
         { typeof(CreateCharacterRequest), "name" },
         { typeof(CharacterListResponse), "characters selectedCharacterId maxCharacters" },
         { typeof(CharacterDetailsResponse), "character items" },
@@ -141,6 +141,23 @@ public sealed class ContractTests
             before[..^1] + ",\"standing\":" + standing + "}", HealthJson.ContractJson)!;
         Assert.Equal(("c", 200, PlayerRoles.Admin), (now.characterId, now.stashSlots, now.standing.role));
         Assert.Equal(standing, JsonSerializer.Serialize(now.standing, HealthJson.ContractJson));
+    }
+
+    /// <summary>
+    /// ADR 023 S8: a checkpoint and a join answer from before the needs are read as having none, never as starving, and a
+    /// game server from before them reads the new answer (it ignores what it does not know).
+    /// </summary>
+    [Fact]
+    public void State_IsReadWithAndWithoutNeeds()
+    {
+        const string before = """{"x":1,"y":2,"z":3,"yaw":4,"healthCentiHp":5000}""";
+        var old = JsonSerializer.Deserialize<CharacterStateDto>(before, HealthJson.ContractJson)!;
+        Assert.Equal((5000, false, 0, 0, false), (old.healthCentiHp, old.hasNeeds, old.food, old.water, old.bleeding));
+
+        var now = new CharacterStateDto { x = 1, y = 2, z = 3, yaw = 4, healthCentiHp = 5000, hasNeeds = true, food = 250, water = 1000, bleeding = true };
+        Assert.Equal(before[..^1] + ""","hasNeeds":true,"food":250,"water":1000,"bleeding":true}""",
+            JsonSerializer.Serialize(now, HealthJson.ContractJson));
+        Assert.Equal(1000, GameServerRules.FullNeeds);
     }
 
     [Theory]

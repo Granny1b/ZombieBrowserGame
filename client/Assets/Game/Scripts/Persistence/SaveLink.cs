@@ -128,16 +128,25 @@ namespace Game.Persistence
             Add(group);
         }
 
-        /// <summary>A checkpoint. One with numbers that are none is left out: they cannot be written as JSON.</summary>
-        public void Checkpoint(Guid character, float x, float y, float z, float yaw, int healthCentiHp)
+        /// <summary>
+        /// A checkpoint. One with numbers that are none is left out: they cannot be written as JSON. With
+        /// <paramref name="needs"/> it says <see cref="CharacterStateDto.hasNeeds"/>; without, the API keeps what it has
+        /// (ADR 023 S8).
+        /// </summary>
+        public void Checkpoint(Guid character, float x, float y, float z, float yaw, int healthCentiHp, CharacterNeeds? needs = null)
         {
             if (healthCentiHp > 0 && IsNumber(x) && IsNumber(y) && IsNumber(z) && IsNumber(yaw))
             {
-                Add(new List<JournalEntryDto>
+                var state = new CharacterStateDto { x = x, y = y, z = z, yaw = yaw, healthCentiHp = healthCentiHp };
+                if (needs is { } known)
                 {
-                    JournalEntries.State(character,
-                        new CharacterStateDto { x = x, y = y, z = z, yaw = yaw, healthCentiHp = healthCentiHp }),
-                });
+                    state.hasNeeds = true;
+                    state.food = known.Food;
+                    state.water = known.Water;
+                    state.bleeding = known.Bleeding;
+                }
+
+                Add(new List<JournalEntryDto> { JournalEntries.State(character, state) });
             }
             else
             {

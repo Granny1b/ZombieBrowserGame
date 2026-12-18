@@ -32,6 +32,8 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 0a20cbc076c852240ba7554fb38d71e7, type: 2}
   - {fileID: 11400000, guid: fe22ac5906b3fcd4cb76ea3141e5622c, type: 2}
   - {fileID: 11400000, guid: bbad87c38791e784f89c7380e5d7a35e, type: 2}
+  - {fileID: 11400000, guid: 7abe207fe426cd043985b1bf4c5ecb75, type: 2}
+  - {fileID: 11400000, guid: 8678726bf4da515408a167869accc6fb, type: 2}
   BaseSlots: 8
   BaseCarryGrams: 20000
   PlaceholderMaterial: {fileID: 2100000, guid: a437fd17a4be4d948b59e28846ea59b2, type: 2}

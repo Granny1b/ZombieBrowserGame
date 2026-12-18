@@ -153,3 +153,15 @@ MonoBehaviour:
     MaxFillPermille: 0
     MinConditionPermille: 1000
     MaxConditionPermille: 1000
+  - Id: med.medkit
+    Weights:
+      Tier1: 2
+      Tier2: 3
+      Tier3: 5
+      Tier4: 6
+    MinAmount: 1
+    MaxAmount: 1
+    MinFillPermille: 0
+    MaxFillPermille: 0
+    MinConditionPermille: 1000
+    MaxConditionPermille: 1000

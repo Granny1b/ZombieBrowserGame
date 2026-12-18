@@ -130,6 +130,12 @@ namespace Game.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
+                    b.Property<bool>("Bleeding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("bleeding");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -137,6 +143,12 @@ namespace Game.Api.Migrations
                     b.Property<int>("Deaths")
                         .HasColumnType("integer")
                         .HasColumnName("deaths");
+
+                    b.Property<int>("Food")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1000)
+                        .HasColumnName("food");
 
                     b.Property<int>("HealthCentiHp")
                         .HasColumnType("integer")
@@ -163,6 +175,10 @@ namespace Game.Api.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("name_key");
 
+                    b.Property<DateTimeOffset?>("NeedsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("needs_at");
+
                     b.Property<float>("PosX")
                         .HasColumnType("real")
                         .HasColumnName("pos_x");
@@ -178,6 +194,12 @@ namespace Game.Api.Migrations
                     b.Property<DateTimeOffset?>("StateAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("state_at");
+
+                    b.Property<int>("Water")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1000)
+                        .HasColumnName("water");
 
                     b.Property<float>("Yaw")
                         .HasColumnType("real")
@@ -196,7 +218,10 @@ namespace Game.Api.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_characters_name_key");
 
-                    b.ToTable("characters", (string)null);
+                    b.ToTable("characters", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_characters_needs", "food BETWEEN 0 AND 1000 AND water BETWEEN 0 AND 1000");
+                        });
                 });
 
             modelBuilder.Entity("Game.Api.Data.ContentVersion", b =>

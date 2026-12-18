@@ -66,12 +66,17 @@ namespace Game.DevTools.Editor
         public static void CreateFromCommandLine() =>
             EditorTaskRunner.Run("Create Alder Vale Map", () => LootLayout.WhileGenerating(Generate));
 
-        /// <summary>What a search marker of the map becomes. <paramref name="goods"/> is the marker's kind of goods by name.</summary>
+        /// <summary>
+        /// What a search marker of the map becomes. <paramref name="goods"/> is the marker's kind of goods by name. Medical
+        /// places (the clinic, the pharmacy, the triage tents) give the clinic's list (ADR 023 S3).
+        /// </summary>
         public static (string Table, int Tier, int CrateSlots) LootFor(string goods, int risk)
         {
             var rare = goods == "Military" || goods == "Rare";
-            var crate = rare ? 8 : risk >= 4 && (goods == "Medical" || goods == "Industrial") ? 6 : 0;
-            return (rare ? "loot.military" : "loot.house", Mathf.Clamp(risk - 1, 1, rare ? 4 : 3), crate);
+            var medical = goods == "Medical";
+            var crate = rare ? 8 : risk >= 4 && (medical || goods == "Industrial") ? 6 : 0;
+            var table = rare ? "loot.military" : medical ? "loot.clinic" : "loot.house";
+            return (table, Mathf.Clamp(risk - 1, 1, rare ? 4 : 3), crate);
         }
 
         private static void Generate()

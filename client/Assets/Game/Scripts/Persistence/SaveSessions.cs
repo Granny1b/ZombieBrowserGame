@@ -17,6 +17,15 @@ namespace Game.Persistence
         public readonly float Yaw;
         public readonly int HealthCentiHp;
 
+        /// <summary>
+        /// <see cref="Needs"/> are known (ADR 023 S8). False from an API or a survival feature that has none: then they are
+        /// not saved, and the API keeps what it has.
+        /// </summary>
+        public readonly bool HasNeeds;
+
+        /// <summary>Food, water and bleeding; only with <see cref="HasNeeds"/>.</summary>
+        public readonly CharacterNeeds Needs;
+
         public CharacterPlace(float x, float y, float z, float yaw, int healthCentiHp)
         {
             X = x;
@@ -24,7 +33,20 @@ namespace Game.Persistence
             Z = z;
             Yaw = yaw;
             HealthCentiHp = healthCentiHp;
+            HasNeeds = false;
+            Needs = default;
         }
+
+        /// <param name="needs">Null: not known.</param>
+        public CharacterPlace(float x, float y, float z, float yaw, int healthCentiHp, CharacterNeeds? needs)
+            : this(x, y, z, yaw, healthCentiHp)
+        {
+            HasNeeds = needs.HasValue;
+            Needs = needs.GetValueOrDefault();
+        }
+
+        /// <summary>The needs, or null when they are not known.</summary>
+        public CharacterNeeds? NeedsOrNull => HasNeeds ? Needs : (CharacterNeeds?)null;
     }
 
     /// <summary>One client that wants in. An object, not a client id: those are used again.</summary>
@@ -64,8 +86,9 @@ namespace Game.Persistence
             KitDue = answer.kitDue;
             if (answer.hasState && answer.state != null)
             {
-                Place = new CharacterPlace(answer.state.x, answer.state.y, answer.state.z, answer.state.yaw,
-                    answer.state.healthCentiHp);
+                var state = answer.state;
+                Place = new CharacterPlace(state.x, state.y, state.z, state.yaw, state.healthCentiHp,
+                    state.hasNeeds ? new CharacterNeeds(state.food, state.water, state.bleeding) : (CharacterNeeds?)null);
             }
         }
 
@@ -96,7 +119,9 @@ namespace Game.Persistence
         /// <summary>A new life begins: it gets the starter kit.</summary>
         public bool KitDue { get; internal set; }
 
-        /// <summary>Where the next object stands. Null: a spawn point, with full health.</summary>
+        /// <summary>
+        /// Where the next object stands, and how it is. Null: a spawn point, with full health, food and water, not bleeding.
+        /// </summary>
         public CharacterPlace? Place { get; internal set; }
 
         internal ItemDto[] Items { get; set; }
@@ -367,8 +392,9 @@ namespace Game.Persistence
             return true;
         }
 
+        /// <summary>A checkpoint with the needs when the place has them (ADR 023 S8), else without: the API keeps its own.</summary>
         public void Checkpoint(CharacterSession session, in CharacterPlace place) =>
-            _link.Checkpoint(session.Character, place.X, place.Y, place.Z, place.Yaw, place.HealthCentiHp);
+            _link.Checkpoint(session.Character, place.X, place.Y, place.Z, place.Yaw, place.HealthCentiHp, place.NeedsOrNull);
 
         // ------------------------------------------------------------------ the end
 

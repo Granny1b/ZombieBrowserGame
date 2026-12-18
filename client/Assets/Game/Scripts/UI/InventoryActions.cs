@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Globalization;
 using Game.Inventory;
+using Game.Net;
 
 namespace Game.UI
 {
@@ -82,8 +84,8 @@ namespace Game.UI
         };
 
         /// <summary>
-        /// The quick way (right-click): take it, wear it, put it in the open crate, or take it off.
-        /// <paramref name="intoOpen"/>: the player sees the open body or crate, so things go there.
+        /// The quick way (right-click): take it, wear it, use it (ADR 023 D13), put it in the open crate, or take it off.
+        /// <paramref name="intoOpen"/>: the player sees the open body or crate, so things go there, also what could be used.
         /// <paramref name="inHands"/>: the weapon slot in the hands (-1 = none), which is exchanged first when all are taken.
         /// </summary>
         public static ItemPlan Transfer(ClientInventory inventory, ItemContent content, ItemSpot from, in ItemView item, bool intoOpen,
@@ -103,11 +105,23 @@ namespace Game.UI
                     return Into(inventory, content, intoOpen ? ItemArea.Open : ItemArea.Backpack, item, 0);
                 case ItemArea.Backpack:
                     return intoOpen ? Into(inventory, content, ItemArea.Open, item, 0)
+                        : CanUse(content.Catalog[item.Item]) ? Use(item)
                         : Wear(inventory, content.Catalog[item.Item], item, inHands);
                 default:
                     return ItemPlan.Nothing;
             }
         }
+
+        /// <summary>
+        /// Something a use does something with (ADR 023 S3): a bandage, a medkit, food, a drink. An old usable item without
+        /// an effect is not offered: using it would only throw it away.
+        /// </summary>
+        public static bool CanUse(ItemSettings settings) =>
+            settings != null && settings.Usable && settings.HasUseEffect && settings.EquipSlots == EquipSlotFlags.None;
+
+        /// <summary>One unit; the server starts the use, or says why not (ADR 023 S4).</summary>
+        public static ItemPlan Use(in ItemView item) =>
+            item.IsEmpty ? ItemPlan.Nothing : ItemPlan.Ask(InventoryRequestKind.Use, item.Handle, 1);
 
         /// <summary>
         /// Worn from the backpack. A free slot is the server's choice (two quick clicks must not name the same one). When
@@ -280,10 +294,53 @@ namespace Game.UI
                       $"Condition {item.Durability} / {settings.MaxDurability}";
             }
 
+            if (CanUse(settings))
+            {
+                return UseEffect(settings);
+            }
+
             return settings.Category == ItemCategory.Backpack
                 ? $"+{settings.ExtraSlots} slots, carries {Kilos(settings.ExtraCarryGrams)} more"
                 : string.Empty;
         }
+
+        /// <summary>What a use does and how long it takes (ADR 023 S7), e.g. "Stops bleeding, +5 HP" and "Takes 3 s, you can walk".</summary>
+        public static string UseEffect(ItemSettings settings)
+        {
+            var effect = string.Empty;
+            if (settings.StopsBleeding)
+            {
+                effect = "Stops bleeding";
+            }
+
+            if (settings.HealCentiHp > 0)
+            {
+                effect = And(effect, "+" + Hp(settings.HealCentiHp) + " HP");
+            }
+
+            if (settings.FoodPermille > 0)
+            {
+                effect = And(effect, "+" + Percent(settings.FoodPermille) + " % food");
+            }
+
+            if (settings.WaterPermille > 0)
+            {
+                effect = And(effect, "+" + Percent(settings.WaterPermille) + " % water");
+            }
+
+            var time = settings.UseTicks > 0 ? $"Takes {Seconds(settings.UseTicks)} s, you can walk" : string.Empty;
+            return effect.Length == 0 ? time : time.Length == 0 ? effect : effect + "\n" + time;
+
+            static string And(string before, string next) => before.Length == 0 ? next : before + ", " + next;
+        }
+
+        /// <summary>Server ticks as seconds, "2" or "2.5".</summary>
+        public static string Seconds(int ticks) =>
+            (ticks / (float)NetworkTimings.ServerTickRate).ToString("0.#", CultureInfo.InvariantCulture);
+
+        private static string Hp(int centiHp) => (centiHp / 100f).ToString("0.##", CultureInfo.InvariantCulture);
+
+        private static string Percent(int permille) => (permille / 10f).ToString("0.#", CultureInfo.InvariantCulture);
 
         /// <summary>The weight of one thing or stack: a few rounds weigh grams.</summary>
         public static string Weight(long grams) => grams < 1000 ? grams + " g" : Kilos(grams);

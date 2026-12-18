@@ -23,7 +23,10 @@ namespace Game.Contracts.Characters
         public bool inWorld;
     }
 
-    /// <summary>Position, direction and health of a character in the world: the checkpoint of ADR 010 P6.</summary>
+    /// <summary>
+    /// Position, direction, health and needs of a character in the world: the checkpoint of ADR 010 P6, with food, water and
+    /// bleeding of ADR 023 S8.
+    /// </summary>
     [Serializable]
     public class CharacterStateDto
     {
@@ -41,6 +44,21 @@ namespace Game.Contracts.Characters
 
         /// <summary>Health in hundredths of a point (100 HP = 10000), at least 1: a dead character has no state.</summary>
         public int healthCentiHp;
+
+        /// <summary>
+        /// <see cref="food"/>, <see cref="water"/> and <see cref="bleeding"/> are set. False from a game server that is older
+        /// than them: then the API keeps what it has, because JSON has no "missing" and a 0 would mean starving.
+        /// </summary>
+        public bool hasNeeds;
+
+        /// <summary>Food in per mille, 0 (empty) to <see cref="GameServer.GameServerRules.FullNeeds"/> (full); only with <see cref="hasNeeds"/>.</summary>
+        public int food;
+
+        /// <summary>Water in per mille, 0 (empty) to <see cref="GameServer.GameServerRules.FullNeeds"/> (full); only with <see cref="hasNeeds"/>.</summary>
+        public int water;
+
+        /// <summary>It bleeds until a bandage or a medkit stops it; only with <see cref="hasNeeds"/>.</summary>
+        public bool bleeding;
     }
 
     /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.Characters"/>.</summary>

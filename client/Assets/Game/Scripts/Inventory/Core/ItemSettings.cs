@@ -44,6 +44,25 @@ namespace Game.Inventory
         /// <summary>A <c>Use</c> request may consume it.</summary>
         public bool Usable;
 
+        // ---- What using it does (ADR 023 S3). Only on usable items; never on worn ones.
+
+        /// <summary>Server ticks a use takes; 0 = used up at once, without an effect of the survival layer.</summary>
+        public int UseTicks;
+
+        /// <summary>Health it gives back, centi-HP.</summary>
+        public int HealCentiHp;
+
+        public bool StopsBleeding;
+
+        /// <summary>Food it adds, per mille of a full bar.</summary>
+        public int FoodPermille;
+
+        /// <summary>Water it adds, per mille of a full bar.</summary>
+        public int WaterPermille;
+
+        /// <summary>It has a use time or does something when used.</summary>
+        public bool HasUseEffect => UseTicks > 0 || HealCentiHp > 0 || StopsBleeding || FoodPermille > 0 || WaterPermille > 0;
+
         internal ItemSettings Copy()
         {
             var copy = (ItemSettings)MemberwiseClone();

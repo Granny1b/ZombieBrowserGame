@@ -774,6 +774,36 @@ def loot_open(v):
     return master(dense(compress(x, -16, 3)), -23, .90, tail=.2)
 
 
+# ---------------------------------------------------------------------------------------------- using an item (ADR 023 S7)
+
+# Played in the own ears when a use starts and stopped when it is cancelled, so each ends inside its use time:
+# bandage 3 s, medkit 6 s, food and drink 2 s (D7 to D10).
+BANDAGE, EAT, DRINK = "surv/applying bandage to wound", "surv/eating", "surv/drinking"
+
+
+def player_bandage(v):
+    x = lay(BANDAGE + (" 4", " 5", " 2")[v], low=120, out=.25)
+    return master(x, -22, 2.85, tail=.3, start=-24)
+
+
+def player_medkit(v):
+    """The kit unzipped, a dressing wound on, the kit zipped shut."""
+    x = mix(lay("surv/opening zipper" + ("", " 5")[v], gain=-3, low=150, out=.08),
+            (.9, lay(BANDAGE + (" 9", " 3")[v], low=120, out=.25)[: secs(3.6)]),
+            (4.6, lay("surv/closing zipper" + (" 2", " 3")[v], gain=-4, low=150, out=.08)))
+    return master(x, -22, 5.8, tail=.3, start=-24)
+
+
+def player_eat(v):
+    x = lay(EAT + (" 5", " 7", " 8")[v], low=90, out=.2)
+    return master(x, -22, 1.9, tail=.25, start=-24)
+
+
+def player_drink(v):
+    x = lay(DRINK + (" 6", " 11")[v], low=90, out=.2)
+    return master(x, -22, 1.9, tail=.25, start=-24)
+
+
 # ---------------------------------------------------------------------------------------------- infected
 
 def rot(x, seed, rattle=28, depth=.5, drive=8, breath=-20, size=1.0, low=110, nasal=2.0):
@@ -957,6 +987,7 @@ def catalogue():
     for name, n, f in (("impact.flesh", 5, impact_flesh), ("impact.head", 4, impact_head), ("impact.sever", 4, impact_sever), ("impact.world", 5, impact_world),
                        ("hit.body", 3, hit_body), ("hit.head", 2, hit_head), ("hit.kill", 2, hit_kill), ("player.hurt", 4, player_hurt), ("player.death", 2, player_death),
                        ("player.step", 6, step), ("player.step_hard", 6, step_hard), ("player.jump", 2, player_jump), ("player.land", 3, player_land),
+                       ("player.bandage", 3, player_bandage), ("player.medkit", 2, player_medkit), ("player.eat", 3, player_eat), ("player.drink", 2, player_drink),
                        ("loot.pickup", 3, loot_pickup), ("loot.ammo", 2, loot_ammo), ("loot.drop", 2, loot_drop), ("loot.thud", 3, loot_thud), ("loot.open", 2, loot_open),
                        ("zombie.breath", 4, z_breath), ("zombie.groan", 5, z_groan), ("zombie.alert", 4, z_alert), ("zombie.scream", 3, z_scream), ("zombie.snarl", 5, z_snarl),
                        ("zombie.heavy", 4, z_heavy), ("zombie.pain", 5, z_pain), ("zombie.death", 4, z_death), ("zombie.swing", 4, z_swing), ("zombie.bite", 3, z_bite),

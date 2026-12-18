@@ -74,6 +74,12 @@ namespace Game.Net.Combat
 
         /// <summary>A melee swing (its start; the server sweeps the active ticks).</summary>
         Melee = 3,
+
+        /// <summary>
+        /// Bleeding, hunger or thirst (ADR 023 S5): made by the server's survival feature, never sent by a client (the fire
+        /// request's 2 bits cannot even carry it). No hit marker for anyone, no damage notice for the victim.
+        /// </summary>
+        Survival = 4,
     }
 
     /// <summary>Attachment slots of a weapon: data only in Phase 3 (no gameplay or visual effect; ADR 005).</summary>

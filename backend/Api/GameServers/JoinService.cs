@@ -187,6 +187,10 @@ internal sealed partial class JoinService(
                     z = character.PosZ,
                     yaw = character.Yaw,
                     healthCentiHp = character.HealthCentiHp,
+                    hasNeeds = character.NeedsAt == character.StateAt, // else stale: written before a rollback (ADR 023 S8)
+                    food = character.Food,
+                    water = character.Water,
+                    bleeding = character.Bleeding,
                 }
                 : new CharacterStateDto(),
             kitDue = character.KitDue,

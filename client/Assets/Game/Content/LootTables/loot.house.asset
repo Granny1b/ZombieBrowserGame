@@ -117,3 +117,15 @@ MonoBehaviour:
     MaxFillPermille: 1000
     MinConditionPermille: 1000
     MaxConditionPermille: 1000
+  - Id: drink.water
+    Weights:
+      Tier1: 20
+      Tier2: 15
+      Tier3: 10
+      Tier4: 5
+    MinAmount: 1
+    MaxAmount: 2
+    MinFillPermille: 0
+    MaxFillPermille: 0
+    MinConditionPermille: 1000
+    MaxConditionPermille: 1000

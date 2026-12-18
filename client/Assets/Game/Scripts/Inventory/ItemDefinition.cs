@@ -14,7 +14,7 @@ namespace Game.Inventory
     [CreateAssetMenu(menuName = "Game/Items/Item", fileName = "item.new")]
     public sealed class ItemDefinition : ScriptableObject
     {
-        [Tooltip("Stable forever: weapon.*, ammo.*, armor.*, helmet.*, backpack.*, med.*, food.*, misc.*")]
+        [Tooltip("Stable forever: weapon.*, ammo.*, armor.*, helmet.*, backpack.*, med.*, food.*, drink.*, misc.*")]
         public string Id = "misc.new";
 
         public string DisplayName = "New item";
@@ -41,8 +41,27 @@ namespace Game.Inventory
         [Min(0), Tooltip("Backpacks: grams on top of the base limit.")]
         public int ExtraCarryGrams;
 
-        [Tooltip("Can be used up (a bandage). The effects are Phase 7.")]
+        [Tooltip("Can be used up (a bandage).")]
         public bool Usable;
+
+        [Header("When used (ADR 023)")]
+        [Min(0), Tooltip("Seconds the use takes; the player can walk meanwhile. 0 = used up at once, without an effect.")]
+        public float UseSeconds;
+
+        [Min(0), Tooltip("HP it gives back.")]
+        public int HealHp;
+
+        [Tooltip("It stops bleeding.")]
+        public bool StopsBleeding;
+
+        [Range(0, 100), Tooltip("Percent of a full food bar it adds.")]
+        public int FoodPercent;
+
+        [Range(0, 100), Tooltip("Percent of a full water bar it adds.")]
+        public int WaterPercent;
+
+        /// <summary><see cref="UseSeconds"/> in server ticks, as the rules and the hash see it.</summary>
+        public int UseTicks => UseSeconds > 0f ? Mathf.RoundToInt(UseSeconds * NetworkTimings.ServerTickRate) : 0;
 
         [Tooltip("Asset id of the model, never a paid file. Empty = the grey-box stand-in.")]
         public string ModelId = string.Empty;
@@ -56,7 +75,8 @@ namespace Game.Inventory
             {
                 Id = Id, Category = Category, MaxStack = MaxStack, WeightGrams = WeightGrams, EquipSlots = EquipSlots,
                 MaxDurability = MaxDurability, ArmorPermille = ArmorPermille, ExtraSlots = ExtraSlots,
-                ExtraCarryGrams = ExtraCarryGrams, Usable = Usable,
+                ExtraCarryGrams = ExtraCarryGrams, Usable = Usable, UseTicks = UseTicks, HealCentiHp = HealHp * 100,
+                StopsBleeding = StopsBleeding, FoodPermille = FoodPercent * 10, WaterPermille = WaterPercent * 10,
             };
             var weapon = Category == ItemCategory.Weapon && weapons != null ? weapons.FindWeapon(Id) : null;
             if (weapon != null && !weapon.IsMelee)
@@ -89,7 +109,12 @@ namespace Game.Inventory
             h = StableHash.Add(h, ArmorPermille);
             h = StableHash.Add(h, ExtraSlots);
             h = StableHash.Add(h, ExtraCarryGrams);
-            return StableHash.Add(h, Usable);
+            h = StableHash.Add(h, Usable);
+            h = StableHash.Add(h, UseTicks);
+            h = StableHash.Add(h, HealHp);
+            h = StableHash.Add(h, StopsBleeding);
+            h = StableHash.Add(h, FoodPercent);
+            return StableHash.Add(h, WaterPercent);
         }
     }
 }

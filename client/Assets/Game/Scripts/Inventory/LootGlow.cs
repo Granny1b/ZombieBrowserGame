@@ -22,6 +22,7 @@ namespace Game.Inventory
             ItemCategory.Ammo => new Color(1f, 0.85f, 0.25f),
             ItemCategory.Medical => new Color(1f, 0.3f, 0.35f),
             ItemCategory.Food => new Color(0.4f, 1f, 0.35f),
+            ItemCategory.Drink => new Color(0.35f, 0.75f, 1f),
             ItemCategory.Backpack => new Color(0.3f, 0.6f, 1f),
             ItemCategory.Armor => new Color(0.3f, 0.6f, 1f),
             ItemCategory.Helmet => new Color(0.3f, 0.6f, 1f),

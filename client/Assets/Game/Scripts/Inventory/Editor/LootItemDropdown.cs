@@ -20,7 +20,8 @@ namespace Game.Inventory.Editor
         private static readonly (ItemCategory Category, string Name)[] Kinds =
         {
             (ItemCategory.Weapon, "Weapons"), (ItemCategory.Ammo, "Ammo"), (ItemCategory.Armor, "Armor"), (ItemCategory.Helmet, "Helmets"),
-            (ItemCategory.Backpack, "Backpacks"), (ItemCategory.Medical, "Medical"), (ItemCategory.Food, "Food"), (ItemCategory.Misc, "Other things"),
+            (ItemCategory.Backpack, "Backpacks"), (ItemCategory.Medical, "Medical"), (ItemCategory.Food, "Food"),
+            (ItemCategory.Drink, "Drinks"), (ItemCategory.Misc, "Other things"),
         };
 
         private readonly IReadOnlyList<ItemDefinition> _items;

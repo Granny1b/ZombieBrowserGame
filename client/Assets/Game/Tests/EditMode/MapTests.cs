@@ -15,8 +15,8 @@ namespace Game.Tests.EditMode
     {
         [TestCase("Residential", 1, "loot.house", 1, 0)]
         [TestCase("Food", 5, "loot.house", 3, 0)]
-        [TestCase("Medical", 3, "loot.house", 2, 0)]
-        [TestCase("Medical", 4, "loot.house", 3, 6)]
+        [TestCase("Medical", 3, "loot.clinic", 2, 0)]
+        [TestCase("Medical", 4, "loot.clinic", 3, 6)]
         [TestCase("Industrial", 5, "loot.house", 3, 6)]
         [TestCase("Rare", 3, "loot.military", 2, 8)]
         [TestCase("Military", 5, "loot.military", 4, 8)]
