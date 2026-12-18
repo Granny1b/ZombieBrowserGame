@@ -26,6 +26,8 @@ Evening of 2026-12-17. The base for everybody is the local branch **`test/master
 
 A 10-agent inspection checked the combined branch `test/master-plan`: nothing critical, 34 confirmed findings that became 16 tasks, which are being fixed now.
 
+Tasks 1-16 are fixed on `test/master-plan`, except the code part of task 6 (blocks in the game: waits for the owner, question 2) and two small leftovers: the extra safety in `AccountMenu.Resume` for task 3 (no cursor lock while a game screen is open; the trade screen no longer opens under the menu, which is the fix) and a `MapActions` clean-up for task 7 (it has no `Remove`).
+
 **Blocks** (finding of the inspection): a block set in the menu has no effect in the game yet. The game server is not told about blocks, so a blocked player's chat lines still arrive and their trade questions can still be asked. No package had this work; if the owner says yes (question 2 below), the lead session owns it, contract and API in one branch with the game server (ADR 016, "Not in this round").
 
 **Questions for the owner** (the game goes on with today's behaviour until answered):
@@ -223,7 +225,7 @@ public static class DamageRules
 
 - `DamageService.OnHit` (line 116), right after `_stats.Hits++`: `if (!DamageRules.Allows(hit)) { _stats.Refused++; return; }`.
 - This covers bullets, pellets, projectiles, melee, zombies and water. A refused hit gives no marker, no armor wear and no kill.
-- One "no" is enough, so order never matters. No allocation.
+- One "no" is enough. Only when every rule said yes is each told `Landed(hit)`, where it may remember the hit; `Allows` has no side effects, so order never matters. No allocation.
 - `FishNetZombies` prey list (line 289): skip players for whom `IsPrey` is false.
 - Party rules must find the attacker by `hit.AttackerClientId` (a projectile outlives its shooter's body) and the victim by entity id.
 
@@ -598,7 +600,7 @@ New `ZombieSettings` fields: `OneShotSeversLimbs`, `SeverMinCentiHp`, `PelletsTo
 | 6 | P1 zombies | Zombie and weapon tests, hit markers, bandwidth, browser frame time |
 | 7 | P3 admin | Movement correction counts, remote players' hit tests, teleport from the map |
 | 8 | P6 safe zone + stash | All item tests and `GameRulesTests`; shooting at the zone border; both map builds |
-| 9 | P7 party | Damage rules together (god, zone, party); missions alone and together; login and menu |
+| 9 | P7 party | Damage rules together (god, zone, party; now also `DamageRuleOrderTests` in Game.Tests.Admin); missions alone and together; login and menu |
 | 10 | P8 trade | Everything about items; then the full round below |
 
 - Order 3 to 7 may change with who is finished first. 8 → 10 and 3 → 9 may not.
@@ -657,7 +659,7 @@ P8 has no messages of its own: trade rides on the inventory messages (`Inventory
 | P | Friends and party (P7) |
 | F10, or the key left of 1 | Admin (P3) |
 | F | Loot, stash, quest giver, trade, mission |
-| Y / N / Shift+N | Answer a trade question: yes, no, no and do not ask again (only while asked; P8) |
+| Y / N / Shift+N | Answer a trade question: yes, no, no and do not ask again (only while asked, also over the inventory, stash and map, not while typing; P8) |
 | Tab or I | Inventory |
 | Tab, while the chat is open | Next chat channel (P2) |
 | Esc | Closes the open screen; with none open, the pause menu |
@@ -671,6 +673,10 @@ P8 has no messages of its own: trade rides on the inventory messages (`Inventory
 | Top left, y -250 | Missions |
 | Bottom left, above the vitals | Chat |
 | Top right | Kill feed only |
+| Centre, y +260 | Party notice |
+| Centre, y +210 | Mission notice |
+| Centre, y -222 / -250 | Mission prompt and its bar |
+| Centre, y -300 | Trade question, "waiting for an answer" and trade notices (drawn above the inventory, stash and map) |
 
 **Join hash parts (`SharedContent`)**
 
@@ -681,7 +687,7 @@ P8 has no messages of its own: trade rides on the inventory messages (`Inventory
 | `zombies.wire` (new) | P1 |
 | `roster` (new) | Foundation |
 | `chat`, `admin`, `party` (new) | their packages |
-| `itemMessages` (new) | P6 and P8: `InventoryCodec.Version`, raised for the stash and for trade (no `stash` or `trade` part) |
+| `itemMessages` (new) | P6 and P8: `InventoryCodec.Version`, raised for the stash and for trade (no `stash` or `trade` part); 4 since the inspection fixes (`TradeEnd.NoAnswer` is a new byte value on the wire) |
 | `items`, `missions` | unchanged by this plan |
 
 Every such change means server and web page are deployed together.
