@@ -8,7 +8,8 @@ namespace Game.Missions.Server
     /// <summary>
     /// The rules of the missions (ADR 013). A client only says that F is down at a mission; whether the character is there,
     /// alive, at the right step and long enough is decided here, in server ticks. Progress belongs to the character and lives
-    /// as long as the server runs.
+    /// as long as the server runs. A step that a member of a party completes counts for the members close by as well (ADR 019
+    /// G7).
     /// </summary>
     public sealed class MissionServer : IMissionServer
     {
@@ -17,6 +18,9 @@ namespace Game.Missions.Server
 
         /// <summary>How often a loud step is heard while it runs.</summary>
         public const int NoiseEveryTicks = 2 * NetworkTimings.ServerTickRate;
+
+        /// <summary>So close to the step's place, seen from above, a member of the party gets the step too.</summary>
+        public const float SharedWithinM = 60f;
 
         private const string LogTag = "[Missions]";
 
@@ -45,7 +49,17 @@ namespace Game.Missions.Server
             public uint SeenTick;
         }
 
+        /// <summary>A step that a player did itself in this tick.</summary>
+        private struct Completion
+        {
+            public int Mission;
+            public int Step;
+            public Guid Who;
+        }
+
         private readonly Dictionary<Guid, Character> _characters = new Dictionary<Guid, Character>();
+        private readonly List<Completion> _completed = new List<Completion>();
+        private readonly HashSet<(Guid, int)> _finished = new HashSet<(Guid, int)>(); // who finished which mission in this tick
         private MissionPlaces _places;
         private IMissionWorld _world;
         private float _waitSeconds;
@@ -128,6 +142,7 @@ namespace Game.Missions.Server
                 }
             }
 
+            Share(players);
             foreach (var character in _characters.Values)
             {
                 if (character.SeenTick != tick) // between two lives, or gone
@@ -187,25 +202,78 @@ namespace Game.Missions.Server
             }
 
             // Done. The next step needs F pressed again.
+            var done = now.Step;
+            if (Complete(character, mission, done, player))
+            {
+                _completed.Add(new Completion { Mission = mission, Step = done, Who = player.Who });
+            }
+        }
+
+        /// <summary>The step is done, whatever the character was doing. False: there was no crate, so the last step is not.</summary>
+        private bool Complete(Character character, int mission, int step, in MissionPlayer player)
+        {
+            ref var now = ref character.Missions[mission];
+            var definition = _places.Catalog.Missions[mission];
             Stop(ref now, true);
             now.IsDirty = true;
             Release(character, mission);
-            if (now.Step + 1 < definition.Steps.Length)
+            if (step + 1 < definition.Steps.Length)
             {
-                now.Step++;
+                now.Step = (byte)(step + 1);
+                return true;
             }
-            else if (_world.GiveReward(player, definition))
-            {
-                var wait = _waitSeconds >= 0f ? _waitSeconds : definition.RepeatMinutes * 60f;
-                now.Step = 0;
-                now.IsFinished = true;
-                now.Waits = wait > 0f;
-                now.WaitsUntil = _tick + (uint)Mathf.RoundToInt(wait * NetworkTimings.ServerTickRate);
-                Debug.Log($"{LogTag} character {player.Who} finished {definition.Id}");
-            }
-            else
+
+            if (!_world.GiveReward(player, definition))
             {
                 Debug.LogError($"{LogTag} no reward crate for {definition.Id}; its last step can be done again.");
+                return false;
+            }
+
+            var wait = _waitSeconds >= 0f ? _waitSeconds : definition.RepeatMinutes * 60f;
+            now.Step = 0;
+            now.IsFinished = true;
+            now.Waits = wait > 0f;
+            now.WaitsUntil = _tick + (uint)Mathf.RoundToInt(wait * NetworkTimings.ServerTickRate);
+            _finished.Add((player.Who, mission));
+            Debug.Log($"{LogTag} character {player.Who} finished {definition.Id}");
+            return true;
+        }
+
+        /// <summary>
+        /// Gives every step of this tick to the members of the party close by who are not further on already. After everybody's
+        /// own step, so the order of the players does not matter, and a step got this way is not handed on.
+        /// </summary>
+        private void Share(IReadOnlyList<MissionPlayer> players)
+        {
+            try
+            {
+                foreach (var completion in _completed)
+                {
+                    var place = _places.Of(completion.Mission, completion.Step);
+                    for (var i = 0; i < players.Count; i++)
+                    {
+                        var player = players[i];
+                        var away = player.Feet - place;
+                        if (player.Who == completion.Who || !player.IsAlive ||
+                            away.x * away.x + away.z * away.z > SharedWithinM * SharedWithinM ||
+                            _finished.Contains((player.Who, completion.Mission)) || // else it would begin again at once
+                            !_characters.TryGetValue(player.Who, out var character) || !_world.AreTogether(completion.Who, player.Who))
+                        {
+                            continue;
+                        }
+
+                        ref var now = ref character.Missions[completion.Mission];
+                        if (!now.Waits && now.Step <= completion.Step)
+                        {
+                            Complete(character, completion.Mission, completion.Step, player);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _completed.Clear(); // a reward that went wrong is not given again in every tick
+                _finished.Clear();
             }
         }
 

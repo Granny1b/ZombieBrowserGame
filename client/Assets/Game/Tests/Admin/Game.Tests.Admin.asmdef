@@ -1,0 +1,36 @@
+{
+    "name": "Game.Tests.Admin",
+    "rootNamespace": "Game.Tests.Admin",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.Contracts",
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.Server",
+        "Game.Player",
+        "Game.Admin",
+        "Game.Admin.Server",
+        "Game.Admin.UI",
+        "Game.Admin.Editor",
+        "Game.SafeZone",
+        "Game.Social",
+        "Game.UI",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

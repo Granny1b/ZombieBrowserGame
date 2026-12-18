@@ -53,6 +53,28 @@ public sealed class JournalTests(PostgresFixture postgres)
         Assert.Equal(1, await api.DbAsync(db => db.ItemInstances.CountAsync(i => i.WorldRunId != null, Ct)));
     }
 
+    /// <summary>
+    /// Every answer, stored, repeated, a sign of life or refused, lists what this API takes beyond the first reasons (ADR 021
+    /// T6): a game server learns at its next batch that its API was rolled back.
+    /// </summary>
+    [Fact]
+    public async Task EveryAnswer_ListsTheReasonsThisApiTakes()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var (server, _, character) = await api.PlayingAsync();
+        JournalEntryDto[] first = [Found(NewId(), Ammo, character, 0, 30)];
+
+        var answers = new[]
+        {
+            await server.SendAsync(1, first), await server.SendAsync(1, first), await server.SendAsync(2),
+            await server.SendAsync(5, first),
+        };
+
+        Assert.Equal(
+            [HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.Conflict], answers.Select(a => a.Status));
+        Assert.All(answers, a => Assert.Contains(ItemReasons.Trade, a.Answer.reasons));
+    }
+
     /// <summary>V1 in small: every batch again, after the next one, and out of order.</summary>
     [Fact]
     public async Task Batch_RepeatedOrOutOfOrder_ChangesNothing()

@@ -15,6 +15,14 @@ namespace Game.Api.GameServers;
 internal sealed partial class RunService(
     AppDbContext db, TimeProvider time, DatabaseWatch watch, IOptionsMonitor<PersistenceOptions> options, ILogger<RunService> logger)
 {
+    /// <summary>
+    /// What this API accepts beyond the reasons every game server knows (ADR 021 T6), sent when a run starts and with every
+    /// journal answer. The game server only uses a reason listed in the last answer it had, so a rolled-back API turns trading
+    /// off at the next stored batch. Trades already waiting in the queue would still be refused: stop the game servers before
+    /// rolling the API back. A new journal reason goes here.
+    /// </summary>
+    public static readonly string[] ExtraReasons = [ItemReasons.Trade];
+
     /// <summary>Starts a run; the server's previous one, if it is still open, ends in the same transaction.</summary>
     public async Task<Guid> StartAsync(string serverId, string mapId, string build, CancellationToken cancellationToken)
     {

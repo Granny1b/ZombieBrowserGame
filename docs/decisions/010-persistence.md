@@ -7,6 +7,7 @@
 | **Deciders** | Project owner. Draft and implementation by Claude Code. |
 | **Roadmap item** | Phase 5, "Persistence (PostgreSQL)": accounts, characters, stash, join flow, save strategy, anti-dupe, crash safety. Not "Content definitions served from the API" (weapons only, ADR 005 W15). |
 | **Supersedes / superseded by** | none. Builds on [ADR 002](002-backend-stack.md) (API) and [ADR 007](007-inventory-and-loot.md) I1, I2, I4, I10 (items and the journal). |
+| **Changed by** | [ADR 021](021-trade.md) T6 (P6: the reason `trade` may move an item from one character to another); [ADR 020](020-safe-zone-stash-quest-giver.md) Z3 (P8: repairs in the stash) |
 
 **How to read this document.** Statements about our code refer to commit `7b0938b`, read on 2026-12-16. **Judgement:** marks opinion.
 
@@ -139,7 +140,7 @@ All three answers contain `lastSeq`. So the server has one rule: forget everythi
 **What is checked** for each item change:
 
 - The item is now exactly as the entry says it was before: same owner, place, amount, rounds, wear.
-- Both owners are in this run: its own ground, a character with an open session here, or the stash of such a character's account. Nothing goes directly from one character to another, or into somebody else's stash.
+- Both owners are in this run: its own ground, a character with an open session here, or the stash of such a character's account. Nothing goes directly from one character to another, or into somebody else's stash, except with the reason `trade`, between two characters of this run ([ADR 021](021-trade.md) T6, added 2026-12-18).
 - The reason allows the change. Only a starter kit creates something on a character, and only when one is due. Only firing and using lower an amount. Loot appears only in the world. One thing is allowed under every reason: an item moves to another slot of the same backpack, because every operation of the game also tidies a backpack that has become too small.
 - **The books balance:** for every item type, pickups, drops, moves, splits, loading, unloading and death together neither create nor destroy anything within a batch. This repeats the game server's own check (ADR 007 I4). It also proves that an operation was not cut in half by the end of a batch, which is the way a crash could duplicate something. Therefore: **an operation is never split over two batches.**
 
@@ -163,7 +164,7 @@ A `state` entry with impossible numbers is skipped and counted instead of refuse
 
 ### P8. The stash
 
-- **In the world** (safe zone, Phase 7): the game server has the stash since the join. Deposit and withdraw are `move` entries between character and stash.
+- **In the world** (safe zone, Phase 7): the game server has the stash since the join. Deposit and withdraw are `move` entries between character and stash. Built by [ADR 020](020-safe-zone-stash-quest-giver.md) (Z3, added 2026-12-18): repairs in the stash after a content change also write `unloaded`, `split` and `worn` entries, and what a character's own repair cannot place goes to a free slot of its own stash first, the ground only after that.
 - **In the main menu:** `POST /api/stash/deposit` and `/withdraw`, with the player's token, only when no character of the account is in the world. Whole items and stacks; splitting is for the game.
 - Repeating the same move is safe: if the item already is where it should go, the answer is the same 200.
 - Withdrawn items go into the backpack slots every character has (8). The API does not know how big a worn backpack is, or what things weigh, until the Item Editor publishes items (ADR 007 round 4). **So the menu does not check weight yet**, and a character can start too heavy: it can then do everything except pick up more (ADR 007 I3). A worn backpack cannot be stashed while something is in the extra slots.

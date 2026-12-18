@@ -13,7 +13,15 @@ Implemented now:
   - Map routes only on the groups in `Program.cs`: `open` and `player` (JWT), or the game-server group (service token). Read bodies in the handler with `JsonBody`. Errors are `ApiErrors` with a code from `ApiErrorCodes`.
   - `JournalService` is the only writer of items while a character is in the world; `StashService` the only other one, and only when nobody of the account is. Lock order: server row, run row, ticket, account row; never two runs at once.
   - The rules of the journal are in `JournalReplay` (no database, so test them there). A new journal field or reason goes to the API before the game server: unknown fields are refused.
+  - Trade (ADR 021 T6): `JournalReplay` lets an item go from one player to another only with the reason `trade`, between two characters of this run, and checks the ring of the traded items (`Related`), so half a trade is refused. Every other reason still refuses player to player. A new reason beyond the first ones also goes into `RunService.ExtraReasons`: the API lists it in the answer to starting a run (`StartRunResponse.reasons`) and in every journal answer (`JournalResponse.reasons`, also a refusal), and the game server uses only what the last answer listed.
+  - Roll the API back only after stopping the game servers cleanly (`infra/README.md`, "Rolling the API back"): an older API refuses a reason it does not know, and a refused batch stops a game server.
   - The two unique constraints on item places are raw SQL in the `Persistence` migration (deferred, EF Core cannot describe them): `has-pending-model-changes` does not see them.
+- **Friends, party, roles and moderation (ADR 019, API half: `docs/decisions/019-friends-party-lobby.md`; read it before changing any of this):** `Social/` (friends, blocks, the one answer `SocialResponse`), `Parties/`, `Moderation/`, `GameServers/StandingService` (what a game server hears about an account), `Auth/AccountCommands` (the `role`, `ban`, `unban`, `mute` and `unmute` commands, see `infra/README.md`).
+  - Players see character names, never account names: those are half of a login.
+  - Lock order: advisory lock on "the party of this player", party rows by id, account rows by id; never a run or a ticket. Every change of a party goes through `PartyService.ChangeAsync`.
+  - A role changes only with the command on the machine. No route, no token.
+  - `Presence` (who is online) and `PartyCalls` (who is to go in now) are in memory: the API is one process.
+  - New characters cannot have the names in `Names.IsReserved`.
 
 Planned:
 - **Clients** (JWT): server list.

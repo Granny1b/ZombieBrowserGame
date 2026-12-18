@@ -13,6 +13,9 @@ namespace Game.Inventory
         /// <summary>The interest grid of everything that is not a player, metres.</summary>
         public const int CellSize = NetInterest.CrowdGridCellSize;
 
+        /// <summary>Raise it when the layout changes: another version is not let in.</summary>
+        public const uint Version = 4u;
+
         private const int MaxList = 4096;
         private const int OffsetBits = 14;
         private const int OffsetMask = (1 << OffsetBits) - 1;
@@ -20,7 +23,7 @@ namespace Game.Inventory
         // Two cells either way of the middle one, in centimetres: an edge item of a neighbouring cell always fits.
         private const int OffsetZero = 1 << (OffsetBits - 1);
 
-        private const byte HasReset = 1, HasOwn = 2, HasWorld = 4, HasOpen = 8, HasReplies = 16, HasOpenReset = 32;
+        private const byte HasReset = 1, HasOwn = 2, HasWorld = 4, HasOpen = 8, HasReplies = 16, HasOpenReset = 32, HasStash = 64, HasTrade = 128;
 
         public static int Cell(float metres) => Mathf.FloorToInt(metres / CellSize);
 
@@ -46,7 +49,7 @@ namespace Game.Inventory
         public static bool ReadRequest<TReader>(ref TReader r, out InventoryRequest request) where TReader : struct, IStateByteReader
         {
             request = default;
-            if (!ReadByte(ref r, out request.Id) || !ReadByte(ref r, out var kind) || kind > (byte)InventoryRequestKind.Close ||
+            if (!ReadByte(ref r, out request.Id) || !ReadByte(ref r, out var kind) || kind > (byte)InventoryRequestKind.TradeCancel ||
                 !ReadUInt(ref r, out request.Handle) || !ReadUInt(ref r, out var amount) || amount > int.MaxValue)
             {
                 return false;
@@ -73,7 +76,8 @@ namespace Game.Inventory
         public static void Write<TWriter>(ref TWriter w, InventoryMessage m) where TWriter : struct, IStateByteWriter
         {
             w.WriteByte((byte)((m.Reset ? HasReset : 0) | (m.Own.Count > 0 ? HasOwn : 0) | (m.HasWorld ? HasWorld : 0) |
-                               (m.HasOpen ? HasOpen : 0) | (m.Replies.Count > 0 ? HasReplies : 0) | (m.OpenReset ? HasOpenReset : 0)));
+                               (m.HasOpen ? HasOpen : 0) | (m.Replies.Count > 0 ? HasReplies : 0) | (m.OpenReset ? HasOpenReset : 0) |
+                               (m.HasOpen && m.OpenIsStash ? HasStash : 0) | (m.HasTrade ? HasTrade : 0)));
             if (m.Own.Count > 0)
             {
                 WriteSlots(ref w, m.Own);
@@ -100,6 +104,11 @@ namespace Game.Inventory
             {
                 WriteUInt(ref w, m.OpenHandle);
                 w.WriteByte(m.OpenSlots);
+                if (m.OpenIsStash)
+                {
+                    w.WriteByte(m.OpenUsable);
+                }
+
                 WriteSlots(ref w, m.Open);
             }
 
@@ -113,12 +122,101 @@ namespace Game.Inventory
                     WriteUInt(ref w, (uint)Mathf.Max(0, reply.Amount));
                 }
             }
+
+            if (m.HasTrade)
+            {
+                WriteTrade(ref w, m.Trade);
+            }
+        }
+
+        // Flags (confirmed mine 1, theirs 2, carrying 4, ended theirs 8), the three client ids + 1, the number, the end, then
+        // the own handles and the other side's items.
+        private static void WriteTrade<TWriter>(ref TWriter w, TradeView t) where TWriter : struct, IStateByteWriter
+        {
+            w.WriteByte((byte)((t.MineConfirmed ? 1 : 0) | (t.TheirsConfirmed ? 2 : 0) | (t.Carrying ? 4 : 0) | (t.EndedTheirs ? 8 : 0)));
+            WriteUInt(ref w, (uint)(t.AskedBy + 1));
+            WriteUInt(ref w, (uint)(t.Asking + 1));
+            WriteUInt(ref w, (uint)(t.Partner + 1));
+            WriteUInt(ref w, t.Number);
+            w.WriteByte((byte)t.Ended);
+            WriteUInt(ref w, (uint)t.Mine.Count);
+            foreach (var handle in t.Mine)
+            {
+                WriteUInt(ref w, handle);
+            }
+
+            WriteUInt(ref w, (uint)t.Theirs.Count);
+            foreach (var item in t.Theirs)
+            {
+                WriteUInt(ref w, (uint)item.Item);
+                WriteUInt(ref w, (uint)Mathf.Max(0, item.Quantity));
+                WriteUInt(ref w, (uint)Mathf.Max(0, item.Durability));
+                WriteUInt(ref w, (uint)Mathf.Max(0, item.LoadedRounds));
+                if (item.LoadedRounds > 0)
+                {
+                    WriteUInt(ref w, (uint)Mathf.Max(0, item.LoadedAmmo));
+                }
+            }
+        }
+
+        private static bool ReadTrade<TReader>(ref TReader r, TradeView t) where TReader : struct, IStateByteReader
+        {
+            if (!ReadByte(ref r, out var bits) || bits > 15 || !ReadUInt(ref r, out var askedBy) || !ReadUInt(ref r, out var asking) ||
+                !ReadUInt(ref r, out var partner) || !ReadUInt(ref r, out t.Number) || !ReadByte(ref r, out var ended) ||
+                ended > (byte)TradeEnd.NoAnswer || askedBy > int.MaxValue || asking > int.MaxValue || partner > int.MaxValue ||
+                !ReadCount(ref r, out var mine) || mine > TradeRules.MaxOffers)
+            {
+                return false;
+            }
+
+            (t.MineConfirmed, t.TheirsConfirmed, t.Carrying, t.EndedTheirs) = ((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0);
+            (t.AskedBy, t.Asking, t.Partner, t.Ended) = ((int)askedBy - 1, (int)asking - 1, (int)partner - 1, (TradeEnd)ended);
+            for (var i = 0; i < mine; i++)
+            {
+                if (!ReadUInt(ref r, out var handle))
+                {
+                    return false;
+                }
+
+                t.Mine.Add(handle);
+            }
+
+            if (!ReadCount(ref r, out var theirs) || theirs > TradeRules.MaxOffers)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < theirs; i++)
+            {
+                var item = new TradeItem { LoadedAmmo = -1 };
+                if (!ReadUInt(ref r, out var kind) || !ReadUInt(ref r, out var quantity) || !ReadUInt(ref r, out var durability) ||
+                    !ReadUInt(ref r, out var rounds) || kind > int.MaxValue || quantity > int.MaxValue || durability > int.MaxValue ||
+                    rounds > int.MaxValue)
+                {
+                    return false;
+                }
+
+                (item.Item, item.Quantity, item.Durability, item.LoadedRounds) = ((int)kind, (int)quantity, (int)durability, (int)rounds);
+                if (rounds > 0)
+                {
+                    if (!ReadUInt(ref r, out var ammo) || ammo > int.MaxValue)
+                    {
+                        return false;
+                    }
+
+                    item.LoadedAmmo = (int)ammo;
+                }
+
+                t.Theirs.Add(item);
+            }
+
+            return true;
         }
 
         public static bool Read<TReader>(ref TReader r, InventoryMessage m) where TReader : struct, IStateByteReader
         {
             m.Clear();
-            if (!ReadByte(ref r, out var flags) || flags > 63)
+            if (!ReadByte(ref r, out var flags) || (flags & HasStash) != 0 && (flags & HasOpen) == 0)
             {
                 return false;
             }
@@ -167,7 +265,9 @@ namespace Game.Inventory
             {
                 m.HasOpen = true;
                 m.OpenReset = (flags & HasOpenReset) != 0;
-                if (!ReadUInt(ref r, out m.OpenHandle) || !ReadByte(ref r, out m.OpenSlots) || !ReadSlots(ref r, m.Open))
+                m.OpenIsStash = (flags & HasStash) != 0;
+                if (!ReadUInt(ref r, out m.OpenHandle) || !ReadByte(ref r, out m.OpenSlots) ||
+                    m.OpenIsStash && (!ReadByte(ref r, out m.OpenUsable) || m.OpenUsable > m.OpenSlots) || !ReadSlots(ref r, m.Open))
                 {
                     return false;
                 }
@@ -191,10 +291,20 @@ namespace Game.Inventory
                 }
             }
 
+            if ((flags & HasTrade) != 0)
+            {
+                m.HasTrade = true;
+                if (!ReadTrade(ref r, m.Trade))
+                {
+                    return false;
+                }
+            }
+
             return true;
         }
 
-        // Place 2 b, has an item 1 b, more than one 1 b, worn 1 b, loaded 1 b; the slot; then only what the bits say.
+        // Place 2 b, has an item 1 b, more than one 1 b, worn 1 b, loaded 1 b, locked 1 b (instead of an item); the slot; then only
+        // what the bits say.
         private static void WriteSlots<TWriter>(ref TWriter w, List<InventoryMessage.OwnSlot> slots) where TWriter : struct, IStateByteWriter
         {
             WriteUInt(ref w, (uint)slots.Count);
@@ -203,10 +313,16 @@ namespace Game.Inventory
                 var item = slot.Item;
                 var full = !item.IsEmpty;
                 w.WriteByte((byte)((int)slot.Place | (full ? 4 : 0) | (full && item.Quantity != 1 ? 8 : 0) |
-                                   (full && item.Durability > 0 ? 16 : 0) | (full && item.LoadedRounds > 0 ? 32 : 0)));
+                                   (full && item.Durability > 0 ? 16 : 0) | (full && item.LoadedRounds > 0 ? 32 : 0) |
+                                   (!full && slot.Lock != StashLock.None ? 64 : 0)));
                 w.WriteByte(slot.Slot);
                 if (!full)
                 {
+                    if (slot.Lock != StashLock.None)
+                    {
+                        w.WriteByte((byte)slot.Lock);
+                    }
+
                     continue;
                 }
 
@@ -238,13 +354,22 @@ namespace Game.Inventory
 
             for (var i = 0; i < count; i++)
             {
-                if (!ReadByte(ref r, out var bits) || bits > 63 || (bits & 3) > (int)InventoryPlace.Open || !ReadByte(ref r, out var index))
+                if (!ReadByte(ref r, out var bits) || bits > 127 || (bits & 64) != 0 && (bits & 60) != 0 || (bits & 3) > (int)InventoryPlace.Open || !ReadByte(ref r, out var index))
                 {
                     return false;
                 }
 
                 var slot = new InventoryMessage.OwnSlot { Place = (InventoryPlace)(bits & 3), Slot = index };
-                if ((bits & 4) != 0)
+                if ((bits & 64) != 0)
+                {
+                    if (!ReadByte(ref r, out var locked) || locked < (byte)StashLock.NeedsUpdate || locked > (byte)StashLock.Broken)
+                    {
+                        return false;
+                    }
+
+                    slot.Lock = (StashLock)locked;
+                }
+                else if ((bits & 4) != 0)
                 {
                     uint quantity = 1, durability = 0, loaded = 0;
                     if (!ReadUInt(ref r, out var handle) || handle == 0u || !ReadUInt(ref r, out var item) ||
@@ -307,7 +432,7 @@ namespace Game.Inventory
             }
 
             var kind = packed >> (2 * OffsetBits) & 3u;
-            if (kind > (uint)GroundKind.Crate || !ReadInt(ref r, out var y) || !ReadUInt(ref r, out g.Handle) || g.Handle == 0u)
+            if (!ReadInt(ref r, out var y) || !ReadUInt(ref r, out g.Handle) || g.Handle == 0u)
             {
                 return false;
             }

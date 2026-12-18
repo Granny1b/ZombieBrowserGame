@@ -10,6 +10,7 @@ namespace Game.Inventory.Server
     public sealed class ItemContainer
     {
         private readonly List<ItemInstance> _slots;
+        private HashSet<int> _locked;
 
         internal ItemContainer(int id, ContainerKind kind, ItemOwner owner, int slots)
         {
@@ -36,6 +37,13 @@ namespace Game.Inventory.Server
 
         public bool IsEmpty => _slots.TrueForAll(s => s.IsEmpty);
 
+        /// <summary>
+        /// Something is there that this server cannot handle and only the API has (ADR 020 Z3): nothing may be put there.
+        /// </summary>
+        public bool IsLocked(int slot) => _locked != null && _locked.Contains(slot);
+
+        internal void Lock(int slot) => (_locked ??= new HashSet<int>()).Add(slot);
+
         internal void Set(int slot, in ItemInstance item) => _slots[slot] = item;
 
         internal void Resize(int count)
@@ -56,7 +64,7 @@ namespace Game.Inventory.Server
         {
             for (var i = 0; i < usable; i++)
             {
-                if (_slots[i].IsEmpty)
+                if (_slots[i].IsEmpty && !IsLocked(i))
                 {
                     return i;
                 }
@@ -85,6 +93,9 @@ namespace Game.Inventory.Server
         public ItemContainer Equipment { get; }
 
         public ItemContainer Backpack { get; }
+
+        /// <summary>The stash of its account. It is not carried: no weight, no ammo reserve. Null = it has none here.</summary>
+        public CharacterStash Stash { get; internal set; }
 
         public int UsableSlots => CarryRules.UsableSlots(_world.Catalog, _world.Carry, Equipment[(int)EquipSlot.Backpack]);
 

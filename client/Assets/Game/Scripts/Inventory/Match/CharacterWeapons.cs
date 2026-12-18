@@ -45,6 +45,12 @@ namespace Game.Inventory.Match
 
             /// <summary>Taking something away: the request itself runs at that tick.</summary>
             public Action Deferred;
+
+            /// <summary>
+            /// A trade (ADR 021 T4): asked at that tick whether the player is held from now on, until <see cref="Release"/>.
+            /// False = the attempt is over, or it was carried out in this very call.
+            /// </summary>
+            public Func<bool> Hold;
         }
 
         private readonly InventoryWorld _world;
@@ -59,6 +65,7 @@ namespace Game.Inventory.Match
         private readonly Holding _scratch;
         private uint _lastTick;
         private bool _closed;
+        private bool _held;
 
         public CharacterWeapons(InventoryWorld world, ItemContent content, IInventoryPlayer player, CharacterInventory character)
         {
@@ -75,6 +82,12 @@ namespace Game.Inventory.Match
 
         /// <summary>Changes announced and not applied yet.</summary>
         public int Waiting => _announced.Count;
+
+        /// <summary>
+        /// Gave up the rounds of a trade at its tick and waits for the other player's (ADR 021 T4). Meanwhile the step and the
+        /// items differ on purpose: nothing is put right, announced or compared, and no request of the player runs.
+        /// </summary>
+        public bool IsHeld => _held;
 
         /// <summary>Anything but 0 is a bug: the weapon step and the items disagreed and the step was put right.</summary>
         public int Mismatches { get; private set; }
@@ -170,11 +183,42 @@ namespace Game.Inventory.Match
         /// Announces the difference between what the weapon step will have and what the items say (after
         /// <paramref name="changes"/>, if those still have to happen: <paramref name="deferred"/> does them at the tick).
         /// </summary>
-        public bool Announce(IReadOnlyList<ItemChange> changes = null, Action deferred = null)
+        public bool Announce(IReadOnlyList<ItemChange> changes = null, Action deferred = null) => Announce(changes, deferred, null);
+
+        /// <summary>
+        /// A trade is about to be carried out (ADR 021 T4): announces what leaves the backpack, also when that is nothing, so
+        /// the player has a tick. Gains are not announced: they come after the commit, like any pickup.
+        /// <paramref name="atTick"/> runs at that tick and says whether the player is held from then on.
+        /// </summary>
+        /// <param name="leaving">Only the changes of items that leave this character.</param>
+        public bool AnnounceTrade(IReadOnlyList<ItemChange> leaving, Func<bool> atTick) =>
+            !_closed && !_held && atTick != null && Announce(leaving, null, atTick);
+
+        /// <summary>The trade is over: the step gets what the items say now.</summary>
+        public void Release()
         {
+            if (!_held)
+            {
+                return;
+            }
+
+            _held = false;
+            if (!_closed)
+            {
+                Announce();
+            }
+        }
+
+        private bool Announce(IReadOnlyList<ItemChange> changes, Action deferred, Func<bool> hold)
+        {
+            if (_held)
+            {
+                return true; // the trade's release announces everything at once
+            }
+
             Read(_scratch, changes);
             var change = Difference(null);
-            if (change.IsEmpty && deferred == null)
+            if (change.IsEmpty && deferred == null && hold == null)
             {
                 _planned.CopyFrom(_scratch); // only ammo that nothing here uses
                 return true;
@@ -194,8 +238,8 @@ namespace Game.Inventory.Match
 
             change.Tick = tick;
             _planned.CopyFrom(_scratch);
-            _announced.Add(new Announced { Change = change, Ids = (Guid[])_scratch.Ids.Clone(), Deferred = deferred });
-            HasDeferred |= deferred != null;
+            _announced.Add(new Announced { Change = change, Ids = (Guid[])_scratch.Ids.Clone(), Deferred = deferred, Hold = hold });
+            HasDeferred |= deferred != null || hold != null;
             Announcements++;
             _player.SendLoadoutChange(LoadoutChangeCodec.Write(change));
             return true;
@@ -306,14 +350,15 @@ namespace Game.Inventory.Match
         {
             var next = _announced[0];
             _announced.RemoveAt(0);
-            if (next.Deferred != null)
+            var waited = next.Deferred != null || next.Hold != null;
+            if (waited)
             {
                 SyncRounds(weapon, loadout);
                 HasDeferred = false;
             }
 
             ApplyToStep(tick, next.Change, next.Ids, ref weapon, ref loadout);
-            if (next.Deferred != null)
+            if (waited)
             {
                 // A reload in between may have left fewer rounds than announced: go on from what the step really has.
                 for (var slot = 0; slot < WeaponSlots; slot++)
@@ -325,11 +370,23 @@ namespace Game.Inventory.Match
                     }
                 }
 
-                next.Deferred();
-                PutRight(tick, next.Change, ref weapon, ref loadout);
+                if (next.Hold != null)
+                {
+                    // Held: the rounds are gone from the step and still in the items until the trade is carried out.
+                    _held = next.Hold() && !_closed;
+                }
+                else
+                {
+                    next.Deferred();
+                }
+
+                if (!_held && !_closed)
+                {
+                    PutRight(tick, next.Change, ref weapon, ref loadout);
+                }
             }
 
-            if (_announced.Count == 0 && !_closed)
+            if (_announced.Count == 0 && !_closed && !_held)
             {
                 Compare(tick, ref loadout);
             }
@@ -437,7 +494,7 @@ namespace Game.Inventory.Match
         /// <summary>The dev audit: what the weapon step has and the items do not say, when nothing is under way.</summary>
         public void FindProblems(in WeaponState weapon, in WeaponLoadout loadout, List<string> problems)
         {
-            if (_closed || _announced.Count > 0)
+            if (_closed || _held || _announced.Count > 0)
             {
                 return;
             }
@@ -470,11 +527,13 @@ namespace Game.Inventory.Match
         public void Close()
         {
             _closed = true;
+            _held = false;
             HasDeferred = false;
             for (var i = 0; i < _announced.Count; i++)
             {
                 var announced = _announced[i];
                 announced.Deferred = null;
+                announced.Hold = null;
                 _announced[i] = announced;
             }
         }

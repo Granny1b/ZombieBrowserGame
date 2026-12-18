@@ -35,9 +35,22 @@ namespace Game.UI
         /// <summary>A mission that nobody started shows itself this close to its first place, metres.</summary>
         public const float ShowsWithin = 40f;
 
-        /// <summary>The nearest one that is started; else the nearest one close by. -1 = none.</summary>
+        /// <summary>The one whose bar is filling; else the followed one; else the nearest started one; else the nearest one close by. -1 = none.</summary>
         public static int Find(ClientMissions missions, Vector3 feet)
         {
+            if (missions.Tracked >= 0)
+            {
+                for (var i = 0; i < missions.Places.Count; i++)
+                {
+                    if (missions.Runs(i))
+                    {
+                        return i;
+                    }
+                }
+
+                return missions.Tracked;
+            }
+
             var best = -1;
             var bestStarted = false;
             var bestDistance = float.MaxValue;
@@ -159,7 +172,7 @@ namespace Game.UI
 
             var state = motor.State;
             var eye = HitboxLayout.Eye(state.Position, state.Posture);
-            var shown = Keys(state.Position, eye, keys, promptIsFree, now);
+            var shown = Keys(state.Position, eye, keys, promptIsFree, now); // sets _holdPrompt
             if (shown < 0)
             {
                 shown = MissionChoice.Find(_missions, state.Position);
@@ -172,7 +185,8 @@ namespace Game.UI
             }
 
             ShowPanel(shown, state.Position, now);
-            ShowBar(shown, now);
+            ShowBar(shown, now); // sets _stayPrompt
+            Set(_prompt, _holdPrompt.Length > 0 ? _holdPrompt : _stayPrompt); // once a frame, so the text is not rebuilt
             ShowMarker(shown, state.Position, camera, now);
         }
 
@@ -199,12 +213,12 @@ namespace Game.UI
                 _missions.Hold(here, now);
             }
 
-            Set(_prompt, here >= 0 && keys && promptIsFree ? PromptOf(here) : string.Empty);
+            _holdPrompt = here >= 0 && keys && promptIsFree ? PromptOf(here) : string.Empty;
             return here;
         }
 
-        private int _promptMission = -1, _promptStep = -1;
-        private string _promptText = string.Empty;
+        private int _promptMission = -1, _promptStep = -1, _stayMission = -1, _stayStep = -1;
+        private string _promptText = string.Empty, _stayText = string.Empty, _holdPrompt = string.Empty, _stayPrompt = string.Empty;
 
         private string PromptOf(int mission)
         {
@@ -246,15 +260,24 @@ namespace Game.UI
         {
             var runs = _missions.Runs(mission);
             Show(_bar, runs);
+            _stayPrompt = string.Empty;
             if (!runs)
             {
                 return;
             }
 
             _barFill.anchorMax = new Vector2(_missions.Progress(mission, now), 1f);
-            if (_missions.CurrentStep(mission).Kind == MissionStepKind.Stay && _prompt.text.Length == 0)
+            var step = _missions.CurrentStep(mission);
+            if (step.Kind == MissionStepKind.Stay)
             {
-                Set(_prompt, MissionWords.Stay(_missions.CurrentStep(mission)));
+                var index = _missions.StepOf(mission);
+                if (mission != _stayMission || index != _stayStep)
+                {
+                    (_stayMission, _stayStep) = (mission, index);
+                    _stayText = MissionWords.Stay(step);
+                }
+
+                _stayPrompt = _stayText;
             }
         }
 

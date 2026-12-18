@@ -42,6 +42,9 @@ namespace Game.Inventory.Match
 
             public readonly Queue<InventoryRequest> Queue = new Queue<InventoryRequest>();
             public readonly HashSet<SlotAddress> Dirty = new HashSet<SlotAddress>();
+
+            /// <summary>Its trade, questions and who it said no to (ADR 021).</summary>
+            public readonly TradeState Trade = new TradeState();
         }
 
         private sealed class Client
@@ -50,8 +53,8 @@ namespace Game.Inventory.Match
             public float Tokens = RequestBurst;
             public bool Reset;
 
-            /// <summary>The body or crate it has open, null = none.</summary>
-            public GroundThing Open;
+            /// <summary>The body, crate or stash it has open, null = none.</summary>
+            public Opening Open;
 
             public bool OpenChanged;
             public bool OpenReset;
@@ -100,7 +103,8 @@ namespace Game.Inventory.Match
 
             _spots.Begin(options, BitConverter.ToUInt64(secret, 0), TickRate,
                 (container, position) => AddContainer(GroundKind.Crate, container, position));
-            Debug.Log($"{LogTag} server: {content.Describe()}, {_spots.Count} loot spots" +
+            AddChests();
+            Debug.Log($"{LogTag} server: {content.Describe()}, {_spots.Count} loot spots, {_chests} stash chests" +
                       (options.TestRefillS > 0f ? $", TEST refill after {options.TestRefillS} s" : string.Empty) +
                       (options.Audit ? ", item audit on" : string.Empty));
         }
@@ -117,6 +121,11 @@ namespace Game.Inventory.Match
 
             var id = session?.Character ?? Guid.NewGuid();
             var items = session != null ? _world.FindCharacter(id) : _world.AddCharacter(id);
+            if (session == null)
+            {
+                _world.LoadStash(id, id, UnsavedStashSlots, Array.Empty<StoredItem>(), new List<HeldBackItem>());
+            }
+
             var character = new Character { Id = id, Player = player, Items = items, Session = session };
             character.Weapons = new CharacterWeapons(_world, _content, player, items) { Committed = OnCommitted };
             _characters.Add(player, character);
@@ -252,15 +261,16 @@ namespace Game.Inventory.Match
                 }
             }
 
-            if (character.Session == null && !_world.RemoveCharacter(character.Id))
+            if (character.Session == null)
             {
-                Debug.LogError($"{LogTag} character {character.Id} still has items.");
+                RemoveUnsaved(character);
             }
 
             _mismatches += character.Weapons.Mismatches;
             _announcements += character.Weapons.Announcements;
             _characters.Remove(player);
             _byId.Remove(character.Id);
+            ForgetTrader(character);
             foreach (var client in _clients.Values)
             {
                 if (client.Character == character)
@@ -273,6 +283,7 @@ namespace Game.Inventory.Match
         /// <summary>Nothing under way happens any more, and every fired round is on record.</summary>
         private void Finish(Character character)
         {
+            EndTrading(character, TradeEnd.Gone); // before anything else happens to its items
             character.Dead = true;
             SyncRounds(character);
             character.Weapons.Close();
@@ -302,7 +313,16 @@ namespace Game.Inventory.Match
                 _joins.Remove(clientId);
             }
 
-            _clients.Remove(clientId);
+            if (_clients.TryGetValue(clientId, out var leaving) && leaving.Character != null)
+            {
+                EndTrading(leaving.Character, TradeEnd.Gone); // the body stays, but nobody plays it
+            }
+
+            if (_clients.Remove(clientId, out var client))
+            {
+                CloseOpen(client); // a deposit that still waits asks whether it is open
+            }
+
             _ground.Forget(clientId);
         }
 
@@ -333,6 +353,10 @@ namespace Game.Inventory.Match
             {
                 Answer(client, request.Id, InventoryReply.Dead, 0);
             }
+            else if (IsTrade(request.Kind))
+            {
+                ReceiveTrade(client, character, request);
+            }
             else if (character.Queue.Count >= MaxQueued)
             {
                 Answer(client, request.Id, InventoryReply.TooFast, 0);
@@ -347,7 +371,7 @@ namespace Game.Inventory.Match
         // One after the other: a request that waits for its weapon change holds the next ones.
         private void Pump(Client client, Character character)
         {
-            while (character.Queue.Count > 0 && !character.Dead && !character.Weapons.HasDeferred &&
+            while (character.Queue.Count > 0 && !character.Dead && !character.Weapons.HasDeferred && !character.Weapons.IsHeld &&
                    character.Player.TryGetChangeTick(out _))
             {
                 var request = character.Queue.Dequeue();
@@ -414,9 +438,10 @@ namespace Game.Inventory.Match
                     return (InventoryReply)InventoryError.ItemGone;
                 }
 
-                if (!InReach(character.Player, client.Open.Position))
+                var mayUse = MayUse(character, client.Open);
+                if (mayUse != InventoryReply.Done)
                 {
-                    return InventoryReply.TooFar;
+                    return mayUse;
                 }
             }
 
@@ -425,7 +450,16 @@ namespace Game.Inventory.Match
             switch (request.Kind)
             {
                 case InventoryRequestKind.Pickup:
-                    operation = w => w.Pickup(id, item, amount);
+                    if (!IsOpenStash(client, at.Container))
+                    {
+                        operation = w => w.Pickup(id, item, amount);
+                        break;
+                    }
+
+                    var opened = client.Open;
+                    operation = w => StillOpen(client, character, opened) is var mayTake && mayTake != InventoryReply.Done
+                        ? InventoryResult.Refused((InventoryError)mayTake)
+                        : w.Take(id, item, amount);
                     break;
                 case InventoryRequestKind.Drop:
                     operation = w => w.Drop(id, item, amount);
@@ -443,9 +477,10 @@ namespace Game.Inventory.Match
                         return InventoryReply.NotOpen;
                     }
 
-                    if (request.Place == InventoryPlace.Open && !InReach(character.Player, client.Open.Position))
+                    var mayPut = request.Place == InventoryPlace.Open ? MayUse(character, client.Open) : InventoryReply.Done;
+                    if (mayPut != InventoryReply.Done)
                     {
-                        return InventoryReply.TooFar;
+                        return mayPut;
                     }
 
                     var target = request.Place switch
@@ -459,16 +494,19 @@ namespace Game.Inventory.Match
                     // A move that takes a weapon from the weapon step runs a moment later: what was checked here must still
                     // be so then. Tick closes a body or crate that is out of reach.
                     var open = request.Place == InventoryPlace.Open ||
-                               container != _world.Ground && container.Owner.Kind == OwnerKind.World
+                               container != _world.Ground && !container.Owner.IsCharacter(id)
                         ? client.Open
                         : null;
                     var any = request.Slot == InventoryRequest.AnySlot;
                     var wear = request.Place == InventoryPlace.Equipment;
-                    operation = w => open != null && client.Open != open
-                        ? InventoryResult.Refused((InventoryError)InventoryReply.NotOpen)
-                        : !w.TryFind(item, out var now, out _) || now.Container != at.Container
-                            ? InventoryResult.Refused(InventoryError.ItemGone)
-                            : !any ? w.Move(id, item, to, amount) : wear ? w.Equip(id, item) : w.Put(id, item, target, amount);
+                    operation = w =>
+                    {
+                        var still = open != null ? StillOpen(client, character, open) : InventoryReply.Done;
+                        return still != InventoryReply.Done ? InventoryResult.Refused((InventoryError)still)
+                            : !w.TryFind(item, out var now, out _) || now.Container != at.Container
+                                ? InventoryResult.Refused(InventoryError.ItemGone)
+                                : !any ? w.Move(id, item, to, amount) : wear ? w.Equip(id, item) : w.Put(id, item, target, amount);
+                    };
                     break;
                 default:
                     return InventoryReply.BadRequest;
@@ -489,9 +527,12 @@ namespace Game.Inventory.Match
                 return InventoryReply.TooFar;
             }
 
-            client.Open = thing;
-            client.OpenChanged = client.OpenReset = true;
-            client.OpenDirty.Clear();
+            if (thing.Kind == GroundKind.Stash)
+            {
+                return OpenStash(client, character, thing);
+            }
+
+            ShowOpening(client, new Opening(thing, thing.Container));
             var container = _world.FindContainer(thing.Container);
             for (var slot = 0; slot < container.SlotCount; slot++)
             {
@@ -549,14 +590,15 @@ namespace Game.Inventory.Match
                     continue;
                 }
 
-                if (client.Open != null &&
-                    (client.Open.Position - client.Character.Player.Feet).magnitude > InventoryReach.Metres + 0.3f)
+                if (client.Open != null && MustClose(client.Character, client.Open))
                 {
                     CloseOpen(client);
                 }
 
                 Pump(client, client.Character);
             }
+
+            TickTrades();
 
             _spots.Tick(tick, TickRate, IsPlayerNear, PlaceLoot);
             ExpireGround();
@@ -603,6 +645,7 @@ namespace Game.Inventory.Match
 
                 character.Dirty.Clear();
                 _ground.Compose(clientId, character.Player.Feet, m);
+                ComposeTrade(character, m);
             }
 
             if (client.OpenChanged)
@@ -614,9 +657,13 @@ namespace Game.Inventory.Match
                     var container = _world.FindContainer(client.Open.Container);
                     m.OpenHandle = client.Open.Handle;
                     m.OpenSlots = (byte)container.SlotCount;
+                    m.OpenIsStash = client.Open.IsStash;
+                    m.OpenUsable = (byte)(client.Open.IsStash ? character.Items.Stash.UsableSlots : 0);
                     foreach (var slot in client.OpenDirty)
                     {
-                        m.Open.Add(SlotOf(InventoryPlace.Open, slot, container[slot]));
+                        var view = SlotOf(InventoryPlace.Open, slot, container[slot]);
+                        view.Lock = client.Open.LockOf(slot);
+                        m.Open.Add(view);
                     }
                 }
 
@@ -720,6 +767,7 @@ namespace Game.Inventory.Match
             }
 
             json.Append('}');
+            AppendTradeJson(json);
             AppendSaves(json);
         }
     }

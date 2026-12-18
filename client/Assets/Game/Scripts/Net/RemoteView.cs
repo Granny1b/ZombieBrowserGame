@@ -59,7 +59,17 @@ namespace Game.Net
     /// </summary>
     public static class PoseInterpolation
     {
-        public static Vector3 Feet(Vector3 from, Vector3 to, float alpha) => Vector3.LerpUnclamped(from, to, alpha);
+        /// <summary>
+        /// Two states of one body farther apart than this are a teleport (ADR 017): a fall at full speed is 1.3 m per tick, and
+        /// zombies, whose states are up to 6 ticks apart, move less than 1 m.
+        /// </summary>
+        public const float JumpMetres = 8f;
+
+        public static bool IsJump(Vector3 from, Vector3 to) => (to - from).sqrMagnitude > JumpMetres * JumpMetres;
+
+        /// <summary>Blended, except across a teleport: there is nobody on the line between the two places.</summary>
+        public static Vector3 Feet(Vector3 from, Vector3 to, float alpha) =>
+            IsJump(from, to) ? Discrete(from, to, alpha) : Vector3.LerpUnclamped(from, to, alpha);
 
         /// <summary>Shortest way around, degrees.</summary>
         public static float Yaw(float from, float to, float alpha) => Mathf.LerpAngle(from, to, alpha);

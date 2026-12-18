@@ -33,6 +33,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<JournalRefusal> JournalRefusals => Set<JournalRefusal>();
 
+    public DbSet<AccountRelation> AccountRelations => Set<AccountRelation>();
+
+    public DbSet<Party> Parties => Set<Party>();
+
+    public DbSet<PartyMember> PartyMembers => Set<PartyMember>();
+
+    public DbSet<PartyInvite> PartyInvites => Set<PartyInvite>();
+
+    public DbSet<ModerationLogEntry> ModerationLog => Set<ModerationLogEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<ContentVersion>(entity =>
@@ -66,17 +76,22 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         CreateAccounts(modelBuilder);
         CreateGameServers(modelBuilder);
         CreateItems(modelBuilder);
+        CreateSocial(modelBuilder);
     }
 
     private static void CreateAccounts(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Account>(entity =>
         {
-            entity.ToTable("accounts");
+            entity.ToTable("accounts", table => table.HasCheckConstraint("ck_accounts_role", "role IN ('player', 'admin')"));
             entity.Property(e => e.Id).ValueGeneratedNever();
             entity.Property(e => e.Name).HasMaxLength(Account.NameMaxLength);
             entity.Property(e => e.NameKey).HasMaxLength(Account.NameMaxLength);
             entity.Property(e => e.PasswordHash).HasMaxLength(Account.PasswordHashMaxLength);
+
+            // A default in the database too: the API version before this column does not know it and must still be able to
+            // make accounts after a rollback.
+            entity.Property(e => e.Role).HasMaxLength(AccountRoles.MaxLength).HasDefaultValue(AccountRoles.Player);
             entity.HasIndex(e => e.NameKey).IsUnique();
             entity.HasOne<Character>().WithMany().HasForeignKey(e => e.SelectedCharacterId).OnDelete(DeleteBehavior.SetNull);
         });
@@ -191,6 +206,58 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.ToOwner).HasMaxLength(ItemAuditEntry.OwnerMaxLength);
             entity.HasIndex(e => new { e.ItemId, e.Id });
             entity.HasIndex(e => e.ItemId, "ix_item_audit_first").HasDatabaseName("ix_item_audit_first").IsUnique().HasFilter("first");
+        });
+    }
+
+    private static void CreateSocial(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AccountRelation>(entity =>
+        {
+            entity.ToTable("account_relations", table =>
+            {
+                table.HasCheckConstraint("ck_account_relations_kind", "kind IN ('requested', 'friend', 'blocked')");
+                table.HasCheckConstraint("ck_account_relations_other", "account_id <> other_account_id");
+            });
+            entity.HasKey(e => new { e.AccountId, e.OtherAccountId });
+            entity.Property(e => e.Kind).HasMaxLength(RelationKinds.MaxLength);
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.AccountId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.OtherAccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Party>(entity =>
+        {
+            entity.ToTable("parties");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.StartNo).HasDefaultValue(0);
+            entity.Property(e => e.StartServerId).HasMaxLength(GameServer.IdMaxLength);
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.LeaderAccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PartyMember>(entity =>
+        {
+            entity.ToTable("party_members");
+            entity.HasKey(e => e.AccountId);
+            entity.Property(e => e.AccountId).ValueGeneratedNever();
+            entity.Property(e => e.Ready).HasDefaultValue(false);
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.AccountId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Party>().WithMany().HasForeignKey(e => e.PartyId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PartyInvite>(entity =>
+        {
+            entity.ToTable("party_invites");
+            entity.HasKey(e => new { e.PartyId, e.AccountId });
+            entity.HasOne<Party>().WithMany().HasForeignKey(e => e.PartyId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.AccountId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.InvitedBy).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ModerationLogEntry>(entity =>
+        {
+            entity.ToTable("moderation_log");
+            entity.Property(e => e.Id).UseIdentityAlwaysColumn();
+            entity.Property(e => e.Action).HasMaxLength(ModerationLogEntry.ActionMaxLength);
+            entity.Property(e => e.Reason).HasMaxLength(ModerationLogEntry.ReasonMaxLength);
         });
     }
 }

@@ -79,6 +79,7 @@ namespace Game.Tests.EditMode
         }
 
         [TestCase(JoinRefusal.TakenOver)]
+        [TestCase(JoinRefusal.Kicked)]
         [TestCase(JoinRefusal.OtherVersion)]
         [TestCase(JoinRefusal.Banned)]
         [TestCase(JoinRefusal.UnknownItems)]
@@ -95,6 +96,30 @@ namespace Game.Tests.EditMode
 
             _join.Play(_server);
             Assert.That(_join.IsAutomatic, Is.False, "the player pressed Play: this one may take over");
+        }
+
+        [Test]
+        public void FollowingTheParty_TakesNoCharacterFromAnotherWindow_AlsoNotWhenItTriesAgain()
+        {
+            _join.Follow(_server);
+            for (var i = 0; i < 2; i++)
+            {
+                Ticket();
+                Assert.That((_join.Step, _join.IsAutomatic), Is.EqualTo((JoinStep.Connecting, true)));
+                Assert.That(_join.WasIn, Is.False, "nothing was lost: it has not been in yet");
+                _join.OnRefused(JoinRefusal.NotReady);
+                _join.OnStopped();
+                Wait(2.1f);
+            }
+
+            Ticket();
+            _join.OnRefused(JoinRefusal.TakenOver);
+            _join.OnStopped();
+            Assert.That(_ended, Is.EqualTo(new[] { JoinRefusal.TakenOver }));
+            Assert.That(_join.Step, Is.EqualTo(JoinStep.Idle));
+
+            _join.Play(_server);
+            Assert.That(_join.IsAutomatic, Is.False, "the player pressed Play");
         }
 
         [Test]

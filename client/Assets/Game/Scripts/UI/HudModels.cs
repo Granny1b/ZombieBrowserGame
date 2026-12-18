@@ -16,6 +16,7 @@ namespace Game.UI
 
         private readonly KillFeedLine[] _lines;
         private readonly float[] _times;
+        private readonly string[] _texts;
         private int _newest = -1;
 
         public KillFeedRing(int capacity = DefaultCapacity)
@@ -23,6 +24,7 @@ namespace Game.UI
             Capacity = Mathf.Max(1, capacity);
             _lines = new KillFeedLine[Capacity];
             _times = new float[Capacity];
+            _texts = new string[Capacity];
         }
 
         public int Capacity { get; }
@@ -32,9 +34,11 @@ namespace Game.UI
         /// <summary>Changes whenever a line is added, expired or cleared.</summary>
         public int Version { get; private set; }
 
-        public void Add(in KillFeedLine line, float now)
+        /// <param name="text">What the line says. Kept, because a name can be gone before the line is.</param>
+        public void Add(in KillFeedLine line, float now, string text = "")
         {
             _newest = (_newest + 1) % Capacity;
+            _texts[_newest] = text;
             _lines[_newest] = line;
             _times[_newest] = now;
             if (Count < Capacity)
@@ -47,6 +51,8 @@ namespace Game.UI
 
         /// <summary>Line <paramref name="i"/>, 0 = the newest.</summary>
         public KillFeedLine Get(int i) => _lines[Index(i)];
+
+        public string TextOf(int i) => _texts[Index(i)];
 
         /// <summary>When line <paramref name="i"/> (0 = the newest) was added.</summary>
         public float AddedAt(int i) => _times[Index(i)];
@@ -186,6 +192,9 @@ namespace Game.UI
         Body = 1,
         Head = 2,
         Kill = 3,
+
+        /// <summary>A helmet stopped the shot: the head is still alive (ADR 015).</summary>
+        Blocked = 4,
     }
 
     /// <summary>
@@ -202,7 +211,25 @@ namespace Game.UI
         public float StartedAt;
 
         public static HitMarkerKind Classify(in HitConfirmInfo info) =>
-            info.Killed ? HitMarkerKind.Kill : info.Region == HitboxRegion.Head ? HitMarkerKind.Head : HitMarkerKind.Body;
+            info.Killed ? HitMarkerKind.Kill : info.Blocked ? HitMarkerKind.Blocked : info.Region == HitboxRegion.Head ? HitMarkerKind.Head : HitMarkerKind.Body;
+
+        /// <summary>Which marker stays when two meet: the numbers of the kinds are in the order they were added.</summary>
+        private static int Rank(HitMarkerKind kind) => kind switch
+        {
+            HitMarkerKind.Kill => 4,
+            HitMarkerKind.Head => 3,
+            HitMarkerKind.Blocked => 2,
+            HitMarkerKind.Body => 1,
+            _ => 0,
+        };
+
+        private static readonly Color HeadRed = new Color(1f, 0.25f, 0.2f, 1f);
+
+        /// <summary>Metal, not blood: a helmet stopped it.</summary>
+        private static readonly Color BlockedSteel = new Color(0.55f, 0.8f, 1f, 1f);
+
+        public static Color ColourOf(HitMarkerKind kind) =>
+            kind == HitMarkerKind.Body ? Color.white : kind == HitMarkerKind.Blocked ? BlockedSteel : HeadRed;
 
         public static float Duration(HitMarkerKind kind) =>
             kind == HitMarkerKind.Kill ? KillSeconds : kind == HitMarkerKind.None ? 0f : HitSeconds;
@@ -210,9 +237,13 @@ namespace Game.UI
         public void Trigger(in HitConfirmInfo info, float now)
         {
             var kind = Classify(info);
-            if (Alpha(now) <= 0f || kind >= Kind)
+            if (Alpha(now) <= 0f || Rank(kind) >= Rank(Kind))
             {
                 Kind = kind;
+            }
+            else if (Kind == HitMarkerKind.Blocked)
+            {
+                return; // shown for its own time only: a burst into the body must not look stopped to its end
             }
 
             StartedAt = now;
@@ -237,7 +268,7 @@ namespace Game.UI
         public float Scale(float now)
         {
             var left = 1f - Mathf.Clamp01((now - StartedAt) / PopSeconds);
-            var size = Kind == HitMarkerKind.Kill ? 1.6f : Kind == HitMarkerKind.Head ? 1.25f : 1f;
+            var size = Kind == HitMarkerKind.Kill ? 1.6f : Kind == HitMarkerKind.Head ? 1.25f : Kind == HitMarkerKind.Blocked ? 1.1f : 1f;
             return size * (1f + 0.75f * left * left);
         }
     }
@@ -543,12 +574,15 @@ namespace Game.UI
         public static Color MagazineColour(int magazine, int capacity) =>
             magazine == 0 ? AmmoEmpty : capacity > 0 && magazine * 4 <= capacity ? AmmoLow : Color.white;
 
-        /// <summary>"You" for the local client, else "Player N" (names come with accounts in Phase 5).</summary>
+        /// <summary>"You" for the local client, else the player's name, or "Player N" when it is not known.</summary>
         public static string Player(int clientId, int localClientId) =>
             clientId == KillFeed.ZombieClientId ? "Zombie"
             : clientId >= 0 && clientId == localClientId
                 ? "You"
-                : "Player " + clientId.ToString(CultureInfo.InvariantCulture);
+                : Named(clientId);
+
+        private static string Named(int clientId) =>
+            ClientPlayers.NameOf(clientId) ?? "Player " + clientId.ToString(CultureInfo.InvariantCulture);
 
         /// <summary>"Killed by Player 3 with Pump Shotgun (Head, 12.4 m)", or "You died (...)" without a killer.</summary>
         /// <param name="weaponName">The weapon's display name; null = the info's weapon id.</param>
@@ -560,7 +594,7 @@ namespace Game.UI
             }
 
             var who = info.KillerClientId >= 0
-                ? "Killed by Player " + info.KillerClientId.ToString(CultureInfo.InvariantCulture)
+                ? "Killed by " + Named(info.KillerClientId)
                 : info.KillerClientId == KillFeed.ZombieClientId ? "Killed by a zombie" : "You died";
             var name = !string.IsNullOrEmpty(weaponName) ? weaponName : info.WeaponId;
             var weapon = !string.IsNullOrEmpty(name) ? " with " + name : string.Empty;

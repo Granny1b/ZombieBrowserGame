@@ -45,7 +45,7 @@ internal static class GameServerEndpoints
         }
 
         var runId = await runs.StartAsync(request.serverId, request.mapId, build, cancellationToken);
-        return TypedResults.Json(new StartRunResponse { runId = runId.ToString() }, statusCode: StatusCodes.Status201Created);
+        return TypedResults.Json(new StartRunResponse { runId = runId.ToString(), reasons = RunService.ExtraReasons }, statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> RedeemAsync(string id, HttpContext http, JoinService joins, CancellationToken cancellationToken)
@@ -97,6 +97,7 @@ internal static class GameServerEndpoints
                 {
                     code = ApiErrorCodes.JournalInvalid,
                     error = problem ?? $"At most {GameServerRules.MaxJournalEntries} entries per batch.",
+                    reasons = RunService.ExtraReasons,
                 },
                 statusCode: StatusCodes.Status400BadRequest);
         }
@@ -106,7 +107,7 @@ internal static class GameServerEndpoints
             : UnknownRun();
     }
 
-    private static JsonHttpResult<ApiErrorResponse> UnknownRun() =>
+    public static JsonHttpResult<ApiErrorResponse> UnknownRun() =>
         ApiErrors.Result(StatusCodes.Status404NotFound, ApiErrorCodes.RunEnded, "There is no such run.");
 
     /// <summary>Printable text without surprises, for ids and logs.</summary>

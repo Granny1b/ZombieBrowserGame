@@ -186,6 +186,7 @@ namespace Game.Inventory
             {
                 GroundKind.Body => Box(new Vector3(0.65f, 0.28f, 0.4f), new Color(0.35f, 0.25f, 0.2f)),
                 GroundKind.Crate => Box(new Vector3(1f, 0.6f, 0.6f), new Color(0.55f, 0.42f, 0.2f)),
+                GroundKind.Stash => new GameObject("Stash"), // the chest is part of the map
                 _ => BuildItem(thing.Item),
             };
             view.transform.SetPositionAndRotation(thing.Position, Quaternion.Euler(0f, thing.Handle * 137.5f % 360f, 0f));
@@ -200,7 +201,12 @@ namespace Game.Inventory
         {
             if (thing.Kind != GroundKind.Item)
             {
-                return thing.Kind == GroundKind.Crate ? new Color(1f, 0.78f, 0.3f) : new Color(0.75f, 0.45f, 1f);
+                return thing.Kind switch
+                {
+                    GroundKind.Crate => new Color(1f, 0.78f, 0.3f),
+                    GroundKind.Stash => new Color(0.35f, 0.8f, 1f),
+                    _ => new Color(0.75f, 0.45f, 1f),
+                };
             }
 
             return LootGlow.ColourOf(_content.Catalog.IsItem(thing.Item) ? _content.Catalog[thing.Item].Category : ItemCategory.Misc);

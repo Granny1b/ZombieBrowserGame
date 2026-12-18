@@ -62,6 +62,13 @@ MonoBehaviour:
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
+  - Id: fx.blood.sparks
+    Prefab: {fileID: 7295615103300226592, guid: 9ee12b85a1f5da740838409b415ee663, type: 3}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
   - Id: decal.blood.pool
     Prefab: {fileID: 8919253416358370612, guid: 2ca3d68410641a1409a881e05aec0d99, type: 3}
     Controller: {fileID: 0}
@@ -92,6 +99,41 @@ MonoBehaviour:
     Scale: 1
   - Id: decal.blood.drips
     Prefab: {fileID: 5480707577220172749, guid: 5f38d02cd6699dd4c9c7e2bb239728fd, type: 3}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.military_sentry
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.military_corpsman
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.military_breacher
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: npc.quest_giver
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: prop.stash
+    Prefab: {fileID: 0}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}

@@ -1,0 +1,23 @@
+{
+    "name": "Game.Net.FishNet.Trade",
+    "rootNamespace": "Game.Net.FishNet.Trade",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.FishNet",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Player",
+        "FishNet.Runtime",
+        "GameKit.Dependencies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

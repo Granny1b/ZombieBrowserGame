@@ -46,6 +46,7 @@ namespace Game.Persistence
         private List<JournalEntryDto> _newest; // the last group, for "died"
         private StartRunRequest _start;
         private string _runId;
+        private string[] _reasons;
         private double _now;
         private double _lastGood;
         private double _oldestWaiting = -1d;
@@ -67,6 +68,15 @@ namespace Game.Persistence
         public InventoryWorld World { get; set; }
 
         public SaveState State { get; private set; } = SaveState.Starting;
+
+        /// <summary>The run's id at the API; null before it has started.</summary>
+        public string RunId => _runId;
+
+        /// <summary>
+        /// Whether the API accepts this reason beyond the first ones (ADR 021 T6): only what it listed in its last answer, when
+        /// the run started or a batch was stored. An older API lists nothing, so this stops using a reason after one batch.
+        /// </summary>
+        public bool Knows(string reason) => _reasons != null && Array.IndexOf(_reasons, reason) >= 0;
 
         /// <summary>Why it <see cref="SaveState.Failed"/>, for the log.</summary>
         public string Failure { get; private set; } = string.Empty;
@@ -317,6 +327,7 @@ namespace Game.Persistence
             if (answer.Ok && !string.IsNullOrEmpty(answer.Value.runId))
             {
                 _runId = answer.Value.runId;
+                _reasons = answer.Value.reasons ?? Array.Empty<string>();
                 _journalFailures = 0;
                 _lastGood = _now;
                 State = SaveState.Ready;
@@ -347,6 +358,16 @@ namespace Game.Persistence
                 }
 
                 SkippedStates += answer.Value.skippedStates;
+
+                // Every answer says again what the API takes (ADR 021 T6): one that was rolled back says less, an older one
+                // nothing. What is already waiting cannot be taken back, which is why a rollback stops the game servers first.
+                var reasons = answer.Value.reasons ?? Array.Empty<string>();
+                if (_reasons != null && _reasons.Length > reasons.Length)
+                {
+                    Log?.Invoke($"the API takes fewer kinds of item change now ({string.Join(",", reasons)})");
+                }
+
+                _reasons = reasons;
                 _batchGroups = 0;
                 _journalFailures = 0;
                 _journalNotBefore = 0d;

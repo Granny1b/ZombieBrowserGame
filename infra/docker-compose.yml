@@ -91,6 +91,7 @@ services:
       Auth__RegistrationOpen: ${REGISTRATION_OPEN:-true}
       Persistence__CharactersPerAccount: ${CHARACTERS_PER_ACCOUNT:-3}
       Persistence__StashSlots: ${STASH_SLOTS:-200}
+      RateLimits__FriendRequestPerMinute: ${FRIEND_REQUESTS_PER_MINUTE:-20}
     healthcheck:
       # Liveness only (never touches the DB). The aspnet image has no curl/wget, so use bash's /dev/tcp.
       # The path is ApiRoutes.HealthLive in shared/Contracts/Api/ApiRoutes.cs; keep the two in sync.

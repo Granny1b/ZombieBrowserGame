@@ -7,6 +7,7 @@ using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Contracts.Items;
+using Game.Contracts.Social;
 using Game.Contracts.Stash;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -14,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace Game.Api.Tests.Persistence;
 
 /// <summary>
-/// The messages of ADR 010 in the one form that Unity's JsonUtility, the API and shared/Contracts/README.md agree on. The JSON
+/// The messages of ADR 010 and of friends, party and moderation in the one form that Unity's JsonUtility, the API and shared/Contracts/README.md agree on. The JSON
 /// names are written out here: renaming a field breaks a game server or client that is already out there.
 /// </summary>
 public sealed class ContractTests
@@ -38,16 +39,30 @@ public sealed class ContractTests
         { typeof(ItemDto), "itemId definitionId container slot quantity durability loadedAmmoId loadedRounds" },
         { typeof(ItemStateDto), "owner ownerId container slot quantity durability loadedAmmoId loadedRounds" },
         { typeof(StartRunRequest), "serverId mapId build" },
-        { typeof(StartRunResponse), "runId" },
+        { typeof(StartRunResponse), "runId reasons" },
         { typeof(RedeemTicketRequest), "ticket requestId journalSeq" },
         {
             typeof(RedeemTicketResponse),
-            "resumed accountId characterId characterName hasState state kitDue items stash stashSlots"
+            "resumed accountId characterId characterName hasState state kitDue items stash stashSlots standing"
         },
         { typeof(ItemChangeDto), "itemId definitionId reason relatedId before after" },
         { typeof(JournalEntryDto), "kind item characterId state" },
         { typeof(JournalRequest), "firstSeq entries" },
-        { typeof(JournalResponse), "lastSeq code error skippedStates" },
+        { typeof(JournalResponse), "lastSeq code error skippedStates reasons" },
+        { typeof(PlayerStandingDto), "accountId characterId role partyId mutedUntil bannedUntil" },
+        { typeof(RunPlayersResponse), "players" },
+        { typeof(ModerationRequest), "actorAccountId targetAccountId action minutes reason" },
+        { typeof(ModerationResponse), "targetAccountId mutedUntil bannedUntil" },
+        { typeof(FriendDto), "accountId characterName online inWorld" },
+        { typeof(PartyMemberDto), "accountId characterName online inWorld ready" },
+        { typeof(PartyDto), "id leaderAccountId members startNo startServerId called maxMembers" },
+        { typeof(PartyInviteDto), "partyId fromName expiresAt" },
+        { typeof(SocialResponse), "friends requests sent blocked party invites pollSeconds" },
+        { typeof(SocialNameRequest), "characterName" },
+        { typeof(SocialAccountRequest), "accountId accept" },
+        { typeof(PartyAnswerRequest), "partyId accept" },
+        { typeof(PartyReadyRequest), "ready" },
+        { typeof(PartyStartRequest), "serverId" },
     };
 
     [Theory]
@@ -84,13 +99,67 @@ public sealed class ContractTests
     [Fact]
     public void Words_AreDifferentAndLowerCase()
     {
-        foreach (var type in new[] { typeof(ApiErrorCodes), typeof(ItemOwners), typeof(ItemContainers), typeof(ItemReasons), typeof(JournalKinds) })
+        foreach (var type in new[]
+        {
+            typeof(ApiErrorCodes), typeof(ItemOwners), typeof(ItemContainers), typeof(ItemReasons), typeof(JournalKinds),
+            typeof(PlayerRoles), typeof(ModerationActions),
+        })
         {
             var words = type.GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => (string)f.GetRawConstantValue()!).ToList();
             Assert.Equal(words.Count, words.Distinct().Count());
             Assert.All(words, w => Assert.Matches("^[a-z_]+$", w));
         }
     }
+
+    /// <summary>The words that a game already out there compares with, or that stand in the database.</summary>
+    [Fact]
+    public void Words_OfSocialAndModeration()
+    {
+        Assert.Equal(("player", "admin"), (PlayerRoles.Player, PlayerRoles.Admin));
+        Assert.Equal(("mute", "ban"), (ModerationActions.Mute, ModerationActions.Ban));
+        Assert.Equal(
+            ["unknown_player", "blocked", "party_full", "not_leader", "not_ready", "not_allowed"],
+            new[]
+            {
+                ApiErrorCodes.UnknownPlayer, ApiErrorCodes.Blocked, ApiErrorCodes.PartyFull, ApiErrorCodes.NotLeader,
+                ApiErrorCodes.NotReady, ApiErrorCodes.NotAllowed,
+            });
+    }
+
+    /// <summary>The API and the game are updated one after the other, so both orders have to read the join answer.</summary>
+    [Fact]
+    public void JoinAnswer_IsReadWithAndWithoutStanding()
+    {
+        const string before = """{"resumed":false,"accountId":"a","characterId":"c","characterName":"Ann","stashSlots":200}""";
+        var old = JsonSerializer.Deserialize<RedeemTicketResponse>(before, HealthJson.ContractJson)!;
+        Assert.Equal(("c", 200), (old.characterId, old.stashSlots));
+        Assert.Null(old.standing);
+
+        const string standing =
+            """{"accountId":"a","characterId":"c","role":"admin","partyId":"","mutedUntil":"","bannedUntil":""}""";
+        var now = JsonSerializer.Deserialize<RedeemTicketResponse>(
+            before[..^1] + ",\"standing\":" + standing + "}", HealthJson.ContractJson)!;
+        Assert.Equal(("c", 200, PlayerRoles.Admin), (now.characterId, now.stashSlots, now.standing.role));
+        Assert.Equal(standing, JsonSerializer.Serialize(now.standing, HealthJson.ContractJson));
+    }
+
+    [Theory]
+    [InlineData(ApiRoutes.Social, "/api/social")]
+    [InlineData(ApiRoutes.SocialFriendRequest, "/api/social/friends/request")]
+    [InlineData(ApiRoutes.SocialFriendAnswer, "/api/social/friends/answer")]
+    [InlineData(ApiRoutes.SocialFriendRemove, "/api/social/friends/remove")]
+    [InlineData(ApiRoutes.SocialBlock, "/api/social/block")]
+    [InlineData(ApiRoutes.SocialUnblock, "/api/social/unblock")]
+    [InlineData(ApiRoutes.PartyInvite, "/api/party/invite")]
+    [InlineData(ApiRoutes.PartyAnswer, "/api/party/answer")]
+    [InlineData(ApiRoutes.PartyLeave, "/api/party/leave")]
+    [InlineData(ApiRoutes.PartyKick, "/api/party/kick")]
+    [InlineData(ApiRoutes.PartyLeader, "/api/party/leader")]
+    [InlineData(ApiRoutes.PartyReady, "/api/party/ready")]
+    [InlineData(ApiRoutes.PartyStart, "/api/party/start")]
+    [InlineData(ApiRoutes.GameServerPlayers, "/api/gameserver/runs/{id}/players")]
+    [InlineData(ApiRoutes.GameServerModeration, "/api/gameserver/runs/{id}/moderation")]
+    public void Routes_OfSocialAndModeration(string route, string path) => Assert.Equal(path, route);
 
     /// <summary>appsettings.json, infra/.env.example and the classes say the same.</summary>
     [Fact]

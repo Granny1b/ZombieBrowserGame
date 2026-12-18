@@ -97,8 +97,22 @@ namespace Game.Player
         /// </summary>
         public static bool ScreenOpen => Screens.Count > 0;
 
+        /// <summary>A text field has the keys: they are letters now, and nobody walks with them.</summary>
+        public static bool Typing => Typers.Count > 0;
+
+        /// <summary>
+        /// True until the end of the frame in which the last field let go too. The Enter or Escape that ended the typing is
+        /// still down then, and it belongs to the text: whoever closes a screen on Escape asks this first.
+        /// </summary>
+        public static bool TypedThisFrame => Typing || _typedFrame == Time.frameCount;
+
+        /// <summary>WASD and Shift count: in the game, and with a screen open as long as nobody types.</summary>
+        public bool WalksWithKeys => !Typing && (LookActive || ScreenOpen);
+
         private static readonly HashSet<object> Screens = new HashSet<object>();
+        private static readonly HashSet<object> Typers = new HashSet<object>();
         private static int _closedFrame = -1; // the Escape that closed a screen does not free the mouse as well
+        private static int _typedFrame = -1;
 
         /// <summary>Each screen speaks for itself only: one that closes does not give the mouse back under another.</summary>
         public static void SetScreen(object screen, bool open)
@@ -113,11 +127,25 @@ namespace Game.Player
             }
         }
 
+        /// <summary>Each text field speaks for itself only, like the screens.</summary>
+        public static void SetTyping(object owner, bool typing)
+        {
+            if (typing)
+            {
+                Typers.Add(owner);
+            }
+            else if (Typers.Remove(owner))
+            {
+                _typedFrame = Time.frameCount;
+            }
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         public static void CloseScreens()
         {
             Screens.Clear();
-            _closedFrame = -1;
+            Typers.Clear();
+            _closedFrame = _typedFrame = -1;
         }
 
         /// <summary>
@@ -329,7 +357,7 @@ namespace Game.Player
             var keyboard = Keyboard.current;
             var move = Vector2.zero;
             var buttons = PlayerButtons.None;
-            if (keyboard != null && (LookActive || ScreenOpen))
+            if (keyboard != null && WalksWithKeys)
             {
                 move.x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
                 move.y = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);

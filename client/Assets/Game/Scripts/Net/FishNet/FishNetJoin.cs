@@ -133,7 +133,7 @@ namespace Game.Net.FishNet
 
         private void Start()
         {
-            SharedContent.Set("map", StableHash.Add(StableHash.Begin(), MapInfo.Active != null ? MapInfo.Active.MapId : string.Empty));
+            SharedContent.Set("map", MapInfo.Active != null ? MapInfo.Active.ComputeHash() : 0u);
             _server.RegisterBroadcast<JoinBroadcast>(OnJoin, requireAuthentication: false);
             _client.RegisterBroadcast<JoinRefusedBroadcast>(OnRefused);
             _registered = true;
@@ -194,6 +194,7 @@ namespace Game.Net.FishNet
             {
                 _waiting.Clear();
                 _isFailing = false;
+                PlayerServices.Directory.Clear();
             }
         }
 
@@ -205,6 +206,7 @@ namespace Game.Net.FishNet
             if (args.ConnectionState == RemoteConnectionState.Stopped)
             {
                 _waiting.Remove(connection.ClientId); // FishNetInventory tells the item server
+                PlayerServices.Directory.ClientLeft(connection.ClientId);
             }
         }
 
@@ -270,12 +272,34 @@ namespace Game.Net.FishNet
 
             if (why == JoinRefusal.None)
             {
+                PlayerServices.Directory.Join(clientId, IdentityOf(clientId)); // before anything else can ask who it is
                 OnAuthenticationResult?.Invoke(connection, true);
                 return;
             }
 
             Tell(connection, why);
             OnAuthenticationResult?.Invoke(connection, false); // sends what waits, then closes
+        }
+
+        private static readonly Guid DevParty = new Guid("d0d0d0d0-0000-4000-8000-000000000001");
+
+        private static PlayerIdentity IdentityOf(int clientId)
+        {
+            if (Items != null && Items.TryGetIdentity(clientId, out var who))
+            {
+                return who;
+            }
+
+            // Nothing is saved: somebody new every time. Only here do the dev options count, never on a server that saves.
+            var standing = new PlayerStanding();
+            if (Items == null || Items.Saving == SaveStatus.Off)
+            {
+                var launch = NetServices.Launch;
+                standing.Role = Application.isEditor || launch != null && launch.DevAdmin ? PlayerRole.Admin : PlayerRole.Player;
+                standing.Party = launch != null && launch.DevParty ? DevParty : Guid.Empty;
+            }
+
+            return new PlayerIdentity(Guid.NewGuid(), Guid.NewGuid(), $"Player {clientId}", standing);
         }
 
         private void Tell(NetworkConnection connection, JoinRefusal why) =>

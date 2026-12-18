@@ -4,6 +4,7 @@ using Game.Account;
 using Game.Contracts.Common;
 using Game.Contracts.Items;
 using Game.Core;
+using Game.Inventory;
 using Game.Net;
 using Game.Net.Combat;
 using Game.Player;
@@ -12,16 +13,43 @@ using UnityEngine.InputSystem;
 
 namespace Game.UI
 {
+    /// <summary>What a feature shows beside the characters in the menu: friends and the party (ADR 019).</summary>
+    public interface IMenuSide
+    {
+        /// <summary>
+        /// Once. The place is the middle of a page of 1920 x 1080 units or more, of which the characters take
+        /// <see cref="AccountMenu.CharactersWidth"/>. The menu hides it when another page is open.
+        /// </summary>
+        void Build(RectTransform place, Font font, IMenuDoor door);
+
+        /// <summary>Every frame while the player is in the menu, also on its other pages.</summary>
+        void Update(bool isShown);
+    }
+
+    /// <summary>The way from the menu into the game, for a <see cref="IMenuSide"/>.</summary>
+    public interface IMenuDoor
+    {
+        bool HasCharacter { get; }
+
+        /// <summary>False while something has to end first: a move in the stash, or another character still in the world.</summary>
+        bool IsFree { get; }
+
+        /// <summary>In with the selected character.</summary>
+        /// <param name="isCalled">The party called; the player did not press Play.</param>
+        void GoIn(bool isCalled);
+    }
+
     /// <summary>
     /// The menu (ADR 011 S8): log in, the characters, the stash, what happens while the game connects, and the pause menu.
     /// Only where there is an <see cref="AccountClient"/>. It is open whenever the player is not in the game, so it only ever
     /// shows what <see cref="ClientJoin"/> and the account say; a page is built anew when something it shows has changed.
     /// How the pages look is in <c>AccountMenu.Build.cs</c>.
     /// </summary>
-    public sealed partial class AccountMenu : MonoBehaviour
+    public sealed partial class AccountMenu : MonoBehaviour, IMenuDoor
     {
         private const float PollSeconds = 3f;
         private const float AgainSeconds = 5f;
+        private const int MaxStashSlot = 9999; // a page with more cells than this is a mistake
 
         private enum Page
         {
@@ -53,11 +81,20 @@ namespace Game.UI
         private string _name = string.Empty;
         private string _password = string.Empty;
         private string _newName = string.Empty;
+        private bool _hasAccount; // the player came in through it; the login may end while the game goes on
+        private IMenuSide _side;
 
+        private string _of = string.Empty; // whose characters these are
         private string _stashOf = string.Empty;
         private List<ItemDto> _carried; // null = not there yet
         private List<ItemDto> _stashed;
         private int _stashSlots;
+
+        /// <summary>Makes what stands beside the characters. Set it in <c>BeforeSceneLoad</c>; null = nothing.</summary>
+        public static Func<IMenuSide> Side { get; set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => Side = null;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -91,6 +128,8 @@ namespace Game.UI
             _join.Joined += OnJoined;
             _account.Changed += OnChanged;
             Build();
+            _side = Side?.Invoke();
+            _side?.Build(_sidePlace, _font, this);
             if (_join.Step == JoinStep.Idle && _join.LastRefusal != JoinRefusal.None)
             {
                 OnEnded(_join.LastRefusal); // it was quicker than this
@@ -111,14 +150,16 @@ namespace Game.UI
             }
 
             PlayerInputSampler.SetScreen(this, false);
+            UiEvents.Need(this, false);
         }
 
         private void OnEnded(JoinRefusal why)
         {
             _ended = true;
             _why = why;
-            _message = MenuText.Of(why);
+            _message = why == JoinRefusal.UnknownItems ? UnknownCarried : MenuText.Of(why);
             _paused = false;
+            _hasAccount = false;
             _stashOf = string.Empty;
             _account.StopPlaying();
             _loaded = false;
@@ -136,8 +177,9 @@ namespace Game.UI
 
         private void OnChanged()
         {
-            if (_account.State != AccountState.LoggedIn)
+            if (_account.State != AccountState.LoggedIn || _account.AccountId != _of) // also when another tab logged in anew
             {
+                _of = _account.AccountId;
                 _loaded = false;
                 _stashOf = string.Empty;
                 _nextLoad = 0f;
@@ -185,7 +227,9 @@ namespace Game.UI
             };
         }
 
-        private void Update()
+        private void Update() => Step();
+
+        internal void Step()
         {
             var now = Time.unscaledTime;
             var keyboard = Keyboard.current;
@@ -208,8 +252,8 @@ namespace Game.UI
                     Resume();
                 }
             }
-            else if (_account.Playing.Length > 0 && _watch.Step(Cursor.lockState == CursorLockMode.Locked, PlayerInputSampler.ScreenOpen,
-                         escape, Time.unscaledDeltaTime))
+            else if (_hasAccount && _watch.Step(Cursor.lockState == CursorLockMode.Locked, PlayerInputSampler.ScreenOpen,
+                         escape, keyboard != null && keyboard.anyKey.isPressed, Time.unscaledDeltaTime))
             {
                 _paused = true;
             }
@@ -255,6 +299,11 @@ namespace Game.UI
 
                     break;
             }
+
+            if (_side != null && _ended && _join.Step == JoinStep.Idle && _account.State == AccountState.LoggedIn)
+            {
+                _side.Update(_page == Page.Characters);
+            }
         }
 
         private void Show(Page page)
@@ -281,12 +330,12 @@ namespace Game.UI
                 var pauses = NetServices.Reconnect;
                 var seconds = pauses != null ? Mathf.CeilToInt(Mathf.Max(0f, pauses.NextAttemptTime - now)) : 0;
                 var why = _join.LastRefusal != JoinRefusal.None ? MenuText.Of(_join.LastRefusal)
-                    : _join.IsAutomatic ? "The connection was lost." : "The game server does not answer.";
+                    : _join.WasIn ? "The connection was lost." : "The game server does not answer.";
                 text = $"{why}\nTrying again in {seconds} s";
             }
             else if (_join.Step != JoinStep.Idle)
             {
-                text = _join.IsAutomatic ? "Connecting again..." : "Connecting...";
+                text = _join.WasIn ? "Connecting again..." : _join.IsAutomatic ? "Your party starts.\nConnecting..." : "Connecting...";
             }
             else if (_message.Length > 0)
             {
@@ -415,7 +464,7 @@ namespace Game.UI
         }
 
         /// <param name="character">Empty in a game without accounts.</param>
-        private void Play(string character)
+        private void Play(string character, bool isCalled = false)
         {
             if (_busy)
             {
@@ -432,10 +481,49 @@ namespace Game.UI
                 _account.Play(character);
             }
 
+            _hasAccount = character.Length > 0;
+
             _ended = false;
             _why = JoinRefusal.None;
             _message = string.Empty;
-            _join.Play(_join.Target);
+            if (isCalled)
+            {
+                _join.Follow(_join.Target);
+            }
+            else
+            {
+                _join.Play(_join.Target);
+            }
+        }
+
+        private void Choose(string character)
+        {
+            if (!_busy && character != _account.Selected)
+            {
+                _busy = true;
+                _account.Select(character, Say);
+            }
+        }
+
+        bool IMenuDoor.HasCharacter => _loaded && _account.Selected.Length > 0;
+
+        bool IMenuDoor.IsFree
+        {
+            get
+            {
+                var inWorld = _account.InWorld;
+                return _loaded && !_busy && _ended && _join.Step == JoinStep.Idle && _account.State == AccountState.LoggedIn &&
+                       _account.Selected.Length > 0 && (inWorld == null || inWorld.id == _account.Selected);
+            }
+        }
+
+        void IMenuDoor.GoIn(bool isCalled)
+        {
+            if (((IMenuDoor)this).IsFree)
+            {
+                _stashOf = string.Empty;
+                Play(_account.Selected, isCalled);
+            }
         }
 
         private void Resume()
@@ -499,11 +587,41 @@ namespace Game.UI
             }
         }
 
+        private const string UnknownCarried =
+            "The game does not know one of this character's items yet. Nothing is lost: put it into the stash, or try again later.";
+
+        /// <summary>This build has the item and the rounds in it, so a character can come in with it.</summary>
+        private static bool Knows(ItemDto item)
+        {
+            var catalog = ItemContent.Active?.Catalog;
+            return catalog == null || catalog.IndexOf(item.definitionId) >= 0 &&
+                (item.loadedRounds <= 0 || catalog.IndexOf(item.loadedAmmoId) >= 0);
+        }
+
+        /// <summary>The cells of the stash: also one for an item above today's limit, or nobody could ever take it out.</summary>
+        internal static int StashCells(int limit, List<ItemDto> items)
+        {
+            foreach (var item in items)
+            {
+                limit = Math.Max(limit, Math.Min(item.slot, MaxStashSlot) + 1);
+            }
+
+            return limit;
+        }
+
         /// <summary>A click on an item: to the other side, whole.</summary>
         private void MoveItem(ItemDto item, bool deposit)
         {
             if (_busy || _carried == null || _stashed == null)
             {
+                return;
+            }
+
+            if (!deposit && !Knows(item))
+            {
+                // With it the character could not come into the game any more.
+                _message = "The game does not know this item yet. It stays in the stash until the next update.";
+                _changed = true;
                 return;
             }
 

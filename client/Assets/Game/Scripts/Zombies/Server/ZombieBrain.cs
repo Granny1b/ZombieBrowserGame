@@ -8,7 +8,10 @@ namespace Game.Zombies.Server
     /// <summary>
     /// The minimal AI and movement of ADR 006 Z5: idle, wander, chase the nearest visible player, attack. It decides at a
     /// keyframe and gives the zombie its next one. It walks straight where it can and along a path (<see cref="IZombiePaths"/>)
-    /// where something is in the way. Shots draw it (<see cref="Hear"/>), and so does whoever hits it.
+    /// where something is in the way. Shots draw it (<see cref="Hear"/>), and so does whoever hits it. It never goes into a
+    /// safe zone (<see cref="MapInfo.IsSafe"/>) and neither picks nor follows with its eyes a player who is
+    /// <see cref="ZombiePrey.Ignored"/>; a blow under way still lands on them and their shots are still heard (the damage rules
+    /// decide what a blow does).
     /// </summary>
     internal sealed class ZombieBrain
     {
@@ -116,6 +119,11 @@ namespace Game.Zombies.Server
             {
                 to = ZombieMotor.MoveOnGrid(_level, feet, step, settings.BodyRadiusCm * 0.01f, settings.BodyHeightCm * 0.01f,
                     settings.StepHeightCm * 0.01f);
+                if (MapInfo.IsSafe(to) && !MapInfo.IsSafe(feet))
+                {
+                    to = feet; // the paths lead round a safe zone, but it also walks without one
+                }
+
                 z.Stuck = speed > 0f && (to - feet).sqrMagnitude < step.sqrMagnitude * 0.04f ? z.Stuck + 1 : 0;
             }
 
@@ -143,7 +151,7 @@ namespace Game.Zombies.Server
         public bool Impact(ZombieInstance z, uint tick, List<ZombiePrey> players, IShotResultSink damage)
         {
             z.Attacking = false;
-            if (!TryGetPrey(players, z.AttackTarget, out var prey))
+            if (!TryFind(players, z.AttackTarget, out var prey)) // a blow under way lands also on who is no prey now: the damage rules decide
             {
                 return false;
             }
@@ -253,6 +261,11 @@ namespace Game.Zombies.Server
                 var angle = z.Next01() * 2f * Mathf.PI;
                 var radius = Mathf.Sqrt(z.Next01()) * settings.WanderRadiusCm * 0.01f;
                 z.Goal = z.Home + new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
+                if (MapInfo.IsSafe(z.Goal))
+                {
+                    return; // another one at its next decision
+                }
+
                 z.HasGoal = true;
                 z.Stuck = 0;
             }
@@ -374,9 +387,16 @@ namespace Game.Zombies.Server
             var settings = z.Settings;
             if (z.Target >= 0)
             {
-                if (!TryGetPrey(players, z.Target, out var current))
+                var tracking = tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(settings.TrackMs);
+                if (!TryFind(players, z.Target, out var current) || current.Ignored && tracking)
                 {
-                    Forget(z); // dead or gone
+                    Forget(z); // dead, gone, or no prey any more while it followed it with its eyes
+                }
+                else if (current.Ignored)
+                {
+                    // Only heard, or out of sight for a while: it goes on to the last place it knew, but neither sees nor
+                    // follows who is no prey now.
+                    if (tick >= z.GiveUpAt) Forget(z);
                 }
                 else if (Sees(z, feet, current, 1.2f, 360f))
                 {
@@ -385,7 +405,7 @@ namespace Game.Zombies.Server
                 }
                 else if (tick < z.GiveUpAt)
                 {
-                    if (tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(settings.TrackMs))
+                    if (tracking)
                     {
                         z.TargetFeet = current.Feet;
                     }
@@ -398,7 +418,7 @@ namespace Game.Zombies.Server
 
             if (z.Heard && tick >= z.HeardTick)
             {
-                if (TryGetPrey(players, z.HeardFrom, out _)) Follow(z, tick);
+                if (TryFind(players, z.HeardFrom, out _) && !MapInfo.IsSafe(z.HeardAt)) Follow(z, tick); // heard also from who is no prey
                 else z.Heard = false;
             }
 
@@ -411,6 +431,11 @@ namespace Game.Zombies.Server
                 var found = -1;
                 for (var i = 0; i < players.Count; i++)
                 {
+                    if (players[i].Ignored)
+                    {
+                        continue;
+                    }
+
                     var distance = (players[i].Feet - feet).sqrMagnitude;
                     if (distance > nearer && distance <= best)
                     {
@@ -506,7 +531,8 @@ namespace Game.Zombies.Server
             return Mathf.Sqrt(best);
         }
 
-        private static bool TryGetPrey(List<ZombiePrey> players, int entityId, out ZombiePrey prey)
+        /// <summary>False when it is dead or gone; also true for who is <see cref="ZombiePrey.Ignored"/> now (ADR 017 A5).</summary>
+        private static bool TryFind(List<ZombiePrey> players, int entityId, out ZombiePrey prey)
         {
             for (var i = 0; i < players.Count; i++)
             {

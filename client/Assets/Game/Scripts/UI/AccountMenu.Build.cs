@@ -8,9 +8,9 @@ using Game.Inventory;
 using Game.Net;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 using static Game.UI.HudBuilder;
+using static Game.UI.UiKit;
 
 namespace Game.UI
 {
@@ -22,6 +22,10 @@ namespace Game.UI
         private const string NameField = "Name";
         private const string PasswordField = "Password";
         private const string NewNameField = "NewName";
+
+        /// <summary>The box with the characters; what is beside it belongs to <see cref="IMenuSide"/>.</summary>
+        public const float CharactersWidth = 980f;
+
         private const float Cell = 84f;
         private const float Gap = 6f;
         private const int CarriedColumns = 6;
@@ -30,19 +34,13 @@ namespace Game.UI
 
         private static readonly Color Dark = new Color(0.03f, 0.04f, 0.04f, 0.94f);
         private static readonly Color Dim = new Color(0.02f, 0.03f, 0.03f, 0.62f);
-        private static readonly Color Panel = new Color(0.07f, 0.08f, 0.08f, 0.96f);
-        private static readonly Color Plain = new Color(0.17f, 0.18f, 0.18f, 1f);
-        private static readonly Color Light = new Color(0.25f, 0.27f, 0.27f, 1f);
-        private static readonly Color Main = new Color(0.5f, 0.13f, 0.1f, 1f);
-        private static readonly Color Quiet = new Color(0.72f, 0.75f, 0.73f, 1f);
-        private static readonly Color Amber = new Color(1f, 0.75f, 0.35f, 1f);
 
         private readonly Dictionary<string, Sprite> _icons = new Dictionary<string, Sprite>();
         private readonly List<InputField> _fields = new List<InputField>();
         private Font _font;
         private GameObject _canvasRoot;
-        private GameObject _events;
         private Image _shade;
+        private RectTransform _sidePlace;
         private RectTransform _content;
         private Text _status;
         private Text _tip;
@@ -52,32 +50,18 @@ namespace Game.UI
         private void Build()
         {
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            _canvasRoot = new GameObject("Canvas");
-            _canvasRoot.transform.SetParent(transform, false);
-            var canvas = _canvasRoot.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 50;
-            var scaler = _canvasRoot.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand; // every page fits in any window
-            _canvasRoot.AddComponent<GraphicRaycaster>();
+            _canvasRoot = UiKit.Canvas("Canvas", 50, transform).gameObject;
             _shade = Img("Shade", _canvasRoot.transform, Dark);
             _shade.raycastTarget = true;
             Stretch(_shade.rectTransform, 0f);
+            _sidePlace = Rect("Side", _canvasRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             _canvasRoot.SetActive(false);
-
-            _events = new GameObject("Events");
-            _events.transform.SetParent(transform, false);
-            _events.SetActive(false);
-            _events.AddComponent<EventSystem>().sendNavigationEvents = false; // Space and Enter belong to the text fields
-            _events.AddComponent<InputSystemUIInputModule>();
         }
 
         private void SetOpen(bool open)
         {
             _canvasRoot.SetActive(open);
-            _events.SetActive(open);
+            UiEvents.Need(this, open);
         }
 
         private void SetStatus(string text)
@@ -96,12 +80,28 @@ namespace Game.UI
                 _focused = field != null && field.isFocused ? field.name : _focused;
             }
 
+            var selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+            if (selected != null && selected.transform.IsChildOf(_sidePlace))
+            {
+                _focused = string.Empty; // the player types beside this page
+            }
+
+            _sidePlace.gameObject.SetActive(_page == Page.Characters);
+
             _fields.Clear();
             _status = _tip = null;
             if (_content != null)
             {
                 _content.gameObject.SetActive(false); // it is there until the end of the frame
-                Destroy(_content.gameObject);
+                if (Application.isPlaying)
+                {
+                    Destroy(_content.gameObject);
+                }
+                else
+                {
+                    DestroyImmediate(_content.gameObject);
+                }
+
                 _content = null;
             }
 
@@ -146,7 +146,7 @@ namespace Game.UI
             _status = Line(string.Empty, 0f, 120f, 28, Color.white);
             if (_join.Step != JoinStep.Idle)
             {
-                if (_account.Playing.Length > 0 || _account.State == AccountState.LoggedOut)
+                if (_hasAccount || _account.State == AccountState.LoggedOut)
                 {
                     Push("Back to the menu", 0f, -140f, 300f, Plain, Leave);
                 }
@@ -179,7 +179,7 @@ namespace Game.UI
         private void DrawCharacters()
         {
             Title();
-            Box(0f, -40f, 980f, 640f);
+            Box(0f, -40f, CharactersWidth, 640f);
             At(Label("Who", _content, 26, TextAnchor.MiddleLeft, Color.white, _font), -200f, 235f, 500f, 40f).text = _account.Name;
             Push("Log out", 375f, 235f, 170f, Plain, LogOut);
             if (!_loaded)
@@ -194,7 +194,13 @@ namespace Game.UI
             {
                 var id = character.id;
                 var isSelected = id == _account.Selected && _account.Characters.Length > 1;
-                Place(Img("Row", _content, isSelected ? Light : new Color(1f, 1f, 1f, 0.05f)).rectTransform, 0f, y, 920f, 70f);
+                var row = Img("Row", _content, isSelected ? Raised : new Color(1f, 1f, 1f, 0.05f));
+                Place(row.rectTransform, 0f, y, 920f, 70f);
+                if (_side != null && _account.Characters.Length > 1)
+                {
+                    Clickable(row, () => Choose(id)); // the selected one goes in with the party
+                }
+
                 At(Label("Name", _content, 26, TextAnchor.MiddleLeft, Color.white, _font), -280f, y, 320f, 40f).text = character.name;
                 At(Label("About", _content, 20, TextAnchor.MiddleLeft, character.inWorld ? Amber : Quiet, _font), 0f, y, 240f, 40f).text =
                     character.inWorld ? "still in the world" : character.deaths == 1 ? "1 death" : $"{character.deaths} deaths";
@@ -256,7 +262,7 @@ namespace Game.UI
                 AddCell(carried, i, CarriedColumns, _carried[i], true);
             }
 
-            var bySlot = new ItemDto[_stashSlots];
+            var bySlot = new ItemDto[StashCells(_stashSlots, _stashed)];
             foreach (var item in _stashed)
             {
                 if (item.slot >= 0 && item.slot < bySlot.Length)
@@ -265,7 +271,7 @@ namespace Game.UI
                 }
             }
 
-            var stash = Scroll("StashGrid", rightX, right, height, (_stashSlots + StashColumns - 1) / StashColumns, true);
+            var stash = Scroll("StashGrid", rightX, right, height, (bySlot.Length + StashColumns - 1) / StashColumns, true);
             for (var i = 0; i < bySlot.Length; i++)
             {
                 AddCell(stash, i, StashColumns, bySlot[i], false);
@@ -300,72 +306,18 @@ namespace Game.UI
             return text;
         }
 
-        private static void Place(RectTransform rect, float x, float y, float width, float height)
-        {
-            rect.anchoredPosition = new Vector2(x, y);
-            rect.sizeDelta = new Vector2(width, height);
-        }
-
-        private static Button Clickable(Image image, Action action, bool enabled)
-        {
-            image.raycastTarget = true;
-            var button = image.gameObject.AddComponent<Button>();
-            var usual = image.color;
-            image.color = Color.white; // the button's colours are multiplied with it, and never get brighter than 1
-            var colours = button.colors;
-            colours.normalColor = colours.selectedColor = usual;
-            colours.highlightedColor = Color.Lerp(usual, Color.white, 0.2f);
-            colours.pressedColor = Color.Lerp(usual, Color.black, 0.3f);
-            colours.disabledColor = new Color(usual.r, usual.g, usual.b, 0.35f);
-            colours.fadeDuration = 0.05f;
-            button.colors = colours;
-            button.interactable = enabled;
-            button.navigation = new Navigation { mode = Navigation.Mode.None };
-            image.canvasRenderer.SetColor(enabled ? usual : colours.disabledColor); // else it fades in from white
-            button.onClick.AddListener(() => action());
-            return button;
-        }
-
         private void Push(string text, float x, float y, float width, Color colour, Action action, bool enabled = true)
         {
-            var image = Img(text, _content, colour);
-            Place(image.rectTransform, x, y, width, 54f);
-            Clickable(image, action, enabled);
-            var label = Label("Text", image.transform, 22, TextAnchor.MiddleCenter, enabled ? Color.white : new Color(1f, 1f, 1f, 0.35f), _font);
-            Stretch(label.rectTransform, 0f);
-            label.text = text;
+            var button = UiKit.Button(text, _content, colour, _font, action, enabled);
+            Place((RectTransform)button.transform, x, y, width, 54f);
         }
 
         private void Field(string name, string hint, string text, bool secret, float x, float y, float width, Action<string> changed)
         {
-            var back = Img(name, _content, Light);
-            back.raycastTarget = true;
-            Place(back.rectTransform, x, y, width, 58f);
-            var field = back.gameObject.AddComponent<TextField>();
-            field.transition = Selectable.Transition.None;
-            field.navigation = new Navigation { mode = Navigation.Mode.None };
-            field.textComponent = Inner("Text", Color.white);
-            var empty = Inner("Hint", new Color(1f, 1f, 1f, 0.35f));
-            empty.text = hint;
-            field.placeholder = empty;
-            field.contentType = secret ? InputField.ContentType.Password : InputField.ContentType.Standard;
-            field.characterLimit = secret ? AccountRules.PasswordMaxLength : AccountRules.NameMaxLength;
-            field.customCaretColor = true;
-            field.caretColor = Color.white;
-            field.caretWidth = 2;
-            field.text = text;
+            var field = UiKit.Field(name, _content, hint, text, secret ? AccountRules.PasswordMaxLength : AccountRules.NameMaxLength, _font, secret);
+            Place((RectTransform)field.transform, x, y, width, 58f);
             field.onValueChanged.AddListener(value => changed(value));
             _fields.Add(field);
-
-            Text Inner(string part, Color colour)
-            {
-                var label = Label(part, back.transform, 24, TextAnchor.MiddleLeft, colour, _font);
-                Stretch(label.rectTransform, 8f);
-                label.rectTransform.offsetMin = new Vector2(16f, 8f);
-                label.horizontalOverflow = HorizontalWrapMode.Wrap;
-                label.verticalOverflow = VerticalWrapMode.Truncate;
-                return label;
-            }
         }
 
         private static void Focus(InputField field)
@@ -490,20 +442,6 @@ namespace Game.UI
             }
 
             return sprite;
-        }
-
-        /// <summary>Unity selects the whole text when a field gets the focus, and the next key would replace it.</summary>
-        private sealed class TextField : InputField
-        {
-            protected override void LateUpdate()
-            {
-                var was = isFocused;
-                base.LateUpdate();
-                if (!was && isFocused)
-                {
-                    MoveTextEnd(false);
-                }
-            }
         }
 
         /// <summary>Tells which item is under the mouse, and leaves the wheel to the list around it.</summary>

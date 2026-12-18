@@ -27,6 +27,15 @@ namespace Game.Zombies
         [Tooltip("Mix the outfit per body part. Costs more draw calls.")]
         public bool MixOutfits;
 
+        [Tooltip("It appears by itself only in places from this tier up (MapZone.Tier; 0 = a place without a zone).")]
+        public int SpawnMinTier = 0;
+
+        [Tooltip("The highest tier it appears in by itself.")]
+        public int SpawnMaxTier = ZombieSpawnRules.MaxTier;
+
+        [Tooltip("How often it is chosen compared with the other types that fit the place. 0 = never by itself.")]
+        public int SpawnWeight = 100;
+
         public ZombieSettings Settings = new ZombieSettings();
 
         public List<string> Validate()
@@ -43,10 +52,18 @@ namespace Game.Zombies
                 Positive(s.PartHealthCentiHp((ZombiePart)i), $"{(ZombiePart)i} health");
             }
 
+            Range(SpawnMinTier, 0, ZombieSpawnRules.MaxTier, nameof(SpawnMinTier));
+            Range(SpawnMaxTier, SpawnMinTier, ZombieSpawnRules.MaxTier, nameof(SpawnMaxTier));
+            Range(SpawnWeight, 0, 10000, nameof(SpawnWeight));
             Range(s.LimbBodySharePermille, 0, 1000, nameof(s.LimbBodySharePermille));
             Range(s.LimbBulletPermille, 0, 10000, nameof(s.LimbBulletPermille));
             Range(s.LimbPelletPermille, 0, 10000, nameof(s.LimbPelletPermille));
             Range(s.LimbMeleePermille, 0, 10000, nameof(s.LimbMeleePermille));
+            Range(s.SeverMinCentiHp, 1, 100000, nameof(s.SeverMinCentiHp));
+            Range(s.PelletsToSeverLimb, 1, 32, nameof(s.PelletsToSeverLimb));
+            Range(s.MaxLimbsPerShot, 1, ZombieAnatomy.Limbs, nameof(s.MaxLimbsPerShot));
+            Range(s.HelmetHits, 0, 100, nameof(s.HelmetHits));
+            Range(s.BodyArmorPermille, 0, 900, nameof(s.BodyArmorPermille));
             foreach (var (speed, name) in new[]
                      {
                          (s.WalkCmPerS, "Walk"), (s.RunCmPerS, "Run"), (s.CrawlCmPerS, "Crawl"),
@@ -136,6 +153,8 @@ namespace Game.Zombies
                          s.BodyHealthCentiHp, s.HeadHealthCentiHp, s.UpperArmHealthCentiHp, s.ForearmHealthCentiHp,
                          s.HandHealthCentiHp, s.ThighHealthCentiHp, s.ShinHealthCentiHp, s.FootHealthCentiHp,
                          s.LimbBodySharePermille, s.LimbBulletPermille, s.LimbPelletPermille, s.LimbMeleePermille,
+                         s.OneShotSeversLimbs ? 1 : 0, s.SeverMinCentiHp, s.PelletsToSeverLimb, s.MaxLimbsPerShot,
+                         s.HelmetHits, s.BodyArmorPermille,
                          s.WalkCmPerS, s.RunCmPerS, s.CrawlCmPerS, s.CrawlOneHandCmPerS, s.DragCmPerS, s.TurnDegreesPerS,
                          s.CrawlTurnDegreesPerS, s.DropToCrawlMs, s.BodyRadiusCm, s.BodyHeightCm, s.StepHeightCm,
                          s.SeparationCm, s.SightCm, s.SightDegrees, s.NoticeCm, s.TrackMs, s.LoseTargetMs,
@@ -171,6 +190,11 @@ namespace Game.Zombies
                     h = StableHash.Add(h, c.B.z);
                     h = StableHash.Add(h, c.RadiusCm);
                 }
+            }
+
+            foreach (var v in new[] { SpawnMinTier, SpawnMaxTier, SpawnWeight })
+            {
+                h = StableHash.Add(h, v);
             }
 
             return h;

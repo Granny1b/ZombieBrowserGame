@@ -45,7 +45,7 @@ namespace Game.Inventory
         LongGun = Primary | Secondary,
     }
 
-    /// <summary>Where items can be (ADR 007 I2). The stash (Phase 5) exists only inside the API.</summary>
+    /// <summary>Where items can be (ADR 007 I2).</summary>
     public enum ContainerKind : byte
     {
         Equipment = 0,
@@ -55,6 +55,9 @@ namespace Game.Inventory
 
         /// <summary>Everything lying on the ground: one per server, grows as needed.</summary>
         Ground = 4,
+
+        /// <summary>The stash of a character's account, here as long as the character is (ADR 020 Z2).</summary>
+        Stash = 5,
     }
 
     /// <summary>The three owners of root rule 3.</summary>
@@ -104,7 +107,7 @@ namespace Game.Inventory
     {
         public readonly OwnerKind Kind;
 
-        /// <summary>The character or stash; empty for the world.</summary>
+        /// <summary>The character, or the account of a stash; empty for the world.</summary>
         public readonly Guid Id;
 
         private ItemOwner(OwnerKind kind, Guid id)
@@ -116,6 +119,8 @@ namespace Game.Inventory
         public static ItemOwner World => default;
 
         public static ItemOwner Character(Guid id) => new ItemOwner(OwnerKind.Character, id);
+
+        public static ItemOwner Stash(Guid account) => new ItemOwner(OwnerKind.Stash, account);
 
         public bool IsCharacter(Guid id) => Kind == OwnerKind.Character && Id == id;
 

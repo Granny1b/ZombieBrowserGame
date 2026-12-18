@@ -152,9 +152,13 @@ namespace Game.Zombies
 
         public bool Frozen => frozen;
 
+        /// <summary>Counts the baked poses, so what is fixed to the body can follow them.</summary>
+        public int Bakes { get; private set; }
+
         /// <summary>Call after the Animator ran (LateUpdate).</summary>
         public void Rebake()
         {
+            Bakes++;
             for (int i = 0; i < shown.Length; ++i)
             {
                 var copy = copies[i];

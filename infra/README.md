@@ -401,6 +401,45 @@ different), else the server does not start. Back up the database first (section 
 - `docker compose stop gameserver-1` saves everybody first (up to 8 s of the 15 s it has). `kill` does not: then
   characters come back as they were up to a minute before, with every item as it was about a second before.
 - Empty the variable again to play without accounts. The stored characters stay.
+- `STASH_SLOTS` (default 200) must be 1 to 254, else the API does not start and its log says why.
+
+### Rolling the API back
+
+An older API may not know every kind of item change the running game servers send (for example `trade`, ADR 021).
+It would refuse their next batch, and a refused batch stops a game server on purpose. So, in `infra/`:
+
+1. Stop the game servers cleanly first, so they send their last batch to the API that still takes it:
+   `docker compose stop gameserver-1` (never `kill`).
+2. Back up the database (section 4).
+3. Roll the API back: check out the older commit, then `docker compose up -d --build api`, and
+   `curl -fsS http://localhost:8000/api/health`.
+4. Start the game servers again: `docker compose up -d gameserver-1`. A new run asks the API what it takes, and
+   trading stays off until an API that knows it is back.
+
+A running game server also reads the list in every journal answer, so an API rolled back under it turns trading off at
+its next stored batch. Only trades still waiting in its queue would be refused, which is why step 1 comes first.
+
+### Admins, bans and mutes
+
+Who may use the admin panel (ADR 017), and bans and mutes for who is not in the game (ADR 019). Run in `infra/`:
+
+```bash
+docker compose exec api dotnet Api.dll role <account name> admin
+docker compose exec api dotnet Api.dll role <account name> player
+docker compose exec api dotnet Api.dll ban <account or character> <minutes> <reason>
+docker compose exec api dotnet Api.dll unban <account or character>
+docker compose exec api dotnet Api.dll mute <account or character> <minutes> <reason>
+docker compose exec api dotnet Api.dll unmute <account or character>
+```
+
+- The account name is what somebody logs in with. If a name is one player's account and another player's
+  character, the command refuses and says what to write instead (`account:Name` or `character:Name`).
+- The last line says which account it was, with its characters. Each change is in the table `moderation_log`.
+- Players of a run before a server restart can only be banned or muted with these commands. A mute or ban of a player
+  who is in the game reaches the game server within about 2 seconds.
+- Admins cannot be banned or muted: take the role away first.
+- Optional setting: `FRIEND_REQUESTS_PER_MINUTE` (default 20).
+- Deploy order for party and social changes: API first, then game server and WebGL build together.
 
 ### Logs and stats lines
 

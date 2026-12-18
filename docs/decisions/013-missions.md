@@ -6,6 +6,7 @@
 | **Date** | 2026-12-17 |
 | **Roadmap item** | Phase 7 "Missions" |
 | **Builds on** | ADR 007 (items), ADR 008 (maps), ADR 009 (zombie hearing), ADR 011 (saved characters), ADR 012 (editors) |
+| **Changed by** | [ADR 019, game half](019-party-in-the-game.md) G7 (M3: a party shares the steps) |
 
 ## Context
 
@@ -19,7 +20,7 @@ The first slice is two missions: **For Whom It Rings** (St Brigid, three steps) 
 
 **M2. Two kinds of step.** *Hold*: keep F pressed at the place; letting go, leaving or dying starts the bar again. *Stay*: be within a distance of the place; the time pauses outside. A mission always begins with a Hold, so nobody starts one by walking past. F has to be pressed anew for each step.
 
-**M3. Progress belongs to the character and lives in the server's memory.** It survives death and a lost connection, and is gone after a server restart. Where nothing is saved, it belongs to the connection. There are no groups: two players can do the same mission side by side and each gets a crate.
+**M3. Progress belongs to the character and lives in the server's memory.** It survives death and a lost connection, and is gone after a server restart. Where nothing is saved, it belongs to the connection. There are no groups: two players can do the same mission side by side and each gets a crate. *Changed by [ADR 019, game half](019-party-in-the-game.md) G7 (noted 2026-12-18): party members nearby share the moment a step is done, a member who is behind catches up, and each gets an own crate (master plan correction 17).*
 
 **M4. The reward is a crate in the world.** After the last step the server makes a crate in front of the player (`IInventoryServer.DropCrate`) through the same `InventoryWorld` commit as loot (reason `LootSpawn`). So it is journaled, saved and checked like every other item, and neither the API nor the database changed. Anyone can open it. It disappears when it is empty or after 10 minutes, like a body. When no crate can be made, the last step stays open instead of the reward being lost.
 
@@ -41,7 +42,7 @@ The first slice is two missions: **For Whom It Rings** (St Brigid, three steps) 
 
 ## Not in this round
 
-The other 29 missions, a big map with a mission list, special zombies and the helmet rule at Fort Kestrel, the optional preparations P01 to P03, groups, progress that survives a server restart, own sounds for the bell and the generator.
+The other 29 missions, a big map with a mission list, special zombies and the helmet rule at Fort Kestrel, the optional preparations P01 to P03, groups (since built as parties: ADR 019, game half, G7), progress that survives a server restart, own sounds for the bell and the generator.
 
 ## Consequences
 

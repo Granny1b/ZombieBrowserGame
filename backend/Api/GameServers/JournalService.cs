@@ -12,8 +12,23 @@ namespace Game.Api.GameServers;
 /// <summary>Stores what happened on a game server: whole batches, in order, each once (ADR 010 P6, P7).</summary>
 internal sealed partial class JournalService(AppDbContext db, RunService runs, TimeProvider time, ILogger<JournalService> logger)
 {
-    /// <summary>Null: there is no such run. Otherwise <see cref="JournalResponse.code"/> tells whether it was refused.</summary>
+    /// <summary>
+    /// Null: there is no such run. Otherwise <see cref="JournalResponse.code"/> tells whether it was refused. Every answer
+    /// lists the reasons this API takes beyond the first ones (ADR 021 T6), so a game server learns at its next batch that an
+    /// API was rolled back, not only when its run starts again.
+    /// </summary>
     public async Task<JournalResponse?> StoreAsync(Guid runId, JournalRequest request, CancellationToken cancellationToken)
+    {
+        if (await StoreBatchAsync(runId, request, cancellationToken) is not { } answer)
+        {
+            return null;
+        }
+
+        answer.reasons = RunService.ExtraReasons;
+        return answer;
+    }
+
+    private async Task<JournalResponse?> StoreBatchAsync(Guid runId, JournalRequest request, CancellationToken cancellationToken)
     {
         var entries = request.entries ?? [];
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

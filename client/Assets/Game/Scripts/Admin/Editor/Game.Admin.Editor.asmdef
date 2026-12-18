@@ -1,0 +1,24 @@
+{
+    "name": "Game.Admin.Editor",
+    "rootNamespace": "Game.Admin.Editor",
+    "references": [
+        "Game.Weapons",
+        "Game.Core",
+        "Game.Net",
+        "Game.Admin",
+        "Game.Inventory",
+        "Game.Inventory.Editor",
+        "Game.DevTools.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

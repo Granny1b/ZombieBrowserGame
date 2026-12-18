@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7660c80756800d64aa027bdbf5f01d23, type: 3}
+  m_Name: AdminCrates
+  m_EditorClassIdentifier: Game.Admin::Game.Admin.AdminCrates
+  Crates:
+  - Name: Food and bandages
+    Items:
+    - ItemId: food.beans
+      Amount: 5
+    - ItemId: med.bandage
+      Amount: 5
+  - Name: Ammunition
+    Items:
+    - ItemId: ammo.9mm
+      Amount: 60
+    - ItemId: ammo.45acp
+      Amount: 60
+    - ItemId: ammo.556
+      Amount: 90
+    - ItemId: ammo.762
+      Amount: 60
+    - ItemId: ammo.12g
+      Amount: 30
+  - Name: Carbine
+    Items:
+    - ItemId: weapon.ar_carbine
+      Amount: 1
+    - ItemId: ammo.556
+      Amount: 120
+  - Name: Sniper rifle
+    Items:
+    - ItemId: weapon.sniper_bolt
+      Amount: 1
+    - ItemId: ammo.762
+      Amount: 40
+  - Name: Shotgun and axe
+    Items:
+    - ItemId: weapon.shotgun_pump
+      Amount: 1
+    - ItemId: ammo.12g
+      Amount: 40
+    - ItemId: weapon.melee_fireaxe
+      Amount: 1
+  - Name: Armor and backpack
+    Items:
+    - ItemId: helmet.combat
+      Amount: 1
+    - ItemId: armor.vest_light
+      Amount: 1
+    - ItemId: backpack.large
+      Amount: 1

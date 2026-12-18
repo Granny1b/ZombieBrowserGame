@@ -93,7 +93,8 @@ namespace Game.Inventory.Server
         /// </summary>
         public bool RemoveCharacter(Guid id)
         {
-            if (!_characters.TryGetValue(id, out var character) || !character.Equipment.IsEmpty || !character.Backpack.IsEmpty)
+            if (!_characters.TryGetValue(id, out var character) || !character.Equipment.IsEmpty || !character.Backpack.IsEmpty ||
+                character.Stash is { Items: { IsEmpty: false } })
             {
                 return false;
             }
@@ -101,6 +102,11 @@ namespace Game.Inventory.Server
             _characters.Remove(id);
             _containers.Remove(character.Equipment.Id);
             _containers.Remove(character.Backpack.Id);
+            if (character.Stash != null)
+            {
+                _containers.Remove(character.Stash.Items.Id);
+            }
+
             return true;
         }
 
@@ -218,6 +224,7 @@ namespace Game.Inventory.Server
             }
 
             _busy = true;
+            RefusedFor = Guid.Empty;
             var tx = new InventoryTransaction(this);
             try
             {
@@ -225,6 +232,7 @@ namespace Game.Inventory.Server
                 if (error == InventoryError.None)
                 {
                     error = tx.Check();
+                    RefusedFor = tx.Refused;
                 }
 
                 if (error != InventoryError.None)
@@ -330,6 +338,11 @@ namespace Game.Inventory.Server
                     if (!Index.TryGetValue(item.Id, out var place) || !place.Equals(at))
                     {
                         problems.Add($"{item.Id} is in {at} but the index says {place}.");
+                    }
+
+                    if (container.IsLocked(slot))
+                    {
+                        problems.Add($"{at} is locked and holds {item}.");
                     }
 
                     if (!IsValid(Catalog, item))

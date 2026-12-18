@@ -66,8 +66,8 @@ namespace Game.Inventory.Server
         }
 
         /// <summary>
-        /// Takes a character out of the world with everything it carries. Not in the journal: in the API its items stay the
-        /// character's. False when it is not here.
+        /// Takes a character out of the world with everything it carries, and its stash. Not in the journal: in the API
+        /// everything stays whose it is. False when it is not here.
         /// </summary>
         public bool UnloadCharacter(Guid id)
         {
@@ -79,6 +79,11 @@ namespace Game.Inventory.Server
 
             TakeOut(character.Equipment);
             TakeOut(character.Backpack);
+            if (character.Stash != null)
+            {
+                TakeOut(character.Stash.Items);
+            }
+
             return RemoveCharacter(id);
         }
 
@@ -98,9 +103,10 @@ namespace Game.Inventory.Server
 
         /// <summary>
         /// The content may have changed since a character was saved, and every later operation insists on its limits. Ordinary
-        /// operations, in the journal, put right what is no longer allowed: rounds that do not fit are gone, better than new
-        /// becomes new, a stack that is too big is split, and what no longer fits its equipment slot goes to the backpack, or
-        /// to the ground when there is no room. More slots or weight than allowed may stay (ADR 007 I3).
+        /// operations, in the journal, put right what is no longer allowed, first in the stash and then on the character: rounds
+        /// that do not fit become stacks, better than new becomes new, a stack that is too big is split. What finds no room on
+        /// the character goes to its stash, and only then to the ground. Nothing leaves the stash (<see cref="LoadStash"/>
+        /// made sure there is room). More slots or weight than allowed may stay (ADR 007 I3).
         /// </summary>
         public List<InventoryResult> Repair(Guid id)
         {
@@ -122,6 +128,11 @@ namespace Game.Inventory.Server
                         items.Add(container[slot].Id);
                     }
                 }
+            }
+
+            if (character.Stash != null)
+            {
+                RepairStash(character.Stash, results);
             }
 
             foreach (var item in items)
@@ -149,16 +160,21 @@ namespace Game.Inventory.Server
             }
 
             var settings = Catalog[item.Item];
-            var rounds = item.LoadedRounds > 0 && !Catalog.Accepts(item.Item, item.LoadedAmmo)
-                ? 0
-                : Math.Min(item.LoadedRounds, settings.MagazineSize);
-            if (rounds < item.LoadedRounds)
+            var surplus = SurplusRounds(item);
+            if (surplus > 0)
             {
-                return Run(ItemChangeReason.Fired, tx =>
+                return Run(ItemChangeReason.Unloaded, tx =>
                 {
                     tx.AllowInvalid = true; // the next steps look after the rest
-                    tx.Use(item.LoadedAmmo, item.LoadedRounds - rounds);
-                    tx.Set(at, item.WithLoaded(item.LoadedAmmo, rounds));
+                    tx.Set(at, item.WithLoaded(item.LoadedAmmo, item.LoadedRounds - surplus));
+                    for (var left = surplus; left > 0;)
+                    {
+                        var stack = new ItemInstance(tx.Mint(), item.LoadedAmmo, Math.Min(left, Catalog[item.LoadedAmmo].MaxStack));
+                        tx.Set(FreePlace(tx, character), stack);
+                        tx.Relate(stack.Id, id);
+                        left -= stack.Quantity;
+                    }
+
                     return InventoryError.None;
                 });
             }
@@ -201,11 +217,18 @@ namespace Game.Inventory.Server
             return null;
         }
 
+        /// <summary>The ground is the last resort: there anybody can take it (ADR 020 Z3).</summary>
         private SlotAddress FreePlace(InventoryTransaction tx, CharacterInventory character)
         {
             var free = character.Backpack.FirstFree(character.UsableSlots);
+            if (free >= 0)
+            {
+                return new SlotAddress(character.Backpack.Id, free);
+            }
+
+            free = character.Stash?.Items.FirstFree(character.Stash.UsableSlots) ?? -1;
             return free >= 0
-                ? new SlotAddress(character.Backpack.Id, free)
+                ? new SlotAddress(character.Stash.Items.Id, free)
                 : new SlotAddress(Ground.Id, tx.FreeSlot(Ground, Ground.SlotCount));
         }
 

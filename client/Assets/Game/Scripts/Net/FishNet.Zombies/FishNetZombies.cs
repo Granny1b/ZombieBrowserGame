@@ -47,6 +47,7 @@ namespace Game.Net.FishNet.Zombies
         private IZombieServer _server;
         private ZombieLaunchOptions _options;
         private ZombieCatalog _catalog;
+        private int _onlyType = -1; // -zombieType
         private ZombieViews _views;
         private bool _clientRegistered;
         private bool _warnedCorrupt;
@@ -85,6 +86,7 @@ namespace Game.Net.FishNet.Zombies
             _catalog.RegisterHitShapes();
             var warnings = new List<string>();
             SharedContent.Set("zombies", _catalog != null ? _catalog.ComputeHash() : 0u);
+            SharedContent.Set("zombies.wire", ZombieCodec.WireVersion);
             _options = ZombieLaunchOptions.Parse(Environment.GetCommandLineArgs(), Environment.GetEnvironmentVariable, warnings);
 #if UNITY_EDITOR
             if (_options.Count == 0)
@@ -92,6 +94,12 @@ namespace Game.Net.FishNet.Zombies
                 _options.Count = UnityEditor.EditorPrefs.GetInt(EditorCountKey, 0); // Tools > Zombies
             }
 #endif
+            _onlyType = _options.Type != null ? _catalog.IndexOf(_options.Type) : -1;
+            if (_options.Type != null && _onlyType < 0)
+            {
+                warnings.Add($"-zombieType '{_options.Type}' is not in the catalog; all types spawn");
+            }
+
             foreach (var warning in warnings)
             {
                 Debug.LogWarning($"{LogTag} {warning}");
@@ -194,7 +202,7 @@ namespace Game.Net.FishNet.Zombies
                 if (SpawnOne(_time.Tick)) spawned++;
             }
 
-            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null ? "over the map" : $"within {_options.AreaM:0.#} m")}, respawn {_options.RespawnS:0.#} s, " +
+            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null && MapInfo.Active.GroundPoints.Length > 0 ? "over the map" : $"within {_options.AreaM:0.#} m")}, respawn {_options.RespawnS:0.#} s, " +
                       $"definitions {StableHash.Format(_catalog.ComputeHash())}");
         }
 
@@ -239,12 +247,19 @@ namespace Game.Net.FishNet.Zombies
 
         private bool SpawnOne(uint tick)
         {
-            var points = MapInfo.Active != null ? MapInfo.Active.GroundPoints : Array.Empty<Vector3>();
+            var map = MapInfo.Active;
+            var points = map != null ? map.GroundPoints : Array.Empty<Vector3>();
             var distance = points.Length > 0 ? MinPlayerDistanceOnMap : MinPlayerDistance;
             for (var attempt = 0; attempt < 12; attempt++)
             {
                 // A map's points were checked when it was made; more of them where more zombies belong.
-                var at = points.Length > 0 ? points[(int)(Random01() * points.Length)] : new Vector3((Random01() * 2f - 1f) * _options.AreaM, 0f, (Random01() * 2f - 1f) * _options.AreaM);
+                var point = points.Length > 0 ? (int)(Random01() * points.Length) : -1;
+                var at = point >= 0 ? points[point] : new Vector3((Random01() * 2f - 1f) * _options.AreaM, 0f, (Random01() * 2f - 1f) * _options.AreaM);
+                if (MapInfo.IsSafe(at))
+                {
+                    continue;
+                }
+
                 // Open ground only: nothing solid where the body will stand.
                 if (points.Length == 0 && Physics.CheckCapsule(at + Vector3.up * 0.6f, at + Vector3.up * 1.6f, 0.5f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
                 {
@@ -257,7 +272,15 @@ namespace Game.Net.FishNet.Zombies
                     close |= (player.Feet - at).sqrMagnitude < distance * distance;
                 }
 
-                if (!close && _server.TrySpawn((int)(Random01() * _catalog.Definitions.Length), at, Random01() * 360f, tick, out _))
+                if (close)
+                {
+                    continue;
+                }
+
+                // The zone the point was made for: zones overlap.
+                var tier = map == null ? 0 : point >= 0 && map.TryZoneOfPoint(point, out var zone) ? zone.Tier : map.TierAt(at);
+                var type = _onlyType >= 0 ? _onlyType : ZombieSpawnRules.Pick(_catalog.Definitions, tier, Random01());
+                if (_server.TrySpawn(type, at, Random01() * 360f, tick, out _))
                 {
                     return true;
                 }
@@ -287,7 +310,12 @@ namespace Game.Net.FishNet.Zombies
 
                 if (player.Combat == null || !player.Combat.ServerDead)
                 {
-                    _prey.Add(new ZombiePrey { EntityId = player.ObjectId, Feet = state.Position, Crouched = state.Posture == Posture.Crouch });
+                    // Everybody alive: new zombies keep their distance from the ones they ignore too.
+                    _prey.Add(new ZombiePrey
+                    {
+                        EntityId = player.ObjectId, Feet = state.Position, Crouched = state.Posture == Posture.Crouch,
+                        Ignored = !DamageRules.IsPrey(player.ObjectId, state.Position),
+                    });
                 }
             }
 
@@ -335,12 +363,25 @@ namespace Game.Net.FishNet.Zombies
 
         bool ICrowdServer.IsDeadAt(int entityId, ViewTime view) => _server != null && _server.IsDeadAt(entityId, view);
 
+        bool ICrowdServer.TrySpawn(string zombieId, Vector3 feet, float yaw, out int entityId)
+        {
+            entityId = -1;
+            if (_server == null || MapInfo.IsSafe(feet) || !_server.TrySpawn(_catalog.IndexOf(zombieId), feet, yaw, _time.Tick, out var index))
+            {
+                return false;
+            }
+
+            entityId = CrowdIds.ToEntity(index);
+            return true;
+        }
+
         void ICrowdServer.AppendJson(StringBuilder json)
         {
             var s = _server.Stats;
             string F(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
             json.Append("{\"alive\":").Append(s.Alive).Append(",\"corpses\":").Append(s.Corpses).Append(",\"spawned\":").Append(s.Spawned)
                 .Append(",\"deaths\":").Append(s.Deaths).Append(",\"hits\":").Append(s.Hits).Append(",\"severed\":").Append(s.Severed)
+                .Append(",\"helmetHits\":").Append(s.HelmetHits).Append(",\"helmetsLost\":").Append(s.HelmetsLost)
                 .Append(",\"hitsOnGone\":").Append(s.HitsOnGone).Append(",\"hp\":").Append(s.DamageCentiHp / 100)
                 .Append(",\"attacks\":").Append(s.AttacksStarted).Append(",\"attacksLanded\":").Append(s.AttacksLanded)
                 .Append(",\"enters\":").Append(s.Enters).Append(",\"moves\":").Append(s.Moves).Append(",\"events\":").Append(s.Events)
@@ -389,7 +430,7 @@ namespace Game.Net.FishNet.Zombies
                 ClientCombatEvents.RaiseHitConfirmed(new HitConfirmInfo
                 {
                     TargetId = CrowdIds.ToEntity(confirm.Index), Region = confirm.Region, DamageCentiHp = confirm.DamageCentiHp,
-                    Killed = confirm.Killed,
+                    Killed = confirm.Killed, Blocked = confirm.Blocked,
                 });
             }
         }

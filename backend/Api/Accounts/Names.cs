@@ -15,6 +15,12 @@ internal static class Names
         && char.IsAsciiLetter(name[0])
         && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 
+    /// <summary>
+    /// Nobody can call a new character like this, because in the chat and the list of kills it would look as if the game
+    /// itself spoke. Characters from before keep their name.
+    /// </summary>
+    public static bool IsReserved(string name) => KeyOf(name) is "you" or "server" or "system" or "admin" or "moderator" or "zombie";
+
     /// <summary>Two names with the same key are the same name.</summary>
     public static string KeyOf(string name) => name.ToLowerInvariant();
 }

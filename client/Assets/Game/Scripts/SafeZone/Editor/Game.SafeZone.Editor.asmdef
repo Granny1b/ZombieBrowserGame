@@ -1,0 +1,21 @@
+{
+    "name": "Game.SafeZone.Editor",
+    "rootNamespace": "Game.SafeZone.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Inventory",
+        "Game.SafeZone"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

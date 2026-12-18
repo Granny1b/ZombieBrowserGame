@@ -17,6 +17,9 @@ namespace Game.Net.Combat
         /// <summary>Crowd victims (ADR 006): the body part that was hit; 0 for players.</summary>
         public byte Part;
 
+        /// <summary>Which ray of the shot: 0 = the only one, or a shotgun's centre pellet.</summary>
+        public byte Pellet;
+
         /// <summary>From the shot's origin to the hit, centimetres (the travelled path for a projectile).</summary>
         public int DistanceCm;
 
@@ -121,6 +124,11 @@ namespace Game.Net.Combat
         void OnDamaged(in DamageEvent damage);
 
         void OnDeath(in DeathEvent death);
+
+        /// <summary>A player was healed (<see cref="IDamageService.Heal"/>); comes before the damage of the same flush.</summary>
+        void OnHealed(int entityId, int healthCentiHp)
+        {
+        }
     }
 
     /// <summary>Totals of the damage service since start (server stats <c>damage</c>).</summary>
@@ -142,6 +150,9 @@ namespace Game.Net.Combat
 
         /// <summary>Hits on a player the service does not know (not registered or despawned; dropped).</summary>
         public int HitsOnUnknown;
+
+        /// <summary>Hits that a rule did not allow (<see cref="DamageRules"/>; dropped).</summary>
+        public int Refused;
 
         /// <summary>Hits that did no damage (a weapon without damage, a region multiplier of 0).</summary>
         public int ZeroDamage;
@@ -194,6 +205,12 @@ namespace Game.Net.Combat
 
         /// <summary>Current health, centi-HP (0 when dead or unknown).</summary>
         int HealthCentiHp(int entityId);
+
+        /// <summary>
+        /// Gives a living player health, at most up to full; its owner is told in the next flush. False when it is dead,
+        /// unknown or had full health.
+        /// </summary>
+        bool Heal(int entityId, int centiHp);
 
         /// <summary>Hits waiting for the next flush.</summary>
         int Pending { get; }
@@ -299,6 +316,9 @@ namespace Game.Net.Combat
         public int DamageCentiHp;
 
         public bool Killed;
+
+        /// <summary>A zombie's helmet stopped it: the head took nothing (ADR 015).</summary>
+        public bool Blocked;
     }
 
     /// <summary>The victim's notice of damage taken (ADR 005 W12): amount and the direction it came from.</summary>

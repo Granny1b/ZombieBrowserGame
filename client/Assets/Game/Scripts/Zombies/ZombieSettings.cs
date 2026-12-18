@@ -62,6 +62,20 @@ namespace Game.Zombies
         [Tooltip("Extra multiplier on limbs for pellets, permille.")] public int LimbPelletPermille = 1000;
         [Tooltip("Extra multiplier on limbs for melee, permille.")] public int LimbMeleePermille = 1000;
 
+        [Header("One shot per limb (ADR 015)")]
+        [Tooltip("On: one good hit takes a limb off where it hit. Off: the health of each part decides.")]
+        public bool OneShotSeversLimbs;
+        [Tooltip("A hit on a limb that deals at least this takes it off, centi-HP (600 = 6 HP). Weaker hits wear the part down.")]
+        public int SeverMinCentiHp = 600;
+        [Tooltip("Pellets of one shot that have to hit the same arm or leg to take it off.")]
+        public int PelletsToSeverLimb = 1;
+        [Tooltip("The most arms and legs one shot can take.")] public int MaxLimbsPerShot = 2;
+
+        [Header("Armor (ADR 015)")]
+        [Tooltip("Shots the helmet stops before the head is bare. 0 = no helmet.")] public int HelmetHits;
+        [Tooltip("What the vest takes off hits on the torso, permille. The weapon's penetration counts. 0 = no vest.")]
+        public int BodyArmorPermille;
+
         [Header("Movement (cm/s)")]
         public int WalkCmPerS = 110;
         public int RunCmPerS = 240;
@@ -137,6 +151,16 @@ namespace Game.Zombies
             ShotKind.Melee => LimbMeleePermille,
             _ => LimbBulletPermille,
         };
+
+        /// <summary>Hits of <paramref name="hitCentiHp"/> on an unhurt part until it comes off (for a shotgun: pellets).</summary>
+        public int HitsToSever(ZombiePart part, int hitCentiHp, ShotKind kind)
+        {
+            var dealt = (int)CombatUnits.MulPermille(hitCentiHp, LimbPermille(kind));
+            var worn = DamageModel.HitsToKill(PartHealthCentiHp(part), dealt);
+            return OneShotSeversLimbs && dealt >= SeverMinCentiHp
+                ? System.Math.Min(worn, kind == ShotKind.Pellets ? PelletsToSeverLimb : 1)
+                : worn;
+        }
 
         /// <summary>Travel speed for a loss, cm/s; 0 when it cannot travel at all.</summary>
         public int SpeedCmPerS(LimbLoss loss, bool running)

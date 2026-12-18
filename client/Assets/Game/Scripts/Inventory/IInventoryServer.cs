@@ -74,6 +74,9 @@ namespace Game.Inventory
         /// <summary>The server wants this client to go.</summary>
         Action<int, JoinRefusal> SendAway { get; set; }
 
+        /// <summary>Who this client plays, once it was let in. False when nothing is saved.</summary>
+        bool TryGetIdentity(int clientId, out PlayerIdentity who);
+
         /// <summary>False when the client lost its character to another connection meanwhile.</summary>
         bool MaySpawn(int clientId);
 

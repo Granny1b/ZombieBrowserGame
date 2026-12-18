@@ -15,13 +15,19 @@ internal sealed class JournalReplay
     private static readonly HashSet<string> Balanced =
     [
         ItemReasons.Pickup, ItemReasons.Drop, ItemReasons.Move, ItemReasons.Split, ItemReasons.Loaded, ItemReasons.Unloaded,
-        ItemReasons.Death,
+        ItemReasons.Death, ItemReasons.Trade,
     ];
 
     private readonly Guid _runId;
     private readonly DateTimeOffset _now;
     private readonly HashSet<Guid> _usedIds;
     private readonly Dictionary<string, long> _books = [];
+
+    /// <summary>Every entry with the reason <see cref="ItemReasons.Trade"/>, also tidying, by number (ADR 021 T6).</summary>
+    private readonly SortedSet<long> _tradeSeqs = [];
+
+    /// <summary>The items that changed hands in a trade.</summary>
+    private readonly List<Traded> _traded = [];
 
     /// <param name="runId">The run that sends the batch.</param>
     /// <param name="now">For the audit rows.</param>
@@ -94,9 +100,14 @@ internal sealed class JournalReplay
         }
     }
 
-    /// <summary>After the last entry: do the books balance, and is every slot used once?</summary>
+    /// <summary>After the last entry: do the books balance, is every slot used once, and is no trade half done?</summary>
     public string? Finish()
     {
+        if (CheckRings() is { } broken)
+        {
+            return broken;
+        }
+
         foreach (var (definition, units) in _books)
         {
             if (units != 0)
@@ -117,6 +128,88 @@ internal sealed class JournalReplay
         return null;
     }
 
+    /// <summary>
+    /// Each traded item names another one of the same trade, between the same two characters (ADR 021 T3, T6). A trade is
+    /// one operation, so its entries follow each other: an item named outside that run is half a trade.
+    /// </summary>
+    private string? CheckRings()
+    {
+        // The same item can change hands twice in one batch (and back): keep every entry of it.
+        var byId = new Dictionary<Guid, List<Traded>>();
+        foreach (var traded in _traded)
+        {
+            if (!byId.TryGetValue(traded.ItemId, out var list))
+            {
+                byId[traded.ItemId] = list = [];
+            }
+
+            list.Add(traded);
+        }
+
+        foreach (var traded in _traded)
+        {
+            if (!ClosesRing(traded, byId))
+            {
+                return $"item {traded.ItemId} was traded, but {traded.Related?.ToString() ?? "nothing"} did not change hands with it: half a trade";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Following the names from this entry comes back to it, every step between the same two characters in one unbroken
+    /// run of trade entries. Naming an item of a neighbouring trade never closes the ring. Every way is tried, so a real
+    /// trade is never refused because its item also changed hands in another trade of the batch.
+    /// </summary>
+    private bool ClosesRing(Traded start, Dictionary<Guid, List<Traded>> byId)
+    {
+        var seen = new HashSet<long>();
+        var open = new Stack<Traded>();
+        open.Push(start);
+        while (open.Count > 0)
+        {
+            var at = open.Pop();
+            if (at.Related is not { } next || !byId.TryGetValue(next, out var candidates))
+            {
+                continue;
+            }
+
+            foreach (var other in candidates)
+            {
+                if (other.Pair != start.Pair || !InOneRun(at.Seq, other.Seq))
+                {
+                    continue;
+                }
+
+                if (other.Seq == start.Seq)
+                {
+                    return true;
+                }
+
+                if (seen.Add(other.Seq))
+                {
+                    open.Push(other);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private bool InOneRun(long a, long b)
+    {
+        for (var seq = Math.Min(a, b); seq <= Math.Max(a, b); seq++)
+        {
+            if (!_tradeSeqs.Contains(seq))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private Visitor? Here(Guid character) =>
         Characters.TryGetValue(character, out var visitor) && !visitor.Left ? visitor : null;
 
@@ -131,6 +224,16 @@ internal sealed class JournalReplay
         if ((CheckOwners(entry) ?? CheckReason(entry, seq)) is { } refused)
         {
             return $"item {entry.ItemId}, {entry.DefinitionId}: {refused}";
+        }
+
+        if (entry.Reason == ItemReasons.Trade)
+        {
+            _tradeSeqs.Add(seq);
+            if (entry.Before!.OwnerId != entry.After!.OwnerId)
+            {
+                var (a, b) = (entry.Before.OwnerId, entry.After.OwnerId);
+                _traded.Add(new Traded(seq, entry.ItemId, entry.RelatedId, a.CompareTo(b) < 0 ? (a, b) : (b, a)));
+            }
         }
 
         if (Balanced.Contains(entry.Reason))
@@ -206,10 +309,24 @@ internal sealed class JournalReplay
             return "its new owner is not in this run's world";
         }
 
+        if (entry.Reason == ItemReasons.Trade)
+        {
+            return IsTraded(entry.Before, entry.After) ? null : "a trade goes only from one character's backpack to another's, unchanged";
+        }
+
         return before is not null && after is not null && (before != after || OtherCharacter(entry))
             ? "it went straight from one player to another"
             : null;
     }
+
+    /// <summary>
+    /// The only reason by which an item goes straight from one player to another (ADR 021 T6): between two characters of
+    /// this run, from backpack to backpack, every amount the same. Or the tidying of one backpack that every operation may do.
+    /// </summary>
+    private static bool IsTraded(ItemValue? before, ItemValue? after) =>
+        before is { Owner: ItemOwners.Character, Container: ItemContainers.Backpack }
+        && after is { Owner: ItemOwners.Character, Container: ItemContainers.Backpack }
+        && before.SameAmounts(after) && (before.OwnerId != after.OwnerId || before.Slot != after.Slot);
 
     private static bool OtherCharacter(ItemEntry entry) =>
         entry.Before!.Owner == entry.After!.Owner && entry.Before.OwnerId != entry.After.OwnerId;
@@ -265,6 +382,7 @@ internal sealed class JournalReplay
                 && (after.Rounds == 0 || after.Ammo == before.Ammo),
             ItemReasons.Used => before is not null
                 && (after is null || (after.Quantity < before.Quantity && after with { Quantity = before.Quantity } == before)),
+            ItemReasons.Trade => IsTraded(before, after) && before!.OwnerId != after!.OwnerId,
             ItemReasons.Worn => before is not null && after is not null && after.Durability < before.Durability
                 && after with { Durability = before.Durability } == before,
             _ => Balanced.Contains(entry.Reason),
@@ -367,6 +485,9 @@ internal sealed class JournalReplay
         /// <summary>Null = it no longer exists.</summary>
         public ItemValue? Now { get; set; } = now;
     }
+
+    /// <summary>An item that changed hands in a trade, and the one it names.</summary>
+    private sealed record Traded(long Seq, Guid ItemId, Guid? Related, (Guid, Guid) Pair);
 
     /// <summary>One character during the batch.</summary>
     internal sealed class Visitor(Guid accountId, bool kitDue)

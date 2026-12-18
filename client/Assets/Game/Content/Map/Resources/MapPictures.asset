@@ -1,0 +1,114 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa5ac81069bff1849bad3959b6795f7d, type: 3}
+  m_Name: MapPictures
+  m_EditorClassIdentifier: Game.MapUI::Game.MapUI.MapPictures
+  Maps:
+  - MapId: aldervale
+    Title: Alder Vale
+    PictureId: ui.map.aldervale
+    WidthM: 1650
+    Centre: {x: 0, y: 0}
+    Places:
+    - ZoneId: alder-crossing
+      Name: Alder Crossing
+      Icon: Target
+    - ZoneId: mill-end
+      Name: Mill End
+      Icon: Lightning
+    - ZoneId: st-brigid
+      Name: St Brigid
+      Icon: Home
+    - ZoneId: signal
+      Name: Signal Peak
+      Icon: Lightning
+    - ZoneId: cabin
+      Name: North shore cabin
+      Icon: Home
+    - ZoneId: orchard
+      Name: Moss Orchard
+      Icon: Home
+    - ZoneId: landing
+      Name: Reedwater landing
+      Icon: Flag
+    - ZoneId: camp
+      Name: Camp Juniper
+      Icon: Fire
+    - ZoneId: freight
+      Name: Western freight
+      Icon: Ammo
+    - ZoneId: evacuation
+      Name: East evacuation
+      Icon: Biohazard
+    - ZoneId: flax
+      Name: Flax farm
+      Icon: Home
+    - ZoneId: last-chance
+      Name: Last Chance
+      Icon: Petrol
+    - ZoneId: timber
+      Name: Timber cut
+      Icon: Flag
+    - ZoneId: crash
+      Name: Jackknife bend
+      Icon: Vehicle
+    - ZoneId: water-works
+      Name: County water
+      Icon: Healing
+    - ZoneId: cafe
+      Name: "Relay caf\xE9"
+      Icon: Message
+    - ZoneId: breakwater
+      Name: Broken Narrows
+      Icon: Vehicle
+    - ZoneId: west-light
+      Name: West Light
+      Icon: Star
+    - ZoneId: alder-air-service
+      Name: Fort Kestrel
+      Icon: GunShop
+    - ZoneId: cargo-wreck
+      Name: Cargo 07
+      Icon: Ammo
+    - ZoneId: field-hospital
+      Name: Birch triage
+      Icon: Healing
+    - ZoneId: coastal-depot
+      Name: Tide Yard
+      Icon: Vehicle
+    - ZoneId: weather-ridge
+      Name: Weather Ridge
+      Icon: Lightning
+    - ZoneId: safe.coach_camp
+      Name: Coach camp
+      Icon: Flag
+    - ZoneId: south-terminal
+      Name: South terminal
+      Icon: Vehicle
+    - ZoneId: power-exchange
+      Name: Power exchange
+      Icon: Lightning
+    - ZoneId: pacific-mall
+      Name: Pacific Mall
+      Icon: Star
+    - ZoneId: west-harbour
+      Name: West Harbour
+      Icon: Ammo
+    - ZoneId: north-wood
+      Name: North wood
+      Icon: Flag
+    - ZoneId: western-pasture
+      Name: Western pasture
+      Icon: Flag
+    - ZoneId: east-wood
+      Name: East wood
+      Icon: Flag

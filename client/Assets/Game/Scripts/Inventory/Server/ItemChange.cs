@@ -19,6 +19,9 @@ namespace Game.Inventory.Server
         Worn,
         Death,
         Expired,
+
+        /// <summary>From one character's backpack to another's, both agreed (ADR 021). Only if the API knows it.</summary>
+        Trade,
     }
 
     /// <summary>

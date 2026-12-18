@@ -37,7 +37,7 @@ namespace Game.Contracts.Common
         /// <summary>403. New accounts are switched off.</summary>
         public const string RegistrationClosed = "registration_closed";
 
-        /// <summary>409. Another account or character has this name.</summary>
+        /// <summary>409. Another account or character has this name, or it belongs to the game.</summary>
         public const string NameTaken = "name_taken";
 
         /// <summary>401. Wrong name or password (which of the two is not told).</summary>
@@ -78,5 +78,23 @@ namespace Game.Contracts.Common
 
         /// <summary>400 or 409. The batch can never be accepted (ADR 010 P7). Do not skip it and do not repeat it.</summary>
         public const string JournalInvalid = "journal_invalid";
+
+        /// <summary>404. Nobody has a character with this name, or there is no such account.</summary>
+        public const string UnknownPlayer = "unknown_player";
+
+        /// <summary>409. One of the two has blocked the other; also for a party with such a member in it.</summary>
+        public const string Blocked = "blocked";
+
+        /// <summary>409. The party has as many members as it may have.</summary>
+        public const string PartyFull = "party_full";
+
+        /// <summary>403. Only the party's leader may do this.</summary>
+        public const string NotLeader = "not_leader";
+
+        /// <summary>409. A member who waits in the menu is not ready. Who is offline or plays does not count, nor the leader.</summary>
+        public const string NotReady = "not_ready";
+
+        /// <summary>403. This account may not do this, for example moderate without being an admin.</summary>
+        public const string NotAllowed = "not_allowed";
     }
 }

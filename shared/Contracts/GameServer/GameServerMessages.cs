@@ -12,6 +12,9 @@ namespace Game.Contracts.GameServer
 
         /// <summary>A server sends a batch at least this often, an empty one if nothing happened, or it counts as lost in the end.</summary>
         public const int HeartbeatSeconds = 15;
+
+        /// <summary>Longest <see cref="ModerationRequest.reason"/>, in characters.</summary>
+        public const int MaxReasonLength = 200;
     }
 
     /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.GameServerRuns"/>: a game server starts. Ends its previous run.</summary>
@@ -34,6 +37,12 @@ namespace Game.Contracts.GameServer
     {
         /// <summary>The run id (UUID), part of the other routes.</summary>
         public string runId;
+
+        /// <summary>
+        /// The reasons of item changes this API accepts beyond the first ones (ADR 021 T6), such as
+        /// <see cref="Items.ItemReasons.Trade"/>. An older API sends none: then the game server uses none of them.
+        /// </summary>
+        public string[] reasons;
     }
 
     /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.GameServerJoins"/>: redeem a join ticket.</summary>
@@ -56,7 +65,7 @@ namespace Game.Contracts.GameServer
     {
         /// <summary>
         /// The character is still standing in this run's world (ADR 007 Q7): give the player that one and ignore the rest
-        /// of this answer. If the server has no such character, an earlier answer never reached it: build the character from
+        /// of this answer, except <see cref="standing"/>. If the server has no such character, an earlier answer never reached it: build the character from
         /// this answer as usual.
         /// </summary>
         public bool resumed;
@@ -87,6 +96,12 @@ namespace Game.Contracts.GameServer
 
         /// <summary>Slots of the stash. The server keeps to it.</summary>
         public int stashSlots;
+
+        /// <summary>
+        /// Role, party, mute and ban, also when <see cref="resumed"/>. An API that is older than this field leaves it out:
+        /// null or with empty fields, see <see cref="PlayerStandingDto"/>.
+        /// </summary>
+        public PlayerStandingDto standing;
     }
 
     /// <summary>Values of <see cref="JournalEntryDto.kind"/>.</summary>
@@ -174,5 +189,11 @@ namespace Game.Contracts.GameServer
 
         /// <summary>Checkpoints that were skipped because their numbers made no sense.</summary>
         public int skippedStates;
+
+        /// <summary>
+        /// The same list as <see cref="StartRunResponse.reasons"/>, in every answer (ADR 021 T6): a game server whose API was
+        /// rolled back stops using a reason after its next batch. An older API sends none: then the game server uses none.
+        /// </summary>
+        public string[] reasons;
     }
 }

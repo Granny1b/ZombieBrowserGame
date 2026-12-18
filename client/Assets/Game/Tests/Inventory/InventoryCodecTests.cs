@@ -64,10 +64,98 @@ namespace Game.Inventory.Tests
             Assert.That(got.Replies, Is.EqualTo(sent.Replies));
         }
 
-        [Test]
-        public void TruncatedOrRandomBytes_NeverThrow()
+        private static InventoryMessage Trade()
         {
-            var bytes = Bytes(Example());
+            var m = new InventoryMessage { HasTrade = true };
+            var t = m.Trade;
+            (t.AskedBy, t.Asking, t.Partner, t.Number) = (-1, 7, 300, 123456u);
+            (t.MineConfirmed, t.TheirsConfirmed, t.Carrying) = (true, false, true);
+            (t.Ended, t.EndedTheirs) = (TradeEnd.NoRoom, true);
+            t.Mine.AddRange(new uint[] { 5, 70000, 1 });
+            t.Theirs.Add(new TradeItem { Item = 3, Quantity = 1, Durability = 80, LoadedRounds = 12, LoadedAmmo = 2 });
+            t.Theirs.Add(new TradeItem { Item = 1, Quantity = 60, LoadedAmmo = -1 });
+            return m;
+        }
+
+        /// <summary>ADR 021: the trade rides on the inventory message and comes back exactly.</summary>
+        [Test]
+        public void ATrade_ComesBackAsItWas()
+        {
+            var sent = Trade();
+            var reader = new ListReader { Bytes = Bytes(sent) };
+            var got = new InventoryMessage();
+            Assert.That(InventoryCodec.Read(ref reader, got));
+            Assert.That(reader.Remaining, Is.Zero);
+            Assert.That(got.HasTrade);
+            var (a, b) = (sent.Trade, got.Trade);
+            Assert.That((b.AskedBy, b.Asking, b.Partner, b.Number), Is.EqualTo((a.AskedBy, a.Asking, a.Partner, a.Number)));
+            Assert.That((b.MineConfirmed, b.TheirsConfirmed, b.Carrying, b.Ended, b.EndedTheirs),
+                Is.EqualTo((a.MineConfirmed, a.TheirsConfirmed, a.Carrying, a.Ended, a.EndedTheirs)));
+            Assert.That(b.Mine, Is.EqualTo(a.Mine));
+            Assert.That(b.Theirs, Is.EqualTo(a.Theirs));
+            Assert.That(new InventoryMessage().IsEmpty && !sent.IsEmpty);
+            sent.Clear();
+            Assert.That(sent.IsEmpty && sent.Trade.Mine.Count == 0);
+        }
+
+        [Test]
+        public void ABrokenTrade_IsRefused_WithoutReadingPastTheEnd()
+        {
+            var bytes = Bytes(Trade());
+            for (var cut = 0; cut < bytes.Length; cut++)
+            {
+                var reader = new ListReader { Bytes = bytes.Take(cut).ToArray() };
+                Assert.That(InventoryCodec.Read(ref reader, new InventoryMessage()), Is.False, $"{cut} of {bytes.Length} bytes");
+            }
+
+            var tooMany = Trade();
+            for (var i = 0; i < TradeRules.MaxOffers; i++)
+            {
+                tooMany.Trade.Mine.Add(9);
+            }
+
+            var long_ = new ListReader { Bytes = Bytes(tooMany) };
+            Assert.That(InventoryCodec.Read(ref long_, new InventoryMessage()), Is.False, "more than 12 on one side");
+        }
+
+        private static InventoryMessage Stash()
+        {
+            var m = new InventoryMessage { HasOpen = true, OpenReset = true, OpenHandle = 4u, OpenSlots = 254, OpenIsStash = true, OpenUsable = 200 };
+            m.Open.Add(new InventoryMessage.OwnSlot
+            {
+                Place = InventoryPlace.Open, Slot = 253, Item = new ItemView { Handle = 9, Item = 1, Quantity = 60 },
+            });
+            foreach (var why in new[] { StashLock.NeedsUpdate, StashLock.NeedsRoom, StashLock.Broken })
+            {
+                m.Open.Add(new InventoryMessage.OwnSlot { Place = InventoryPlace.Open, Slot = (byte)why, Lock = why });
+            }
+
+            m.Open.Add(new InventoryMessage.OwnSlot { Place = InventoryPlace.Open, Slot = 12 });
+            return m;
+        }
+
+        [Test]
+        public void TheStash_ComesBackAsItWas_WithItsLimitAndWhatIsLocked()
+        {
+            var sent = Stash();
+            var reader = new ListReader { Bytes = Bytes(sent) };
+            var got = new InventoryMessage();
+            Assert.That(InventoryCodec.Read(ref reader, got));
+            Assert.That(reader.Remaining, Is.Zero);
+            Assert.That((got.OpenIsStash, got.OpenSlots, got.OpenUsable), Is.EqualTo((true, (byte)254, (byte)200)));
+            Assert.That(got.Open, Is.EqualTo(sent.Open));
+            Assert.That(got.Open.Select(s => s.Lock), Is.EqualTo(sent.Open.Select(s => s.Lock)));
+
+            // Read into the same object, the next message is no stash any more.
+            reader = new ListReader { Bytes = Bytes(Example()) };
+            Assert.That(InventoryCodec.Read(ref reader, got));
+            Assert.That((got.OpenIsStash, got.OpenUsable), Is.EqualTo((false, (byte)0)));
+        }
+
+        [Test]
+        public void TruncatedOrRandomBytes_NeverThrow([Values] bool stash)
+        {
+            var bytes = Bytes(stash ? Stash() : Example());
             for (var length = 0; length < bytes.Length; length++)
             {
                 var reader = new ListReader { Bytes = bytes.Take(length).ToArray() };

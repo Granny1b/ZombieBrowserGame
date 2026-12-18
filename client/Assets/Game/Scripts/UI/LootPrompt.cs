@@ -109,6 +109,7 @@ namespace Game.UI
         public static string PromptFor(ItemContent content, in GroundView thing) => thing.Kind switch
         {
             GroundKind.Body => "[F]  Search the body",
+            GroundKind.Stash => "[F]  Open your stash",
             GroundKind.Crate => thing.Quantity > 0 ? "[F]  Open the crate" : "The crate is empty",
             _ => thing.Quantity > 1 ? $"[F]  {content.NameOf(thing.Item)} x{thing.Quantity}" : $"[F]  {content.NameOf(thing.Item)}",
         };
@@ -120,6 +121,8 @@ namespace Game.UI
             InventoryReply.TooFar => "Too far away",
             InventoryReply.Dead => string.Empty,
             InventoryReply.TooFast => "Not so fast",
+            InventoryReply.NotInSafeZone => "Your stash only opens in a safe zone",
+            InventoryReply.StashClosed => "The stash is closed for a moment. Nothing is lost",
             (InventoryReply)InventoryError.TooHeavy => "Too heavy",
             (InventoryReply)InventoryError.NoSpace => "No room for it",
             (InventoryReply)InventoryError.ItemGone => "It is gone",

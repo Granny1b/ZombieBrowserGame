@@ -122,6 +122,18 @@ namespace Game.Tests.EditMode
             Assert.That(kit.Find("Injury").gameObject.activeSelf, Is.False);
         }
 
+        [Test]
+        public void TheCompass_TellsOthersWhereItsDirectionsAre()
+        {
+            var kit = Bind(out _).Root;
+            var strip = CompassStrip.Current;
+            Assert.That(strip, Is.Not.Null);
+            Assert.That(strip.Area.parent, Is.SameAs(kit.Find("Exploration/Bearing")), "hidden together with the compass");
+            Assert.That(strip.UnitsPerDegree, Is.EqualTo(64f / 15f).Within(0.001f), "a mark every 15 degrees, 64 units apart");
+            Assert.That(strip.HalfWidth, Is.EqualTo(275f));
+            Assert.That(strip.Area.anchoredPosition, Is.EqualTo(new Vector2(0f, -16f)), "the lower edge of the strip");
+        }
+
         // ---- vitals ----
 
         [Test]

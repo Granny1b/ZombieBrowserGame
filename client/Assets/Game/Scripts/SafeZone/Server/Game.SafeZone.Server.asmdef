@@ -1,0 +1,20 @@
+{
+    "name": "Game.SafeZone.Server",
+    "rootNamespace": "Game.SafeZone.Server",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.SafeZone"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

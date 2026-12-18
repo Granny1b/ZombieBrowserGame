@@ -60,26 +60,70 @@ namespace Game.Persistence
             for (var i = 0; items != null && i < items.Count; i++)
             {
                 var dto = items[i];
-                var item = catalog.IndexOf(dto.definitionId);
-                var ammo = dto.loadedRounds > 0 ? catalog.IndexOf(dto.loadedAmmoId) : -1;
-                if (item < 0 || (dto.loadedRounds > 0 && ammo < 0))
+                if (!IsKnown(dto, catalog, out problem))
                 {
-                    problem = $"this build has no '{(item < 0 ? dto.definitionId : dto.loadedAmmoId)}'";
                     return false;
                 }
 
                 var equipped = dto.container == ItemContainers.Equipment;
-                if (!Guid.TryParse(dto.itemId, out var id) || id == Guid.Empty || dto.quantity < 1 || dto.slot < 0 ||
+                if (!TryRead(dto, catalog, out var item) || dto.slot < 0 ||
                     (equipped ? dto.slot >= CarryRules.EquipSlotCount : dto.container != ItemContainers.Backpack))
                 {
                     problem = $"item {dto.itemId} ({dto.definitionId}) in {dto.container}[{dto.slot}] makes no sense";
                     return false;
                 }
 
-                into.Add(new StoredItem(equipped, dto.slot,
-                    new ItemInstance(id, item, dto.quantity, dto.durability, ammo, dto.loadedRounds)));
+                into.Add(new StoredItem(equipped, dto.slot, item));
             }
 
+            return true;
+        }
+
+        /// <summary>
+        /// The stash of a redeemed ticket, for <see cref="InventoryWorld.LoadStash"/>. What this build cannot read is held
+        /// back (ADR 020 Z3): the stash never keeps anybody out.
+        /// </summary>
+        public static void ReadStash(IReadOnlyList<ItemDto> items, ItemCatalog catalog, List<StoredItem> into, List<HeldBackItem> heldBack)
+        {
+            into.Clear();
+            heldBack.Clear();
+            for (var i = 0; items != null && i < items.Count; i++)
+            {
+                var dto = items[i];
+                if (!IsKnown(dto, catalog, out var problem))
+                {
+                    heldBack.Add(new HeldBackItem(dto.slot, HeldBackReason.UnknownItem, $"item {dto.itemId}: {problem}"));
+                }
+                else if (!TryRead(dto, catalog, out var item))
+                {
+                    heldBack.Add(new HeldBackItem(dto.slot, HeldBackReason.Wrong, $"item {dto.itemId} ({dto.definitionId}) makes no sense"));
+                }
+                else
+                {
+                    into.Add(new StoredItem(false, dto.slot, item));
+                }
+            }
+        }
+
+        private static bool IsKnown(ItemDto dto, ItemCatalog catalog, out string problem)
+        {
+            var unknown = catalog.IndexOf(dto.definitionId) < 0 ? dto.definitionId
+                : dto.loadedRounds > 0 && catalog.IndexOf(dto.loadedAmmoId) < 0 ? dto.loadedAmmoId
+                : null;
+            problem = unknown != null ? $"this build has no '{unknown}'" : null;
+            return unknown == null;
+        }
+
+        private static bool TryRead(ItemDto dto, ItemCatalog catalog, out ItemInstance item)
+        {
+            item = default;
+            if (!Guid.TryParse(dto.itemId, out var id) || id == Guid.Empty || dto.quantity < 1)
+            {
+                return false;
+            }
+
+            item = new ItemInstance(id, catalog.IndexOf(dto.definitionId), dto.quantity, dto.durability,
+                dto.loadedRounds > 0 ? catalog.IndexOf(dto.loadedAmmoId) : -1, dto.loadedRounds);
             return true;
         }
 
@@ -96,19 +140,15 @@ namespace Game.Persistence
             }
 
             var isCharacter = owner.Kind == OwnerKind.Character;
-            if (!isCharacter && owner.Kind != OwnerKind.World)
-            {
-                throw new ArgumentException($"No journal entry for an item of {owner}.", nameof(owner));
-            }
-
+            var isWorld = owner.Kind == OwnerKind.World;
             return new ItemStateDto
             {
-                owner = isCharacter ? ItemOwners.Character : ItemOwners.World,
-                ownerId = isCharacter ? IdOf(owner.Id) : string.Empty,
+                owner = isCharacter ? ItemOwners.Character : isWorld ? ItemOwners.World : ItemOwners.Stash,
+                ownerId = isWorld ? string.Empty : IdOf(owner.Id),
                 container = !isCharacter ? string.Empty
                     : world.FindContainer(at.Container).Kind == ContainerKind.Equipment ? ItemContainers.Equipment
                     : ItemContainers.Backpack,
-                slot = isCharacter ? at.Slot : 0,
+                slot = isWorld ? 0 : at.Slot,
                 quantity = item.Quantity,
                 durability = item.Durability,
                 loadedAmmoId = item.LoadedRounds > 0 ? world.Catalog[item.LoadedAmmo].Id : string.Empty,
@@ -131,6 +171,7 @@ namespace Game.Persistence
             ItemChangeReason.Worn => ItemReasons.Worn,
             ItemChangeReason.Death => ItemReasons.Death,
             ItemChangeReason.Expired => ItemReasons.Expired,
+            ItemChangeReason.Trade => ItemReasons.Trade,
             _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "No text for this reason."),
         };
     }

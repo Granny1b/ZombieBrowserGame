@@ -1,0 +1,20 @@
+{
+    "name": "Game.Social.Server",
+    "rootNamespace": "Game.Social.Server",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Social"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

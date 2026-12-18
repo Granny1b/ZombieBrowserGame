@@ -12,6 +12,9 @@ namespace Game.Zombies
     /// </summary>
     public static class ZombieCodec
     {
+        /// <summary>Raise it when the meaning of a byte changes: a client with another layout is refused when it joins.</summary>
+        public const uint WireVersion = 2;
+
         public const int MoveBytes = 7;
         public const int EventBytes = 5;
         public const int ConfirmBytes = 5;
@@ -39,7 +42,8 @@ namespace Game.Zombies
                     w.WriteByte(e.Definition);
                     // On its way: the previous keyframe follows. Standing still: one keyframe says it all.
                     var moving = e.To.Tick > m.Tick;
-                    U32(ref w, (e.Outfit & 0x0FFFFFFFu) | (e.Dead ? 1u << 28 : 0u) | (moving ? 1u << 29 : 0u));
+                    U32(ref w, (e.Outfit & 0x0FFFFFFFu) | (e.Dead ? 1u << 28 : 0u) | (moving ? 1u << 29 : 0u) |
+                                (e.HelmetLost ? 1u << 30 : 0u));
                     U16(ref w, (int)e.Loss);
                     Key(ref w, e.To);
                     if (moving)
@@ -82,7 +86,8 @@ namespace Game.Zombies
                 foreach (var e in m.Events)
                 {
                     U16(ref w, e.Index);
-                    w.WriteByte((byte)((int)e.Kind | (int)e.Part << 2 | (e.Own ? 64 : 0)));
+                    // The kind's third bit is bit 7: the two below it were full.
+                    w.WriteByte((byte)((int)e.Kind & 3 | (int)e.Part << 2 | (e.Own ? 64 : 0) | ((int)e.Kind & 4) << 5));
                     w.WriteByte(e.Direction);
                     w.WriteByte(e.Data);
                 }
@@ -94,7 +99,7 @@ namespace Game.Zombies
                 foreach (var c in m.Confirms)
                 {
                     U16(ref w, c.Index);
-                    w.WriteByte((byte)((int)c.Region | (c.Killed ? 128 : 0)));
+                    w.WriteByte((byte)((int)c.Region | (c.Blocked ? 64 : 0) | (c.Killed ? 128 : 0)));
                     U16(ref w, Math.Min(c.DamageCentiHp, ushort.MaxValue));
                 }
             }
@@ -129,6 +134,7 @@ namespace Game.Zombies
                     var bits = U32(ref r);
                     e.Outfit = bits & 0x0FFFFFFFu;
                     e.Dead = (bits & 1u << 28) != 0;
+                    e.HelmetLost = (bits & 1u << 30) != 0;
                     e.Loss = ZombieAnatomy.Normalize((LimbLoss)U16(ref r));
                     ok = ReadKey(ref r, ref e.To);
                     e.To.Tick = m.Tick;
@@ -175,12 +181,12 @@ namespace Game.Zombies
                 {
                     var e = new ZombieEvent { Index = U16(ref r), Tick = m.Tick, ShooterClientId = -1 };
                     var what = r.ReadByte();
-                    e.Kind = (ZombieEventKind)(what & 3);
+                    e.Kind = (ZombieEventKind)(what & 3 | what >> 5 & 4);
                     e.Part = (ZombiePart)(what >> 2 & 15);
                     e.Own = (what & 64) != 0;
                     e.Direction = r.ReadByte();
                     e.Data = r.ReadByte();
-                    ok = (int)e.Part < ZombieAnatomy.Count;
+                    ok = (int)e.Part < ZombieAnatomy.Count && e.Kind <= ZombieEventKind.HelmetLost;
                     if (ok) m.Events.Add(e);
                 }
             }
@@ -192,6 +198,7 @@ namespace Game.Zombies
                     var c = new ZombieConfirm { Index = U16(ref r) };
                     var what = r.ReadByte();
                     c.Region = (HitboxRegion)(what & 7);
+                    c.Blocked = (what & 64) != 0;
                     c.Killed = (what & 128) != 0;
                     c.DamageCentiHp = U16(ref r);
                     m.Confirms.Add(c);
