@@ -63,6 +63,8 @@ infra/.env
 infra/gameserver/builds/
 infra/webgl/*
 !infra/webgl/.gitkeep
+infra/ops-host/*
+!infra/ops-host/.gitkeep
 *.pem
 *.key
 

@@ -16,6 +16,7 @@ Everything runs on one Linux VM with Docker Compose.
 - `scripts/deploy-gameserver.ps1` (runs on the PC): packs `client/Builds/LinuxServer`, copies it to the VM, switches `builds/current`, recreates running `gameserver*` and `bots` containers.
 - `scripts/gameserver-release.sh`: the VM half of the deploy. By hand: `bash infra/scripts/gameserver-release.sh status|rollback|restart`.
 - `scripts/backup-db.sh`: `pg_dump` with rotation; nightly once the cron job is installed (`setup-vm.sh --backup-cron`). `scripts/restore-db.sh`: restore into a scratch DB first.
+- `scripts/ops-snapshot.sh` (every minute) and `scripts/restore-test.sh` (Sundays 04:30), installed by `setup-vm.sh --ops-cron` (ADR 022 phase 2): write `ops-host/host.json` and `ops-host/restore-test.json` for the dashboard. They only read the machine; the folder's contents are git-ignored.
 - `gameserver/`: `Dockerfile` (ubuntu:24.04, non-root uid 10001), `entrypoint.sh` (`server` | `bots`; fails clearly when the build is missing), `run-bots.sh`. `builds/` is git-ignored (deploy target). Rebuild the image after changing these files: `docker compose build gameserver-1`.
 - `proxy/Caddyfile`: proxy sites and routes.
 - `webgl/`: the WebGL build served at `/` on the VM (contents git-ignored, copied from the PC: `index.html`, `Build/`, `TemplateData/` and `licenses/`, which must ship with the public build).
@@ -33,6 +34,7 @@ Everything runs on one Linux VM with Docker Compose.
 - Destructive actions (dropping volumes, deleting backups, resetting the DB) need an explicit OK from Sam first.
 - Never route `/api/admin` or `/api/gameserver` on the public HTTPS site, and keep `X-Public-Site` in the Caddyfile: it is what stops odd spellings of those paths (the API refuses them). A new site must pass `true` or `false` to `zgz_routes`. `CONTENT_ADMIN_TOKEN` may be missing (the API then answers 503 on the admin endpoints), so it has no `:?` in compose; never print it or send it over plain HTTP outside the SSH tunnel.
 - `OPS_TOKEN` (ADR 022): the developer dashboard's key, optional like `CONTENT_ADMIN_TOKEN` (no `:?`). The dashboard lives under `/api/admin/ops`, so the public site's 404 for `/api/admin` covers it; never route it on the public site, never print the key.
+- The API mounts `./ops-host` read-only and nothing else of the machine: never `docker.sock`, never `.env` (ADR 022). `ALERT_WEBHOOK_URL` is a secret (whoever has it can post there): empty in `.env.example`, never printed.
 - `JWT_SECRET` and `GAMESERVER_SERVICE_TOKEN` (ADR 010): with a placeholder the API starts and answers 503 on the player or game-server routes. The four secrets (with `OPS_TOKEN`) must all be different. `GAMESERVER_API_URL` (empty = nothing is saved) switches saving on; the game server then gets `GAMESERVER_SERVICE_TOKEN` too, and does not start when it is a placeholder. Never give either to `bots`.
 
 ## Checks after a change

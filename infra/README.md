@@ -222,6 +222,38 @@ The key must differ from the other three secrets, or the dashboard answers 503 (
 route group). Each dashboard change is an API release: a restart stalls joins for a few seconds, so
 deploy it when nobody plays.
 
+### 2.4 Server snapshot, alerts and the weekly restore test (ADR 022 phase 2)
+
+The dashboard's "Server" page and its alerts read two files in `infra/ops-host/`, which the API sees
+read-only: `host.json` (disk, memory, containers, releases, backups and each game server's newest stats
+line, written every minute by `scripts/ops-snapshot.sh`) and `restore-test.json` (the weekly test of the
+newest backup by `scripts/restore-test.sh`, into a scratch database that is dropped again).
+
+1. Install both cron jobs once (re-runnable; keeps every other cron line, and leaves a job you commented out
+   paused). `setup-vm.sh` also checks its base packages first, so it asks for your sudo password:
+
+   ```bash
+   cd ~/ZombieGrandZ/infra
+   bash scripts/setup-vm.sh --skip-docker --skip-dotnet --ops-cron
+   bash scripts/ops-snapshot.sh && ls -l ops-host/     # host.json, written now
+   bash scripts/restore-test.sh                        # the first restore test by hand (a minute or two)
+   ```
+
+   Their output goes to `~/backups/zombiegrandz/ops-snapshot.log` and `restore-test.log`.
+   `bash scripts/ops-snapshot.sh --print` shows the file without writing it.
+
+2. Alerts are shown on the overview and the server page either way. To also get them on your phone, put an
+   https URL that takes a POST into `.env` and restart the API (`docker compose up -d api`):
+
+   ```bash
+   ALERT_WEBHOOK_URL=https://...     # a Discord or Slack webhook, or an ntfy topic; a secret, never in git
+   ALERT_WEBHOOK_FORMAT=discord      # text (ntfy, the default), discord or slack
+   ```
+
+   The API checks every minute and posts once when a problem starts and once when it is solved, only the
+   titles (never a player's name). Nothing is sent while the API itself is down: for that, point an uptime
+   service at `https://<PUBLIC_HOST>/api/health`.
+
 ### WebGL client through the proxy
 
 The proxy serves the WebGL build at `/` (with the `Content-Encoding: br` headers Unity's Brotli

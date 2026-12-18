@@ -287,8 +287,8 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 ### Phase 9 — Ops & hosting
 - [ ] Production Docker Compose on the VM: proxy (TLS via Let's Encrypt), API, PostgreSQL, N game-server containers. Since Phase 1: proxy with Let's Encrypt, API, PostgreSQL and one game-server container on the VM
 - [ ] Server registry: game servers register/heartbeat with the API; the server list shows player counts
-- [ ] Nightly PostgreSQL backups + restore test
-- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only); open: host facts and alerts (phase 2), tick time and bandwidth from the game server (phase 4)
+- [ ] Nightly PostgreSQL backups + restore test. The nightly backup runs on the VM since 2026-12-17; the weekly restore test is `infra/scripts/restore-test.sh` ([ADR 022](decisions/022-developer-dashboard.md) D8): tick this once its cron job (`setup-vm.sh --ops-cron`) has run on the VM
+- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only), and the server's disk, memory, containers, backups and each game server's players, tick rate and bandwidth from its stats line, with alerts to an optional webhook (phase 2); open: API latency, and the game server reporting its numbers itself instead of its log (phase 4)
 - [ ] Deploy script: build → upload → rolling restart; version check (client must match server)
 - [ ] Desktop client download page + auto-version check
 - **Milestone:** friends can play from a URL without you touching anything.

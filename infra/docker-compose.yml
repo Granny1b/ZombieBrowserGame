@@ -91,6 +91,11 @@ services:
       # Developer dashboard key (ADR 022). Not required, like the admin token: without a usable one the dashboard's data
       # answers 503 and everything else works.
       Auth__OpsToken: ${OPS_TOKEN:-}
+      # The server's own facts for the dashboard (ADR 022 D6): scripts/ops-snapshot.sh writes them into ./ops-host, which
+      # the API only reads. Alerts go to ALERT_WEBHOOK_URL (a secret; empty = only shown on the dashboard).
+      Ops__HostDir: /run/zgz-ops
+      Ops__AlertWebhookUrl: ${ALERT_WEBHOOK_URL:-}
+      Ops__AlertWebhookFormat: ${ALERT_WEBHOOK_FORMAT:-text}
       Auth__RegistrationOpen: ${REGISTRATION_OPEN:-true}
       Persistence__CharactersPerAccount: ${CHARACTERS_PER_ACCOUNT:-3}
       Persistence__StashSlots: ${STASH_SLOTS:-200}
@@ -107,6 +112,9 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    volumes:
+      # Read only, and nothing else of the machine: never docker.sock, never .env (ADR 022).
+      - ./ops-host:/run/zgz-ops:ro
     networks: [backend]
     # No "ports:": only reachable through the proxy (/api/*).
 

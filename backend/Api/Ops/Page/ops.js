@@ -96,6 +96,25 @@ function errorBox(text) {
   return h("div", { class: "error" }, text);
 }
 
+/** The alerts (ADR 022 D7), worst first. Only critical and warning ones go to the webhook; info is never sent. */
+function alertList(alerts) {
+  if (!alerts.length) return h("p", { class: "ok" }, "Nothing needs a look.");
+  return h("div", { class: "alerts" }, alerts.map(a => h("div", { class: "alert " + a.level },
+    h("div", {},
+      h("span", { class: "badge " + (a.level === "critical" ? "bad" : a.level === "warning" ? "warn" : "") }, a.level),
+      " ", h("span", { class: "title" }, a.title),
+      a.link ? [" · ", link(a.link, "look")] : null),
+    a.detail ? h("div", { class: "detail" }, a.detail) : null)));
+}
+
+function percent(part, whole) {
+  return whole > 0 ? Math.round(100 * part / whole) : 0;
+}
+
+function fixed(value, digits) {
+  return value === null || value === undefined ? "–" : Number(value).toFixed(digits);
+}
+
 // ------------------------------------------------------------------ the key and the API
 
 class KeyError extends Error {}
@@ -164,6 +183,8 @@ async function overview(no) {
   show(
     h("h1", {}, "Overview"),
     h("p", { class: "muted" }, "API " + o.apiVersion + " · server time " + time(o.serverTime) + " · refreshes every 10 s"),
+    h("h2", {}, "Needs a look"),
+    alertList(o.alerts),
     h("h2", {}, "Game servers"),
     table(["Server", "Map", "Build", "Started", "Last heard", "In world ", "State"], runs, "No game server is running."),
     h("p", { class: "note" }, "A run is lost when the API has not heard from it for " + o.serverLostAfterSeconds
@@ -481,6 +502,99 @@ async function item(no, params, id) {
     d.moreHistory ? h("p", { class: "note" }, "Only the first entries are shown.") : null);
 }
 
+async function server(no) {
+  const v = await api("/host");
+  if (no !== routeNo) return;
+  const now = v.serverTime;
+  const head = [
+    h("h1", {}, "Server"),
+    h("p", { class: "muted" }, "The machine's own facts, written once a minute by ops-snapshot.sh · refreshes every 30 s"),
+    h("h2", {}, "Needs a look"),
+    alertList(v.alerts),
+  ];
+  const s = v.host;
+  if (!v.configured || !s) {
+    show(head, h("p", { class: "note" }, v.configured
+      ? (v.hostProblem || "No snapshot.") + " Install the cron job: infra/README.md 2.4."
+      : "Not set up: Ops:HostDir is empty (infra/README.md 2.4)."), restoreBlock(v, now));
+    refreshTimer = setTimeout(() => run(no, server), 30000);
+    return;
+  }
+
+  const limits = v.limits;
+  const memory = s.memory && s.memory.totalBytes > 0 ? s.memory : null;
+  const memFree = memory ? percent(memory.availableBytes, memory.totalBytes) : null;
+  const disks = s.disks.map(d => {
+    const free = percent(d.freeBytes, d.totalBytes);
+    const cls = free < limits.diskFreeMinPercent ? "bad" : free < limits.diskFreeMinPercent + 10 ? "warn" : "ok";
+    return [h("span", { class: "mono" }, d.path), num(bytes(d.totalBytes)), num(bytes(d.freeBytes)), num(h("span", { class: cls }, free + " %"))];
+  });
+  const containers = s.containers.map(c => [
+    c.service,
+    h("span", { class: c.state === "running" ? "ok" : (c.service === "bots" ? "muted" : "bad") }, c.state),
+    h("span", { class: c.health === "unhealthy" ? "bad" : c.health === "healthy" ? "ok" : "muted" }, c.health || "–"),
+    h("span", { class: "muted" }, c.status || ""),
+  ]);
+  const games = s.gameServers.map(g => [
+    g.service,
+    g.at ? h("span", { title: time(g.at) }, ago(g.at, now)) : h("span", { class: "bad" }, "none"),
+    num(g.players ?? "–"), num(g.clients ?? "–"), num(g.dummies ?? "–"), num(g.objects ?? "–"),
+    num(h("span", { class: g.ticksPerS !== null && g.ticksPerS < limits.minTicksPerSecond ? "bad" : "" }, fixed(g.ticksPerS, 1))),
+    num(fixed(g.tickP50Ms, 1) + " / " + fixed(g.tickP99Ms, 1) + " / " + fixed(g.tickMaxMs, 1)),
+    num(g.inBps === null ? "–" : bytes(g.inBps) + "/s"), num(g.outBps === null ? "–" : bytes(g.outBps) + "/s"),
+    num(fixed(g.monoUsedMB, 0) + " / " + fixed(g.unityReservedMB, 0)),
+    g.problem ? h("span", { class: "warn" }, g.problem) : "",
+  ]);
+  const r = s.releases;
+  const shown = s.backups.slice(0, 15);
+  show(
+    head,
+    h("h2", {}, "Machine"),
+    h("div", { class: "cards" },
+      card("snapshot written", ago(s.writtenAt, now)),
+      card("up for", span(s.uptimeSeconds)),
+      card("load (1/5/15 min), " + s.cpus + " CPUs", s.load.map(x => x.toFixed(2)).join(" / ")),
+      memory
+        ? card("memory free of " + bytes(memory.totalBytes), memFree + " %", memFree < limits.memoryFreeMinPercent ? "alert" : "")
+        : card("memory free", "–")),
+    h("h2", {}, "Disks"),
+    table(["Disk", "Size ", "Free ", "Free % "], disks, "No disk in the snapshot."),
+    h("h2", {}, "Containers"),
+    table(["Service", "State", "Health", "Status"], containers, "No container in the snapshot."),
+    h("h2", {}, "Game servers"),
+    table(["Service", "Stats line", "Players ", "Clients ", "Dummies ", "Objects ", "Ticks/s ", "Tick ms p50/p99/max ",
+      "In ", "Out ", "MB mono/reserved ", "Note"], games, "No game server is running."),
+    h("p", { class: "note" }, "From the newest stats line of each container. A healthy server runs 30 ticks a second."),
+    h("h2", {}, "Game-server releases"),
+    r ? h("p", {}, "Current ", h("span", { class: "mono" }, r.current || "–"), " · previous (rollback) ",
+      h("span", { class: "mono" }, r.previous || "–"), " · on disk: " + (r.all || []).length)
+      : h("p", { class: "muted" }, "No release folder."),
+    h("h2", {}, "Backups"),
+    table(["File", "Size ", "Written", "Age "], shown.map(b => [h("span", { class: "mono" }, b.name), num(bytes(b.bytes)),
+      time(b.at), num(ago(b.at, now))]), "No backup."),
+    s.backups.length > shown.length ? h("p", { class: "note" }, (s.backups.length - shown.length) + " older ones not shown.") : null,
+    restoreBlock(v, now),
+    s.errors.length ? [h("h2", {}, "The script could not read"), h("ul", {}, s.errors.map(e => h("li", {}, e)))] : null,
+  );
+  refreshTimer = setTimeout(() => run(no, server), 30000);
+}
+
+function restoreBlock(v, now) {
+  const t = v.restoreTest;
+  return [
+    h("h2", {}, "Restore test"),
+    !t ? h("p", { class: "muted" }, v.restoreProblem || "None yet.")
+      : [
+        h("p", {},
+          t.ok ? h("span", { class: "badge ok" }, "worked") : h("span", { class: "badge bad" }, "failed"),
+          " " + time(t.finishedAt) + " (" + ago(t.finishedAt, now) + ") · ",
+          h("span", { class: "mono" }, t.backup || "–"),
+          " · " + t.tables + " tables · last migration ", h("span", { class: "mono" }, t.lastMigration || "–")),
+        t.message ? h("pre", {}, t.message) : null,
+      ],
+  ];
+}
+
 async function content(no) {
   const list = await api("/api/content/versions");
   if (no !== routeNo) return;
@@ -496,6 +610,7 @@ async function content(no) {
 
 const routes = [
   [/^$/, overview],
+  [/^server$/, server],
   [/^runs$/, runs],
   [/^run\/([0-9a-f-]{36})$/i, runDetail],
   [/^refusals$/, refusals],
@@ -518,8 +633,8 @@ async function run(no, fn, ...args) {
       return;
     }
     show(errorBox(e.message || String(e)));
-    // The overview keeps trying, so it comes back by itself once the API answers again.
-    if (fn === overview) refreshTimer = setTimeout(() => run(no, overview), 10000);
+    // The overview and the server page keep trying, so they come back by themselves once the API answers again.
+    if (fn === overview || fn === server) refreshTimer = setTimeout(() => run(no, fn), fn === overview ? 10000 : 30000);
   }
 }
 

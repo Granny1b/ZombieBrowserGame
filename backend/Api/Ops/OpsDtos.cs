@@ -4,7 +4,7 @@ namespace Game.Api.Ops;
 // which the API serves itself, reads them. Never put a hash (password, refresh token, join ticket) in one: the tests read
 // every answer and fail on any field whose name has "hash" in it.
 
-/// <summary>The front page.</summary>
+/// <summary>The front page. <paramref name="Alerts"/>: what needs a look now, worst first (ADR 022 D7).</summary>
 internal sealed record OpsOverview(
     DateTimeOffset ServerTime,
     string ApiVersion,
@@ -14,7 +14,8 @@ internal sealed record OpsOverview(
     int RefusalsLastDay,
     OpsRefusalRow? LatestRefusal,
     OpsContentRow? LatestContent,
-    IReadOnlyList<OpsTable> Tables);
+    IReadOnlyList<OpsTable> Tables,
+    IReadOnlyList<OpsAlert> Alerts);
 
 internal sealed record OpsCounts(
     int Accounts,

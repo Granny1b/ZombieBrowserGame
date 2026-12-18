@@ -27,6 +27,7 @@ Implemented now:
   - Sort and cap in the query before projecting into the answer records (EF cannot sort on a record it built). Select the columns: no hash may reach an answer (the tests check every answer).
   - The answers are `Ops/OpsDtos.cs`, not contracts: only the page reads them. The route paths are in `shared/Contracts/Api/ApiRoutes.Ops.cs`.
   - All data goes into the page as text (`textContent`), never as HTML: names are typed by players.
+  - Phase 2 (ADR 022 D6 to D8): `OpsHostReader` reads the snapshot files from `Ops:HostDir` (read-only mount), `OpsAlertRules` turns them and the database into alerts (pure, test every rule in `OpsAlertTests`), `OpsAlertSender` posts changes to `Ops:AlertWebhookUrl` (empty = never) once they lasted `AlertConfirmRounds` checks. Only an alert's title leaves the machine; its HTTP client logs nothing (the factory's log lines name the secret URL); no answer carries a player's position. Never let an exception escape the sender's loop: it would stop the API.
 
 Planned:
 - **Clients** (JWT): server list.
