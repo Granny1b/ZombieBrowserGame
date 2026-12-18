@@ -15,21 +15,25 @@ An ADR records one significant architecture decision: its context, the options w
 | [007](007-inventory-and-loot.md) | Inventory and loot: item instances, carry limits, ammo as items, loot tables, bodies | Proposed | 2026-12-15 |
 | [008](008-playable-maps.md) | Playable maps made from paid packs: a generated local scene, collision-only on the server | Proposed | 2026-12-16 |
 | [009](009-aim-senses-and-feel.md) | True aim, one-shot headshots, zombies that hear and find the way, sound and effects (item 1 changed by [ADR 015](015-limbs-helmets-armor.md)) | Proposed | 2026-12-16 |
-| [010](010-persistence.md) | Persistence: accounts, characters, stash, join flow, the item journal and crash safety | Proposed | 2026-12-16 |
+| [010](010-persistence.md) | Persistence: accounts, characters, stash, join flow, the item journal and crash safety (P6 changed by [ADR 021](021-trade.md); P8 built by [ADR 020](020-safe-zone-stash-quest-giver.md)) | Proposed | 2026-12-16 |
 | [011](011-saved-characters-in-the-game.md) | The game uses the saved characters: joining, saving, leaving, the menu | Proposed | 2026-12-17 |
 | [012](012-content-editors.md) | The Loot Editor and the Weapon Creator: percentages, placed loot spots, own weapons, models and sounds | Proposed | 2026-12-17 |
-| [013](013-missions.md) | Missions on the map: steps at stations, progress on the server, a reward crate, the Mission Editor | Proposed | 2026-12-17 |
+| [013](013-missions.md) | Missions on the map: steps at stations, progress on the server, a reward crate, the Mission Editor (M3 changed by [ADR 019, game half](019-party-in-the-game.md) G7) | Proposed | 2026-12-17 |
 | [014](014-connection-points.md) | Connection points for party, chat, admin, safe zone, map and trade | Proposed | 2026-12-17 |
 | [015](015-limbs-helmets-armor.md) | One shot takes a limb, helmets stop one shot, soldiers wear armor | Proposed | 2026-12-17 |
 | [016](016-chat.md) | Chat in the game | Proposed | 2026-12-17 |
 | [017](017-admin.md) | Admin accounts and the admin panel | Proposed | 2026-12-17 |
 | [018](018-map-and-compass.md) | A map on M and markers on the compass | Proposed | 2026-12-17 |
-| [019](019-friends-party-lobby.md) | Friends, party, lobby and moderation in the API | Proposed | 2026-12-17 |
-| [019](019-party-in-the-game.md) | Friends, party and lobby in the game (the game's part of 019) | Proposed | 2026-12-17 |
+| [019](019-friends-party-lobby.md) | ADR 019, API half: friends, party, lobby and moderation in the API | Proposed | 2026-12-17 |
+| [019](019-party-in-the-game.md) | ADR 019, game half: friends, party and lobby in the game | Proposed | 2026-12-17 |
 | [020](020-safe-zone-stash-quest-giver.md) | Safe zone, the stash in the world, and a quest giver | Proposed | 2026-12-17 |
 | [021](021-trade.md) | Trade between players | Proposed | 2026-12-17 |
 
 Keep this table up to date whenever an ADR is added or changes status.
+
+013 to 021 are built and tested on the branch `test/master-plan`, but none of it is live or merged to `main`, so all of them are `Proposed` until the owner says otherwise.
+
+The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. The next free number is 022.
 
 ## Rules
 

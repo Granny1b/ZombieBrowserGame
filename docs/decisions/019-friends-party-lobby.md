@@ -1,8 +1,10 @@
-# ADR 019: Friends, party, lobby and moderation in the API
+# ADR 019, API half: Friends, party, lobby and moderation in the API
 
 | | |
 |---|---|
-| **Status** | Proposed. The API half is built and tested; the game half is P7's (last section) |
+| **Status** | Proposed |
+| **State** | Built and tested on `test/master-plan`, not live and not merged to `main` |
+| **Other half** | The game half is [019-party-in-the-game.md](019-party-in-the-game.md) (package P7). The number 019 is used by both files |
 | **Date** | 2026-12-17 |
 | **Deciders** | Project owner. Draft and implementation by Claude Code. |
 | **Package** | B of `docs/master-plan.md` (F12, P5 and the API part of P3) |
@@ -73,7 +75,7 @@ Online = any request with a valid login in the last 30 seconds, or a character i
 `PlayerStandingDto`: role, party, mute, ban. `StandingService` makes it for the answer to a ticket (also a repeated one) and for `GET /api/gameserver/runs/{id}/players`, so the two cannot differ. That list holds everybody in the world of the run, also who is banned by now: the server has to put them out.
 
 - It is **not** a sign of life of the run. Only the journal is, because only the journal shows that the server can still save.
-- A mute or ban that has passed is left out, so no clock of a game server decides.
+- A mute or ban that has passed is left out. A time that is still in the list is compared by the game server with its own clock (`StandingPoll`, `ChatPeople`). That is safe because the API and the game-server containers run on the same VM and share its clock (corrected 2026-12-18; this line used to say that no clock of a game server decides).
 - A run that nobody knows is 404 and one that has ended 409, both `run_ended`.
 
 ### S8. Roles, and the commands on the machine

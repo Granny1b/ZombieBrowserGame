@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted and built on `feat/trade` (2026-12-18). Built after [ADR 020](020-safe-zone-stash-quest-giver.md) |
+| **Status** | Proposed |
+| **State** | Built and tested on `test/master-plan`, not live and not merged to `main`. Built on `feat/trade` (2026-12-18), after [ADR 020](020-safe-zone-stash-quest-giver.md) |
 | **Date** | 2026-12-17 |
 | **Deciders** | Project owner. Draft and implementation by Claude Code. |
 | **Roadmap item** | Phase 7: trade. Package P8 of the [master plan](../master-plan.md) |

@@ -1,8 +1,10 @@
-# ADR 019, game part: Friends, party and lobby in the game
+# ADR 019, game half: Friends, party and lobby in the game
 
 | | |
 |---|---|
-| **Status** | Accepted and built on `feat/party`; see "Results" for what was checked. The API part is `019-friends-party-lobby.md` |
+| **Status** | Proposed |
+| **State** | Built and tested on `test/master-plan`, not live and not merged to `main`. Built on `feat/party`; see "Results" for what was checked |
+| **Other half** | The API half is [019-friends-party-lobby.md](019-friends-party-lobby.md). The number 019 is used by both files |
 | **Date** | 2026-12-17 |
 | **Package** | P7 of `docs/master-plan.md`, branch `feat/party` |
 | **Builds on** | ADR 011 (joining), 013 (missions), 014 (player directory, damage rules, HUD parts) |
@@ -193,7 +195,7 @@ It hangs on `FishNetPlayerSpawner.AddChooser` with order 10, before the safe zon
 
 ## Not in this round
 
-Names above heads, one bar for all, chat in the lobby, inviting somebody who is not a friend, a sound or a flashing tab when the party starts, several game servers, a new leader when the leader is only away (the others can press Play, or leave and make a new party).
+Blocks in the game: a block set in the menu has no effect in the game yet, neither on chat nor on trade (see [ADR 016](016-chat.md), "Not in this round"; the owner decides, the lead session owns the work). Names above heads, one bar for all, chat in the lobby, inviting somebody who is not a friend, a sound or a flashing tab when the party starts, several game servers, a new leader when the leader is only away (the others can press Play, or leave and make a new party).
 
 ## Consequences
 

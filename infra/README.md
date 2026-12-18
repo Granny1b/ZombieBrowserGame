@@ -404,7 +404,7 @@ different), else the server does not start. Back up the database first (section 
 
 ### Admins and bans
 
-Who may use the admin panel (ADR 017), and bans for who is not in the game (ADR 019). Run in `infra/`:
+Who may use the admin panel (ADR 017), and bans for who is not in the game (ADR 019, API half). Run in `infra/`:
 
 ```bash
 docker compose exec api dotnet Api.dll role <account name> admin

@@ -19,7 +19,7 @@
 - The owner has a finished map screen for Alder Vale Island (local, paid art): a square map on the left, a panel about the chosen place on the right, dark steel frame, 31 places with risk colours. It shows the look we want.
 - The screen itself cannot be used as it is. It is a prefab of 659 objects with its own canvas, its own click system and its own copy of the missions, and committed code may not refer to it.
 - Its picture fits the game: a view from straight above, north up, world zero in the middle, 1650 m wide. I checked by eye that the runway, the harbour and the south terminal lie where the formula puts them.
-- The map has 31 population zones. Each belongs to one of the 31 places in the art: same centre within 4 m (one: 32 m) and the same risk, 1 to 5. Only the names differ: a zone is called "Crash" or "Alder air service", the place "Jackknife bend" or "Fort Kestrel".
+- The map has 31 population zones. Each belongs to one of the 31 places in the art: same centre within 4 m (one: 32 m) and the same risk, 1 to 5. Only the names differ: a zone is called "Crash" or "Alder air service", the place "Jackknife bend" or "Fort Kestrel". *Note 2026-12-18:* since [ADR 020](020-safe-zone-stash-quest-giver.md) the map has 30 population zones and the Coach camp safe zone, which replaced the Coach camp's population zone: still 31 zones for the 31 places.
 
 ## Decision
 
@@ -96,7 +96,7 @@ Measured on 2026-12-17 with a browser build of the island against a local server
 | Time per frame | No difference that can be told from the noise (below 0.5 ms), also zoomed in and walking. Measured on a fast PC only. |
 | Mouse | M, Escape and X give it back to the game and nothing fires. The X closes when the button goes **down**: a browser captures the mouse only at the next key or button event, and that is the button coming up. |
 
-Not measured: a slow PC, a touchpad, a real group on the compass (P7), a real admin action (P5).
+Not measured: a slow PC, a touchpad, a real group on the compass (P7), a real admin action (P3).
 
 ## Not chosen
 

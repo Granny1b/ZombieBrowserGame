@@ -47,7 +47,9 @@ Dead and not yet spawned players can use All and Party. They neither send nor he
 
 ## Not in this round
 
-Chat in the lobby, whispering, blocked players (the friends list lives in the API; hiding their lines is for the party package), word filter, storing lines for reports (needs a decision on how long).
+Chat in the lobby, whispering, word filter, storing lines for reports (needs a decision on how long).
+
+**Blocked players** (noted 2026-12-18, after the inspection of `test/master-plan`): a block set in the menu ([ADR 019, API half](019-friends-party-lobby.md) S3) has **no effect in the game yet**. The game server is not told about blocks, so a blocked player's lines still reach the one who blocked them, and no package was given this work. Whether a block should also hide chat lines and refuse trade questions in the game is a question for the owner (master plan, "Inspection 2026-12-18"). If yes, the lead session owns it, as one branch with the contract and the API: the game server learns the blocks with the standing poll, and leaves a reader out when it picks who reads a line (`ChatServer`), in both directions.
 
 ## Consequences
 

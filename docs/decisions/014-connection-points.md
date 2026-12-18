@@ -58,3 +58,5 @@ The owner asked for eight features at once: chat, an admin panel, a map, friends
 ## Results
 
 2026-12-17: 1344 EditMode tests and 285 backend tests pass (real PostgreSQL 16), both maps generated with the new code (Alder Vale: 20 zones).
+
+*Note 2026-12-18:* Alder Vale now has 31 zones: 30 population zones and the Coach camp safe zone ([ADR 020](020-safe-zone-stash-quest-giver.md)), which replaced the Coach camp's population zone.

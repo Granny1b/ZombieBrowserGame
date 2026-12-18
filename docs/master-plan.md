@@ -20,7 +20,22 @@ Evening of 2026-12-17. The base for everybody is the local branch **`test/master
 | P4 Map and compass | `feat/map-screen` | done, in test/master-plan |
 | P6 Safe zone, stash, quest giver | `feat/safe-zone` | done, in test/master-plan |
 | P7 Party in the game | `feat/party` | done, in test/master-plan |
-| P8 Trade | `feat/trade` | being built |
+| P8 Trade | `feat/trade` | done, in test/master-plan |
+
+## Inspection 2026-12-18
+
+A 10-agent inspection checked the combined branch `test/master-plan`: nothing critical, 34 confirmed findings that became 16 tasks, which are being fixed now.
+
+**Blocks** (finding of the inspection): a block set in the menu has no effect in the game yet. The game server is not told about blocks, so a blocked player's chat lines still arrive and their trade questions can still be asked. No package had this work; if the owner says yes (question 2 below), the lead session owns it, contract and API in one branch with the game server (ADR 016, "Not in this round").
+
+**Questions for the owner** (the game goes on with today's behaviour until answered):
+
+1. Should a party leader who is already in the game be able to press Start and call the friends who wait in the menu, or is "Go with them" plus Play enough?
+2. Should a block set in the menu also hide that player's chat lines and refuse their trade questions in the game?
+3. Should a player standing at the chest be able to drag an item from the ground straight into their stash?
+4. Is it acceptable that every client gets the character names of everybody on its server, which a changed client could use as a list for spamming friend requests?
+5. Should a helmet save a player from one headshot? (already open, section 5)
+6. Should somebody who hurt a player in the last 10 seconds be unprotected in the safe zone? (already open: ADR 020 Q3b, server option `-safeZoneHurt`, off)
 
 ## Decisions after the designs (they win over everything below)
 
@@ -41,7 +56,7 @@ Evening of 2026-12-17. The base for everybody is the local branch **`test/master
 1. **The API is one package (B).** One session makes the migration, the contracts, standing, role command, social, party and moderation endpoints. P3 and P7 make no backend change. P8 adds the `trade` reason itself, later.
 2. **Assemblies.** `Game.Persistence`, `Game.Inventory.Core` and `Game.Inventory.Server` are also compiled into the backend (`backend/GameRules`): no engine, no `Game.Net`, C# 9. So `CharacterSession` keeps the contract type `PlayerStandingDto`, and `InventoryServer.Saves.cs` turns it into `PlayerStanding`. Whoever changes these folders also runs `dotnet test backend/Backend.sln`, and may add a test file beside `SaveLinkTests.cs`.
 3. **Grey box.** The foundation gives it a `MapInfo` (`MapId = "greybox"`, `RandomRespawn = false`) and zombie paths are then still built at run time. P6 only adds the zone, the chest and the NPC.
-4. **Safe zones in the map generator** are part of the foundation: map steps run before the markers are used; population zones with their centre in a safe zone are skipped whole; points and loot markers inside are left out; nothing is written back to the loot layout because of it.
+4. **Safe zones in the map generator** are part of the foundation (F5): map steps run before the markers are used; population zones with their centre in a safe zone are skipped whole; zombie points and paths inside are left out by the generator. Loot spots inside stay in the scene and in `LootLayout`, and are removed only when a scene is built or played (`MapSceneProcessor.LeaveOutLoot`), so nothing is written back to the loot layout because of it. (Corrected 2026-12-18.)
 5. **Safe zone damage rule**: no damage when ANY of these is inside: the victim's position on the server now, `VictimFeet` (rewound), the shot's origin.
 6. **Party damage rule**: find attacker and victim by entity id (`hit.AttackerId`), never by client id: the body outlives the client.
 7. **Zombies**: two lists, all living players (distance for new zombies) and prey (targets). Zombies also never choose a goal inside a safe zone and stop at its edge, not only through the baked paths.
@@ -553,7 +568,7 @@ New `ZombieSettings` fields: `OneShotSeversLimbs`, `SeverMinCentiHp`, `PelletsTo
 - **May edit:** `AccountClient.cs` (one public `Send<T>` around the private `Call`), `AccountMenu.cs`, `AccountMenu.Build.cs`, `MissionServer.cs`, `MissionMessages.cs` (interface only), `FishNetMissions.cs`.
 - **Must not touch:** `S/Inventory/**`, `MenuText.cs` (own text class), backend.
 - **Depends on:** P5. Test against a local API.
-- **Tests:** no damage in a party for bullets, pellets, axe and projectiles; reconnect; a shared step with the list in both orders; a latecomer gets nothing; without a party all existing mission tests stay unchanged.
+- **Tests:** no damage in a party for bullets, pellets, axe and projectiles; reconnect; a shared step with the list in both orders; a party member who arrives late catches up; a stranger, or a member who arrives after the step is done, gets nothing; without a party all existing mission tests stay unchanged.
 
 ## P8. Trade — `feat/trade`
 
@@ -607,7 +622,7 @@ New `ZombieSettings` fields: `OneShotSeversLimbs`, `SeverMinCentiHp`, `PelletsTo
 | 016 | Chat | P2 |
 | 017 | Admin | P3 |
 | 018 | Map and compass | P4 |
-| 019 | Friends, party, lobby (names the change to 013 M3) | P5 writes, P7 adds |
+| 019 | Friends, party, lobby (names the change to 013 M3). Two files by mistake: the API half `019-friends-party-lobby.md` and the game half `019-party-in-the-game.md` | P5 writes, P7 adds |
 | 020 | Safe zone, stash in the world, quest giver | P6 |
 | 021 | Trade | P8 |
 
@@ -621,7 +636,8 @@ New `ZombieSettings` fields: `OneShotSeversLimbs`, `SeverMinCentiHp`, `PelletsTo
 | P2 | `ChatSendBroadcast`, `ChatLineBroadcast` |
 | P3 | `AdminRequestBroadcast`, `AdminStateBroadcast` |
 | P7 | `PartyPositionsBroadcast` |
-| P8 | `TradeRequestBroadcast`, `TradeStateBroadcast` |
+
+P8 has no messages of its own: trade rides on the inventory messages (`InventoryBroadcast`, `InventoryRequestBroadcast`, request kinds 7-12), versioned by the join hash part `itemMessages` = `InventoryCodec.Version`.
 
 **Reserved enum values**
 
@@ -641,6 +657,10 @@ New `ZombieSettings` fields: `OneShotSeversLimbs`, `SeverMinCentiHp`, `PelletsTo
 | P | Friends and party (P7) |
 | F10, or the key left of 1 | Admin (P3) |
 | F | Loot, stash, quest giver, trade, mission |
+| Y / N / Shift+N | Answer a trade question: yes, no, no and do not ask again (only while asked; P8) |
+| Tab or I | Inventory |
+| Tab, while the chat is open | Next chat channel (P2) |
+| Esc | Closes the open screen; with none open, the pause menu |
 | J | Reserved for a mission list |
 
 **Screen places (1080 high)**
@@ -660,8 +680,8 @@ New `ZombieSettings` fields: `OneShotSeversLimbs`, `SeverMinCentiHp`, `PelletsTo
 | `zombies` | Foundation, P1 |
 | `zombies.wire` (new) | P1 |
 | `roster` (new) | Foundation |
-| `chat`, `admin`, `party`, `trade` (new) | their packages |
-| `stash` (new) | P6, for the inventory message change |
+| `chat`, `admin`, `party` (new) | their packages |
+| `itemMessages` (new) | P6 and P8: `InventoryCodec.Version`, raised for the stash and for trade (no `stash` or `trade` part) |
 | `items`, `missions` | unchanged by this plan |
 
 Every such change means server and web page are deployed together.

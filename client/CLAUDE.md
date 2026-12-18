@@ -134,7 +134,7 @@ Unity MCP (CoplayDev "MCP for Unity") is connected: use it to inspect and edit s
 - What a player writes never goes to a log, the API or the database. Counts only (`[Chat]`).
 - A change to the wire or to what may be written raises `ChatRules.Version`: server and web page go live together.
 - Letters are a list of what is allowed (`ChatText.IsKnown`): the web page's font has no others.
-- Hiding the lines of blocked players belongs in `ClientChat.Apply` (the one place).
+- Blocks set in the menu have no effect in the game yet: the game server is not told about them (ADR 016, "Not in this round"; the owner decides). If they come, the server leaves the reader out when it picks who reads a line (`ChatServer`), not the client.
 - Try it: `-bot -botChat S` (a line every S seconds) or `-botChat flood`; `-devParty`. Tests: filter `Chat`.
 
 ## Admin panel (ADR 017)
@@ -153,7 +153,7 @@ Unity MCP (CoplayDev "MCP for Unity") is connected: use it to inspect and edit s
 - Known: `AccountMenu`'s `PauseWatch` waits while a key is held, not a mouse button, so holding the map's X for about a quarter second may open the pause menu. Fix: `keyboard.anyKey.isPressed || Mouse.current.leftButton.isPressed` where `_watch.Step` is called.
 - Tests: `Game.MapUI.Tests`. Those about the real island need the local map and art.
 
-## Friends and party (ADR 019)
+## Friends and party (ADR 019, game half; the API half for the server side)
 - `Game.Social`: `SocialClient` asks the API (menu every few seconds, game every 5) and is the only thing UI reads for friends and lobby; `ClientParty.Local` is what the game server tells a member about the others. `Game.Social.UI`: the panels (beside the characters through `AccountMenu.Side`, in the game on P), the party list, the markers (`HudMarkers`, shape `Person`, one per member). `Game.Social.Server`: `PartyServer`, the damage rule and who hears what. `Game.Net.FishNet.Party` installs itself next to `FishNetSession`.
 - Everything on the server is kept by account. After a split two cannot hurt each other for 10 s (it only runs while both play); who fought in the last 10 s is not protected by joining a party. Never send a place to somebody who is not in the party.
 - Damage rules: the safe zone's is asked before the party's (`PartyServer.Allows` remembers a hit as a fight, also when a later rule refuses it).
@@ -168,7 +168,16 @@ Unity MCP (CoplayDev "MCP for Unity") is connected: use it to inspect and edit s
 - `Game.SafeZone` (quest giver, looks `prop.stash` and `npc.quest_giver`), `Game.SafeZone.UI` (the quest giver's screen), `Game.SafeZone.Server` (`SafeZoneRule`, an `IDamageRule`), `Game.Net.FishNet.SafeZone` installs it. The rule lets water and the world's floor through (`KillFeed.WaterClientId`): keep that id on those hits.
 - Where the zones, chests and quest givers are: `Content/SafeZones/<map id>.asset` (`SafeZoneLayout`), put into the map by `SafeZoneMapStep`. A build stops when the map no longer matches the file.
 - Server option `-safeZoneHurt S`: who hurt a player in the last S seconds is not protected; 0 = off, the default until the owner decides (ADR 020 Q3b).
-- Tests: `Game.Tests.SafeZone`, `StashMatchTests`, `SavedStashTests`.
+- Tests: `Game.Tests.SafeZone`, `StashMatchTests`, and the stash tests in `SavedCharacterTests` and `InventoryScreenTests` (files `SavedStashTests.cs` and `InventoryScreenStashTests.cs`: filter by the class names).
+
+## Trade (ADR 021)
+- Where it lives: the rules and the messages in `Game.Inventory` (`TradeMessages.cs`: `TradeRules`, `TradeAnswer`, `TradeEnd`, `TradeView`, `TradePartners`), the one commit in `Game.Inventory.Server` (`InventoryWorld.Trade`), the server's desk in `Game.Inventory.Match` (`InventoryServer.Trade.cs`: questions, offers with a number, the hand-over), the screen in `Game.Trade.UI` (`TradeScreen`, `TradeWords`), and `Game.Net.FishNet.Trade` (sets `TradePartners.Finder`, the bot). Tests: filter `Trade`.
+- `InventoryWorld.Trade` swaps two offers in one commit with the reason `trade` (`ItemReasons.Trade`) and links the traded items in a ring (`Related`) that the API checks. Never move an item from one character to another any other way.
+- The hand-over takes two ticks, one per player: each side's weapon step gives up what leaves at its own tick and is then **held** (`CharacterWeapons.IsHeld`: no `PutRight`, no `Announce`, no queued request, no audit) until the other's tick; then the one commit, then both are released. Anything new that can change an offered item must change the item: the desk compares every offered item with its copy every tick and inside the commit.
+- Wire: trade rides on the inventory messages (request kinds 7-12, the trade part of `InventoryBroadcast`). Its version is the join hash part `itemMessages` = `InventoryCodec.Version`: raise it with every change of the bytes, and deploy server and web page together.
+- Trading is off unless the API listed `trade` in its `reasons` when the run started (`StartRunResponse.reasons`, `SaveLink.Knows`). Deploy the API first, then the game server and the web page.
+- Keys: F on a player in a safe zone asks; Y, N or Shift + N answers (Shift + N: no, and that player may not ask again).
+- Try it: bot `-botTrade S` (trades for S seconds, then stays and logs what it has; 0 = for ever). Server stats: `items.trades`.
 
 ## Maps (ADR 008)
 - The live game runs on Alder Vale Island, which exists only on this PC (paid art). The committed grey box is for tests and clean clones. `Tools > Setup > Create Alder Vale Map` (batch `LocalMapGenerator.CreateFromCommandLine`) makes the playable copy `Assets/AssetRegistry/Local/Maps/aldervale.unity`. Change the generator, not that scene, with one exception: loot spots are placed by hand in the scene and kept in `LootLayout` (see "Content tools"). Run the generator again after the map, the `NetPlayer` prefab or `NetSceneSetup` changed.

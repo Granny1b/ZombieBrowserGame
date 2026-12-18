@@ -2,10 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Built on feat/admin, not online |
+| **Status** | Proposed |
+| **State** | Built and tested on `test/master-plan`, not live and not merged to `main`. Built on `feat/admin` |
 | **Date** | 2026-12-17 |
 | **Deciders** | Project owner. Draft and implementation by Claude Code. |
-| **Roadmap item** | Master plan P3 (game side). The API side (role, mute, ban, records) is package B, [ADR 019](019-friends-party-lobby.md) and master plan F12 |
+| **Roadmap item** | Master plan P3 (game side). The API side (role, mute, ban, records) is package B, [ADR 019, API half](019-friends-party-lobby.md) and master plan F12 |
 | **Supersedes / superseded by** | none |
 
 ## Context
