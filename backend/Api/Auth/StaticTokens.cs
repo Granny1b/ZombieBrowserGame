@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Game.Api.Auth;
 
-/// <summary>What the two static tokens (admin, game server) have in common.</summary>
+/// <summary>What the static tokens (content admin, game server, dashboard) have in common.</summary>
 internal static class StaticTokens
 {
     /// <summary>Set by the proxy on every request, replacing what the client sent: "true" = the public site, else "false".</summary>

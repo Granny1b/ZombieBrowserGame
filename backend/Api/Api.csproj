@@ -30,6 +30,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The developer dashboard's page (ADR 022), served from Api.dll by Ops/OpsEndpoints.cs, never as loose files. -->
+    <Content Remove="Ops\Page\**" />
+    <None Remove="Ops\Page\**" />
+    <EmbeddedResource Include="Ops\Page\index.html;Ops\Page\ops.js;Ops\Page\ops.css" LogicalName="ops/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Docker build files are not app content. -->
     <Content Remove="Dockerfile" />
     <None Include="Dockerfile" />

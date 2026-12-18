@@ -194,6 +194,34 @@ replace the token, change the line in `.env` and run `docker compose up -d api`.
 The published versions, with their notes and `publishedBy` name, are readable by everyone at
 `/api/content/versions`: use a nickname there, not an e-mail address.
 
+### 2.3 Developer dashboard (ADR 022)
+
+A read-only page inside the API: game servers and their runs, players, items and their history, refused
+save batches, the moderation log, content versions and table sizes. It changes nothing; bans, mutes and
+roles stay the commands in "Admins, bans and mutes", which the page shows ready to copy.
+
+1. A new `.env` from `setup-vm.sh` already has `OPS_TOKEN`. An older one needs the line added once, on the
+   VM (it prints nothing), and the API restarted:
+
+   ```bash
+   cd ~/ZombieGrandZ/infra
+   grep -q '^OPS_TOKEN=' .env || printf '\nOPS_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
+   bash scripts/backup-db.sh             # live data: back up before every API release
+   docker compose up -d --build api      # the dashboard is part of the API image
+   curl -s -o /dev/null -w '%{http_code}\n' https://<PUBLIC_HOST>/api/admin/ops                    # 404
+   curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/api/admin/ops/data/overview      # 401; 503 = no usable key
+   ```
+
+2. On the PC, open the tunnel in PowerShell: `ssh -N -L 8001:localhost:8000 <user>@<vm-host>`, then open
+   `http://localhost:8001/api/admin/ops` in a browser.
+
+3. Paste the key when the page asks. Read it on the VM with `grep '^OPS_TOKEN=' ~/ZombieGrandZ/infra/.env`, in
+   your own SSH window, never in a chat or a log. The browser keeps it in that tab only.
+
+The key must differ from the other three secrets, or the dashboard answers 503 (and so does the other
+route group). Each dashboard change is an API release: a restart stalls joins for a few seconds, so
+deploy it when nobody plays.
+
 ### WebGL client through the proxy
 
 The proxy serves the WebGL build at `/` (with the `Content-Encoding: br` headers Unity's Brotli

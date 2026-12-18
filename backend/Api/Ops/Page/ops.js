@@ -1,0 +1,557 @@
+// The developer dashboard (ADR 022). Plain JavaScript, no libraries, no build step.
+// Every piece of data goes into the page as text (textContent), never as HTML: account and character names are typed by
+// players. The key stays in this tab's sessionStorage and goes only into the Authorization header of our own API.
+
+const BASE = "/api/admin/ops/data";
+const KEY = "zgz.ops.key";
+const view = document.getElementById("view");
+const forget = document.getElementById("forget");
+let refreshTimer = 0;
+let routeNo = 0;
+
+// ------------------------------------------------------------------ small helpers
+
+/** Makes an element. Children that are strings become text nodes; null and false are skipped. */
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name.startsWith("on")) el.addEventListener(name.slice(2), value);
+    else if (name === "class") el.className = value;
+    else if (name === "href") el.setAttribute("href", safeHref(value));
+    else el.setAttribute(name, String(value));
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+/** Only links inside the dashboard. */
+function safeHref(value) {
+  const text = String(value);
+  return text.startsWith("#/") ? text : "#/";
+}
+
+function link(href, text) {
+  return h("a", { href }, text);
+}
+
+/** Replaces the page. Skips null and false, which replaceChildren would show as the text "null" and "false". */
+function show(...nodes) {
+  view.replaceChildren(...nodes.flat(Infinity).filter(n => n !== null && n !== undefined && n !== false));
+}
+
+function time(value) {
+  if (!value) return "–";
+  const date = new Date(value);
+  return date.toLocaleString(undefined, { dateStyle: "short", timeStyle: "medium" });
+}
+
+function ago(value, now) {
+  if (!value) return "never";
+  const seconds = Math.round(((now ? new Date(now) : new Date()) - new Date(value)) / 1000);
+  if (seconds < 0) return "in " + span(-seconds);
+  return span(seconds) + " ago";
+}
+
+function span(seconds) {
+  if (seconds < 90) return seconds + " s";
+  if (seconds < 90 * 60) return Math.round(seconds / 60) + " min";
+  if (seconds < 36 * 3600) return Math.round(seconds / 3600) + " h";
+  return Math.round(seconds / 86400) + " days";
+}
+
+function bytes(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + " MB";
+  return (n / 1024 / 1024 / 1024).toFixed(2) + " GB";
+}
+
+function short(id) {
+  return id ? String(id).slice(0, 8) : "–";
+}
+
+function until(value) {
+  return value && new Date(value) > new Date() ? value : null;
+}
+
+function table(headers, rows, empty) {
+  if (!rows.length) return h("p", { class: "muted" }, empty || "Nothing.");
+  return h("table", {},
+    h("thead", {}, h("tr", {}, headers.map(x => h("th", { class: x.endsWith(" ") ? "num" : null }, x.trim())))),
+    h("tbody", {}, rows.map(cells => h("tr", {}, cells.map(c =>
+      c && c.num !== undefined ? h("td", { class: "num" }, c.num) : h("td", {}, c))))));
+}
+
+const num = value => ({ num: value });
+
+function card(label, value, cls) {
+  return h("div", { class: "card " + (cls || "") }, h("div", { class: "num" }, value), h("div", { class: "label" }, label));
+}
+
+function errorBox(text) {
+  return h("div", { class: "error" }, text);
+}
+
+// ------------------------------------------------------------------ the key and the API
+
+class KeyError extends Error {}
+
+async function api(path) {
+  const key = sessionStorage.getItem(KEY);
+  if (!key) throw new KeyError("No key yet.");
+  // "/overview" is a dashboard route; a whole path ("/api/content/versions") is used as it is.
+  const response = await fetch(path.startsWith("/api/") ? path : BASE + path, {
+    headers: { Authorization: "Bearer " + key, Accept: "application/json" },
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+  if (response.status === 401) {
+    sessionStorage.removeItem(KEY);
+    throw new KeyError("The API did not accept this key.");
+  }
+  let body = null;
+  try { body = await response.json(); } catch { /* not JSON */ }
+  if (!response.ok) {
+    throw new Error((body && body.error) || ("The API answered " + response.status + "."));
+  }
+  return body;
+}
+
+function keyScreen(message) {
+  forget.hidden = true;
+  const input = h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "OPS_TOKEN from infra/.env on the VM" });
+  const use = () => {
+    const value = input.value.trim();
+    if (!value) return;
+    sessionStorage.setItem(KEY, value);
+    route();
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") use(); });
+  show(h("div", { class: "keybox" },
+    h("h1", {}, "Dashboard key"),
+    message ? h("p", { class: "bad" }, message) : null,
+    h("p", { class: "note" },
+      "Paste the OPS_TOKEN value. It stays in this browser tab only and is forgotten when the tab closes."),
+    h("div", { class: "row" }, input, h("button", { type: "button", onclick: use }, "Use key"))));
+  input.focus();
+}
+
+forget.addEventListener("click", () => {
+  sessionStorage.removeItem(KEY);
+  route(); // stops the refresh and every answer still on its way, then shows the key screen
+});
+
+// ------------------------------------------------------------------ views
+
+async function overview(no) {
+  const o = await api("/overview");
+  if (no !== routeNo) return;
+  const c = o.counts;
+  const runs = o.openRuns.map(r => [
+    link("#/run/" + r.id, r.serverId),
+    r.mapId,
+    h("span", { class: "mono" }, r.build),
+    h("span", { title: time(r.startedAt) }, ago(r.startedAt, o.serverTime)),
+    h("span", { title: time(r.lastSeenAt), class: r.lost ? "bad" : "" }, ago(r.lastSeenAt, o.serverTime)),
+    num(r.inWorld),
+    r.lost ? h("span", { class: "badge bad" }, "lost") : h("span", { class: "badge ok" }, "running"),
+  ]);
+  show(
+    h("h1", {}, "Overview"),
+    h("p", { class: "muted" }, "API " + o.apiVersion + " · server time " + time(o.serverTime) + " · refreshes every 10 s"),
+    h("h2", {}, "Game servers"),
+    table(["Server", "Map", "Build", "Started", "Last heard", "In world ", "State"], runs, "No game server is running."),
+    h("p", { class: "note" }, "A run is lost when the API has not heard from it for " + o.serverLostAfterSeconds
+      + " s: its players may then take their characters to another server."),
+    h("h2", {}, "Now"),
+    h("div", { class: "cards" },
+      card("in the world", c.inWorldNow),
+      card("logged in (active logins)", c.loginsActive),
+      card("parties", c.parties),
+      card("save refusals, last 24 h", o.refusalsLastDay, o.refusalsLastDay > 0 ? "alert" : ""),
+      card("banned", c.bannedNow),
+      card("muted", c.mutedNow)),
+    o.latestRefusal
+      ? h("p", {}, "Latest refusal: ", link("#/refusal/" + o.latestRefusal.id, "#" + o.latestRefusal.id),
+        " · " + ago(o.latestRefusal.at, o.serverTime) + " · ", h("span", { class: "mono" }, o.latestRefusal.error))
+      : null,
+    h("h2", {}, "Totals"),
+    h("div", { class: "cards" },
+      card("accounts", c.accounts),
+      card("admins", c.admins),
+      card("characters", c.characters),
+      card("items", c.items)),
+    h("h2", {}, "Content"),
+    o.latestContent
+      ? h("p", {}, "Latest version ", link("#/content", "#" + o.latestContent.id), " by " + o.latestContent.publishedBy
+        + ", " + time(o.latestContent.publishedAt) + (o.latestContent.notes ? " · " + o.latestContent.notes : ""))
+      : h("p", { class: "muted" }, "No content version published yet."),
+    h("h2", {}, "Database tables"),
+    table(["Table", "Rows (estimate) ", "Size "], o.tables.map(t => [t.name, num(t.rowsEstimate.toLocaleString()), num(bytes(t.bytes))])),
+  );
+  refreshTimer = setTimeout(() => run(no, overview), 10000);
+}
+
+function runRow(r) {
+  return [
+    link("#/run/" + r.id, short(r.id)),
+    r.serverId,
+    r.mapId,
+    h("span", { class: "mono" }, r.build),
+    time(r.startedAt),
+    r.endedAt ? time(r.endedAt) : (r.lost ? h("span", { class: "bad" }, "lost") : h("span", { class: "ok" }, "running")),
+    r.endReason || "",
+    num(r.inWorld),
+    num(r.lastJournalSeq),
+  ];
+}
+
+async function runs(no, params) {
+  const before = params.get("before");
+  const beforeId = params.get("beforeId");
+  const list = await api("/runs" + (before ? "?before=" + encodeURIComponent(before) + (beforeId ? "&beforeId=" + encodeURIComponent(beforeId) : "") : ""));
+  if (no !== routeNo) return;
+  show(
+    h("h1", {}, "Runs"),
+    h("p", { class: "muted" }, "Every start of a game server, newest first."),
+    table(["Run", "Server", "Map", "Build", "Started", "Ended", "Why", "In world ", "Journal seq "], list.runs.map(runRow)),
+    list.next ? h("p", {}, link("#/runs?before=" + encodeURIComponent(list.next) + "&beforeId=" + encodeURIComponent(list.nextId), "Older runs →")) : null);
+}
+
+function sessionRows(sessions, showRun) {
+  return sessions.map(s => [
+    link("#/account/" + s.accountId, s.characterName),
+    link("#/account/" + s.accountId, s.accountName),
+    showRun ? link("#/run/" + s.runId, "server " + s.serverId + " · " + short(s.runId)) : null,
+    time(s.startedAt),
+    s.endedAt ? time(s.endedAt) : h("span", { class: "ok" }, "in the world"),
+    s.endReason || "",
+  ].filter(x => x !== null));
+}
+
+function refusalRows(refusals) {
+  return refusals.map(r => [
+    link("#/refusal/" + r.id, "#" + r.id),
+    link("#/run/" + r.runId, short(r.runId)),
+    num(r.firstSeq),
+    time(r.at),
+    h("span", { class: "mono" }, r.error),
+  ]);
+}
+
+async function runDetail(no, params, id) {
+  const d = await api("/runs/" + encodeURIComponent(id));
+  if (no !== routeNo) return;
+  const r = d.run;
+  show(
+    h("h1", {}, "Run on server " + r.serverId),
+    h("p", { class: "muted mono" }, r.id),
+    table(["Map", "Build", "Started", "Last heard", "Ended", "Journal seq "], [[
+      r.mapId, h("span", { class: "mono" }, r.build), time(r.startedAt), time(r.lastSeenAt),
+      r.endedAt ? time(r.endedAt) + " (" + (r.endReason || "") + ")" : (r.lost ? h("span", { class: "bad" }, "lost") : h("span", { class: "ok" }, "running")),
+      num(r.lastJournalSeq)]]),
+    h("p", {}, link("#/items/world/" + r.id, d.itemsInWorld + " items lie in this run's world")),
+    h("h2", {}, "Characters in this run"),
+    table(["Character", "Account", "Joined", "Left", "Why"], sessionRows(d.sessions, false), "Nobody joined."),
+    d.moreSessions ? h("p", { class: "note" }, "Only the newest sessions are shown.") : null,
+    h("h2", {}, "Refused save batches"),
+    table(["Refusal", "Run", "First seq ", "When", "Error"], refusalRows(d.refusals), "None. Good."));
+}
+
+async function refusals(no, params) {
+  const beforeId = params.get("beforeId");
+  const list = await api("/refusals" + (beforeId ? "?beforeId=" + encodeURIComponent(beforeId) : ""));
+  if (no !== routeNo) return;
+  show(
+    h("h1", {}, "Refused save batches"),
+    h("p", { class: "muted" }, "Journal batches the API refused as wrong. A game server stops saving after one: each needs a look."),
+    table(["Refusal", "Run", "First seq ", "When", "Error"], refusalRows(list.refusals), "None. Good."),
+    list.next ? h("p", {}, link("#/refusals?beforeId=" + list.next, "Older →")) : null);
+}
+
+async function refusalDetail(no, params, id) {
+  const d = await api("/refusals/" + encodeURIComponent(id));
+  if (no !== routeNo) return;
+  const r = d.refusal;
+  let payload = d.payload;
+  if (d.payloadShownChars === d.payloadChars) {
+    try { payload = JSON.stringify(JSON.parse(d.payload), null, 2); } catch { /* keep as stored */ }
+  }
+  show(
+    h("h1", {}, "Refusal #" + r.id),
+    table(["Run", "Server", "First seq ", "When"], [[link("#/run/" + r.runId, short(r.runId)), d.serverId, num(r.firstSeq), time(r.at)]]),
+    h("h2", {}, "Error"),
+    h("pre", {}, r.error),
+    h("h2", {}, "The request as stored (" + d.payloadChars.toLocaleString() + " characters"
+      + (d.payloadShownChars < d.payloadChars ? ", first " + d.payloadShownChars.toLocaleString() + " shown" : "") + ")"),
+    h("pre", { class: "mono" }, payload));
+}
+
+async function players(no, params) {
+  const q = (params.get("q") || "").trim();
+  const input = h("input", { type: "text", value: q, placeholder: "Account or character name (start of it), or an id", spellcheck: "false" });
+  const item = h("input", { type: "text", placeholder: "Item id (UUID)", spellcheck: "false" });
+  const search = () => { location.hash = "#/players?q=" + encodeURIComponent(input.value.trim()); };
+  const findItem = () => { if (item.value.trim()) location.hash = "#/item/" + encodeURIComponent(item.value.trim()); };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") search(); });
+  item.addEventListener("keydown", e => { if (e.key === "Enter") findItem(); });
+  const head = [
+    h("h1", {}, "Players"),
+    h("div", { class: "row" }, input, h("button", { type: "button", onclick: search }, "Search")),
+    h("div", { class: "row" }, item, h("button", { type: "button", class: "quiet", onclick: findItem }, "Show item")),
+  ];
+  if (!q) {
+    show(...head);
+    input.focus();
+    return;
+  }
+  const list = await api("/players?q=" + encodeURIComponent(q));
+  if (no !== routeNo) return;
+  show(...head,
+    table(["Account", "Characters", "Role", "Made", "State"], list.players.map(p => [
+      link("#/account/" + p.accountId, p.name),
+      p.characters.map(c => c.name).join(", "),
+      p.role === "admin" ? h("span", { class: "badge admin" }, "admin") : "player",
+      time(p.createdAt),
+      [p.inWorld ? h("span", { class: "badge ok" }, "in the world") : null,
+        until(p.bannedUntil) ? h("span", { class: "badge bad" }, "banned") : null,
+        until(p.mutedUntil) ? h("span", { class: "badge bad" }, "muted") : null],
+    ]), "No account or character name starts with that."),
+    list.more ? h("p", { class: "note" }, "More match: type more of the name.") : null);
+}
+
+/** Shell quoting for the copy-and-paste commands: single quotes, with ' written as '\''. */
+function quote(text) {
+  return "'" + String(text).replaceAll("'", "'\\''") + "'";
+}
+
+function command(text) {
+  const code = h("code", { class: "mono" }, text);
+  const copy = h("button", { type: "button", class: "quiet" }, "Copy");
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = "Copied";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      copy.textContent = "Selected: press Ctrl+C";
+    }
+    setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+  });
+  return h("div", { class: "cmd" }, code, copy);
+}
+
+async function account(no, params, id) {
+  const d = await api("/accounts/" + encodeURIComponent(id));
+  if (no !== routeNo) return;
+  const a = d.account;
+  const target = "account:" + a.name;
+  const exec = "docker compose exec api dotnet Api.dll ";
+  show(
+    h("h1", {}, a.name,
+      a.role === "admin" ? h("span", { class: "badge admin" }, "admin") : null,
+      a.inWorld ? h("span", { class: "badge ok" }, "in the world") : null,
+      until(a.bannedUntil) ? h("span", { class: "badge bad" }, "banned until " + time(a.bannedUntil)) : null,
+      until(a.mutedUntil) ? h("span", { class: "badge bad" }, "muted until " + time(a.mutedUntil)) : null),
+    h("p", { class: "muted mono" }, a.accountId),
+    h("p", {}, "Made " + time(a.createdAt) + " · " + d.loginsActive + " active login(s)"
+      + (d.lastLogin ? ", newest " + ago(d.lastLogin) : "") + " · ",
+      link("#/items/stash/" + a.accountId, d.stashItems + " items in the stash")),
+    h("h2", {}, "Characters"),
+    table(["Name", "Made", "Deaths ", "Health ", "Last checkpoint", "Items "], d.characters.map(c => [
+      h("span", {}, c.name, h("span", { class: "muted mono" }, " " + short(c.id))),
+      time(c.createdAt),
+      num(c.deaths),
+      num(c.stateAt ? (c.healthCentiHp / 100).toFixed(0) : "–"),
+      c.stateAt ? time(c.stateAt) + " · " + c.mapId + " (" + c.posX.toFixed(0) + ", " + c.posY.toFixed(0) + ", " + c.posZ.toFixed(0) + ")"
+        : (c.kitDue ? "new life, starter kit due" : "none"),
+      num(link("#/items/character/" + c.id, String(c.items))),
+    ]), "No characters."),
+    h("h2", {}, "Recent sessions in the world"),
+    table(["Character", "Account", "Run", "Joined", "Left", "Why"], sessionRows(d.sessions, true), "Never played."),
+    h("h2", {}, "Party"),
+    d.party
+      ? table(["Member", "Ready", "Joined"], d.party.members.map(m => [
+        h("span", {}, link("#/account/" + m.accountId, m.name), m.accountId === d.party.leaderAccountId ? h("span", { class: "badge" }, "leader") : null),
+        m.ready ? "ready" : "", time(m.joinedAt)]))
+      : h("p", { class: "muted" }, "Not in a party."),
+    h("h2", {}, "Friends, requests and blocks"),
+    table(["Account", "What", "Since"], d.relations.map(r => [
+      link("#/account/" + r.accountId, r.name),
+      r.kind === "friend" ? "friend" : (r.direction === "out" ? (r.kind === "blocked" ? "blocked by " + a.name : "asked by " + a.name)
+        : (r.kind === "blocked" ? "blocks " + a.name : "asks " + a.name)),
+      time(r.createdAt)]), "None."),
+    h("h2", {}, "Moderation"),
+    moderationTable(d.moderation),
+    h("h2", {}, "Commands"),
+    h("p", { class: "note" }, "The dashboard changes nothing. Run these on the VM in ~/ZombieGrandZ/infra (ADR 017, 019). "
+      + "Replace the minutes and the reason. Admins cannot be banned or muted: take the role away first."),
+    command(exec + "ban " + quote(target) + " 1440 " + quote("reason")),
+    command(exec + "unban " + quote(target)),
+    command(exec + "mute " + quote(target) + " 60 " + quote("reason")),
+    command(exec + "unmute " + quote(target)),
+    command(exec + "role " + quote(target) + (a.role === "admin" ? " player" : " admin")));
+}
+
+function moderationTable(entries) {
+  return table(["When", "Who", "Did", "To", "Until", "Reason"], entries.map(m => [
+    time(m.at),
+    m.actorAccountId ? link("#/account/" + m.actorAccountId, m.actorName || short(m.actorAccountId)) : h("span", { class: "muted" }, "command on the machine"),
+    m.action,
+    link("#/account/" + m.targetAccountId, m.targetName || short(m.targetAccountId)),
+    m.until ? time(m.until) : "",
+    m.reason,
+  ]), "Nothing.");
+}
+
+async function moderation(no, params) {
+  const beforeId = params.get("beforeId");
+  const list = await api("/moderation" + (beforeId ? "?beforeId=" + encodeURIComponent(beforeId) : ""));
+  if (no !== routeNo) return;
+  show(
+    h("h1", {}, "Moderation log"),
+    h("p", { class: "muted" }, "Roles, bans and mutes, newest first."),
+    moderationTable(list.entries),
+    list.next ? h("p", {}, link("#/moderation?beforeId=" + list.next, "Older →")) : null);
+}
+
+function ownerLink(owner, id, names) {
+  if (!id) return owner;
+  const name = names[id] || short(id);
+  if (owner === "character" || owner === "stash") return link("#/items/" + owner + "/" + id, owner + ": " + name);
+  if (owner === "world") return link("#/run/" + id, "world: " + name);
+  return owner + " " + short(id);
+}
+
+function itemRows(items) {
+  return items.map(i => [
+    link("#/item/" + i.id, short(i.id)),
+    i.definitionId,
+    i.container ? i.container + " " + i.slot : (i.slot !== null ? "slot " + i.slot : "world"),
+    num(i.quantity),
+    num(i.durability),
+    i.loadedRounds ? i.loadedRounds + " × " + i.loadedAmmoId : "",
+    time(i.updatedAt),
+  ]);
+}
+
+async function items(no, params, owner, id) {
+  const d = await api("/items?owner=" + encodeURIComponent(owner) + "&id=" + encodeURIComponent(id));
+  if (no !== routeNo) return;
+  show(
+    h("h1", {}, (owner === "world" ? "World of " : owner === "stash" ? "Stash of " : "Carried by ") + (d.ownerName || short(id))),
+    h("p", { class: "muted" }, d.total + " item(s)" + (d.items.length < d.total ? ", the first " + d.items.length + " shown" : "")),
+    table(["Item", "What", "Where", "Amount ", "Durability ", "Loaded", "Changed"], itemRows(d.items), "Nothing."));
+}
+
+async function item(no, params, id) {
+  const d = await api("/items/" + encodeURIComponent(id));
+  if (no !== routeNo) return;
+  const i = d.item;
+  const owner = i ? (i.characterId ? ["character", i.characterId] : i.stashAccountId ? ["stash", i.stashAccountId] : ["world", i.worldRunId]) : null;
+  show(
+    h("h1", {}, "Item " + short(d.id)),
+    h("p", { class: "muted mono" }, d.id),
+    i ? h("div", {},
+      h("p", {}, i.definitionId + " · now with ", ownerLink(owner[0], owner[1], d.names)),
+      table(["What", "Where", "Amount ", "Durability ", "Loaded", "Changed"], itemRows([i]).map(r => r.slice(1))))
+      : h("p", { class: "warn" }, d.history.length ? "This item no longer exists (used up, merged or destroyed)." : "No item has ever had this id."),
+    h("h2", {}, "History (item audit)"),
+    table(["#", "When", "Why", "From", "To", "Amount ", "Durability ", "Loaded", "Run / seq", "Other item"], d.history.map(e => [
+      num(e.id),
+      time(e.at),
+      e.reason + (e.first ? " (first)" : ""),
+      ownerLink(e.fromOwner, e.fromId, d.names),
+      ownerLink(e.toOwner, e.toId, d.names),
+      num(e.quantityBefore === e.quantityAfter ? e.quantityAfter : e.quantityBefore + " → " + e.quantityAfter),
+      num(e.durabilityBefore === e.durabilityAfter ? e.durabilityAfter : e.durabilityBefore + " → " + e.durabilityAfter),
+      e.loadedRoundsBefore === e.loadedRoundsAfter && e.loadedAmmoBefore === e.loadedAmmoAfter ? (e.loadedRoundsAfter ? String(e.loadedRoundsAfter) : "")
+        : (e.loadedRoundsBefore + " → " + e.loadedRoundsAfter + " " + (e.loadedAmmoAfter || e.loadedAmmoBefore || "")),
+      e.runId ? h("span", {}, link("#/run/" + e.runId, short(e.runId)), e.journalSeq !== null ? " · " + e.journalSeq : "") : "menu",
+      e.relatedId ? link("#/item/" + e.relatedId, short(e.relatedId)) : "",
+    ]), "No history."),
+    d.moreHistory ? h("p", { class: "note" }, "Only the first entries are shown.") : null);
+}
+
+async function content(no) {
+  const list = await api("/api/content/versions");
+  if (no !== routeNo) return;
+  show(
+    h("h1", {}, "Content versions"),
+    h("p", { class: "muted" }, "Published with the Weapon Creator (ADR 005, 012). Newest first."),
+    table(["Version", "Published", "By", "Notes"], (list.versions || []).map(v => [
+      num("#" + v.id), time(v.publishedAt), v.publishedBy, v.notes || "",
+    ]), "No content version published yet."));
+}
+
+// ------------------------------------------------------------------ routing
+
+const routes = [
+  [/^$/, overview],
+  [/^runs$/, runs],
+  [/^run\/([0-9a-f-]{36})$/i, runDetail],
+  [/^refusals$/, refusals],
+  [/^refusal\/(\d+)$/, refusalDetail],
+  [/^players$/, players],
+  [/^account\/([0-9a-f-]{36})$/i, account],
+  [/^items\/(character|stash|world)\/([0-9a-f-]{36})$/i, items],
+  [/^item\/([0-9a-f-]{36})$/i, item],
+  [/^moderation$/, moderation],
+  [/^content$/, content],
+];
+
+async function run(no, fn, ...args) {
+  try {
+    await fn(no, ...args);
+  } catch (e) {
+    if (no !== routeNo) return;
+    if (e instanceof KeyError) {
+      keyScreen(e.message === "No key yet." ? null : e.message);
+      return;
+    }
+    show(errorBox(e.message || String(e)));
+    // The overview keeps trying, so it comes back by itself once the API answers again.
+    if (fn === overview) refreshTimer = setTimeout(() => run(no, overview), 10000);
+  }
+}
+
+function route() {
+  clearTimeout(refreshTimer);
+  const no = ++routeNo;
+  const hash = location.hash.replace(/^#\/?/, "");
+  const [path, query] = hash.split("?");
+  const params = new URLSearchParams(query || "");
+  for (const a of document.querySelectorAll("#nav a")) {
+    const target = a.getAttribute("href").slice(2);
+    a.classList.toggle("on", target === path || (target && path.startsWith(target.replace(/s$/, ""))));
+  }
+  if (!sessionStorage.getItem(KEY)) {
+    keyScreen();
+    return;
+  }
+  forget.hidden = false;
+  for (const [pattern, fn] of routes) {
+    const match = pattern.exec(path);
+    if (match) {
+      show(h("p", { class: "muted" }, "Loading…"));
+      run(no, fn, params, ...match.slice(1));
+      return;
+    }
+  }
+  show(errorBox("No such page."), h("p", {}, link("#/", "Back to the overview")));
+}
+
+window.addEventListener("hashchange", route);
+// A click on the link of the page that is open loads it again (no hashchange then).
+document.getElementById("nav").addEventListener("click", e => {
+  if (e.target instanceof HTMLAnchorElement && e.target.getAttribute("href") === location.hash) route();
+});
+route();

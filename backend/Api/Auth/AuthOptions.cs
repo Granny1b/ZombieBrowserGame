@@ -26,22 +26,31 @@ public sealed class AuthOptions
     /// </summary>
     public string? GameServerServiceToken { get; set; }
 
+    /// <summary>
+    /// The key of the developer dashboard for <c>/api/admin/ops/data/*</c> (ADR 022). <c>Auth__OpsToken</c>, from
+    /// <c>OPS_TOKEN</c>. Optional: without a usable one the dashboard's data answers 503.
+    /// </summary>
+    public string? OpsToken { get; set; }
+
     /// <summary>May anyone make an account? <c>REGISTRATION_OPEN</c>.</summary>
     public bool RegistrationOpen { get; set; } = true;
 
     /// <summary>
     /// False when the token is missing, too short, still the public placeholder, or the same as another secret. The admin
-    /// endpoints are then switched off (503), whatever the caller sends. The two below work the same way.
+    /// endpoints are then switched off (503), whatever the caller sends. The three below work the same way.
     /// </summary>
-    public bool ContentAdminEnabled => IsUsable(ContentAdminToken, JwtSecret, GameServerServiceToken);
+    public bool ContentAdminEnabled => IsUsable(ContentAdminToken, JwtSecret, GameServerServiceToken, OpsToken);
 
-    public bool PlayersEnabled => IsUsable(JwtSecret, ContentAdminToken, GameServerServiceToken);
+    public bool PlayersEnabled => IsUsable(JwtSecret, ContentAdminToken, GameServerServiceToken, OpsToken);
 
-    public bool GameServersEnabled => IsUsable(GameServerServiceToken, ContentAdminToken, JwtSecret);
+    public bool GameServersEnabled => IsUsable(GameServerServiceToken, ContentAdminToken, JwtSecret, OpsToken);
 
-    private static bool IsUsable(string? secret, string? other1, string? other2) =>
+    public bool OpsEnabled => IsUsable(OpsToken, ContentAdminToken, JwtSecret, GameServerServiceToken);
+
+    private static bool IsUsable(string? secret, string? other1, string? other2, string? other3) =>
         secret is { Length: >= MinTokenLength }
         && !secret.StartsWith(PlaceholderPrefix, StringComparison.OrdinalIgnoreCase)
         && secret != other1
-        && secret != other2;
+        && secret != other2
+        && secret != other3;
 }
