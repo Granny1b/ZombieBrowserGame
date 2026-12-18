@@ -27,6 +27,9 @@ namespace Game.UI
 
         public static void Register(IInteraction interaction) => All.Add(interaction);
 
+        /// <summary>No longer asked: when its part is disposed or switched off.</summary>
+        public static void Remove(IInteraction interaction) => All.Remove(interaction);
+
         /// <summary>Finds whose turn it is and gives it the key. Null: the key is free for what comes after.</summary>
         internal static IInteraction Update(bool keyIsTaken, in HudFrame frame, out string prompt)
         {

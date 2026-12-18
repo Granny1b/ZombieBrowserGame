@@ -157,6 +157,17 @@ namespace Game.UI
             if (entry.Part != null)
             {
                 Dispose(entry.Part);
+
+                // What it registered must not stay behind it: a part that is off may not answer F or draw markers.
+                if (entry.Part is IInteraction interaction)
+                {
+                    Interactions.Remove(interaction);
+                }
+
+                if (entry.Part is IMarkerSource markers)
+                {
+                    HudMarkers.Remove(markers);
+                }
             }
 
             Hide(entry.Under);
