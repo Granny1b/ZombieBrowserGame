@@ -48,6 +48,14 @@ internal static class Journal
         state = new CharacterStateDto { x = x, y = 2, z = 3, yaw = 90, healthCentiHp = health },
     };
 
+    /// <summary>A checkpoint with food, water and bleeding (ADR 023 S8).</summary>
+    public static JournalEntryDto State(string character, int food, int water, bool bleeding, float x = 1)
+    {
+        var entry = State(character, x);
+        (entry.state.hasNeeds, entry.state.food, entry.state.water, entry.state.bleeding) = (true, food, water, bleeding);
+        return entry;
+    }
+
     public static JournalEntryDto Died(string character) => new() { kind = JournalKinds.Died, characterId = character };
 
     public static JournalEntryDto Left(string character) => new() { kind = JournalKinds.Left, characterId = character };

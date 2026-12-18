@@ -207,7 +207,13 @@ namespace Game.Net.FishNet.Admin
             return true;
         }
 
-        bool IAdminWorld.Heal(PlayerRecord player) => NetServices.Damage.Heal(player.EntityId, NetServices.Damage.Rules.MaxHealthCentiHp);
+        bool IAdminWorld.Heal(PlayerRecord player)
+        {
+            var healed = NetServices.Damage.Heal(player.EntityId, NetServices.Damage.Rules.MaxHealthCentiHp);
+            // ADR 023 D15: the heal also stops the bleeding and fills food and water (the survival feature, if there is one).
+            var refilled = SurvivalHooks.Refill?.Invoke(player.Character) == true;
+            return healed || refilled;
+        }
 
         bool IAdminWorld.TryGround(float x, float z, out Vector3 feet) => _spawner.TryFindGround(x, z, out feet);
 

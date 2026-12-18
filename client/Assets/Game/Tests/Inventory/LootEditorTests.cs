@@ -466,6 +466,26 @@ namespace Game.Inventory.Tests
         public void TheCommittedLootTables_AreValid() => Assert.That(ItemContentGenerator.LootProblems(), Is.Empty);
 
         [Test]
+        public void EveryListTheMapGives_IsOneTheGameKeeps_AndMedicalPlacesHaveTheClinics()
+        {
+            // The kinds of goods of the island's search markers (AlderVale.ValeMarker.Goods, read by name).
+            var tables = ItemContentGenerator.FindTables().Select(t => t.Id).ToList();
+            foreach (var goods in new[] { "General", "Residential", "Food", "Medical", "Industrial", "Rare", "Military" })
+            {
+                for (var risk = 1; risk <= 5; risk++)
+                {
+                    var table = LocalMapGenerator.LootFor(goods, risk).Table;
+                    Assert.That(ItemContentGenerator.StarterTables, Does.Contain(table), $"{goods} {risk}: made again when deleted");
+                    Assert.That(tables, Does.Contain(table), $"{goods} {risk}");
+                }
+            }
+
+            Assert.That(LocalMapGenerator.LootFor("Medical", 3).Table, Is.EqualTo("loot.clinic"), "ADR 023 S3: medkits from the clinic");
+            var clinic = ItemContentGenerator.FindTables().Single(t => t.Id == "loot.clinic");
+            Assert.That(clinic.Rows.Select(r => r.Id), Does.Contain("med.medkit"));
+        }
+
+        [Test]
         public void TheCommittedLayouts_NameTablesAndLevelsThatExist()
         {
             var tables = ItemContentGenerator.FindTables().Select(t => t.Id).ToList();

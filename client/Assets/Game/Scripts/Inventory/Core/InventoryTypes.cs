@@ -13,6 +13,9 @@ namespace Game.Inventory
         Backpack = 5,
         Medical = 6,
         Food = 7,
+
+        /// <summary>Water and the like (ADR 023 D10). Ids <c>drink.*</c>.</summary>
+        Drink = 8,
     }
 
     /// <summary>

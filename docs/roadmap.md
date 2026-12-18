@@ -231,7 +231,7 @@ Status: in progress, plan in [ADR 005](decisions/005-weapons-and-combat.md) (Pro
 ### Phase 4 — Inventory & loot (+ Item & Loot editors)
 Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Round 1 done: the engine-free rules and seeded loot rolls. Round 2 done (tested with bots only, not yet playtested by hand): requests, owner snapshot and changes, weapons and ammo from items, ground loot, crates and bodies, 15 s in the world after leaving, carried weapons on other players, first item and loot-table assets, test loot on the grey-box map, F/G as a first way to pick up and drop, looting bots. Round 3 done: the inventory screen (tested in the browser by script, not yet by hand). Vests reduce damage and wear out. Next: round 4 (editors).
 - [x] Item model: `ItemDefinition` (static data) vs. `ItemInstance` (unique ID, durability, ammo count, stack size)
-- [x] Backpack (slots + weight), equipment slots (primary, secondary, sidearm, melee, armor, helmet, backpack), quickbar (the four weapon slots; medicine and food join when they can be used, Phase 7)
+- [x] Backpack (slots + weight), equipment slots (primary, secondary, sidearm, melee, armor, helmet, backpack), quickbar (the four weapon slots; keys 5 to 8 use medicine, food and drink since ADR 023)
 - [x] Ground loot, containers, loot spawn points with respawn timers
 - [x] Loot tables (weighted, tiered by map zone; the zone tier is set per loot spot until Phase 6 has a map)
 - [x] Pickup / drop / move / split / use, **all as server-validated requests** (what using an item does comes in Phase 7)
@@ -243,7 +243,7 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 ### Phase 5 — Persistence (PostgreSQL)
 Status: API side built and tested, [ADR 010](decisions/010-persistence.md) (Proposed): accounts, characters, stash, join tickets and the item journal. Game server and client use it since [ADR 011](decisions/011-saved-characters-in-the-game.md) (Proposed): login, character and stash screens, loading, saving, coming back. Not online yet.
 - [x] Accounts + auth (JWT); game servers authenticate to the API with a service token
-- [x] Characters (multiple per account), position, health, backpack, equipment (needs come in Phase 7)
+- [x] Characters (multiple per account), position, health, backpack, equipment (needs since [ADR 023](decisions/023-survival-layer.md))
 - [x] **Global stash** per account (Infestation-style) — accessible only in safe zones / main menu. In the menu, and in the world at a chest in a safe zone ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md)). Not online yet
 - [x] Join flow: client → API (pick server) → game server pulls the character from the API → play
 - [x] Save strategy: on logout, on death, on stash transfer, plus a periodic checkpoint for position, health and needs; items are saved through one ordered journal per game server (ADR 007 I10)
@@ -264,7 +264,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - **Milestone:** gunfire draws hordes; zombies make PvP fights risky.
 
 ### Phase 7 — Survival layer & world
-- [ ] Health, bleeding, bandages / medkits, food & water (light, Infestation-like), stamina
+- [x] Health, bleeding, bandages / medkits, food & water (light, Infestation-like), stamina ([ADR 023](decisions/023-survival-layer.md); stamina stays as in Phase 2)
 - [ ] Map: a town, a military area (high-tier loot), forest, roads, plus 1 safe zone: Alder Vale Island ([ADR 008](decisions/008-playable-maps.md)), a local map with paid art; the safe zone is its Coach camp ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md) Q1); the committed grey box stays for tests
 - [x] Safe zone rules: no weapons fire, nobody is hurt inside, stash access, a quest giver ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md)). A life does not start there (owner's default, Q2). Not online yet
 - [ ] Day/night (optional), basic weather (optional)

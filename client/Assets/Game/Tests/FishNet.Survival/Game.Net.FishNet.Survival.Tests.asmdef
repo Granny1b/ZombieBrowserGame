@@ -1,0 +1,32 @@
+{
+    "name": "Game.Net.FishNet.Survival.Tests",
+    "rootNamespace": "Game.Net.FishNet.Survival.Tests",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Net",
+        "Game.Net.Server",
+        "Game.Net.FishNet",
+        "Game.Net.FishNet.Survival",
+        "Game.Survival",
+        "Game.UI",
+        "FishNet.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

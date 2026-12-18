@@ -257,6 +257,37 @@ public sealed class JoinTests(PostgresFixture postgres)
         Assert.False((await elsewhere.JoinAsync(player, character)).hasState);
     }
 
+    /// <summary>
+    /// ADR 023 S8: food, water and bleeding come back with the place. A checkpoint without them (an older game server) keeps
+    /// them, a wrong one is skipped, and a death makes them full again.
+    /// </summary>
+    [Fact]
+    public async Task Needs_AreSavedWithTheCheckpoint_AndADeathFillsThemUp()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var (server, player, character) = await api.PlayingAsync();
+        (int, int, bool) Needs(RedeemTicketResponse answer) => (answer.state.food, answer.state.water, answer.state.bleeding);
+
+        var answer = await server.StoreAsync(State(character, 300, 0, true), State(character, 1001, 10, false), Left(character));
+        Assert.Equal(1, answer.skippedStates);
+        var back = await server.JoinAsync(player, character);
+        Assert.Equal((true, true, (300, 0, true)), (back.hasState, back.state.hasNeeds, Needs(back)));
+
+        await server.StoreAsync(State(character, 9), Left(character)); // from a game server that knows no needs: its 0 is not starving
+        back = await server.JoinAsync(player, character);
+        Assert.Equal((9f, true, (300, 0, true)), (back.state.x, back.state.hasNeeds, Needs(back)));
+
+        await server.StoreAsync(State(character, 50, 60, true), Died(character), Left(character));
+        Assert.Equal((1000, 1000, false), await api.DbAsync(db => db.Characters.Where(c => c.Id == Guid.Parse(character))
+            .Select(c => new ValueTuple<int, int, bool>(c.Food, c.Water, c.Bleeding)).SingleAsync(TestContext.Current.CancellationToken)));
+        Assert.False((await server.JoinAsync(player, character)).hasState);
+
+        // The first checkpoint of the new life, after one without needs, is a new life's.
+        await server.StoreAsync(State(character, 4), Left(character));
+        back = await server.JoinAsync(player, character);
+        Assert.Equal((4f, true, (1000, 1000, false)), (back.state.x, back.state.hasNeeds, Needs(back)));
+    }
+
     // ------------------------------------------------------------------ runs
 
     [Fact]

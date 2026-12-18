@@ -29,7 +29,7 @@ namespace Game.Admin.Editor
             crates = ScriptableObject.CreateInstance<AdminCrates>();
             crates.Crates = new[]
             {
-                Crate("Food and bandages", ("food.beans", 5), ("med.bandage", 5)),
+                Crate("Food and bandages", ("food.beans", 5), ("med.bandage", 5), ("med.medkit", 2), ("drink.water", 5)),
                 Crate("Ammunition", ("ammo.9mm", 60), ("ammo.45acp", 60), ("ammo.556", 90), ("ammo.762", 60), ("ammo.12g", 30)),
                 Crate("Carbine", ("weapon.ar_carbine", 1), ("ammo.556", 120)),
                 Crate("Sniper rifle", ("weapon.sniper_bolt", 1), ("ammo.762", 40)),

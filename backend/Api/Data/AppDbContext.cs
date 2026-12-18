@@ -1,3 +1,4 @@
+using Game.Contracts.GameServer;
 using Microsoft.EntityFrameworkCore;
 
 namespace Game.Api.Data;
@@ -105,11 +106,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<Character>(entity =>
         {
-            entity.ToTable("characters");
+            entity.ToTable("characters", table => table.HasCheckConstraint("ck_characters_needs",
+                $"food BETWEEN 0 AND {GameServerRules.FullNeeds} AND water BETWEEN 0 AND {GameServerRules.FullNeeds}"));
             entity.Property(e => e.Id).ValueGeneratedNever();
             entity.Property(e => e.Name).HasMaxLength(Account.NameMaxLength);
             entity.Property(e => e.NameKey).HasMaxLength(Account.NameMaxLength);
             entity.Property(e => e.MapId).HasMaxLength(Character.MapIdMaxLength);
+
+            // Defaults in the database too (ADR 023 S8): old rows are full and not bleeding, and the API version before these
+            // columns can still make characters after a rollback. The sentinel is a value never stored, so EF always writes
+            // the value it has, also an empty 0.
+            entity.Property(e => e.Food).HasDefaultValue(GameServerRules.FullNeeds).HasSentinel(-1);
+            entity.Property(e => e.Water).HasDefaultValue(GameServerRules.FullNeeds).HasSentinel(-1);
+            entity.Property(e => e.Bleeding).HasDefaultValue(false);
             entity.HasIndex(e => e.NameKey).IsUnique();
             entity.HasOne<Account>().WithMany().HasForeignKey(e => e.AccountId).OnDelete(DeleteBehavior.Restrict);
 

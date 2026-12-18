@@ -192,6 +192,33 @@ public sealed class JournalReplayTests
         Assert.Equal((4, 4f), (replay.SkippedStates, replay.Characters[Guid.Parse(Ann)].State!.x));
     }
 
+    /// <summary>ADR 023 S8: food and water count only when the checkpoint says it has them; a wrong one is skipped like any other.</summary>
+    [Fact]
+    public void Needs_AreCheckedOnlyWhenThere_AndAWrongOneIsSkipped()
+    {
+        var replay = NewReplay();
+        Assert.Null(Play(replay, State(Ann, 0, 1000, true, x: 4), State(Ann, -1, 500, false), State(Ann, 500, 1001, false),
+            State(Ann, int.MaxValue, 0, false)));
+        var ann = replay.Characters[Guid.Parse(Ann)];
+        Assert.Equal((3, 4f, true, 0, 1000, true), (replay.SkippedStates, ann.State!.x, ann.State.hasNeeds, ann.State.food, ann.State.water, ann.State.bleeding));
+
+        // An older game server sends none: what it sends instead means nothing and is not looked at.
+        var old = State(Ann, 7);
+        (old.state.food, old.state.water) = (-5, 5000);
+        Assert.Null(Play(replay, old));
+        Assert.Equal((3, 7f, false), (replay.SkippedStates, ann.State.x, ann.State.hasNeeds));
+    }
+
+    /// <summary>An older game server's checkpoint as it comes in: without the fields, it has no needs.</summary>
+    [Fact]
+    public void CheckpointWithoutNeeds_IsReadAsHavingNone()
+    {
+        var json = $$$"""{"firstSeq":1,"entries":[{"kind":"state","characterId":"{{{Ann}}}","state":{"x":2,"y":0,"z":0,"yaw":0,"healthCentiHp":100}}]}""";
+        var replay = NewReplay();
+        Assert.Null(Play(replay, System.Text.Json.JsonSerializer.Deserialize<JournalRequest>(json, Http.JsonBody.Strict)!.entries));
+        Assert.Equal((0, false, 0), (replay.SkippedStates, replay.Characters[Guid.Parse(Ann)].State!.hasNeeds, replay.Characters[Guid.Parse(Ann)].State!.food));
+    }
+
     // ------------------------------------------------------------------ what a bug or a cheat would do
 
     [Fact]

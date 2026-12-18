@@ -15,7 +15,7 @@ namespace Game.Inventory.Match
     /// keeps the weapon steps in agreement with the items and tells each client what it may know. All changes go through
     /// <see cref="InventoryWorld"/>, and every commit comes past <see cref="OnCommitted"/>.
     /// </summary>
-    public sealed partial class InventoryServer : IInventoryServer
+    public sealed partial class InventoryServer : IInventoryServer, IItemUses
     {
         // ADR 007 I6, I8, Q5.
         public const float BodySeconds = 10f * 60f;
@@ -74,6 +74,7 @@ namespace Game.Inventory.Match
         private LootSpots _spots;
         private InventoryLaunchOptions _options;
         private uint _tick;
+        private bool _inTick;
         private int _audits;
         private int _problemCount;
         private int _mismatches;
@@ -86,6 +87,12 @@ namespace Game.Inventory.Match
         internal IReadOnlyDictionary<InventoryReply, int> Replies => _replies;
 
         private static uint TickRate => NetworkTimings.ServerTickRate;
+
+        /// <summary>
+        /// Who starts a use of an item with a use time (ADR 023 S4). Null = <see cref="ItemUses.Handler"/>; both null = such
+        /// items are used up at once, as before.
+        /// </summary>
+        public IItemUseHandler UseHandler { get; set; }
 
         public void Begin(ItemContent content, InventoryLaunchOptions options, SaveOptions saving = null)
         {
@@ -143,7 +150,9 @@ namespace Game.Inventory.Match
 
             if (session == null || session.KitDue)
             {
-                var kit = _world.GiveKit(id, KitItems.Of(_content, kitWeapon, out startItem));
+                var specs = KitItems.Of(_content, kitWeapon, out startItem);
+                AddTestSurvivalKit(specs);
+                var kit = _world.GiveKit(id, specs);
                 if (!kit.Ok)
                 {
                     Debug.LogError($"{LogTag} the starter kit was refused: {kit.Error}");
@@ -167,6 +176,31 @@ namespace Game.Inventory.Match
 
             spawn = character.Weapons.Spawn(start);
             return character.Weapons;
+        }
+
+        /// <summary>
+        /// TEST ONLY (<c>-survivalKit N</c>, <see cref="SurvivalHooks.TestKitEach"/>): N of each item that heals, stops
+        /// bleeding, feeds or quenches thirst go into the new life's kit, after its weapons: the same one commit, journaled
+        /// as the starter kit. By the items' effects, never by their ids.
+        /// </summary>
+        private void AddTestSurvivalKit(List<ItemSpec> specs)
+        {
+            var each = SurvivalHooks.TestKitEach;
+            if (each <= 0)
+            {
+                return;
+            }
+
+            var catalog = _content.Catalog;
+            for (var item = 0; item < catalog.Count; item++)
+            {
+                var settings = catalog[item];
+                if (settings != null && settings.Usable && settings.UseTicks > 0 &&
+                    (settings.HealCentiHp > 0 || settings.StopsBleeding || settings.FoodPermille > 0 || settings.WaterPermille > 0))
+                {
+                    KitItems.Add(_content, specs, settings.Id, each);
+                }
+            }
         }
 
         public void OnDied(IInventoryPlayer player)
@@ -417,7 +451,7 @@ namespace Game.Inventory.Match
                 return InventoryReply.Done;
             }
 
-            if (!_items.TryGetValue(request.Handle, out var item) || !_world.TryFind(item, out var at, out _))
+            if (!_items.TryGetValue(request.Handle, out var item) || !_world.TryFind(item, out var at, out var found))
             {
                 return (InventoryReply)InventoryError.ItemGone;
             }
@@ -468,6 +502,12 @@ namespace Game.Inventory.Match
                     operation = w => w.Split(id, item, amount);
                     break;
                 case InventoryRequestKind.Use:
+                    var uses = UseHandler ?? ItemUses.Handler;
+                    if (uses != null && _content.Catalog[found.Item].UseTicks > 0)
+                    {
+                        return BeginUse(uses, character, request.Handle, item, at, found);
+                    }
+
                     var units = Math.Max(1, request.Amount);
                     operation = w => w.Use(id, item, units);
                     break;
@@ -514,6 +554,71 @@ namespace Game.Inventory.Match
 
             return InventoryReply.Done;
         }
+
+        // ------------------------------------------------------------------ timed use (ADR 023 S4)
+
+        /// <summary>
+        /// The survival feature starts the use; nothing is used up now. Only what the character carries: what it would use up
+        /// at once (<see cref="InventoryWorld.Use"/>) is refused the same way here.
+        /// </summary>
+        private InventoryReply BeginUse(IItemUseHandler uses, Character character, uint handle, Guid item, SlotAddress at,
+            in ItemInstance found)
+        {
+            if (!IsCarried(character, at.Container))
+            {
+                return (InventoryReply)InventoryError.NotYours;
+            }
+
+            var settings = _content.Catalog[found.Item];
+            if (!settings.Usable)
+            {
+                return (InventoryReply)InventoryError.NotUsable;
+            }
+
+            return uses.Begin(new ItemUseStart(character.Player.ClientId, character.Player, character.Id, item, handle, found.Item,
+                settings, HandledTick, this));
+        }
+
+        /// <summary>
+        /// The server tick a request is handled for. One that arrives is handled at once, before the next tick runs (the
+        /// survival feature runs after this server in it); one that waited is handled in <see cref="Tick"/>, in its tick.
+        /// </summary>
+        private uint HandledTick => _inTick ? _tick : _tick + 1u;
+
+        /// <summary>
+        /// The end of a timed use: the same <see cref="InventoryWorld.Use"/> as an instant one, journaled <c>used</c>. Runs at
+        /// once (a usable item with a use time is never a weapon or ammo, <see cref="ItemCatalog"/>), so everything is checked
+        /// here, now, and not when the use started.
+        /// </summary>
+        public bool ConsumeForUse(int clientId, Guid item, int catalogIndex)
+        {
+            if (!_clients.TryGetValue(clientId, out var client) || client.Character == null)
+            {
+                return false;
+            }
+
+            // A trade's hand-over holds the items until the other side's tick: wait for nothing, the use just fails.
+            var character = client.Character;
+            if (character.Dead || !character.Player.IsAlive || character.Weapons.IsHeld ||
+                !_world.TryFind(item, out var at, out var value) || value.Item != catalogIndex || !IsCarried(character, at.Container))
+            {
+                return false;
+            }
+
+            var settings = _content.Catalog[value.Item];
+            if (settings.UseTicks <= 0 || settings.Category == ItemCategory.Weapon || settings.Category == ItemCategory.Ammo)
+            {
+                return false;
+            }
+
+            var result = _world.Use(character.Id, item, 1);
+            OnCommitted(result);
+            return result.Ok;
+        }
+
+        /// <summary>In its own backpack or worn: not the stash, an open crate or the ground.</summary>
+        private static bool IsCarried(Character character, int container) =>
+            container == character.Items.Backpack.Id || container == character.Items.Equipment.Id;
 
         private InventoryReply Open(Client client, Character character, uint handle)
         {
@@ -581,6 +686,19 @@ namespace Game.Inventory.Match
         public void Tick(uint tick)
         {
             _tick = tick;
+            _inTick = true;
+            try
+            {
+                RunTick(tick);
+            }
+            finally
+            {
+                _inTick = false;
+            }
+        }
+
+        private void RunTick(uint tick)
+        {
             TickSaving();
             foreach (var client in _clients.Values)
             {

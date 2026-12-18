@@ -23,5 +23,10 @@ MonoBehaviour:
   ExtraSlots: 0
   ExtraCarryGrams: 0
   Usable: 1
+  UseSeconds: 3
+  HealHp: 5
+  StopsBleeding: 1
+  FoodPercent: 0
+  WaterPercent: 0
   ModelId: 
   IconId: icon.med.bandage

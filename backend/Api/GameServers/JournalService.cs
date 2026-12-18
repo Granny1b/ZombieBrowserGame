@@ -208,10 +208,18 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
             {
                 character.StateAt = null;
                 character.MapId = null;
+
+                // A new life starts full and not bleeding (ADR 023 D1), also when no checkpoint of it follows.
+                character.Food = GameServerRules.FullNeeds;
+                character.Water = GameServerRules.FullNeeds;
+                character.Bleeding = false;
+                character.NeedsAt = null;
             }
 
             if (visitor.State is { } state)
             {
+                // The needs stored belong to the last checkpoint, unless the API version before them wrote one after.
+                var needsCurrent = character.NeedsAt == character.StateAt;
                 character.StateAt = now;
                 character.MapId = run.MapId;
                 character.PosX = state.x;
@@ -219,6 +227,19 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
                 character.PosZ = state.z;
                 character.Yaw = state.yaw;
                 character.HealthCentiHp = state.healthCentiHp;
+                if (state.hasNeeds)
+                {
+                    character.Food = state.food;
+                    character.Water = state.water;
+                    character.Bleeding = state.bleeding;
+                    character.NeedsAt = now;
+                }
+                else
+                {
+                    // Without them (an older game server) what is stored stays: its 0 would mean starving. Stale ones stay
+                    // stale, as null: an old stamp could match a later checkpoint's.
+                    character.NeedsAt = needsCurrent ? now : null;
+                }
             }
 
             if (visitor.Left)

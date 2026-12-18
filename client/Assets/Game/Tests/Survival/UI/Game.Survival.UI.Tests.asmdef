@@ -1,0 +1,36 @@
+{
+    "name": "Game.Survival.UI.Tests",
+    "rootNamespace": "Game.Survival.UI.Tests",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.Survival",
+        "Game.Survival.UI",
+        "Game.Survival.Editor",
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Weapons",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Inventory.Editor",
+        "Game.DevTools.Editor",
+        "Game.UI",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

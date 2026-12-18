@@ -41,6 +41,7 @@ namespace Game.Net.FishNet
     /// and the weapon timer block (ADR 005 round 1).</item>
     /// <item><c>weapons</c>: shots the server's own weapon steps produced and WeaponInventory messages sent since start
     /// (ADR 005 round 1; no per-shot log lines).</item>
+    /// <item>Sections of features that install themselves, last (<see cref="AddPart"/>): <c>survival</c> (ADR 023).</item>
     /// </list>
     /// </summary>
     [DisallowMultipleComponent]
@@ -69,6 +70,69 @@ namespace Game.Net.FishNet
         private long _lastMonoUsed;
 
         private static CultureInfo C => CultureInfo.InvariantCulture;
+
+        // Sections of features that install themselves (ADR 014), in the order they were added.
+        private static readonly List<(string Name, Action<StringBuilder> Append)> Parts =
+            new List<(string Name, Action<StringBuilder> Append)>();
+
+        private static readonly HashSet<string> BrokenParts = new HashSet<string>(); // told once each
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Parts.Clear();
+            BrokenParts.Clear();
+        }
+
+        /// <summary>
+        /// A feature's own section of the line: <paramref name="append"/> writes one JSON value (usually an object) after
+        /// <c>"name":</c>. A section that throws is left out of that line. Added again under the same name, it replaces the
+        /// old one.
+        /// </summary>
+        public static void AddPart(string name, Action<StringBuilder> append)
+        {
+            if (string.IsNullOrEmpty(name) || append == null)
+            {
+                return;
+            }
+
+            RemovePart(name);
+            Parts.Add((name, append));
+        }
+
+        public static void RemovePart(string name)
+        {
+            for (var i = Parts.Count - 1; i >= 0; i--)
+            {
+                if (Parts[i].Name == name)
+                {
+                    Parts.RemoveAt(i);
+                }
+            }
+        }
+
+        /// <summary>The features' sections; what one of them wrote before it threw is taken out again.</summary>
+        public static void AppendParts(StringBuilder j)
+        {
+            for (var i = 0; i < Parts.Count; i++)
+            {
+                var (name, append) = Parts[i];
+                var mark = j.Length;
+                try
+                {
+                    j.Append(",\"").Append(name).Append("\":");
+                    append(j);
+                }
+                catch (Exception wrong)
+                {
+                    j.Length = mark;
+                    if (BrokenParts.Add(name))
+                    {
+                        Debug.LogException(wrong);
+                    }
+                }
+            }
+        }
 
         private void Awake()
         {
@@ -407,6 +471,7 @@ namespace Game.Net.FishNet
 
             CrowdServices.Server?.AppendJson(j.Append(",\"zombies\":"));
             FishNetInventory.AppendJson(j);
+            AppendParts(j);
             return j.Append('}').ToString();
         }
 

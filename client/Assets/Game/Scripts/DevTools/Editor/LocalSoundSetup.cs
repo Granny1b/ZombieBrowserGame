@@ -343,6 +343,14 @@ namespace Game.DevTools.Editor
                 case "sfx.player.jump": Set(sound, 0.8f, 0.06f, 2f, 18f, 2, 3); break;
                 case "sfx.player.land": Set(sound, 0.95f, 0.06f, 2f, 28f, 2, 4); break;
                 case "sfx.loot.thud": Set(sound, 0.8f, 0.07f, 2f, 28f, 3, 5); break;
+
+                // Using an item (ADR 023 S7): only in the own ears, one at a time, stopped when the use is cancelled.
+                case "sfx.player.bandage":
+                case "sfx.player.medkit":
+                case "sfx.player.eat":
+                case "sfx.player.drink":
+                    Set(sound, 0.85f, 0.04f, 1f, 12f, 1, 6);
+                    break;
                 default: Set(sound, 0.9f, 0.04f, 1.5f, 15f, 3, 6); break; // loot in the own hands
             }
 

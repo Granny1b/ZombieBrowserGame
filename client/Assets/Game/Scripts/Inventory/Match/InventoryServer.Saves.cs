@@ -202,10 +202,48 @@ namespace Game.Inventory.Match
             return true;
         }
 
+        public bool TryGetNeeds(int clientId, out int food, out int water, out bool bleeding)
+        {
+            (food, water, bleeding) = (CharacterNeeds.Full, CharacterNeeds.Full, false);
+            if (_link == null || !(SessionOf(clientId)?.Place is { HasNeeds: true } place))
+            {
+                return false;
+            }
+
+            (food, water, bleeding) = (place.Needs.Food, place.Needs.Water, place.Needs.Bleeding);
+            return true;
+        }
+
+        public SavedNeedsSource NeedsSource { get; set; }
+
         public Guid CharacterOf(int clientId) => _link != null ? SessionOf(clientId)?.Character ?? Guid.Empty : Guid.Empty;
 
-        private static CharacterPlace PlaceOf(IInventoryPlayer player) =>
-            new CharacterPlace(player.Feet.x, player.Feet.y, player.Feet.z, player.Yaw, player.HealthCentiHp);
+        /// <summary>For a checkpoint and for when the body goes: with the needs the survival feature knows (ADR 023 S8).</summary>
+        private CharacterPlace PlaceOf(IInventoryPlayer player) =>
+            new CharacterPlace(player.Feet.x, player.Feet.y, player.Feet.z, player.Yaw, player.HealthCentiHp,
+                _characters.TryGetValue(player, out var character) ? NeedsOf(character.Id) : null);
+
+        /// <summary>Null when nobody knows them: then the API keeps what it has. A broken source costs the needs, not the save.</summary>
+        private CharacterNeeds? NeedsOf(Guid character)
+        {
+            var source = NeedsSource;
+            if (source == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return source(character, out var food, out var water, out var bleeding)
+                    ? new CharacterNeeds(food, water, bleeding)
+                    : (CharacterNeeds?)null;
+            }
+            catch (Exception problem)
+            {
+                Debug.LogError($"{SaveTag} the needs of character {character} could not be read: {problem}");
+                return null;
+            }
+        }
 
         /// <summary>A saved character comes into its new object, with what it carries.</summary>
         private void Enter(Character character)

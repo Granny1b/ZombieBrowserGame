@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace Game.Net.Combat
@@ -227,6 +228,31 @@ namespace Game.Net.Combat
         void Reset();
     }
 
+    /// <summary>
+    /// Server: what the survival feature (ADR 023) offers to features that cannot see it. Null without it. Main thread only.
+    /// </summary>
+    public static class SurvivalHooks
+    {
+        /// <summary>
+        /// The admin's heal (D15): stops the bleeding and fills food and water of a character. False = nothing changed, or
+        /// the character is not known.
+        /// </summary>
+        public static Func<Guid, bool> Refill { get; set; }
+
+        /// <summary>
+        /// TEST ONLY (<c>-survivalKit N</c>): every new life gets this many of each item that heals, stops bleeding, feeds or
+        /// quenches thirst, in the backpack with its starter kit (the same journaled kit). 0 = off, as on a real server.
+        /// </summary>
+        public static int TestKitEach { get; set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Refill = null;
+            TestKitEach = 0;
+        }
+    }
+
     /// <summary>The wire fields of a kill feed line (<see cref="KillFeed.ToWire"/>; about 8 B).</summary>
     public struct KillFeedWire
     {
@@ -249,8 +275,21 @@ namespace Game.Net.Combat
         /// <summary>The attacker's client id when the map did it: the player drowned (ADR 008).</summary>
         public const int WaterClientId = -3;
 
+        /// <summary>The attacker's client id when empty food or water did it: the player starved (ADR 023 S5).</summary>
+        public const int HungerClientId = -4;
+
+        /// <summary>
+        /// The weapon index of a bleeding hit (ADR 023 S5): the attacker is whoever started the bleeding, the kill feed and
+        /// the death screen say "bled out". Below 255 (unknown), so it survives the wire; no catalog gets this far.
+        /// </summary>
+        public const int BledOutWeaponIndex = 254;
+
         private const ushort ZombieWireId = ushort.MaxValue - 1;
         private const ushort WaterWireId = ushort.MaxValue - 2;
+        private const ushort HungerWireId = ushort.MaxValue - 3;
+
+        // Nobody known (-1): bleeding from a save, or an attacker that has gone. Never client 0 (ADR 023 S5).
+        private const ushort UnknownWireId = ushort.MaxValue - 4;
 
         /// <summary>Whether client <paramref name="recipientClientId"/> gets the line of a kill.</summary>
         public static bool Sends(KillFeedMode mode, int recipientClientId, int killerClientId, int victimClientId) =>
@@ -271,18 +310,22 @@ namespace Game.Net.Combat
             KillerClientId = death.KillerClientId == ZombieClientId
                 ? ZombieWireId
                 : death.KillerClientId == WaterClientId ? WaterWireId
-                : (ushort)Mathf.Clamp(death.KillerClientId, 0, ushort.MaxValue),
+                : death.KillerClientId == HungerClientId ? HungerWireId
+                : death.KillerClientId < 0 ? UnknownWireId
+                : (ushort)Mathf.Clamp(death.KillerClientId, 0, UnknownWireId - 1),
             VictimClientId = (ushort)Mathf.Clamp(death.VictimClientId, 0, ushort.MaxValue),
             WeaponIndex = (byte)(death.WeaponIndex >= 0 && death.WeaponIndex < 255 ? death.WeaponIndex : 255),
             Region = (byte)death.Region,
             DistanceDm = DistanceDm(death.DistanceCm),
         };
 
-        /// <summary>The client's kill feed line from the wire fields (255 = unknown weapon, -1).</summary>
+        /// <summary>The client's kill feed line from the wire fields (255 = unknown weapon, -1; an unknown killer, -1).</summary>
         public static KillFeedLine FromWire(in KillFeedWire wire) => new KillFeedLine
         {
             KillerClientId = wire.KillerClientId == ZombieWireId ? ZombieClientId
-                : wire.KillerClientId == WaterWireId ? WaterClientId : wire.KillerClientId,
+                : wire.KillerClientId == WaterWireId ? WaterClientId
+                : wire.KillerClientId == HungerWireId ? HungerClientId
+                : wire.KillerClientId == UnknownWireId ? -1 : wire.KillerClientId,
             VictimClientId = wire.VictimClientId,
             WeaponIndex = wire.WeaponIndex == 255 ? -1 : wire.WeaponIndex,
             Region = (HitboxRegion)wire.Region,

@@ -232,6 +232,11 @@ namespace Game.Social.Server
 
         public bool Allows(in ShotHit hit)
         {
+            if (hit.Kind == ShotKind.Survival)
+            {
+                return true; // bleeding from someone who has joined the party since goes on (ADR 023 S5)
+            }
+
             if (_players == null || !_players.TryGetEntity(hit.AttackerId, out var attacker) ||
                 !_players.TryGetEntity(hit.VictimId, out var victim) || attacker == victim)
             {
@@ -250,6 +255,11 @@ namespace Game.Social.Server
         /// <summary>Only a hit that happened is a fight: one that the safe zone or god mode refused never was.</summary>
         public void Landed(in ShotHit hit)
         {
+            if (hit.Kind == ShotKind.Survival)
+            {
+                return; // bleeding is the old hit going on, not a new one (ADR 023 S5)
+            }
+
             if (_players == null || !_players.TryGetEntity(hit.AttackerId, out var attacker) ||
                 !_players.TryGetEntity(hit.VictimId, out var victim) || attacker.Account == victim.Account)
             {

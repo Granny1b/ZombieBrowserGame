@@ -27,6 +27,20 @@ namespace Game.UI
         private const float SmallWorn = 118f;
         private const float WeaponHigh = 96f;
         private const float WornWidth = 3f * SmallWorn + 2f * Gap;
+        private const float BoardY = 20f;
+        private const float BoardHeight = Head + Rows * CellStep - Gap + 2f * Pad + Foot;
+        private const float NoticeBelow = 30f;
+        private const float NoticeHeight = 40f;
+
+        /// <summary>
+        /// The lowest point the screen draws on (the board and the notice line under it) at its usual size, from the centre of
+        /// the HUD's 1080-unit canvas. A HUD part that must stay readable while the screen is open goes below
+        /// <see cref="Lowest"/>, on the layer over it.
+        /// </summary>
+        public const float LowestY = BoardY - BoardHeight / 2f - NoticeBelow - NoticeHeight / 2f;
+
+        /// <summary><see cref="LowestY"/> at the size the board has now: it grows in a low window and shrinks in a narrow one.</summary>
+        public float Lowest => BoardY - (BoardY - LowestY) * _fit;
 
         private static readonly Color Backdrop = new Color(0.02f, 0.03f, 0.03f, 0.62f);
         private static readonly Color Panel = new Color(0.07f, 0.08f, 0.08f, 0.9f);
@@ -107,8 +121,8 @@ namespace Game.UI
             const float left = LeftColumns * (LeftCell + Gap) - Gap + 2f * Pad;
             const float worn = WornWidth + 2f * Pad;
             const float pack = PackColumns * CellStep - Gap + 2f * Pad;
-            const float height = Head + Rows * CellStep - Gap + 2f * Pad + Foot;
-            _board = Rect("Board", _root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 20f),
+            const float height = BoardHeight;
+            _board = Rect("Board", _root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, BoardY),
                 new Vector2(left + worn + pack + 2f * Pad, height));
             BuildLeft(left, height);
             BuildWorn(left + Pad, worn, height);
@@ -117,8 +131,8 @@ namespace Game.UI
             _notice = Label("Notice", _board, 24, TextAnchor.MiddleCenter, Amber, _font);
             _notice.rectTransform.anchorMin = Vector2.zero;
             _notice.rectTransform.anchorMax = new Vector2(1f, 0f);
-            _notice.rectTransform.sizeDelta = new Vector2(0f, 40f);
-            _notice.rectTransform.anchoredPosition = new Vector2(0f, -30f);
+            _notice.rectTransform.sizeDelta = new Vector2(0f, NoticeHeight);
+            _notice.rectTransform.anchoredPosition = new Vector2(0f, -NoticeBelow);
 
             _ghost = Rect("Dragged", _root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(110f, 110f));
             _ghostIcon = Img("Icon", _ghost, Color.white);

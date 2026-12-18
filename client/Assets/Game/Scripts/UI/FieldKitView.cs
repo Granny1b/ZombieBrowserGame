@@ -13,9 +13,12 @@ namespace Game.UI
     /// the values the game has: health, stamina, the equipped weapon (name, magazine, reserve, fire mode, reload), weapon
     /// slots 1-4, the compass heading and the injury flash. The art is a UI prefab made outside the repository, so it is
     /// bound by child names (<see cref="RequiredPaths"/>); a prefab that misses one is refused and the HUD keeps its plain
-    /// elements. Everything the game has no data for yet (hunger, thirst, bleeding, zone, waypoint, interact prompt,
-    /// inventory, slot 5) is removed by <see cref="Strip"/>, together with the prefab's own canvas, scaler, raycaster and
-    /// buttons: the kit lives on <see cref="GameHud"/>'s one canvas and takes no clicks.
+    /// elements. Everything the game has no data for yet (zone, waypoint, interact prompt, inventory, slot 5) is removed by
+    /// <see cref="Strip"/>, together with the prefab's own canvas, scaler, raycaster and buttons: the kit lives on
+    /// <see cref="GameHud"/>'s one canvas and takes no clicks.
+    /// Hunger, thirst and bleeding (ADR 023 S7) are optional: a local copy made before them has none, and then
+    /// <see cref="HasNeeds"/> is false. The survival feature finds the kit through <see cref="Active"/> and pushes them in
+    /// with <see cref="SetNeeds"/>, so this assembly needs no reference to it.
     /// Netcode-free and passive: <see cref="GameHud"/> pushes values in. Every setter returns at once when its value has
     /// not changed, and a shot only swaps cached strings (<see cref="HudText.MagazineCount"/>), so it allocates nothing.
     /// </summary>
@@ -48,9 +51,21 @@ namespace Game.UI
         /// <summary>Parts of the kept elements that show something the game does not have yet.</summary>
         private static readonly string[] UnboundPaths =
         {
-            Bearing + "/Flag backing", Bearing + "/Waypoint", Vitals + "/Hunger", Vitals + "/Thirst", Vitals + "/Bleeding",
-            Slots + "/Slot 5",
+            Bearing + "/Flag backing", Bearing + "/Waypoint", Slots + "/Slot 5",
         };
+
+        // Hunger, thirst and bleeding (ADR 023): bound when the art has them.
+        private const string Hunger = Vitals + "/Hunger";
+        private const string Thirst = Vitals + "/Thirst";
+        private const string Bleeding = Vitals + "/Bleeding";
+        private const string GaugeFill = "/Gauge/Fill";
+
+        /// <summary>The words on the bleeding mark: the art's example says the same.</summary>
+        public const string BleedingWord = "BLEEDING";
+
+        private static readonly Color NeedEmpty = new Color(0.95f, 0.25f, 0.2f, 1f);
+
+        private static FieldKitView _active;
 
         private readonly Func<int, string> _weaponName;
         private readonly Func<int, Sprite> _weaponIcon;
@@ -69,6 +84,23 @@ namespace Game.UI
         private int _shownHealth = int.MinValue;
         private int _shownMaxHealth = int.MinValue;
         private int _shownStaminaPermille = int.MinValue;
+
+        // Needs (null without the art for them)
+        private readonly GameObject _hunger;
+        private readonly GameObject _thirst;
+        private readonly GameObject _bleeding;
+        private readonly Image _hungerFill;
+        private readonly Image _thirstFill;
+        private readonly Graphic _hungerIcon;
+        private readonly Graphic _thirstIcon;
+        private readonly Color _hungerColour;
+        private readonly Color _thirstColour;
+        private bool _needsShown;
+        private int _shownFood = int.MinValue;
+        private int _shownWater = int.MinValue;
+        private bool _shownBleeding;
+        private bool _shownStarving;
+        private bool _shownThirsty;
 
         // Equipped weapon
         private readonly Image _icon;
@@ -264,9 +296,39 @@ namespace Game.UI
             _staminaFill.fillAmount = 0f;
             _healthValue.text = string.Empty;
 
-            // The two bars take the room the hunger and thirst gauges left.
-            SetY(_healthFill.rectTransform.parent, 3f);
-            SetY(_staminaFill.rectTransform.parent, -26f);
+            // Hunger, thirst and bleeding (ADR 023) where the art has them, hidden until the server said something. A copy made
+            // before them has none: then the two bars take the room the gauges would have.
+            _hungerFill = Part<Image>(root, Hunger + GaugeFill);
+            _thirstFill = Part<Image>(root, Thirst + GaugeFill);
+            if (HasNeeds)
+            {
+                _hunger = root.Find(Hunger).gameObject;
+                _thirst = root.Find(Thirst).gameObject;
+                _hungerIcon = Part<Graphic>(root, Hunger + "/Icon");
+                _thirstIcon = Part<Graphic>(root, Thirst + "/Icon");
+                _hungerColour = _hungerIcon != null ? _hungerIcon.color : Color.white;
+                _thirstColour = _thirstIcon != null ? _thirstIcon.color : Color.white;
+                _hungerFill.fillAmount = _thirstFill.fillAmount = 0f;
+                _hunger.SetActive(false);
+                _thirst.SetActive(false);
+                var bleeding = root.Find(Bleeding);
+                if (bleeding != null)
+                {
+                    _bleeding = bleeding.gameObject;
+                    foreach (var word in _bleeding.GetComponentsInChildren<Text>(true))
+                    {
+                        word.text = BleedingWord; // the art's example says the same; this keeps it so
+                    }
+
+                    _bleeding.SetActive(false);
+                }
+            }
+            else
+            {
+                _hungerFill = _thirstFill = null;
+                SetY(_healthFill.rectTransform.parent, 3f);
+                SetY(_staminaFill.rectTransform.parent, -26f);
+            }
 
             // Slots: the looks of a selected and an unselected slot are read from the art's own example.
             var selected = default(SlotStyle);
@@ -373,7 +435,20 @@ namespace Game.UI
 
             _injury.SetActive(false);
             SetVisible(false, false, false);
+            _active = this;
         }
+
+        /// <summary>
+        /// The kit on the HUD now: null without the art (the plain HUD) or once that HUD is gone. The survival feature asks it
+        /// (ADR 023 S7), so the plain look does not draw food and water a second time.
+        /// </summary>
+        public static FieldKitView Active => _active != null && _active._root != null ? _active : null;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        internal static void ClearActive() => _active = null;
+
+        /// <summary>The art has the hunger and thirst gauges (a local copy made before ADR 023 has not).</summary>
+        public bool HasNeeds => _hungerFill != null && _thirstFill != null;
 
         /// <summary>Shows the vitals, the weapon (slots and equipped panel) and the compass.</summary>
         public void SetVisible(bool vitals, bool weapon, bool compass)
@@ -424,6 +499,72 @@ namespace Game.UI
 
             _shownStaminaPermille = permille;
             _staminaFill.fillAmount = permille / 1000f;
+        }
+
+        /// <summary>
+        /// Food and water (per mille, 0 to 1000) and the marks (ADR 023 S7). <paramref name="known"/> false hides them:
+        /// nothing shows before the server said something. Does nothing without the art for them (<see cref="HasNeeds"/>).
+        /// </summary>
+        public void SetNeeds(bool known, int foodPermille, int waterPermille, bool bleeding, bool starving, bool thirsty)
+        {
+            if (!HasNeeds)
+            {
+                return;
+            }
+
+            if (known != _needsShown)
+            {
+                _needsShown = known;
+                SetActive(_hunger, known);
+                SetActive(_thirst, known);
+            }
+
+            bleeding &= known;
+            if (bleeding != _shownBleeding)
+            {
+                _shownBleeding = bleeding;
+                if (_bleeding != null)
+                {
+                    SetActive(_bleeding, bleeding);
+                }
+            }
+
+            if (!known)
+            {
+                return;
+            }
+
+            var food = Mathf.Clamp(foodPermille, 0, 1000);
+            if (food != _shownFood)
+            {
+                _shownFood = food;
+                _hungerFill.fillAmount = food / 1000f;
+            }
+
+            var water = Mathf.Clamp(waterPermille, 0, 1000);
+            if (water != _shownWater)
+            {
+                _shownWater = water;
+                _thirstFill.fillAmount = water / 1000f;
+            }
+
+            if (starving != _shownStarving)
+            {
+                _shownStarving = starving;
+                if (_hungerIcon != null)
+                {
+                    _hungerIcon.color = starving ? NeedEmpty : _hungerColour;
+                }
+            }
+
+            if (thirsty != _shownThirsty)
+            {
+                _shownThirsty = thirsty;
+                if (_thirstIcon != null)
+                {
+                    _thirstIcon.color = thirsty ? NeedEmpty : _thirstColour;
+                }
+            }
         }
 
         /// <summary>The equipped weapon and the four slots, from the predicted weapon state and loadout.</summary>

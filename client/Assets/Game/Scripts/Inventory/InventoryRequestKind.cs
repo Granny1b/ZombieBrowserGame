@@ -87,5 +87,16 @@ namespace Game.Inventory
 
         /// <summary>No more items on one side.</summary>
         TradeFull,
+
+        // ---- Timed use (ADR 023 S4). Appended: the numbers are on the wire.
+
+        /// <summary>The use runs; the item is used up at its end, unless something cancels it.</summary>
+        UseStarted,
+
+        /// <summary>It would do nothing now (D11): it is kept.</summary>
+        NothingToGain,
+
+        /// <summary>Another use is running.</summary>
+        Busy,
     }
 }

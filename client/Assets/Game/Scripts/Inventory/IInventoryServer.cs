@@ -96,6 +96,19 @@ namespace Game.Inventory
         bool TryGetPlace(int clientId, out Vector3 feet, out float yaw, out int healthCentiHp);
 
         /// <summary>
+        /// Food and water (per mille, 0 to 1000) and bleeding its character had when it was saved or its last body went
+        /// (ADR 023 S8). False: a new life's (full, not bleeding), also on a server that does not save, after a death and
+        /// from an API that is older than the needs.
+        /// </summary>
+        bool TryGetNeeds(int clientId, out int food, out int water, out bool bleeding);
+
+        /// <summary>
+        /// How a saved character is now, asked for every checkpoint and when its body goes (ADR 023 S8). Set by the survival
+        /// feature; null, or false from it, saves no needs and the API keeps what it has.
+        /// </summary>
+        SavedNeedsSource NeedsSource { get; set; }
+
+        /// <summary>
         /// The process ends: call it again and again, after the player objects are gone, until everything is stored (true).
         /// </summary>
         bool Stop();
@@ -136,6 +149,12 @@ namespace Game.Inventory
 
         void AppendJson(StringBuilder json);
     }
+
+    /// <summary>
+    /// Food and water (per mille, 0 to 1000) and bleeding of a saved character right now (ADR 023 S8). False: not known, so
+    /// none are saved. Called on the server's main thread, at most once a minute per character and when a body goes.
+    /// </summary>
+    public delegate bool SavedNeedsSource(Guid character, out int food, out int water, out bool bleeding);
 
     public static class InventoryServerFactory
     {

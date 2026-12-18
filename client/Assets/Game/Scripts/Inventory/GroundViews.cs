@@ -226,6 +226,7 @@ namespace Game.Inventory
                 ItemCategory.Ammo => Box(new Vector3(0.18f, 0.1f, 0.12f), new Color(0.85f, 0.7f, 0.2f), AmmoName),
                 ItemCategory.Medical => Box(new Vector3(0.2f, 0.1f, 0.14f), new Color(0.95f, 0.95f, 0.95f)),
                 ItemCategory.Food => Box(new Vector3(0.1f, 0.14f, 0.1f), new Color(0.75f, 0.3f, 0.2f)),
+                ItemCategory.Drink => Box(new Vector3(0.08f, 0.22f, 0.08f), new Color(0.35f, 0.6f, 0.95f)),
                 ItemCategory.Backpack => Box(new Vector3(0.35f, 0.25f, 0.45f), new Color(0.25f, 0.4f, 0.25f)),
                 ItemCategory.Armor => Box(new Vector3(0.45f, 0.14f, 0.5f), new Color(0.25f, 0.3f, 0.4f)),
                 ItemCategory.Helmet => Box(new Vector3(0.28f, 0.2f, 0.28f), new Color(0.25f, 0.3f, 0.4f)),

@@ -43,7 +43,7 @@ namespace Game.DevTools.Editor
             ("icon.weapon.melee_fireaxe", "ICON_SM_Wep_FireAxe_01"),
         };
 
-        /// <summary>The same for the items that are not weapons.</summary>
+        /// <summary>The same for the items that are not weapons. Each has its own picture: the quick keys and the inventory show only it.</summary>
         public static readonly (string IconId, string Sprite)[] ItemIcons =
         {
             ("icon.ammo.9mm", "ICON_SM_Wep_Pistol_Ammo_Box_01"),
@@ -58,6 +58,8 @@ namespace Game.DevTools.Editor
             ("icon.helmet.combat", "ICON_SM_Char_Attach_Helmet_01"),
             ("icon.med.bandage", "ICON_SM_Item_HealthKit_01"),
             ("icon.food.beans", "ICON_SM_Item_Can_04"),
+            ("icon.med.medkit", "ICON_SM_Item_Pills_01"), // the pack has one first-aid kit, and the bandage has it
+            ("icon.drink.water", "ICON_SM_Item_Drink_Bottle_02"),
         };
 
         /// <summary>Icons are drawn about 100 pixels large: a small copy saves most of the download and the memory.</summary>
@@ -487,10 +489,11 @@ namespace Game.DevTools.Editor
                 PrefabUtility.UnpackPrefabInstance(instance, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
                 FieldKitView.Strip(instance);
 
-                // The example items: the game puts its own weapon icons in these.
+                // The example items: the game puts its own weapon icons in these. The pictures of hunger, thirst and
+                // bleeding (ADR 023) are also called Icon and stay.
                 foreach (var image in instance.GetComponentsInChildren<Image>(true))
                 {
-                    if (image.name == "Icon")
+                    if (image.name == "Icon" && IsItemPicture(image.transform))
                     {
                         image.sprite = null;
                         image.enabled = false;
@@ -511,6 +514,13 @@ namespace Game.DevTools.Editor
             {
                 Object.DestroyImmediate(instance);
             }
+        }
+
+        /// <summary>The picture of a weapon slot or of the equipped weapon, which the game fills itself.</summary>
+        public static bool IsItemPicture(Transform icon)
+        {
+            var holder = icon.parent;
+            return holder != null && (holder.name == "Equipped" || holder.parent != null && holder.parent.name == "QuickSlots");
         }
 
         private static Sprite SmallCopy(string iconId, Sprite sprite, bool chosen)

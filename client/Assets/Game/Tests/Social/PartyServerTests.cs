@@ -141,11 +141,27 @@ namespace Game.Tests.Social
         {
             foreach (ShotKind kind in Enum.GetValues(typeof(ShotKind)))
             {
+                if (kind == ShotKind.Survival)
+                {
+                    continue; // bleeding goes on whoever started it (ADR 023 S5): see below
+                }
+
                 Assert.That(CanHurt(_ann, _bo, kind), Is.False, kind.ToString());
                 Assert.That(CanHurt(_bo, _ann, kind), Is.False, kind.ToString());
                 Assert.That(CanHurt(_ann, _cy, kind), Is.True, kind.ToString());
                 Assert.That(CanHurt(_cy, _bo, kind), Is.True, kind.ToString());
             }
+        }
+
+        [Test]
+        public void Bleeding_GoesOnBetweenMembers_AndIsNoNewFight()
+        {
+            // ADR 023 S5: a bleeding tick is the old hit going on. The party rule lets it through and does not count it.
+            Assert.That(CanHurt(_ann, _bo, ShotKind.Survival), Is.True);
+            Assert.That(CanHurt(_cy, _ann, ShotKind.Survival), Is.True);
+            SetParty(_cy, Red);
+            Assert.That(CanHurt(_ann, _cy), Is.False, "bleeding is no fight");
+            Assert.That(CanHurt(_cy, _ann, ShotKind.Survival), Is.True, "the bleeding Cy started goes on");
         }
 
         [Test]

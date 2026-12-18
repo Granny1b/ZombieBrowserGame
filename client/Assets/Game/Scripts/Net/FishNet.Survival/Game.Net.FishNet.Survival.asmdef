@@ -1,0 +1,24 @@
+{
+    "name": "Game.Net.FishNet.Survival",
+    "rootNamespace": "Game.Net.FishNet.Survival",
+    "references": [
+        "Game.Core",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Net",
+        "Game.Net.FishNet",
+        "Game.Player",
+        "Game.Survival",
+        "FishNet.Runtime",
+        "GameKit.Dependencies"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

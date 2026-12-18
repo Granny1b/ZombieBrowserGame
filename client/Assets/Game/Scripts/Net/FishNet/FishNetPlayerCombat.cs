@@ -62,6 +62,12 @@ namespace Game.Net.FishNet
         /// <summary>Server: a player died (raised in the damage flush, after the kill feed was sent).</summary>
         public static event System.Action<FishNetPlayerCombat, DeathEvent> ServerDied;
 
+        /// <summary>
+        /// Server: every damage event of the flush, after the victim's health was set (ADR 023 S6: bleeding starts from the
+        /// damage that landed). Comes before the death of the same event. A subscriber that throws costs the later subscribers that event, never the flush.
+        /// </summary>
+        public static event System.Action<DamageEvent> ServerDamaged;
+
         /// <summary>Health, centi-HP: the server's value on the server, the SyncVar's on the owner (0 elsewhere).</summary>
         public int HealthCentiHp => _health.Value;
 
@@ -94,6 +100,7 @@ namespace Game.Net.FishNet
         {
             SpawnedById.Clear();
             ServerDied = null;
+            ServerDamaged = null;
         }
 
         private void Awake()
@@ -180,11 +187,14 @@ namespace Game.Net.FishNet
             }
         }
 
-        /// <summary>Server: the damage flush applied <paramref name="damage"/> to this player.</summary>
-        internal void ServerDamaged(in DamageEvent damage)
+        /// <summary>
+        /// Server: the damage flush applied <paramref name="damage"/> to this player. Bleeding and hunger
+        /// (<see cref="ShotKind.Survival"/>) send no damage notice: the health bar and the bleeding mark show them (ADR 023 S5).
+        /// </summary>
+        internal void ServerHurt(in DamageEvent damage)
         {
             _health.Value = (ushort)Mathf.Clamp(damage.HealthAfterCentiHp, 0, ushort.MaxValue);
-            if (Owner.IsValid)
+            if (Owner.IsValid && damage.Kind != ShotKind.Survival)
             {
                 var yaw = KillFeed.YawTowards(transform.position, damage.Origin);
                 DamagedTargetRpc(Owner, (ushort)Mathf.Clamp(damage.FinalCentiHp, 0, ushort.MaxValue),
@@ -219,7 +229,8 @@ namespace Game.Net.FishNet
             if (Owner.IsValid)
             {
                 var rules = NetServices.Damage?.Rules ?? CombatRulesSettings.Default;
-                var killer = death.KillerClientId == KillFeed.ZombieClientId || death.KillerClientId == KillFeed.WaterClientId
+                var killer = death.KillerClientId == KillFeed.ZombieClientId || death.KillerClientId == KillFeed.WaterClientId ||
+                             death.KillerClientId == KillFeed.HungerClientId
                     ? death.KillerClientId
                     : Mathf.Clamp(death.KillerClientId, -1, short.MaxValue);
                 DiedTargetRpc(Owner, (short)killer,
@@ -228,6 +239,19 @@ namespace Game.Net.FishNet
             }
 
             ServerDied?.Invoke(this, death);
+        }
+
+        /// <summary>Server: raises <see cref="ServerDamaged"/>; a subscriber's mistake does not stop the flush.</summary>
+        internal static void RaiseServerDamaged(in DamageEvent damage)
+        {
+            try
+            {
+                ServerDamaged?.Invoke(damage);
+            }
+            catch (System.Exception wrong)
+            {
+                Debug.LogException(wrong);
+            }
         }
 
         /// <summary>
@@ -293,13 +317,16 @@ namespace Game.Net.FishNet
         {
             if (FishNetPlayerCombat.TryGet(damage.VictimId, out var victim))
             {
-                victim.ServerDamaged(damage);
+                victim.ServerHurt(damage);
             }
 
-            if (FishNetPlayerCombat.TryGet(damage.AttackerId, out var attacker))
+            // Bleeding and hunger mark nobody's hit (ADR 023 S5): the bleeding attacker may be far away by now.
+            if (damage.Kind != ShotKind.Survival && FishNetPlayerCombat.TryGet(damage.AttackerId, out var attacker))
             {
                 attacker.ServerHitConfirmed(damage);
             }
+
+            FishNetPlayerCombat.RaiseServerDamaged(damage);
         }
 
         public void OnHealed(int entityId, int healthCentiHp)

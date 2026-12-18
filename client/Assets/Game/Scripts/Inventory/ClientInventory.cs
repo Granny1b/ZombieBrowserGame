@@ -221,7 +221,8 @@ namespace Game.Inventory
                     continue;
                 }
 
-                if (reply.Result == InventoryReply.Done)
+                // A timed use (ADR 023 S4) answers UseStarted: the server took it, so it is no refusal.
+                if (reply.Result == InventoryReply.Done || reply.Result == InventoryReply.UseStarted)
                 {
                     Done++;
                 }

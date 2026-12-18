@@ -21,7 +21,8 @@ namespace Game.Tests.EditMode
     {
         private static readonly string[] ExampleTexts =
         {
-            "CANTEEN", "0.7 L", "HOLD TO DRINK", "NORTH QUAY", "248 m", "BLEEDING", "76", "KIT", "SEARCH",
+            // "BLEEDING" is no example since ADR 023: the game says the same.
+            "CANTEEN", "0.7 L", "HOLD TO DRINK", "NORTH QUAY", "248 m", "76", "KIT", "SEARCH",
         };
 
         private readonly List<Object> _created = new List<Object>();
@@ -107,11 +108,17 @@ namespace Game.Tests.EditMode
             foreach (var path in new[]
                      {
                          "Inventory", "Exploration/Location", "Exploration/Interact", "Exploration/Bearing/Waypoint",
-                         "Exploration/Bearing/Flag backing", "Exploration/Vitals/Hunger", "Exploration/Vitals/Thirst",
-                         "Exploration/Vitals/Bleeding", "Exploration/QuickSlots/Slot 5", "Exploration/New example",
+                         "Exploration/Bearing/Flag backing", "Exploration/QuickSlots/Slot 5", "Exploration/New example",
                      })
             {
                 Assert.That(kit.Find(path), Is.Null, path);
+            }
+
+            // Hunger, thirst and bleeding have data since ADR 023: they stay, hidden until the server said something.
+            foreach (var path in new[] { "Exploration/Vitals/Hunger", "Exploration/Vitals/Thirst", "Exploration/Vitals/Bleeding" })
+            {
+                Assert.That(kit.Find(path), Is.Not.Null, path);
+                Assert.That(kit.Find(path).gameObject.activeSelf, Is.False, path);
             }
 
             AssertNoExampleText(kit);
@@ -151,6 +158,58 @@ namespace Game.Tests.EditMode
             Assert.That(Image(kit, "Exploration/Vitals/Health/Fill").fillAmount, Is.EqualTo(0f));
             Assert.That(TextAt(kit, "Exploration/Vitals/HealthValue"), Is.EqualTo("0"));
             Assert.That(Image(kit, "Exploration/Vitals/Stamina/Fill").fillAmount, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void Needs_ShowFoodWaterAndBleeding()
+        {
+            var view = Bind(out var kit).View;
+            Assert.That(view.HasNeeds);
+            Assert.That(FieldKitView.Active, Is.SameAs(view), "the survival part finds the kit");
+            var hunger = kit.Find("Exploration/Vitals/Hunger").gameObject;
+            var thirst = kit.Find("Exploration/Vitals/Thirst").gameObject;
+            var bleeding = kit.Find("Exploration/Vitals/Bleeding").gameObject;
+            var foodIcon = Image(kit, "Exploration/Vitals/Hunger/Icon");
+            var artColour = foodIcon.color;
+
+            view.SetNeeds(true, 650, 1000, false, false, false);
+            Assert.That((hunger.activeSelf, thirst.activeSelf, bleeding.activeSelf), Is.EqualTo((true, true, false)));
+            Assert.That(Image(kit, "Exploration/Vitals/Hunger/Gauge/Fill").fillAmount, Is.EqualTo(0.65f).Within(1e-4f));
+            Assert.That(Image(kit, "Exploration/Vitals/Thirst/Gauge/Fill").fillAmount, Is.EqualTo(1f));
+
+            view.SetNeeds(true, 0, 2000, true, true, false);
+            Assert.That(bleeding.activeSelf);
+            Assert.That(TextAt(kit, "Exploration/Vitals/Bleeding/Name"), Is.EqualTo(FieldKitView.BleedingWord));
+            Assert.That(Image(kit, "Exploration/Vitals/Hunger/Gauge/Fill").fillAmount, Is.EqualTo(0f));
+            Assert.That(Image(kit, "Exploration/Vitals/Thirst/Gauge/Fill").fillAmount, Is.EqualTo(1f), "never past full");
+            Assert.That(foodIcon.color, Is.Not.EqualTo(artColour), "empty food is marked");
+
+            view.SetNeeds(true, 10, 500, false, false, false);
+            Assert.That(foodIcon.color, Is.EqualTo(artColour), "the art's colour comes back");
+            Assert.That(bleeding.activeSelf, Is.False);
+
+            view.SetNeeds(false, 10, 500, true, false, false);
+            Assert.That((hunger.activeSelf, thirst.activeSelf, bleeding.activeSelf), Is.EqualTo((false, false, false)), "dead or not told");
+        }
+
+        [Test]
+        public void AnOlderCopyWithoutNeeds_StillBinds()
+        {
+            var parent = (RectTransform)Track(new GameObject("canvas", typeof(RectTransform))).transform;
+            var view = FieldKitView.TryCreate(Registry((HudSkinIds.FieldKit, FakeKit(false))), parent, WeaponName, _ => _icon);
+            Assert.That(view, Is.Not.Null);
+            Assert.That(view.HasNeeds, Is.False);
+            view.SetNeeds(true, 500, 500, true, true, true); // nothing to show it on, and no error
+        }
+
+        [Test]
+        public void TheSetupTool_ClearsOnlyThePicturesOfItems()
+        {
+            var kit = FakeKit().transform;
+            Assert.That(LocalHudSetup.IsItemPicture(kit.Find("Exploration/QuickSlots/Slot 1/Icon")));
+            Assert.That(LocalHudSetup.IsItemPicture(kit.Find("Exploration/Equipped/Icon")));
+            Assert.That(LocalHudSetup.IsItemPicture(kit.Find("Exploration/Vitals/Hunger/Icon")), Is.False);
+            Assert.That(LocalHudSetup.IsItemPicture(kit.Find("Exploration/Vitals/Bleeding/Icon")), Is.False);
         }
 
         // ---- weapons ----
@@ -249,6 +308,7 @@ namespace Game.Tests.EditMode
                     view.SetStamina(magazine * 300, 10000);
                     view.SetHeading(magazine * 5f);
                     view.SetInjury(magazine / 30f);
+                    view.SetNeeds(true, magazine * 30, 1000 - magazine * 30, true, magazine == 0, magazine == 30);
                 }
             }
 
@@ -401,6 +461,13 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void EveryItemIcon_HasItsOwnPicture()
+        {
+            // The quick keys and the inventory show only the picture: two items with one would look the same (ADR 023 D13).
+            Assert.That(LocalHudSetup.WeaponIcons.Concat(LocalHudSetup.ItemIcons).Select(i => i.Sprite), Is.Unique);
+        }
+
+        [Test]
         public void EveryStarterWeaponsIconId_IsInTheSetupToolsTable_AndOthersShareOneOrHaveTheirOwn()
         {
             var ids = LocalHudSetup.WeaponIcons.Select(i => i.IconId).ToArray();
@@ -509,7 +576,7 @@ namespace Game.Tests.EditMode
         }
 
         /// <summary>A stand-in for the art: the same child names and example values, plain images.</summary>
-        private GameObject FakeKit()
+        private GameObject FakeKit(bool needs = true)
         {
             var kit = Track(new GameObject("HUD_FieldKit", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster)));
             var injury = Node(kit, "Injury");
@@ -542,9 +609,21 @@ namespace Game.Tests.EditMode
             Picture(Picture(vitals, "Health", Color.black), "Fill", Color.red).GetComponent<Image>().type = UnityEngine.UI.Image.Type.Filled;
             Picture(Picture(vitals, "Stamina", Color.black), "Fill", Color.red).GetComponent<Image>().type = UnityEngine.UI.Image.Type.Filled;
             Label(vitals, "HealthValue", "76");
-            Node(vitals, "Hunger");
-            Node(vitals, "Thirst");
-            Label(Node(vitals, "Bleeding"), "Name", "BLEEDING");
+            if (needs)
+            {
+                foreach (var (name, colour) in new[] { ("Hunger", new Color(1f, 0.741f, 0.349f)), ("Thirst", new Color(0.498f, 0.867f, 0.831f)) })
+                {
+                    var need = Node(vitals, name);
+                    Picture(need, "Icon", colour);
+                    Picture(Picture(need, "Gauge", Color.black), "Fill", colour).GetComponent<Image>().type = UnityEngine.UI.Image.Type.Filled;
+                }
+
+                var bleeding = Node(vitals, "Bleeding");
+                Picture(bleeding, "Warning", Color.red);
+                Picture(bleeding, "Icon", Color.red);
+                Label(bleeding, "Name", "BLEEDING");
+                bleeding.SetActive(false);
+            }
 
             var slots = Node(exploration, "QuickSlots");
             for (var i = 1; i <= 5; i++)

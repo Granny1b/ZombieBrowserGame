@@ -23,5 +23,10 @@ MonoBehaviour:
   ExtraSlots: 0
   ExtraCarryGrams: 0
   Usable: 1
+  UseSeconds: 2
+  HealHp: 0
+  StopsBleeding: 0
+  FoodPercent: 35
+  WaterPercent: 0
   ModelId: 
   IconId: icon.food.beans

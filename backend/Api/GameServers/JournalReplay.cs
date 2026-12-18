@@ -467,11 +467,13 @@ internal sealed class JournalReplay
     private Guid? IdOf(ItemValue? value) =>
         value is null ? null : value.Owner == ItemOwners.World ? _runId : value.OwnerId;
 
+    /// <summary>Food and water are only looked at when they are there: an older game server sends none (ADR 023 S8).</summary>
     private static bool IsSane(CharacterStateDto? state)
     {
         const float maxMetres = 1_000_000f;
         return state is not null && float.IsFinite(state.yaw) && state.healthCentiHp is > 0 and <= 1_000_000
-            && Math.Abs(state.x) <= maxMetres && Math.Abs(state.y) <= maxMetres && Math.Abs(state.z) <= maxMetres;
+            && Math.Abs(state.x) <= maxMetres && Math.Abs(state.y) <= maxMetres && Math.Abs(state.z) <= maxMetres
+            && (!state.hasNeeds || (state.food is >= 0 and <= GameServerRules.FullNeeds && state.water is >= 0 and <= GameServerRules.FullNeeds));
     }
 
     /// <summary>One item during the batch.</summary>

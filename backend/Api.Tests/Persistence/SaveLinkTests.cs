@@ -1,6 +1,7 @@
 #if GAME_RULES
 using System.Net;
 using Game.Contracts.Api;
+using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Contracts.Items;
@@ -211,6 +212,86 @@ public sealed class SaveLinkWithoutDatabaseTests
         Assert.True(world.UnloadCharacter(id));
         Assert.Empty(world.FindProblems());
         Assert.Null(world.FindCharacter(id));
+    }
+
+    /// <summary>ADR 023 S8: the needs go into a checkpoint only when they are known; numbers that are none still keep it out.</summary>
+    [Fact]
+    public void ACheckpoint_HasTheNeeds_OnlyWhenTheyAreKnown()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        var id = Guid.NewGuid();
+        link.Checkpoint(id, 1, 2, 3, 4, 5000, new CharacterNeeds(400, 999, true));
+        link.Checkpoint(id, 1, 2, 3, 4, 5000);
+        link.Checkpoint(id, float.NaN, 2, 3, 4, 5000, CharacterNeeds.NewLife);
+        link.Tick(2);
+
+        var states = Assert.Single(api.Batches).Request.entries.Select(e => e.state).ToList();
+        Assert.Equal(2, states.Count);
+        Assert.Equal((true, 400, 999, true), (states[0].hasNeeds, states[0].food, states[0].water, states[0].bleeding));
+        Assert.Equal((false, 0, 0, false), (states[1].hasNeeds, states[1].food, states[1].water, states[1].bleeding));
+        Assert.Equal(1, link.SkippedStates);
+    }
+
+    [Fact]
+    public void Needs_StayInTheirRange_AndANewLifeIsFull()
+    {
+        var wrong = new CharacterNeeds(-5, 1200, false);
+        Assert.Equal((0, CharacterNeeds.Full), (wrong.Food, wrong.Water));
+        Assert.Equal((1000, 1000, false), (CharacterNeeds.NewLife.Food, CharacterNeeds.NewLife.Water, CharacterNeeds.NewLife.Bleeding));
+        Assert.Equal(GameServerRules.FullNeeds, CharacterNeeds.Full);
+        Assert.False(new CharacterPlace(1, 2, 3, 4, 5000).HasNeeds);
+        Assert.Null(new CharacterPlace(1, 2, 3, 4, 5000, null).NeedsOrNull);
+        Assert.Equal(7, new CharacterPlace(1, 2, 3, 4, 5000, new CharacterNeeds(7, 8, true)).NeedsOrNull?.Food);
+    }
+
+    /// <summary>
+    /// A character comes with the needs of its last checkpoint, and its session ends with those of its last body (ADR 023 S8).
+    /// From an API that is older than the needs it has none, so the game gives it a new life's.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASession_TakesItsNeedsFromTheAnswer_AndSavesThoseOfItsLastBody(bool apiKnowsNeeds)
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        var sessions = new SaveSessions(link, link.World);
+        var character = Guid.NewGuid();
+        var client = new JoinAttempt(1);
+        CharacterSession? session = null;
+        sessions.Join(client, "t", (s, _) => session = s);
+        sessions.Tick(1);
+        link.Tick(1);
+        var state = new CharacterStateDto { x = 1, y = 2, z = 3, yaw = 4, healthCentiHp = 6000 };
+        if (apiKnowsNeeds)
+        {
+            (state.hasNeeds, state.food, state.water, state.bleeding) = (true, 200, 300, true);
+        }
+
+        api.Redeems[0].Answer(new ApiAnswer<RedeemTicketResponse>(200, new RedeemTicketResponse
+        {
+            accountId = Guid.NewGuid().ToString(), characterId = character.ToString(), characterName = "x", hasState = true, state = state,
+            items = [], stash = [], stashSlots = 10,
+        }));
+
+        Assert.NotNull(session);
+        Assert.NotNull(session.Place);
+        var place = session.Place.Value;
+        Assert.Equal((6000, apiKnowsNeeds), (place.HealthCentiHp, place.HasNeeds));
+        if (apiKnowsNeeds)
+        {
+            Assert.Equal((200, 300, true), (place.Needs.Food, place.Needs.Water, place.Needs.Bleeding));
+        }
+
+        sessions.Enter(session, new object());
+        sessions.BodyGone(session, new CharacterPlace(5, 6, 7, 8, 4000, new CharacterNeeds(10, 20, false)));
+        sessions.ClientGone(client);
+        sessions.Tick(2);
+        link.Tick(3);
+        var entries = Assert.Single(api.Batches).Request.entries;
+        Assert.Equal([JournalKinds.State, JournalKinds.Left], entries.Select(e => e.kind));
+        Assert.Equal((5f, true, 10, 20, false), (entries[0].state.x, entries[0].state.hasNeeds, entries[0].state.food, entries[0].state.water, entries[0].state.bleeding));
     }
 
     private sealed class ListJournal(List<ItemChange> into) : IItemJournal
@@ -610,6 +691,11 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
                 Assert.Equal(left.Order(SeenOrder.Instance), Carried(session.Character).Order(SeenOrder.Instance));
             }
 
+            if (session is not null && isNew && session.Body is null && !_changedSince.Contains(character) && session.Place is { } place)
+            {
+                Assert.True(place.HasNeeds, "an API that knows the needs sends them with every place (ADR 023 S8)");
+            }
+
             _changedSince.Add(character);
         });
         return true;
@@ -660,7 +746,11 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
         return true;
     }
 
-    private void Gone(Body body) => _sessions.BodyGone(body.Session, body.Dead ? null : new CharacterPlace(1, 2, 3, 4, 5000));
+    private void Gone(Body body) => _sessions.BodyGone(body.Session, body.Dead ? null : new CharacterPlace(1, 2, 3, 4, 5000, Needs()));
+
+    /// <summary>What the survival feature says (ADR 023 S8): mostly known, sometimes not.</summary>
+    private CharacterNeeds? Needs() =>
+        random.Next(4) == 0 ? null : new CharacterNeeds(random.Next(1001), random.Next(1001), random.Next(2) == 0);
 
     private bool Respawn()
     {
@@ -714,7 +804,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
                 var traded = _world.Trade(actor, Offer(actor), partner.Session.Character, Offer(partner.Session.Character));
                 return traded.Ok && traded.Changes.Count > 0;
             case "checkpoint":
-                _sessions.Checkpoint(body.Session, new CharacterPlace(random.Next(10) == 0 ? float.NaN : 1, 2, 3, 4, 5000));
+                _sessions.Checkpoint(body.Session, new CharacterPlace(random.Next(10) == 0 ? float.NaN : 1, 2, 3, 4, 5000, Needs()));
                 return true;
             default:
                 var character = _world.FindCharacter(actor);
