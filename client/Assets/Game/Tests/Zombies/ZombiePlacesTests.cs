@@ -125,16 +125,42 @@ namespace Game.Tests.Zombies
             Assert.That(_world.Zombie(index).Target, Is.EqualTo(-1));
         }
 
+        /// <summary>
+        /// ADR 017 A5: being no prey is no protection. A blow under way lands; the damage rules then decide (in a safe zone or
+        /// in god mode it does nothing). No new blow starts.
+        /// </summary>
         [Test]
-        public void AnAttackUnderWay_DoesNotHitAPlayerWhoIsIgnoredMeanwhile()
+        public void AnAttackUnderWay_LandsOnAPlayerWhoIsIgnoredMeanwhile_AndNoOtherStarts()
         {
-            _world.Spawn(new Vector3(0f, 0f, 0.9f), 180f);
+            var index = _world.Spawn(new Vector3(0f, 0f, 0.9f), 180f);
             _world.Players.Add(new ZombiePrey { EntityId = PlayerId, Feet = Vector3.zero });
             for (var t = 0; t < 60 && _world.Server.Stats.AttacksStarted == 0; t++) _world.Step();
             Assert.That(_world.Server.Stats.AttacksStarted, Is.EqualTo(1));
             _world.Players[0] = new ZombiePrey { EntityId = PlayerId, Feet = Vector3.zero, Ignored = true };
             _world.Step(60);
-            Assert.That(_world.PlayerHits.Hits, Is.Empty);
+            Assert.That(_world.PlayerHits.Hits.Count, Is.EqualTo(1), "the blow under way");
+            Assert.That(_world.PlayerHits.Hits[0].VictimId, Is.EqualTo(PlayerId));
+            Assert.That(_world.Server.Stats.AttacksStarted, Is.EqualTo(1), "no new one");
+            Assert.That(_world.Zombie(index).Target, Is.EqualTo(-1), "and it was forgotten");
+        }
+
+        /// <summary>ADR 017 A5: a shot of somebody who is no prey for a while is heard. The zombie goes to it but does not see them.</summary>
+        [Test]
+        public void AShotOfAPlayerWhoIsIgnored_IsHeard_ButTheyAreNotSeen()
+        {
+            var index = _world.Spawn(new Vector3(0f, 0f, 30f), 0f); // looks away
+            _world.Players.Add(new ZombiePrey { EntityId = PlayerId, Feet = Vector3.zero, Ignored = true });
+            _world.Step(30);
+            Assert.That(_world.Zombie(index).Target, Is.EqualTo(-1), "not picked");
+            _world.Server.OnShotResolved(new FireSubmission { ShooterId = PlayerId },
+                new FireResult { Verdict = FireVerdict.Evaluated, HasOrigin = true, Origin = Vector3.up * 1.6f, NoiseRadiusCm = 9000 });
+            var start = _world.Zombie(index).To.Position.z;
+            _world.Step(60);
+            Assert.That(_world.Zombie(index).Target, Is.EqualTo(PlayerId), "heard");
+            Assert.That(_world.Zombie(index).To.Position.z, Is.LessThan(start - 1f), "on its way to the shot");
+            _world.Step(30 * 60); // it gives up 10 s after it could have got there
+            Assert.That(_world.PlayerHits.Hits, Is.Empty, "never seen, so never attacked");
+            Assert.That(_world.Zombie(index).Target, Is.EqualTo(-1), "and given up");
         }
 
         // ------------------------------------------------------------------ safe zones

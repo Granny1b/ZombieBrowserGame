@@ -244,15 +244,21 @@ namespace Game.Social.Server
             }
 
             _pairs.TryGetValue(Key(attacker.Account, victim.Account), out var pair);
-            if (_players.AreTogether(attacker, victim) ? pair == null || !pair.IsOpen : pair != null && pair.SplitLeft > 0)
+            return _players.AreTogether(attacker, victim) ? pair != null && pair.IsOpen : pair == null || pair.SplitLeft <= 0;
+        }
+
+        /// <summary>Only a hit that happened is a fight: one that the safe zone or god mode refused never was.</summary>
+        public void Landed(in ShotHit hit)
+        {
+            if (_players == null || !_players.TryGetEntity(hit.AttackerId, out var attacker) ||
+                !_players.TryGetEntity(hit.VictimId, out var victim) || attacker.Account == victim.Account)
             {
-                return false;
+                return;
             }
 
-            pair ??= Of(attacker.Account, victim.Account);
+            var pair = Of(attacker.Account, victim.Account);
             pair.LastHit = _tick;
             pair.HasFought = true;
-            return true;
         }
 
         public bool IsPrey(int entityId, Vector3 feet) => true;

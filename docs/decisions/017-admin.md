@@ -107,7 +107,7 @@ What is set: position, both velocities 0, on the ground, no vault, no sprint; th
 
 Checked by the server every tick or at each request already, so a teleport ends it: an open crate or body (2.5 m), a mission step that is held, later stash and trade. The saved place of the character is the new one.
 
-**Zombies.** Left alone, a zombie that chased the player would follow the new place for 3 s and chase on for up to 10 s, with long and costly path searches across the map. So for two seconds after a teleport `IDamageRule.IsPrey` is false for that player. A zombie looks for its target every 3 ticks (6 when far), finds it is no prey, and forgets it. One that is in the middle of a blow decides only when the blow is over, 1 s later; that is why it is two seconds and not one. The time also covers the time in which the zombies at the new place are not on the screen yet. It is no protection: damage still counts, and shots and steps are heard as usual.
+**Zombies.** Left alone, a zombie that chased the player would follow the new place for 3 s and chase on for up to 10 s, with long and costly path searches across the map. So for two seconds after a teleport `IDamageRule.IsPrey` is false for that player. A zombie looks for its target every 3 ticks (6 when far), finds it is no prey, and forgets it. One that is in the middle of a blow decides only when the blow is over, 1 s later; that is why it is two seconds and not one. That blow still lands where the player stands now, if they are still within its reach. The time also covers the time in which the zombies at the new place are not on the screen yet. It is no protection: damage still counts, and shots and steps are heard as usual.
 
 ### A6. Zombies and crates
 
@@ -119,10 +119,10 @@ Checked by the server every tick or at each request already, so a teleport ends 
 
 - **Kick**: told with `JoinRefusal.Kicked = 9` and disconnected. The client does not come back by itself and the menu says why. Pressing Play works again: it is a warning, not a ban. The body stands for 15 s as for everybody who leaves.
 - **Mute, ban**: the server sends `POST …/moderation` with the admin's account id **from its own directory**. The API checks again that the actor is an admin with an open session in this run and that the target is not an admin, and writes the change and `moderation_log` in one transaction. The game server changes nothing itself; the standing poll brings the result within about 2 s and sends a banned player away.
-- No answer, or a refusal: the panel says so. Without an answer it may have worked all the same, and the panel says that too. The API does it only to who is or was in this run of the server, and never to an admin. So after a restart of the server, players of the run before can only be banned with the command on the machine; the panel says that when the API refuses. Nothing is tried again by itself. It can never stop the save journal, which has its own connection (F2).
+- No answer, or a refusal: the panel says so. Without an answer it may have worked all the same, and the panel says that too. The API does it only to who is or was in this run of the server, and never to an admin. So after a restart of the server, players of the run before can only be banned or muted with the commands on the machine (`ban`, `unban`, `mute`, `unmute`, `infra/README.md`); when the API refuses, the panel names the one for what was asked. Nothing is tried again by itself. It can never stop the save journal, which has its own connection (F2).
 - On a server that does not save there are no accounts: mute and ban answer that.
 - Admins cannot kick, mute or ban each other. One stolen admin login then cannot shut out the owner.
-- A ban can be ended in the panel only while the player is still in the list of those who left. Later it needs a way outside the game; see Consequences.
+- A ban or a mute can be ended in the panel only while the player is still in the list of those who left. Later the commands `unban` and `unmute` on the API's machine do it.
 
 ### A8. The panel
 
@@ -157,7 +157,7 @@ Checked by the server every tick or at each request already, so a teleport ends 
 | Leave to change `SampleRemote` in `Player/CharacterAnimation.cs` (one condition: speed 0 when the two places are more than 8 m apart) | lead |
 | `DropCrate` | missions |
 | An upper limit for `minutes`; mute and ban also work on an account that has left the run | social API |
-| A command beside `role` that ends a ban, and bans somebody who is not in the game. Nobody has this in the plan yet | lead decides, social API |
+| Commands beside `role` that ban, mute or end either for somebody who is not in the game: `ban`, `unban`, `mute`, `unmute` (done) | social API |
 
 ## Options that were not taken
 
@@ -172,7 +172,7 @@ Checked by the server every tick or at each request already, so a teleport ends 
 - Every player can read in the page what admins can do. That is accepted.
 - An admin sees where everybody is and can make any item in the crate list. Both are what the role is for. Crates show in the item records as loot; who made them is only in the server log.
 - Whoever gets into an admin's account has all of this. Admins need a long password of their own.
-- Ending a ban later, or banning somebody who is not in the game, is not possible from the panel. A command beside `role` on the API's machine would do it.
+- Ending a ban or a mute later, or banning or muting somebody who is not in the game, is not possible from the panel. The commands `ban`, `unban`, `mute` and `unmute` on the API's machine do it; they are written in `moderation_log` like a request from the game, without an admin.
 - A ban is for the account. A new account gets around it, as long as anybody can make one.
 - A kick allows an immediate return.
 

@@ -18,8 +18,16 @@ namespace Game.Tests.EditMode
         {
             public Func<ShotHit, bool> Hit = _ => true;
             public Func<int, Vector3, bool> Prey = (_, _) => true;
+            public Action<ShotHit> OnLanded = _ => { };
+            public readonly List<int> Landed = new List<int>();
 
             public bool Allows(in ShotHit hit) => Hit(hit);
+
+            void IDamageRule.Landed(in ShotHit hit)
+            {
+                Landed.Add(hit.VictimId);
+                OnLanded(hit);
+            }
 
             public bool IsPrey(int entityId, Vector3 feet) => Prey(entityId, feet);
         }
@@ -118,6 +126,44 @@ namespace Game.Tests.EditMode
             (back.AttackerId, back.VictimId) = (Victim, Attacker);
             _damage.OnHit(back, Weapon);
             Assert.That(_damage.Pending, Is.EqualTo(1), "the other way round nobody forbids");
+        }
+
+        /// <summary>A rule may remember a hit only once all of them said yes: whatever order they were added in.</summary>
+        [Test]
+        public void EveryRule_IsToldOfEveryHitThatLanded_AndOfNoOther_InEveryOrder()
+        {
+            foreach (var noAt in new[] { 0, 1, 2 })
+            {
+                var rules = new[] { new Rule(), new Rule(), new Rule() };
+                rules[noAt].Hit = hit => hit.VictimId != Victim;
+                foreach (var rule in rules)
+                {
+                    Add(rule);
+                }
+
+                var other = Hit;
+                other.VictimId = Attacker;
+                Assert.That(DamageRules.Allows(Hit), Is.False);
+                Assert.That(DamageRules.Allows(other));
+                foreach (var rule in rules)
+                {
+                    Assert.That(rule.Landed, Is.EqualTo(new[] { Attacker }), $"the one that says no is number {noAt}");
+                }
+
+                TearDown();
+            }
+        }
+
+        [Test]
+        public void ARuleThatThrowsWhenTold_StopsNeitherTheHitNorTheOthers()
+        {
+            var first = Add(new Rule { OnLanded = _ => throw new InvalidOperationException("broken") });
+            var second = Add(new Rule());
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Exception, "InvalidOperationException: broken");
+            Assert.That(DamageRules.Allows(Hit));
+            Assert.That(DamageRules.Allows(Hit));
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
+            Assert.That((first.Landed.Count, second.Landed.Count), Is.EqualTo((2, 2)));
         }
 
         [Test]

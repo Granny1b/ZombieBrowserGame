@@ -493,6 +493,10 @@ namespace Game.Admin.Server
 
         public bool Allows(in ShotHit hit) => _players == null || !_players.TryGetEntity(hit.VictimId, out var victim) || !IsGod(victim);
 
+        public void Landed(in ShotHit hit)
+        {
+        }
+
         public bool IsPrey(int entityId, Vector3 feet) =>
             _players == null || !_players.TryGetEntity(entityId, out var player) || !IsGod(player) && !_unnoticed.ContainsKey(player.Character);
 

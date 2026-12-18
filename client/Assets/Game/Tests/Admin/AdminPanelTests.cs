@@ -169,6 +169,9 @@ namespace Game.Tests.Admin
             var words = Enum.GetValues(typeof(AdminAnswer)).Cast<AdminAnswer>().Select(AdminWords.Of).ToArray();
             Assert.That(words, Is.Unique);
             Assert.That(AdminWords.Times.Last().Minutes, Is.EqualTo(AdminServer.MaxMinutes));
+            Assert.That(AdminWords.Of(AdminAnswer.NotThisRun, AdminAction.Mute), Does.Contain("the mute or unmute command"));
+            Assert.That(AdminWords.Of(AdminAnswer.NotThisRun, AdminAction.Ban), Does.Contain("the ban or unban command"));
+            Assert.That(AdminWords.Of(AdminAnswer.Done, AdminAction.Ban), Is.EqualTo(AdminWords.Of(AdminAnswer.Done)));
         }
 
         [Test]
