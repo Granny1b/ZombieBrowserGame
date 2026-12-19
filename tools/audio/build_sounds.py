@@ -688,6 +688,31 @@ def hit_head(v):
     return master(x, -18, .20, tail=.08, low=180)
 
 
+def shell_ring(base, length, modes):
+    """A struck steel shell: inharmonic modes (ratio, level, decay), not the harmonic partials of a bar."""
+    t = np.arange(secs(length)) / SR
+    return fade(unit(sum(a * np.sin(2 * np.pi * base * r * t) * np.exp(-t / d) for r, a, d in modes)), .0003, .03)
+
+
+def hit_helmet(v):
+    """At the zombie: a bullet on a steel helmet. A hard tick, a short clang of the shell, a glance of metal."""
+    base = (1380, 1210, 1530)[v]
+    ring = shell_ring(base, .32, ((1, 1, .060), (1.59, .70, .045), (2.14, .45, .030), (2.65, .35, .022), (3.9, .2, .012)))
+    anvil = lay("surv/blacksmith hitting hammer " + ("3", "7", "11")[v], semi=(5, 4, 6)[v], gain=-5, low=1200, env=[(0, 0), (.03, -8), (.12, -40)])
+    rattle = lay("surv/metal tools foley " + ("3", "7", "9")[v], (.40, .12, .38)[v], (.52, .24, .50)[v], semi=3, gain=-15, high=7000, out=.05)
+    x = mix(snap(f"helm{v}", .0010, 3000, 0), ring * db(-2), anvil, (.012, rattle), thump(520, 300, .008, gain=-10))
+    return master(transient(x, 5), -16, .36, tail=.12, start=-14)
+
+
+def hit_blocked(v):
+    """The shooter's own: the helmet took it. A dull, low knock with a short dead ring, never the bright head ping."""
+    base = (820, 760)[v]
+    ring = shell_ring(base, .16, ((1, 1, .028), (1.59, .55, .020), (2.14, .30, .014)))
+    anvil = lay("surv/blacksmith hitting hammer " + ("2", "12")[v], semi=-4, gain=-8, low=500, high=4000, env=[(0, 0), (.02, -10), (.08, -40)])
+    x = mix(snap(f"blk{v}", .0012, 1600, -3), ring * db(-5), anvil, thump(300, 180, .012, gain=-5))
+    return master(x, -21, .18, tail=.06, low=150)
+
+
 def hit_kill(v):
     anvil = lay("surv/blacksmith hitting hammer " + ("9", "5")[v], semi=-3, gain=-8, low=900, env=[(0, 0), (.06, -8), (.24, -40)])
     x = mix(thump(180, 66, .050, gain=-4), lay(B + (" 4", " 8")[v], gain=0, low=80, high=2200, env=[(0, 0), (.1, -24)]), snap(f"kill{v}", .0025, 1800, 0),
@@ -985,7 +1010,7 @@ def catalogue():
     c["sfx.weapon.melee_fireaxe.wall"] = (3, axe_wall, None)
     c["sfx.weapon.melee_fireaxe.equip"] = (2, axe_equip, None)
     for name, n, f in (("impact.flesh", 5, impact_flesh), ("impact.head", 4, impact_head), ("impact.sever", 4, impact_sever), ("impact.world", 5, impact_world),
-                       ("hit.body", 3, hit_body), ("hit.head", 2, hit_head), ("hit.kill", 2, hit_kill), ("player.hurt", 4, player_hurt), ("player.death", 2, player_death),
+                       ("hit.body", 3, hit_body), ("hit.head", 2, hit_head), ("hit.kill", 2, hit_kill), ("hit.helmet", 3, hit_helmet), ("hit.blocked", 2, hit_blocked), ("player.hurt", 4, player_hurt), ("player.death", 2, player_death),
                        ("player.step", 6, step), ("player.step_hard", 6, step_hard), ("player.jump", 2, player_jump), ("player.land", 3, player_land),
                        ("player.bandage", 3, player_bandage), ("player.medkit", 2, player_medkit), ("player.eat", 3, player_eat), ("player.drink", 2, player_drink),
                        ("loot.pickup", 3, loot_pickup), ("loot.ammo", 2, loot_ammo), ("loot.drop", 2, loot_drop), ("loot.thud", 3, loot_thud), ("loot.open", 2, loot_open),

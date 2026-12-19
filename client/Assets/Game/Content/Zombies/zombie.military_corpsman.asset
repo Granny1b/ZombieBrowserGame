@@ -58,6 +58,7 @@ MonoBehaviour:
     LoseTargetMs: 10000
     HearingPermille: 400
     HearingDelayMs: 700
+    SprintHeardCm: 1200
     WanderRadiusCm: 800
     WanderPauseMinMs: 2000
     WanderPauseMaxMs: 7000

@@ -253,7 +253,7 @@ namespace Game.UI
                 }
             }
             else if (_hasAccount && _watch.Step(Cursor.lockState == CursorLockMode.Locked, PlayerInputSampler.ScreenOpen,
-                         escape, keyboard != null && keyboard.anyKey.isPressed, Time.unscaledDeltaTime))
+                         escape, KeyOrButtonHeld(keyboard, Mouse.current), Time.unscaledDeltaTime))
             {
                 _paused = true;
             }
@@ -304,6 +304,17 @@ namespace Game.UI
             {
                 _side.Update(_page == Page.Characters);
             }
+        }
+
+        /// <summary>
+        /// A key or a mouse button is held. A screen that closes on button down (the map's X) leaves the button
+        /// held, and the browser captures the mouse only at the next key or button event: until it comes up the
+        /// free mouse is not a reason to pause.
+        /// </summary>
+        private static bool KeyOrButtonHeld(Keyboard keyboard, Mouse mouse)
+        {
+            return keyboard != null && keyboard.anyKey.isPressed ||
+                   mouse != null && (mouse.leftButton.isPressed || mouse.rightButton.isPressed || mouse.middleButton.isPressed);
         }
 
         private void Show(Page page)

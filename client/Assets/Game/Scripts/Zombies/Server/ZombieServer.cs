@@ -194,6 +194,43 @@ namespace Game.Zombies.Server
             _noises.Clear();
         }
 
+        /// <summary>
+        /// Running feet are heard: a sprinting player within a zombie's <see cref="ZombieSettings.SprintHeardCm"/> draws it to
+        /// where they are, like a shot (through walls too). Each tick while they sprint, so it follows them. A zombie still
+        /// tracking that player (seen within its <see cref="ZombieSettings.TrackMs"/>) goes by its eyes and that memory as
+        /// before: a sound would end the tracking at the place it was heard. Not for players the zombies ignore (safe zone,
+        /// god mode).
+        /// </summary>
+        private void HearSprinting(List<ZombiePrey> players, uint tick)
+        {
+            for (var p = 0; p < players.Count; p++)
+            {
+                var prey = players[p];
+                if (!prey.Sprinting || prey.Ignored)
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < _used; i++)
+                {
+                    var z = _zombies[i];
+                    var reach = z.Settings.SprintHeardCm * 0.01f;
+                    if (!z.Alive || reach <= 0f || (z.To.Position - prey.Feet).sqrMagnitude > reach * reach ||
+                        z.Target == prey.EntityId && tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(z.Settings.TrackMs))
+                    {
+                        continue;
+                    }
+
+                    var wasHearing = z.Heard;
+                    ZombieBrain.Hear(z, prey.EntityId, prey.Feet, tick, false);
+                    if (!wasHearing)
+                    {
+                        _stats.SprintHeard++;
+                    }
+                }
+            }
+        }
+
         public void OnHit(in ShotHit hit, in WeaponSettings weapon)
         {
             var index = CrowdIds.ToIndex(hit.VictimId);
@@ -207,6 +244,7 @@ namespace Game.Zombies.Server
             _results.Clear();
             _damage.Apply(_zombies, tick, _events, _results, ref _stats);
             HearNoises(tick);
+            HearSprinting(players, tick);
             _brain.BeginTick();
             var used = _used;
             for (var n = 0; n < used; n++)

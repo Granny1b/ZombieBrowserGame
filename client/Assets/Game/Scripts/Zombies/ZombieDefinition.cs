@@ -92,6 +92,7 @@ namespace Game.Zombies
             Range(s.TrackMs, 0, s.LoseTargetMs, nameof(s.TrackMs));
             Range(s.HearingPermille, 0, 2000, nameof(s.HearingPermille));
             Range(s.HearingDelayMs, 0, 10000, nameof(s.HearingDelayMs));
+            Range(s.SprintHeardCm, 0, 5000, nameof(s.SprintHeardCm));
             Range(s.WanderRadiusCm, 0, 10000, nameof(s.WanderRadiusCm));
             Range(s.WanderPauseMinMs, 0, s.WanderPauseMaxMs, nameof(s.WanderPauseMinMs));
             Attack(s.StandingAttack, "Standing attack");
@@ -160,7 +161,7 @@ namespace Game.Zombies
                          s.SeparationCm, s.SightCm, s.SightDegrees, s.NoticeCm, s.TrackMs, s.LoseTargetMs,
                          s.HearingPermille, s.HearingDelayMs, s.WanderRadiusCm,
                          s.WanderPauseMinMs, s.WanderPauseMaxMs, s.BiteDamagePermille, s.BiteReachPermille, s.CorpseMs,
-                         s.DebrisMs, s.StainMs,
+                         s.DebrisMs, s.StainMs, s.SprintHeardCm,
                      })
             {
                 h = StableHash.Add(h, v);
