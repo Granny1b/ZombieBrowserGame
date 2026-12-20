@@ -104,7 +104,7 @@ namespace Game.Missions
             var to = place + Vector3.up * ChestHeight - eye;
             var distance = to.magnitude;
             return distance < 0.1f ||
-                   !Physics.Raycast(eye, to / distance, distance, GameLayers.LevelMask, QueryTriggerInteraction.Ignore);
+                   !Physics.Raycast(eye, to / distance, distance, GameLayers.SightMask, QueryTriggerInteraction.Ignore);
         }
     }
 }

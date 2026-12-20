@@ -226,6 +226,11 @@ namespace Game.Net.Server
                 }
 
                 var microseconds = (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
+                ShotPasses.Raise(new ShotPass
+                {
+                    Origin = from, Direction = direction, Distance = hit.IsHit ? hit.Distance : reach, ShooterId = launch.ShooterId,
+                    ShooterClientId = launch.ShooterClientId, Kind = ShotKind.Projectile, Tick = upToServerTick,
+                }); // ADR 024 W4
                 Chords++;
                 MicrosecondsTotal += microseconds;
                 MicrosecondsMax = Math.Max(MicrosecondsMax, microseconds);

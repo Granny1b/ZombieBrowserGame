@@ -338,6 +338,7 @@ namespace Game.DevTools.Editor
                 case "sfx.hit.kill": Set(sound, 0.95f, 0.02f, 1f, 10f, 2, 9); break;
                 case "sfx.hit.helmet": Set(sound, 0.9f, 0.05f, 6f, 60f, 3, 7); break; // at the zombie, like a head impact
                 case "sfx.hit.blocked": Set(sound, 0.85f, 0.03f, 1f, 10f, 2, 9); break; // the shooter's own
+                case "sfx.glass.break": Set(sound, 0.95f, 0.04f, 4f, 60f, 3, 6); break; // a shop window (ADR 024), heard far
                 case "sfx.player.hurt": Set(sound, 0.8f, 0.04f, 1f, 20f, 1, 9); break;
                 case "sfx.player.death": Set(sound, 0.9f, 0.02f, 1f, 20f, 1, 10); break;
                 case "sfx.player.step": Set(sound, 0.9f, 0.08f, 2f, 26f, 6, 2); break;

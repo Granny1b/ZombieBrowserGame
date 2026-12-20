@@ -170,7 +170,7 @@ namespace Game.Net.FishNet.Editor
             foreach (var (index, name) in new[]
                      {
                          (GameLayers.Level, GameLayers.LevelName), (GameLayers.Player, GameLayers.PlayerName),
-                         (GameLayers.Zombie, GameLayers.ZombieName),
+                         (GameLayers.Zombie, GameLayers.ZombieName), (GameLayers.Glass, GameLayers.GlassName),
                      })
             {
                 if (LayerMask.LayerToName(index) != name)
@@ -183,6 +183,11 @@ namespace Game.Net.FishNet.Editor
             if (!Physics.GetIgnoreLayerCollision(GameLayers.Player, GameLayers.Player))
             {
                 Debug.LogWarning("[Net Setup] Player x Player collision is on in the physics layer matrix; ADR 004 turns it off.");
+            }
+
+            if (!Physics.GetIgnoreLayerCollision(GameLayers.Player, GameLayers.Glass))
+            {
+                Debug.LogWarning("[Net Setup] Player x Glass collision is on in the physics layer matrix; ADR 024 turns it off.");
             }
         }
 

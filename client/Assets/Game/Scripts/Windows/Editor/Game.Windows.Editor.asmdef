@@ -1,0 +1,21 @@
+{
+    "name": "Game.Windows.Editor",
+    "rootNamespace": "Game.Windows.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Windows",
+        "Game.DevTools.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

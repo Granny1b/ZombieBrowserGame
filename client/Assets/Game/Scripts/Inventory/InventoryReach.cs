@@ -25,7 +25,7 @@ namespace Game.Inventory
             var to = item + Vector3.up * AboveItem - eye;
             var distance = to.magnitude;
             return distance <= Slack ||
-                   !Physics.Raycast(eye, to / distance, distance - Slack, GameLayers.LevelMask, QueryTriggerInteraction.Ignore);
+                   !Physics.Raycast(eye, to / distance, distance - Slack, GameLayers.SightMask, QueryTriggerInteraction.Ignore);
         }
     }
 }

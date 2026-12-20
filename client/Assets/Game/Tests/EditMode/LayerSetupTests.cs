@@ -13,6 +13,7 @@ namespace Game.Tests.EditMode
         [TestCase(GameLayers.Level, GameLayers.LevelName)]
         [TestCase(GameLayers.Player, GameLayers.PlayerName)]
         [TestCase(GameLayers.Zombie, GameLayers.ZombieName)]
+        [TestCase(GameLayers.Glass, GameLayers.GlassName)]
         public void Layer_HasOurName(int layer, string name)
         {
             Assert.That(LayerMask.LayerToName(layer), Is.EqualTo(name));
@@ -26,14 +27,21 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void PlayersDoNotCollideWithGlass()
+        {
+            // ADR 024 W1: a pane that breaks must never change how a player moves, or the owner would mispredict.
+            Assert.That(Physics.GetIgnoreLayerCollision(GameLayers.Player, GameLayers.Glass), Is.True);
+        }
+
+        [Test]
         public void EveryOtherLayerPairStillCollides()
         {
-            // Only Player x Player is off; players still collide with the level (and with Default during the move).
+            // Only Player x Player and Player x Glass are off; players still collide with the level (and Default).
             for (var a = 0; a < 32; a++)
             {
                 for (var b = a; b < 32; b++)
                 {
-                    var expectIgnored = a == GameLayers.Player && b == GameLayers.Player;
+                    var expectIgnored = a == GameLayers.Player && (b == GameLayers.Player || b == GameLayers.Glass);
                     Assert.That(Physics.GetIgnoreLayerCollision(a, b), Is.EqualTo(expectIgnored), $"layers {a} x {b}");
                 }
             }
@@ -46,6 +54,13 @@ namespace Game.Tests.EditMode
             Assert.That(GameLayers.LevelMask & (1 << GameLayers.Default), Is.Not.Zero, "transition: Default still counts");
             Assert.That(GameLayers.LevelMask & GameLayers.PlayerMask, Is.Zero);
             Assert.That(GameLayers.LevelMask & GameLayers.ZombieMask, Is.Zero);
+            Assert.That(GameLayers.LevelMask & GameLayers.GlassMask, Is.Zero, "movement, the camera and shots never see glass");
+        }
+
+        [Test]
+        public void SightMask_IsTheLevelAndGlass()
+        {
+            Assert.That(GameLayers.SightMask, Is.EqualTo(GameLayers.LevelMask | (1 << GameLayers.Glass)));
         }
     }
 }

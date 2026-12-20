@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
-| **State** | Planned (2026-12-18), owner's answers in. Not built. The art exists locally (ChatGPT, `BREAKABLE_GLASS.md` in the owner's checkout) |
+| **Status** | Accepted |
+| **State** | Built 2026-12-20 on `feat/breakable-glass` (steps 2-8). Not online yet. Where the build differs from the plan below: "As built" |
 | **Date** | 2026-12-18 |
 | **Deciders** | Project owner. Draft by Claude Code (six readers, a designer and an adversarial check over the code) |
 | **Roadmap item** | Phase 7 world feel; no roadmap line yet |
@@ -179,6 +179,24 @@ The break shows when the server's message arrives (Q7).
 
 Tests go in `Tests/Windows` (engine-free) and `Tests/FishNet.Windows`.
 
+## As built (2026-12-20)
+
+The plan above holds except for these points. Where they disagree, this section wins.
+
+- **B1 (W1): Player x Glass is off in the collision matrix.** The plan left the matrix alone and relied on the frame. Now no player capsule touches a pane at all, whatever stands next to the window. `LayerSetupTests.PlayersDoNotCollideWithGlass` guards it; `NetSceneSetup.CheckLayers` warns if it is switched on. Zombies never collided with panes (they are not moved by physics).
+- **B2 (W2): no surroundings probe; the frame is narrower instead.** The island has a kitchen table (+1.01 m) beside one upstairs window and a cafe chair (+0.86 m) beside another, so the probe would have failed the map. Instead the movement frame is raised 5 cm at the sill and lowered 7 cm at the lintel: the opening is 1.173 m, lower than the 1.2 m crouched capsule, so nobody passes from anywhere. `WindowCatalog.Validate` refuses any variant whose opening is 1.2 m or more. `WindowFrameMotorTests` runs the real motor and CharacterController against the frame with the pane gone, from the floor and from blocks of 0.33-1.0 m, walking, crouching, jumping, sprinting and vaulting. Trade-off: a shot through the lowest 5 cm or top 7 cm of the glass hits the invisible strip like a wall and does not break the pane.
+- **B3 (W8, Q6): our map step patches the generated map, not ChatGPT the island.** ChatGPT's 2026-12-20 revision ("Grounded") did not patch the island. `WindowBuilder` (run by `WindowMapStep`, Order 50) works on the generated copy only; the island source is never changed:
+  - it removes each wall's full-width box (a BoxCollider within 2 cm of the pivot, yaw within 1°, containing the pane centre);
+  - it cuts the old glass triangles out of the batched glass mesh: only glass-material submeshes, centroid inside the pane (±2/2/4 cm), facing through the wall. The cut copy is saved as `Assets/AssetRegistry/Local/Maps/aldervale_windows_N.asset` (local, git-ignored); 4 triangles per window;
+  - it fails generation if any island collider is already on layer 9, or if level geometry still overlaps a pane (shrunk 2 cm).
+  The WebGL map compaction (`ValeWeb.Compact`) only remaps materials and keeps the collider count, so it is safe after this patch.
+- **B4 (W7): rules in the catalog.** `RepairSeconds` (900) and `KeepAwayM` (60) are on `WindowCatalog.Rules` (its inspector), not a separate asset. Variant data is `WindowVariant` inside the catalog, not one asset per variant. Content: `Tools > Setup > Create Window Content` (batch `Game.Windows.Editor.WindowContentGenerator.CreateFromCommandLine`), layout capture `WindowBuilder.CaptureFromCommandLine`.
+- **B5 (W5): no separate `GlassPassSink`.** `WindowService` itself implements `IShotPassSink`.
+- **B6 (W9): the panes-only look is made by us.** `GlassLocalLook` saves ChatGPT's `GZ_Window_ShopDouble_01` without its Frame and colliders as the local prefab `Assets/AssetRegistry/Local/Windows/glass.shop_double_01.prefab` and maps `fx.glass.shop_double_01` to `FX_Glass_ShopDouble_01`. The clean-clone fallback is `Content/Windows/WindowPane.mat`.
+- **B7 (W10): 4 bytes for eight windows** (version, count u8, broken and fresh bits; at most 64 windows).
+- **B8 (Q9): placeholder sound.** `sfx.glass.break` is made from four of the kit's "glass breaking" takes (1, 3, 5, 7) with a short crack in front; the owner can pick others in `tools/audio/build_sounds.py` (`glass_break`).
+- **Scatter** (floor shards) is per window in the layout: captured as "yes" only where the floor is within 6 cm of the window's foot on both sides (the three ground-floor windows and the kitchen one; not the four upper ones whose outside has no floor).
+
 ## Steps
 
 | # | Step | Done when |
@@ -211,4 +229,12 @@ Tests go in `Tests/Windows` (engine-free) and `Tests/FishNet.Windows`.
 
 ## Validation
 
-Append results here once available.
+2026-12-20, on `feat/breakable-glass` (local, before any deploy):
+
+- **EditMode:** 2041 tests, all window, shot-pass, combat and layer tests green. The full run had two GC-allocation failures in the chat tests (`ChatServerTests.ALine_AllocatesNothing`, `ChatPartTests.AFrameWithoutNews_AllocatesNothing`); both pass on their own and are not touched by this change.
+- **Frame test** (`WindowFrameMotorTests`): from the floor and from blocks of 0.33-1.0 m, five plans (crouched walk, crouched with jumps, standing with vault presses, sprint and jump, crouched diagonal) reach the frame and never pass it. A first version without the walls beside the frame let the diagonal plan walk round its end; the island's windows always sit in a wall.
+- **Map:** generation removed 8 old wall boxes and cut 32 glass triangles (4 per window) from the island's glass batch; 8 windows built, the NavMesh baked with the sills.
+- **Server build** with `-map aldervale`: OK. `[Map] aldervale: 16505 colliders`.
+- **Bots** (WSL, 40 zombies, three bots started beside the ground-floor windows, carbine, pump shotgun and the kit, `-windowRepair 25`, 150 s): 4 breaks (2 bullet, 2 pellet passes), 3 repairs, about 600 passes, no exceptions, every bot joined with the `windows` hash part. Movement corrections were the same order with `-windows off` (340 against 442 over three bots, 15 lives each in a crowd of zombies), so they come from the scenario, not from the glass.
+- **Review:** four reviewers with adversarial checks. Fixed: the melee sweep counted a pane it started in twice in `glassHits`; "Capture from island" now asks to save open scenes and restores them; generation stops when a layout window has no island wall at its place; look clones disable their colliders at once. Accepted as designed: party and admin placement can pick a spot through a broken window (W6).
+- **Pictures** of the ground-floor and kitchen windows, whole and broken, rendered from the generated map (local only).

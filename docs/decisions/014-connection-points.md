@@ -22,6 +22,7 @@ The owner asked for eight features at once: chat, an admin panel, a map, friends
 | Ask the API something outside the save journal | `PlayerServices.RunApi` |
 | May this hit hurt? Do zombies see this player? | `DamageRules.Add(IDamageRule)` |
 | Heal a player | `IDamageService.Heal` |
+| An attack crossed the air from A to B (server) | `ShotPasses.Sink` (`IShotPassSink`, ADR 024) |
 | Move a player by hand | in `FishNetSession.ServerBeforeStates` |
 | Where does a player start? | `FishNetPlayerSpawner.AddChooser`, `TryFindGround`, `TryStandAgain`, `GetSpawnPose` |
 | Which zone is this, is it safe? | `MapInfo.Zones`, `IsSafe`, `TierAt` |

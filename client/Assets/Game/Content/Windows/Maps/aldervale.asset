@@ -1,0 +1,55 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 160b19946262b614097d665f5c7f29a0, type: 3}
+  m_Name: aldervale
+  m_EditorClassIdentifier: Game.Windows.Editor::Game.Windows.Editor.WindowLayout
+  Windows:
+  - Id: mall.w01
+    Variant: glass.shop_double_01
+    PivotCm: {x: -22750, y: 2715, z: 8300}
+    Yaw: 90
+    Scatter: 1
+  - Id: mall.w02
+    Variant: glass.shop_double_01
+    PivotCm: {x: -21250, y: 2715, z: 8550}
+    Yaw: 270
+    Scatter: 1
+  - Id: mall.w03
+    Variant: glass.shop_double_01
+    PivotCm: {x: -21250, y: 2715, z: 8800}
+    Yaw: 270
+    Scatter: 1
+  - Id: mall.w04
+    Variant: glass.shop_double_01
+    PivotCm: {x: -23312, y: 3315, z: 4050}
+    Yaw: 90
+    Scatter: 1
+  - Id: mall.w05
+    Variant: glass.shop_double_01
+    PivotCm: {x: -22500, y: 3315, z: 8300}
+    Yaw: 0
+    Scatter: 0
+  - Id: mall.w06
+    Variant: glass.shop_double_01
+    PivotCm: {x: -22250, y: 3315, z: 8300}
+    Yaw: 0
+    Scatter: 0
+  - Id: mall.w07
+    Variant: glass.shop_double_01
+    PivotCm: {x: -21500, y: 3315, z: 8300}
+    Yaw: 0
+    Scatter: 0
+  - Id: mall.w08
+    Variant: glass.shop_double_01
+    PivotCm: {x: -21250, y: 3315, z: 8300}
+    Yaw: 0
+    Scatter: 0
