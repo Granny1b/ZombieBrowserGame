@@ -97,6 +97,10 @@ namespace Game.Net.Server
 
         // The rays of the shot being evaluated: emitted to the sink only when the shot is not rejected (no allocation).
         private readonly PendingHit[] _pendingHits = new PendingHit[MaxPellets];
+
+        // The air each pellet of the shot being evaluated crossed (ADR 024 W4), handed on once the shot is in the bound.
+        private readonly ShotPass[] _passes = new ShotPass[MaxPellets];
+        private int _passCount;
         private int _pendingCount;
 
         // Set while a shot's targets went to a projectile or a swing (released when that ends, not after validation).
@@ -668,6 +672,7 @@ namespace Game.Net.Server
             var direction = request.Direction;
             _hasClaimedPose = false;
             _pendingCount = 0;
+            _passCount = 0;
 
             if (!IsFinite(direction) || direction.sqrMagnitude < 1e-6f || !IsFinite(result.Origin))
             {
@@ -752,6 +757,7 @@ namespace Game.Net.Server
                     {
                         HitboxHit hit;
                         float pelletLevel;
+                        var pelletDirection = direction;
                         if (p == 0 && cone <= 0)
                         {
                             hit = central; // no spread: the client's ray itself
@@ -759,7 +765,7 @@ namespace Game.Net.Server
                         }
                         else
                         {
-                            var pelletDirection = PelletDirection(shooterId, shooter, direction, cone, p);
+                            pelletDirection = PelletDirection(shooterId, shooter, direction, cone, p);
                             if (!_level.Raycast(origin, pelletDirection, range, out pelletLevel) || pelletLevel > range)
                             {
                                 pelletLevel = range;
@@ -767,6 +773,19 @@ namespace Game.Net.Server
 
                             _history.Raycast(origin, pelletDirection, range, shooterId, out hit, targets);
                         }
+
+                        // The air this pellet crossed: up to the level, the weapon's range or the player it stops in.
+                        var passed = Mathf.Min(pelletLevel, weaponRange);
+                        if (hit.IsHit && hit.Distance < passed)
+                        {
+                            passed = hit.Distance;
+                        }
+
+                        _passes[_passCount++] = new ShotPass
+                        {
+                            Origin = origin, Direction = pelletDirection, Distance = passed, ShooterId = shooterId,
+                            ShooterClientId = submission.ShooterClientId, Kind = shooter.Kind, Tick = nowTick,
+                        };
 
                         if (!hit.IsHit)
                         {
@@ -851,6 +870,15 @@ namespace Game.Net.Server
                 return result;
             }
 
+            if (!result.OutsideTolerance)
+            {
+                for (var i = 0; i < _passCount; i++)
+                {
+                    ShotPasses.Raise(_passes[i]);
+                }
+            }
+
+            _passCount = 0;
             var sink = ResultSink;
             for (var i = 0; i < _pendingCount; i++)
             {

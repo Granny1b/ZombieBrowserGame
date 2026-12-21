@@ -272,7 +272,7 @@ namespace Game.Inventory.Match
         private static Vector3 Reachable(Vector3 from, Vector3 offset)
         {
             var distance = offset.magnitude;
-            return Physics.Raycast(from + Vector3.up * 0.5f, offset / distance, out var hit, distance + 0.2f, GameLayers.LevelMask,
+            return Physics.Raycast(from + Vector3.up * 0.5f, offset / distance, out var hit, distance + 0.2f, GameLayers.SightMask,
                 QueryTriggerInteraction.Ignore)
                 ? from + offset / distance * Mathf.Max(0f, hit.distance - 0.2f)
                 : from + offset;

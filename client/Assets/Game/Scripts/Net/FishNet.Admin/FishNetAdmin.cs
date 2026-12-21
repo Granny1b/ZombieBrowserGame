@@ -223,7 +223,7 @@ namespace Game.Net.FishNet.Admin
             for (var i = 0; i < 8; i++)
             {
                 var beside = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward;
-                if (!Physics.Linecast(chest, chest + beside, GameLayers.LevelMask, QueryTriggerInteraction.Ignore) &&
+                if (!Physics.Linecast(chest, chest + beside, GameLayers.SightMask, QueryTriggerInteraction.Ignore) &&
                     _spawner.TryStandAgain(feet + beside, out place) && Mathf.Abs(place.y - feet.y) < 1f && !IsUnderWater(place))
                 {
                     return true;

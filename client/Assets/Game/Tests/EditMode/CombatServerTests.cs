@@ -14,7 +14,7 @@ namespace Game.Tests.EditMode
     /// target per swing), the result sink also for buffered shots, the view-time cross-check, and the damage batch
     /// (region multipliers, falloff, pellet merging, same-tick trades, overkill, hits on the dead).
     /// </summary>
-    public sealed class CombatServerTests
+    public sealed partial class CombatServerTests
     {
         private const int Shooter = 3;
         private const int Target = 7;

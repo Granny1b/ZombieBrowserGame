@@ -1,0 +1,30 @@
+{
+    "name": "Game.Tests.Windows",
+    "rootNamespace": "Game.Tests.Windows",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Windows",
+        "Game.Windows.Server",
+        "Game.Windows.Editor",
+        "Game.DevTools.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -30,12 +30,13 @@ An ADR records one significant architecture decision: its context, the options w
 | [021](021-trade.md) | Trade between players | Proposed | 2026-12-17 |
 | [022](022-developer-dashboard.md) | The developer dashboard: read-only pages inside the API, behind its own key, through the SSH tunnel; the server's facts, alerts and a weekly restore test (phase 2) | Proposed | 2026-12-18 |
 | [023](023-survival-layer.md) | The survival layer: bleeding, bandages and medkits, food and water, timed use | Proposed | 2026-12-18 |
+| [024](024-breakable-windows.md) | Breakable windows: a glass layer movement never sees, attacks pass and break panes, server-owned state with repair | Proposed | 2026-12-18 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 
 013 to 021 are merged to `main` and live since 2026-12-18. They stay `Proposed` until the owner says otherwise.
 
-The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. The next free number is 024.
+The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. The next free number is 025.
 
 ## Rules
 

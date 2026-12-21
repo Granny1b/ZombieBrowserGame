@@ -39,12 +39,13 @@ namespace Game.Zombies.Server
             return any;
         }
 
+        /// <summary>Sight and blows: whole glass stops them too (ADR 024 W6), a broken pane does not.</summary>
         public bool Blocked(Vector3 from, Vector3 to)
         {
             var way = to - from;
             var distance = way.magnitude;
             return distance > 1e-4f &&
-                   PhysicsLevelRaycaster.Instance.Raycast(from, way / distance, distance, out _);
+                   Physics.Raycast(from, way / distance, distance, GameLayers.SightMask, QueryTriggerInteraction.Ignore);
         }
     }
 

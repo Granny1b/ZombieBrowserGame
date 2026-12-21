@@ -198,6 +198,12 @@ namespace Game.Net.Server
             var microseconds = (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
             MicrosecondsTotal += microseconds;
             MicrosecondsMax = Math.Max(MicrosecondsMax, microseconds);
+            ShotPasses.Raise(new ShotPass
+            {
+                Origin = origin, Direction = look, Distance = hit.IsHit ? hit.Distance : reach, Radius = radius,
+                ShooterId = swing.Start.ShooterId, ShooterClientId = swing.Start.ShooterClientId, Kind = ShotKind.Melee,
+                Tick = snapshot.ServerTick,
+            }); // ADR 024 W4: the same reach and radius as the hit test
             if (!hit.IsHit)
             {
                 return false;

@@ -1,0 +1,20 @@
+{
+    "name": "Game.Windows.Server",
+    "rootNamespace": "Game.Windows.Server",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Windows"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_SERVER || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -713,6 +713,13 @@ def hit_blocked(v):
     return master(x, -21, .18, tail=.06, low=150)
 
 
+def glass_break(v):
+    """A shop window bursts (ADR 024): a dry crack, then the recorded break with its falling shards; under 1.5 s."""
+    name = "surv/glass breaking" + ("", " 3", " 5", " 7")[v]
+    x = mix(snap(f"glass{v}", .0015, 2600, -2), (.004, lay(name, gain=0, low=160)), thump(260, 120, .018, gain=-12))
+    return master(x, -16, 1.45, tail=.35)
+
+
 def hit_kill(v):
     anvil = lay("surv/blacksmith hitting hammer " + ("9", "5")[v], semi=-3, gain=-8, low=900, env=[(0, 0), (.06, -8), (.24, -40)])
     x = mix(thump(180, 66, .050, gain=-4), lay(B + (" 4", " 8")[v], gain=0, low=80, high=2200, env=[(0, 0), (.1, -24)]), snap(f"kill{v}", .0025, 1800, 0),
@@ -1010,7 +1017,7 @@ def catalogue():
     c["sfx.weapon.melee_fireaxe.wall"] = (3, axe_wall, None)
     c["sfx.weapon.melee_fireaxe.equip"] = (2, axe_equip, None)
     for name, n, f in (("impact.flesh", 5, impact_flesh), ("impact.head", 4, impact_head), ("impact.sever", 4, impact_sever), ("impact.world", 5, impact_world),
-                       ("hit.body", 3, hit_body), ("hit.head", 2, hit_head), ("hit.kill", 2, hit_kill), ("hit.helmet", 3, hit_helmet), ("hit.blocked", 2, hit_blocked), ("player.hurt", 4, player_hurt), ("player.death", 2, player_death),
+                       ("hit.body", 3, hit_body), ("hit.head", 2, hit_head), ("hit.kill", 2, hit_kill), ("hit.helmet", 3, hit_helmet), ("hit.blocked", 2, hit_blocked), ("glass.break", 4, glass_break), ("player.hurt", 4, player_hurt), ("player.death", 2, player_death),
                        ("player.step", 6, step), ("player.step_hard", 6, step_hard), ("player.jump", 2, player_jump), ("player.land", 3, player_land),
                        ("player.bandage", 3, player_bandage), ("player.medkit", 2, player_medkit), ("player.eat", 3, player_eat), ("player.drink", 2, player_drink),
                        ("loot.pickup", 3, loot_pickup), ("loot.ammo", 2, loot_ammo), ("loot.drop", 2, loot_drop), ("loot.thud", 3, loot_thud), ("loot.open", 2, loot_open),

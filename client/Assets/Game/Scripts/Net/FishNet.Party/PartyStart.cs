@@ -64,7 +64,7 @@ namespace Game.Net.FishNet.Party
             for (var i = 0; i < 24; i++)
             {
                 var offset = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * (1.5f + 0.75f * (i / 8));
-                if (Physics.Linecast(from, from + offset, GameLayers.LevelMask, QueryTriggerInteraction.Ignore) ||
+                if (Physics.Linecast(from, from + offset, GameLayers.SightMask, QueryTriggerInteraction.Ignore) ||
                     !_spawner.TryStandAgain(first + offset, out feet) || Mathf.Abs(feet.y - first.y) > 1.5f ||
                     MapInfo.Active != null && feet.y < MapInfo.Active.DrownHeight || IsTaken(feet))
                 {
