@@ -238,6 +238,15 @@ namespace Game.Tests.Zombies
             }
         }
 
+        /// <summary>The Model Manager finds it by name, and passes ids of its own that only name the local file.</summary>
+        [Test]
+        public void TheModelManager_FindsTheBuilder()
+        {
+            var type = System.Type.GetType("Game.Zombies.Editor.ZombieLocalLook, Game.Zombies.Editor");
+            var method = type?.GetMethod("BuildLighterMeshes", new[] { typeof(string), typeof(GameObject) });
+            Assert.That(method != null && method.IsStatic && method.IsPublic && typeof(ScriptableObject).IsAssignableFrom(method.ReturnType));
+        }
+
         [Test]
         public void ALightenedMesh_KeepsItsShape_AndHoldsOnlyWhatIsDrawn([Values(1, 3)] int level, [Values] bool bare)
         {
