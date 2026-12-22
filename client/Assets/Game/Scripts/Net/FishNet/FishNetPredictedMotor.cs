@@ -802,6 +802,7 @@ namespace Game.Net.FishNet
             UpdateRemoteShotFx();
             ShowPlaceholderPosture();
             DriveAnimation();
+            ShowWorn();
             ShowWeapon();
             DrawShotFx();
             Sound();
@@ -1248,6 +1249,8 @@ namespace Game.Net.FishNet
                     r.enabled = drawn;
                 }
             }
+
+            _weaponView?.FollowBody(); // what it carries and wears was made later
         }
 
         /// <summary>

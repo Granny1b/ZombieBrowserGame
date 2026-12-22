@@ -40,6 +40,9 @@ namespace Game.Player
         /// <summary>The instance's Animator, or null.</summary>
         public Animator Animator { get; private set; }
 
+        /// <summary>What it wears; null without a model or without the art for it.</summary>
+        public WornGear Gear { get; private set; }
+
         public string AssetId => _assetId;
 
         private void Awake() => EnsureBuilt();
@@ -119,6 +122,7 @@ namespace Game.Player
 
             Instance = instance;
             Animator = animator;
+            Gear = WornGear.Create(_assetId, _registry, instance, animator);
             if (_driver == null)
             {
                 _driver = GetComponent<PlayerAnimationDriver>();

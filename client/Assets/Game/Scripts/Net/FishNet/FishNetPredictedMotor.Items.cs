@@ -41,6 +41,11 @@ namespace Game.Net.FishNet
         private readonly SyncVar<uint> _carried =
             new SyncVar<uint>(NothingCarried, new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.Observers));
 
+        // Server -> everyone, the owner too: helmet, vest and backpack (WornItems). 4 B, only on a change.
+        private readonly SyncVar<uint> _worn =
+            new SyncVar<uint>(WornItems.Unknown, new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.Observers));
+
+        private uint _shownWorn = WornItems.Unknown;
         private IInventoryServer _inventory; // server: the one this player was added to
         private IPlayerItems _items;
         private int _clientId = -1;
@@ -119,6 +124,33 @@ namespace Game.Net.FishNet
             }
         }
 
+        public void SetWorn(uint worn)
+        {
+            if (_worn.Value != worn)
+            {
+                _worn.Value = worn;
+            }
+        }
+
+        /// <summary>
+        /// Client visuals only (ADR 028): what the server says this player wears. A body on the ground keeps what it wore when it
+        /// died, although its items lie in the bag beside it by then.
+        /// </summary>
+        private void ShowWorn()
+        {
+            var worn = _worn.Value;
+            if (worn == _shownWorn || IsDeadView || !IsClientStarted || _visual == null || _visual.Gear == null)
+            {
+                return;
+            }
+
+            if (WornItems.TryUnpack(worn, ItemContent.Active?.Catalog, out var look))
+            {
+                _shownWorn = worn;
+                _visual.Gear.Wear(look);
+            }
+        }
+
         [TargetRpc]
         private void LoadoutChangeTargetRpc(NetworkConnection target, byte[] bytes)
         {
@@ -145,6 +177,7 @@ namespace Game.Net.FishNet
             _lastInputTick = 0u;
             _clientId = Owner.IsValid ? Owner.ClientId : -1;
             _carried.Value = NothingCarried;
+            _worn.Value = WornItems.Unknown;
             _spawnLoadout.Value = null;
             _state.Position = transform.position; // the spawn state is built after this; items may have to go to the ground here
             _items = null;

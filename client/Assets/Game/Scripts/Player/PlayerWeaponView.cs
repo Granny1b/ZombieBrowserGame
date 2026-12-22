@@ -94,6 +94,7 @@ namespace Game.Player
         private bool _bound;
         private Animator _animator;
         private Renderer _body; // the weapon is drawn exactly when the body is
+        private WornGear _gear; // null without the art
         private ArmIk _left, _right;
         private Transform _head;
         private Vector3 _headToShoulder; // rest pose, body space
@@ -274,6 +275,7 @@ namespace Game.Player
             Change(input, dt);
             HangCarried();
             Detail();
+            FollowBody();
             if (_current == null)
             {
                 SwingWithTheLeg();
@@ -292,7 +294,6 @@ namespace Game.Player
             var pose = _model.Update(anim, dt);
             _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch, pose.Steady, pose.HipShift, pose.HipYaw, pose.Aimed);
             _driver?.SetStep(pose.Step);
-            Hide(_body != null && (!_body.enabled || _body.forceRenderingOff));
             var recorded = _upperChest != null && _driver != null ? pose.Recorded : 0f;
             if (recorded > 0f)
             {
@@ -1002,7 +1003,18 @@ namespace Game.Player
             }
         }
 
-        /// <summary>Follows the body: hidden with it before a remote player is drawn and while the camera is inside it.</summary>
+        /// <summary>
+        /// Weapons and worn gear are drawn exactly when the body is: not before a remote player is drawn, nor while the camera is
+        /// inside it. Every frame of <see cref="Show"/>, and by who switches the body off for longer.
+        /// </summary>
+        public void FollowBody()
+        {
+            if (_bound)
+            {
+                Hide(_body != null && (!_body.enabled || _body.forceRenderingOff));
+            }
+        }
+
         private void Hide(bool hidden, bool force = false)
         {
             if (hidden == _hidden && !force)
@@ -1011,6 +1023,7 @@ namespace Game.Player
             }
 
             _hidden = hidden;
+            _gear?.Show(hidden, _detail);
             if (_models == null)
             {
                 return;
@@ -1051,6 +1064,7 @@ namespace Game.Player
             {
                 _visual.EnsureBuilt();
                 _animator = _visual.Animator;
+                _gear = _visual.Gear;
                 _body = _visual.Instance != null ? _visual.Instance.GetComponentInChildren<SkinnedMeshRenderer>() : null;
             }
 

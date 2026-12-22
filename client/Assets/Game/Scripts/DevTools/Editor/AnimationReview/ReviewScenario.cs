@@ -75,6 +75,12 @@ namespace Game.DevTools.AnimationReview
             Add("aim_strafe", 2.4f, t => Aim(Body(-run * back * aimed, 0f)), moves: true);
             Add("crouch_walk", 2.4f, t => Body(0f, crouch, true), moves: true);
             Add("crouch_strafe", 2.4f, t => Body(crouch * back, 0f, true), moves: true);
+            var slow = walk * aimed * back; // the Walk key and aiming
+            Add("aim_step_left", 2.4f, t => Aim(Body(-slow, 0f)), moves: true);
+            Add("aim_step_right", 2.4f, t => Aim(Body(slow, 0f)), moves: true);
+            Add("aim_step_back", 2.4f, t => Aim(Body(0f, -slow)), moves: true);
+            Add("crouch_aim_step_left", 2.4f, t => Aim(Body(-crouch * aimed * back, 0f, true)), moves: true);
+            Add("crouch_aim_step_back", 2.4f, t => Aim(Body(0f, -crouch * aimed * back, true)), moves: true);
             Add("look_up_down", 4f, t => Pitched(Body(), Sweep(t / 4f)), new[] { 0f, 0.125f, 0.25f, 0.5f, 0.625f, 0.75f });
             Add("aim_look_up_down", 4f, t => Pitched(Aim(Body()), Sweep(t / 4f)), new[] { 0f, 0.125f, 0.25f, 0.5f, 0.625f, 0.75f });
             Add("aim_in_out", 1.6f, t => t > 0.2f && t < 0.9f ? Aim(Body()) : Body(), new[] { 0.1f, 0.15f, 0.2f, 0.5f, 0.6f, 0.65f });

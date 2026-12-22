@@ -18,7 +18,8 @@ namespace Game.DevTools.AnimationReview
     /// (<see cref="AnimationReviewStage.Views"/>) to <c>client/AnimationReview/</c> (git-ignored: the pictures show paid
     /// models). Menu <c>Tools &gt; Animation &gt; Review</c>, or in batch, without -quit:
     /// <c>-executeMethod Game.DevTools.AnimationReview.AnimationReview.RunFromCommandLine [-reviewOut folder]
-    /// [-reviewWeapons ar_carbine,...] [-reviewStates idle,...] [-reviewPictures on|off] [-reviewKeys seconds,...]</c>.
+    /// [-reviewWeapons ar_carbine,...] [-reviewStates idle,...] [-reviewPictures on|off] [-reviewKeys seconds,...]
+    /// [-reviewWear helmet.combat,armor.vest_light,backpack.large[,broken][;another set;...]]</c>.
     /// </summary>
     public static class AnimationReview
     {
@@ -35,6 +36,7 @@ namespace Game.DevTools.AnimationReview
             public string[] States = Array.Empty<string>();
             public bool Pictures = true;
             public float[] Keys = Array.Empty<float>(); // pictures at these seconds instead of the scenario's moments
+            public string[] Wear = { string.Empty }; // sets of item ids and "broken", everything is reviewed in each
             public bool Exit;
         }
 
@@ -70,6 +72,7 @@ namespace Game.DevTools.AnimationReview
                     case "-reviewOut": o.Out = args[i + 1]; break;
                     case "-reviewWeapons": o.Weapons = args[i + 1].Split(','); break;
                     case "-reviewStates": o.States = args[i + 1].Split(','); break;
+                    case "-reviewWear": o.Wear = args[i + 1].Split(';'); break;
                     case "-reviewPictures": o.Pictures = args[i + 1] != "off"; break;
                     case "-reviewKeys": o.Keys = Array.ConvertAll(args[i + 1].Split(','), k => float.Parse(k, System.Globalization.CultureInfo.InvariantCulture)); break;
                 }
@@ -191,7 +194,7 @@ namespace Game.DevTools.AnimationReview
                     continue;
                 }
 
-                foreach (var scenario in ReviewScenario.All(weapon, stage.Catalog.Weapons[other]))
+                foreach (var (scenario, look, title) in Dressed(ReviewScenario.All(weapon, stage.Catalog.Weapons[other]), o.Wear))
                 {
                     if (o.States.Length > 0 && Array.IndexOf(o.States, scenario.Name) < 0)
                     {
@@ -203,6 +206,7 @@ namespace Game.DevTools.AnimationReview
                     stage.Catalog.StarterKit.TryBuild(stage.Catalog, w, out var kit, out _); // everything a player has on the body, as in the game
                     stage.View.Carry(kit.Primary.HasWeapon ? kit.Primary.WeaponIndex : -1, kit.Secondary.HasWeapon ? kit.Secondary.WeaponIndex : -1,
                         kit.Sidearm.HasWeapon ? kit.Sidearm.WeaponIndex : -1, kit.Melee.HasWeapon ? kit.Melee.WeaponIndex : -1);
+                    stage.Visual.Gear?.Wear(look);
                     var renderer = stage.Visual.Instance != null ? stage.Visual.Instance.GetComponentInChildren<SkinnedMeshRenderer>() : null;
                     if (renderer == null)
                     {
@@ -255,14 +259,14 @@ namespace Game.DevTools.AnimationReview
                         yield return 0;
                     }
 
-                    recording.WriteTrace($"{folder}/{name}__{scenario.Name}.csv");
+                    recording.WriteTrace($"{folder}/{name}__{title}.csv");
                     var result = recording.Finish(scenario, _errors);
                     results.Add(result);
-                    Debug.Log($"[Animation Review] {name} {scenario.Name}: {(result.Failed.Length == 0 ? "numbers pass" : string.Join("; ", result.Failed))}");
+                    Debug.Log($"[Animation Review] {name} {title}: {(result.Failed.Length == 0 ? "numbers pass" : string.Join("; ", result.Failed))}");
                     if (o.Pictures)
                     {
-                        Save(whole, $"{folder}/{name}__{scenario.Name}__body.jpg");
-                        Save(close, $"{folder}/{name}__{scenario.Name}__close.jpg");
+                        Save(whole, $"{folder}/{name}__{title}__body.jpg");
+                        Save(close, $"{folder}/{name}__{title}__close.jpg");
                     }
 
                     UnityEngine.Object.DestroyImmediate(whole);
@@ -275,6 +279,24 @@ namespace Game.DevTools.AnimationReview
                 Unity = Application.unityVersion, Character = character, CharacterHeight = height, SampleHz = 1f / Dt,
                 Results = results.ToArray(),
             }, true));
+        }
+
+        private static IEnumerable<(ReviewScenario Scenario, WornLook Look, string Title)> Dressed(List<ReviewScenario> scenarios, string[] sets)
+        {
+            foreach (var scenario in scenarios)
+            {
+                for (var i = 0; i < sets.Length; i++)
+                {
+                    yield return (scenario, Worn(sets[i].Split(',')), sets.Length > 1 ? $"{scenario.Name}__wear{i}" : scenario.Name);
+                }
+            }
+        }
+
+        private static WornLook Worn(string[] items)
+        {
+            string Of(string kind) => Array.Find(items, i => i.StartsWith(kind, StringComparison.Ordinal));
+            var broken = Array.IndexOf(items, "broken") >= 0;
+            return new WornLook { Helmet = Of("helmet."), Vest = Of("armor."), Pack = Of("backpack."), HelmetBroken = broken, VestBroken = broken };
         }
 
         private static void Save(Texture2D sheet, string path)
