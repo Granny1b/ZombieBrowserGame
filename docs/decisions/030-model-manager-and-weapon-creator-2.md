@@ -59,6 +59,14 @@ A zombie's registry entry also carries its lighter meshes for far away (ADR 026)
 - `BuildTools` should remember the ids of built ammo and items, as it does for weapons. Then ammo could be deleted by the same rule.
 - Switching the player's body leaves the fitted armour (thread `hunter-look`) made for the Hunter; the window warns.
 
+## Checked (2026-12-22)
+
+- Real switches in the editor, in a worktree: chest, quest giver, player, zombie, icon. Each held after its own setup ran again and went back to what the setup had made.
+- The windows drawn to pictures and looked at. Making a weapon with a model takes about 1 s, fitting its hands 55 to 87 s. Undo, Redo and deleting left the catalogs as before.
+- To choose from: 122 weapon models, 166 characters, 43 zombies, 3270 props, 907 icons. The search for zombies took 30 s the first time, so its answer is kept in `Library`.
+- Looking at a model wrote a new drawing order into five committed blood materials: `Material.GetTexture` makes URP work it out anew. Read through `SerializedObject` and drawn with copies now; `LookingAtAModel_ChangesNoMaterialOfTheGame` guards it.
+- Not checked: the owner's own hands on the windows (drag, wheel, the button "Try it"), a web build with a switched model, a zombie with its lighter meshes (their builder is on another branch).
+
 ## Not in this round
 
 Publishing to the API (ADR 005 W15), new classes of weapons, editing the models themselves, looks on the body for new vests, helmets and backpacks.
