@@ -22,7 +22,7 @@ MonoBehaviour:
   - 15
   - 10
   - 7
-  ShadowCount: 10
+  ShadowCount: 40
   ShadowDistance: 20
   DetailDistances:
   - 12
