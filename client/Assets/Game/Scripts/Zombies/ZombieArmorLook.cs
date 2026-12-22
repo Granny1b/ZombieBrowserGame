@@ -19,6 +19,8 @@ namespace Game.Zombies
         private readonly Transform _root;
         private readonly Transform _helmet;
         private readonly Renderer[] _small;
+        private readonly MeshFilter[] _filters;
+        private readonly Mesh[] _originals;
 
         public ZombieArmorLook(Transform root)
         {
@@ -32,6 +34,8 @@ namespace Game.Zombies
             }
 
             _small = small.ToArray();
+            _filters = root.GetComponentsInChildren<MeshFilter>(true);
+            _originals = System.Array.ConvertAll(_filters, f => f.sharedMesh);
         }
 
         /// <summary>Pouches, straps and badges up to this size (the diagonal, metres) are not drawn far away.</summary>
@@ -41,6 +45,13 @@ namespace Game.Zombies
         public void SetDetail(bool near)
         {
             foreach (var renderer in _small) renderer.forceRenderingOff = !near;
+        }
+
+        /// <summary>The meshes of a detail level, 0 = the original. Never whether a piece is worn.</summary>
+        public void SetMeshes(ZombieMeshBank bank, int level)
+        {
+            if (!bank) return;
+            for (var i = 0; i < _filters.Length; i++) _filters[i].sharedMesh = bank.GearFor(_originals[i], level);
         }
 
         public bool HasHelmet => _helmet != null;

@@ -65,6 +65,7 @@ namespace Game.Zombies
         private readonly bool[] shown = new bool[ZombieAnatomy.Count + 1]; // the parts, then the whole body
         private readonly MeshRenderer[] copies = new MeshRenderer[ZombieAnatomy.Count + 1];
         private readonly Mesh[] baked = new Mesh[ZombieAnatomy.Count + 1];
+        private Mesh[] originals; // of the prefab, by ZombieMeshBank.Index of level 1
         public bool Alternate => alternate;
 
         /// <summary>
@@ -123,9 +124,54 @@ namespace Game.Zombies
 
         public void SetPreset(ZombieStyle style) => SetAppearance(ZombieAnatomy.Preset(style));
 
+        /// <summary>
+        /// Draws all four styles with the meshes of another detail level, 0 = the prefab's own. Only meshes change: not the
+        /// lost limbs, the motion, or anything an event did. Nothing is announced and nothing falls off. A frozen body keeps
+        /// its baked pose, also the old mesh in it, until the next <see cref="Rebake"/>.
+        /// </summary>
+        public void SetDetail(ZombieMeshBank bank, int level)
+        {
+            if (!Ready || !bank) return;
+            const int whole = ZombieAnatomy.Count;
+            if (originals == null)
+            {
+                originals = new Mesh[ZombieAnatomy.Styles * ZombieMeshBank.Slots];
+                for (int style = 0; style < ZombieAnatomy.Styles; ++style)
+                {
+                    for (int i = 0; i < whole; ++i) originals[ZombieMeshBank.Index(1, style, i)] = slots[i].variants[style];
+                    originals[ZombieMeshBank.Index(1, style, whole)] = presets[style];
+                }
+            }
+
+            // Every style, not only the one it wears: the look changes when the body is used again.
+            for (int style = 0; style < ZombieAnatomy.Styles; ++style)
+            {
+                for (int i = 0; i <= whole; ++i)
+                {
+                    var mesh = bank.Body(level, style, i);
+                    if (!mesh) mesh = originals[ZombieMeshBank.Index(1, style, i)];
+                    if (i < whole) slots[i].variants[style] = mesh;
+                    else presets[style] = mesh;
+                }
+            }
+
+            Dress();
+        }
+
         public void Refresh()
         {
             if (!Ready) return;
+            Dress();
+            if (frozen) Rebake();
+            if (regions == null) return;
+            foreach (var region in regions)
+                if (region && region.volume)
+                    region.volume.enabled = enableQueryTriggers && !IsDead && !ZombieAnatomy.Missing(missing, region.part);
+        }
+
+        /// <summary>Puts the right mesh on each renderer and shows the ones that are there.</summary>
+        private void Dress()
+        {
             missing = ZombieAnatomy.Normalize(missing);
             ZombieStyle torso = ZombieAnatomy.Style(Appearance, ZombiePart.Torso);
             bool whole = missing == 0 && Appearance == ZombieAnatomy.Preset(torso);
@@ -141,11 +187,6 @@ namespace Game.Zombies
                 shown[i] = !whole && !GameInfo.IsDedicatedServer && !ZombieAnatomy.Missing(missing, part);
                 slot.skin.enabled = shown[i] && !frozen;
             }
-            if (frozen) Rebake();
-            if (regions == null) return;
-            foreach (var region in regions)
-                if (region && region.volume)
-                    region.volume.enabled = enableQueryTriggers && !IsDead && !ZombieAnatomy.Missing(missing, region.part);
         }
 
         /// <summary>

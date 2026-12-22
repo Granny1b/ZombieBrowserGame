@@ -9,7 +9,7 @@ namespace Game.Zombies
     /// <summary>Draws a zombie with a registry prefab that has a <see cref="ModularZombie"/> (ADR 006 Z7).</summary>
     public sealed class ModularZombieView : IZombieView
     {
-        /// <summary>From this detail level on (about 20 m away, farther when aiming) each vertex follows one bone and small gear is not drawn.</summary>
+        /// <summary>From this detail level on (about 20 m away, farther when aiming) small gear is not drawn.</summary>
         private const int CoarseLevel = 2;
 
         private readonly ZombieCatalog _catalog;
@@ -23,6 +23,7 @@ namespace Game.Zombies
         private readonly Quaternion _turn;
         private bool _castsShadows = true;
         private float _cameraDistance;
+        private readonly ZombieMeshBank _bank;
         private int _detail = -1;
         private readonly ZombieAudio _audio;
         private readonly ZombieArmorLook _armor;
@@ -34,6 +35,7 @@ namespace Game.Zombies
             _catalog = catalog;
             _root = root;
             _body = body;
+            _bank = entry.Data as ZombieMeshBank;
             _offset = entry.Offset;
             _turn = Quaternion.Euler(entry.Rotation);
             root.transform.localScale = Vector3.one * entry.Scale;
@@ -172,10 +174,12 @@ namespace Game.Zombies
             }
 
             _detail = level;
+            _body.SetDetail(_bank, level);
+            _armor.SetMeshes(_bank, level);
             _armor.SetDetail(level < CoarseLevel);
             foreach (var skin in _skins)
             {
-                skin.quality = level < CoarseLevel ? SkinQuality.Bone2 : SkinQuality.Bone1;
+                skin.quality = ZombieMeshBank.BonesPerVertex(level) == 1 ? SkinQuality.Bone1 : SkinQuality.Bone2;
             }
         }
 
