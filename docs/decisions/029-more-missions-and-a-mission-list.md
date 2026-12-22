@@ -60,7 +60,7 @@ About as much work as the food and water values were. It is worth it once restar
 - **A party of two** (`-devParty`) at Flax farm: every step counted for both, and one bot's log shows the crate's things taken.
 - **Cost on the server:** 12 bots walking about, missions on against off: 1.34 to 1.48 ms against 1.30 to 1.39 ms per tick in the middle. Ticks of 20 to 100 ms happen in both.
 - **Every place on foot:** the test walks from the edge of the safe zone to each mission and from station to station, stands there, sees the place, and F offers that mission. No bad place.
-- **The list in a browser build** with real key and mouse events, 1920 x 1080 and 1080 x 1080: open, point, follow, "More", wheel, compass. The pictures showed two faults that the tests had not: the second line of every row was not drawn, and the map shone through the panel in a narrow window. Both are fixed; `TheList_IsReallyDrawn` guards the first.
+- **The list in a browser build** with real key and mouse events, 1920 x 1080 and 1080 x 1080: open, point, follow, "More", wheel, compass, and the quest giver's list. The pictures showed two faults that the tests had not: the second line of every row was not drawn, and the map shone through the panel in a narrow window. Both are fixed; `TheList_IsReallyDrawn` guards the first.
 - **All EditMode tests:** 2054 of 2058 pass, 4 skipped, none fail.
 - **Not checked:** real players, and how hard the missions feel with a weapon in hand.
 
