@@ -55,7 +55,7 @@ function host(lan) {
     }
     if (basename(file) === 'index.html') {
       // The game fills the window, like in full screen. Unity's page has a small picture with a border.
-      const fill = '<style>#unity-canvas{position:fixed!important;inset:0;width:100vw!important;height:100vh!important}#unity-footer{display:none!important}</style>';
+      const fill = '<style>body{overflow:hidden}#unity-container{position:fixed!important;inset:0!important;transform:none!important}#unity-canvas{display:block;width:100vw!important;height:100vh!important}#unity-footer{display:none!important}</style>';
       response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' });
       response.end(readFileSync(file, 'utf8').replace('</head>', `${fill}</head>`));
       return;
@@ -162,6 +162,9 @@ async function load(build, index, cpu, turn) {
         if (p.type === 'error' || p.type === 'warning' && /GL_|WebGL/.test(line)) note(line);
         if (line.startsWith('[Bench] ready')) {
           console.log(`  ${line}`);
+          const box = (await chrome.send('Runtime.evaluate', { returnByValue: true, expression:
+            '(({ x, y, width, height }) => [x, y, width, height].map(Math.round))(document.querySelector("#unity-canvas").getBoundingClientRect())' })).result.value;
+          if (box.join() !== [0, 0, width, height].join()) note(`the game does not fill the window: ${box.join()}`);
           if (cpu !== 1) await chrome.send('Emulation.setCPUThrottlingRate', { rate: cpu });
         } else if (line.startsWith('[Bench] measuring')) {
           measuring = line.slice(18).split(': ')[0];
