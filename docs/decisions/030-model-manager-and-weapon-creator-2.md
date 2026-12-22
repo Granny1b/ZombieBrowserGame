@@ -30,7 +30,7 @@ Walking the whole path of a new weapon showed where one gets stuck, worst first:
 
 A zombie's registry entry also carries its lighter meshes for far away (ADR 026). They belong to one model, so choosing a zombie builds them for that model into a file of its own (`ZombieLocalLook.BuildLighterMeshes`), and going back brings the setup's file back. The artist's `_LOD1..3` prefabs are not offered.
 
-**M3. Only what works can be chosen, and the reason is said.** A zombie needs `ModularZombie` and its parts, a player a Humanoid skeleton, a gun must point forward. What does not fit is grey with the reason. What works but is heavy for a browser gets a warning, not a refusal.
+**M3. Only what works can be chosen, and the reason is said.** A zombie needs `ModularZombie` and its parts, a player a Humanoid skeleton, a gun must point forward. What does not fit is grey with the reason. What works but is heavy for a browser gets a warning, not a refusal. The limits for triangles and pieces are about twice what the game's own models have (`ModelRules.Budget`, measured 2026-12-22). A large picture counts only when no other model of the game loads it: the models of one pack share one picture of 4096 pixels, and a warning on every weapon would say nothing.
 
 **M4. Weapons go through the Weapon Creator's path** (`WeaponModelSetup`: parts, muzzle, hands, icon), also for the game's first weapons. Their entries in `WeaponVisuals.asset` belong to the generator, so another model for one of them gets the id `weapon.<name>.own` beside it. Weapon models are therefore committed as names and numbers, as before; all other choices are on this computer only.
 

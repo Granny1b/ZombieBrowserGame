@@ -14,8 +14,8 @@ Pictures of the windows show bought art, so they are not on GitHub. They are on 
 
 ## Switch a model
 
-1. **Tools > Model Manager**. Click a thing on the left, for example *Zombie*.
-2. The card **Now in the game** shows what is used. Look at the red lines: they say when a model is missing or too heavy for the browser.
+1. **Tools > Model Manager**. Click a thing on the left, for example *Infected* under Zombies. A red **!** in the list means that something is not good there.
+2. The card **Now in the game** shows what is used. Look at the red lines: they say when a model is missing, too heavy for the browser, or makes the page load longer.
 3. Click a picture in the grid below. It appears beside the old one as **New**. Drag to turn it. The search takes parts of a name: `rifle 02`.
 4. **Use this**. Done. **Back to the game's own** takes it back.
 5. **Add to favourites** keeps a model in a short list; from there one click is enough.
@@ -56,3 +56,5 @@ Not at once. They get it with the next build:
 
 - A shot at the head kills a player at once, **also through a helmet**. That is a rule of the game now (*headshots kill*). Vests do work.
 - "Heavy for the browser" is a warning, not a ban. One heavy chest is fine. A heavy zombie is there forty times.
+- "The page loads longer" means: this model brings a large picture that nothing else in the game uses. Models from a pack the game already uses do not have that.
+- The first time you open the zombies, Unity looks through all packs for them. That takes about half a minute, later it is quick.

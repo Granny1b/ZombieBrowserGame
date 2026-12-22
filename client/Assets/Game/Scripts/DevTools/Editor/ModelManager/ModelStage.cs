@@ -76,7 +76,8 @@ namespace Game.DevTools.ModelManager
         {
             var animator = model.GetComponentInChildren<Animator>();
             var clips = animator != null && animator.runtimeAnimatorController != null ? animator.runtimeAnimatorController.animationClips : Array.Empty<AnimationClip>();
-            var idle = clips.FirstOrDefault(c => c != null && c.name.IndexOf("Idle", StringComparison.OrdinalIgnoreCase) >= 0);
+            bool Has(AnimationClip clip, string word) => clip.name.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
+            var idle = clips.Where(c => c != null && Has(c, "Idle")).OrderBy(c => Has(c, "Crouch") || Has(c, "Crawl")).FirstOrDefault();
             if (idle != null)
             {
                 var place = (animator.transform.localPosition, animator.transform.localRotation);
@@ -292,7 +293,7 @@ namespace Game.DevTools.ModelManager
         private static string Key(Object model, ModelNeed need)
         {
             var path = AssetDatabase.GetAssetPath(model);
-            return string.IsNullOrEmpty(path) ? null : $"{AssetDatabase.AssetPathToGUID(path)}_{AssetDatabase.GetAssetDependencyHash(path)}_{YawFor(need):0}";
+            return string.IsNullOrEmpty(path) ? null : $"{AssetDatabase.AssetPathToGUID(path)}_{AssetDatabase.GetAssetDependencyHash(path)}_{YawFor(need):0}_2";
         }
 
         public void Dispose()

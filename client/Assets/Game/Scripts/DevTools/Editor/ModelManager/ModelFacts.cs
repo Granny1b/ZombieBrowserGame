@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using UnityEditor;
 using UnityEngine;
 
 namespace Game.DevTools.ModelManager
@@ -15,8 +16,8 @@ namespace Game.DevTools.ModelManager
         /// <summary>Pieces the graphics card draws one after the other: every mesh counts once per material on it.</summary>
         public int Pieces;
 
-        /// <summary>The longest side of the largest picture on it, in pixels.</summary>
-        public int LargestPicture;
+        /// <summary>The pictures on it.</summary>
+        public readonly HashSet<Texture> Pictures = new HashSet<Texture>();
 
         /// <summary>Metres: across, up, along.</summary>
         public Vector3 Size;
@@ -28,7 +29,6 @@ namespace Game.DevTools.ModelManager
         {
             var facts = new ModelFacts();
             var materials = new HashSet<Material>();
-            var pictures = new HashSet<Texture>();
             var bounds = default(Bounds);
             var isFirst = true;
             var toRoot = prefab.transform.worldToLocalMatrix;
@@ -44,8 +44,9 @@ namespace Game.DevTools.ModelManager
 
                     facts.Pieces += Mathf.Max(1, mesh.subMeshCount);
 
-                    // A skin's own bounds are relative to its bone; its mesh lies as it was made, beside the root.
-                    var place = renderer is SkinnedMeshRenderer ? Matrix4x4.identity : toRoot * renderer.transform.localToWorldMatrix;
+                    // A skin's own bounds are relative to its bone; its mesh lies as it was made, beside the root, but some are
+                    // made in centimetres and only their bones bring them to metres.
+                    var place = renderer is SkinnedMeshRenderer skin ? Matrix4x4.Scale(Vector3.one * SizeOf(skin, toRoot)) : toRoot * renderer.transform.localToWorldMatrix;
                     var box = GeometryUtility.CalculateBounds(Corners(mesh.bounds), place);
                     if (isFirst)
                     {
@@ -71,15 +72,48 @@ namespace Game.DevTools.ModelManager
 
                     if (materials.Add(material))
                     {
-                        pictures.UnionWith(material.GetTexturePropertyNameIDs().Select(material.GetTexture).Where(t => t != null));
+                        facts.Pictures.UnionWith(material.GetTexturePropertyNameIDs().Select(material.GetTexture).Where(t => t != null));
                     }
                 }
             }
 
             facts.Materials = materials.Count;
-            facts.LargestPicture = pictures.Count == 0 ? 0 : pictures.Max(p => Mathf.Max(p.width, p.height));
             facts.Size = isFirst ? Vector3.zero : bounds.size;
             return facts;
+        }
+
+        /// <summary>How much larger a skin is drawn than its mesh was made.</summary>
+        private static float SizeOf(SkinnedMeshRenderer skin, Matrix4x4 toRoot)
+        {
+            var (bones, binds) = (skin.bones, skin.sharedMesh.bindposes);
+            for (var i = 0; i < bones.Length && i < binds.Length; i++)
+            {
+                var size = bones[i] != null ? Mathf.Pow(Mathf.Abs((toRoot * bones[i].localToWorldMatrix * binds[i]).determinant), 1f / 3f) : 0f;
+                if (size > 0f)
+                {
+                    return size;
+                }
+            }
+
+            return 1f;
+        }
+
+        /// <summary>
+        /// The longest side in pixels of the largest picture that is not in <paramref name="known"/>, as a browser gets it.
+        /// </summary>
+        public int LargestPicture(ICollection<Texture> known = null) =>
+            Pictures.Where(p => p != null && (known == null || !known.Contains(p))).Select(InBrowser).DefaultIfEmpty(0).Max();
+
+        private static int InBrowser(Texture picture)
+        {
+            var pixels = Mathf.Max(picture.width, picture.height);
+            if (AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(picture)) is TextureImporter importer)
+            {
+                var web = importer.GetPlatformTextureSettings("WebGL");
+                return Mathf.Min(pixels, web.overridden ? web.maxTextureSize : importer.maxTextureSize);
+            }
+
+            return pixels;
         }
 
         /// <summary>What a player would see of it: nothing that is switched off, and only the closest of several levels of detail.</summary>

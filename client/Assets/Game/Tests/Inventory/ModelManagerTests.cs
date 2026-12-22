@@ -308,14 +308,33 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void Facts_ASkinMadeInCentimetres_IsMeasuredInMetres()
+        {
+            var root = Model("root");
+            var bone = new GameObject("bone").transform;
+            bone.SetParent(root.transform, false);
+            bone.localScale = Vector3.one * 0.01f;
+            var mesh = Made(new Mesh { vertices = new[] { Vector3.zero, new Vector3(0f, 180f, 0f), new Vector3(40f, 0f, 0f) }, triangles = new[] { 0, 1, 2 } });
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1f }, 3).ToArray();
+            mesh.bindposes = new[] { Matrix4x4.identity };
+            var skin = root.AddComponent<SkinnedMeshRenderer>();
+            (skin.sharedMesh, skin.bones, skin.rootBone) = (mesh, new[] { bone }, bone);
+
+            Assert.That(ModelFacts.Of(root).Size.y, Is.EqualTo(1.8f).Within(0.01f));
+        }
+
+        [Test]
         public void Warnings_SayWhatIsTooHeavyOrTooTall()
         {
-            var good = new ModelFacts { Triangles = 100, Pieces = 1, LargestPicture = 512, Size = new Vector3(0.6f, 1.8f, 0.4f) };
+            var good = new ModelFacts { Triangles = 100, Pieces = 1, Size = new Vector3(0.6f, 1.8f, 0.4f) };
             Assert.That(ModelRules.Warnings(ModelNeed.Player, good), Is.Empty);
             Assert.That(ModelRules.Warnings(ModelNeed.Player, good, 2f), Has.Count.EqualTo(1), "3.6 m tall");
 
-            var heavy = new ModelFacts { Triangles = 1000000, Pieces = 500, LargestPicture = 8192, HasBrokenMaterial = true };
+            var heavy = new ModelFacts { Triangles = 1000000, Pieces = 500, HasBrokenMaterial = true };
+            var picture = Made(new Texture2D(ModelRules.LargePicture + 4, 4));
+            heavy.Pictures.Add(picture);
             Assert.That(ModelRules.Warnings(ModelNeed.Prop, heavy), Has.Count.EqualTo(4));
+            Assert.That(ModelRules.Warnings(ModelNeed.Prop, heavy, 1f, new[] { picture }), Has.Count.EqualTo(3), "the game loads it anyway");
         }
 
         [Test]

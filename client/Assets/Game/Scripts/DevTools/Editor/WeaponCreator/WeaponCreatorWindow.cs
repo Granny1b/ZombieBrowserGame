@@ -545,6 +545,7 @@ namespace Game.DevTools.WeaponCreator
             {
                 var why = WeaponCreation.NameProblem(_newName, taken);
                 problem.text = _newName.Trim().Length == 0 ? "Type a name to go on." : why;
+                problem.style.color = _newName.Trim().Length == 0 ? ToolUi.Muted : ToolUi.Bad;
                 create.SetEnabled(why == null && source != null);
             }
         }

@@ -29,6 +29,7 @@ namespace Game.DevTools.ModelManager
         private List<ModelSlot> _slots = new List<ModelSlot>();
         private List<ModelChoices.Choice> _before = new List<ModelChoices.Choice>();
         private readonly List<string> _notes = new List<string>();
+        private Dictionary<string, HashSet<Texture>> _picturesOf;
         private readonly Dictionary<string, (string Key, List<string> Warnings)> _warnings = new Dictionary<string, (string, List<string>)>();
         private readonly Queue<(ModelSlot Slot, Image Picture, Label Mark)> _waiting = new Queue<(ModelSlot, Image, Label)>();
 
@@ -167,6 +168,8 @@ namespace Game.DevTools.ModelManager
             _playing.style.display = playing ? DisplayStyle.Flex : DisplayStyle.None;
             _body.SetEnabled(!playing);
             _slots = ModelSlots.All();
+            _picturesOf = null;
+            _warnings.Clear();
             _before = ModelChoices.Shared.Choices.Select(c => JsonUtility.FromJson<ModelChoices.Choice>(JsonUtility.ToJson(c))).ToList();
             if (Slot == null)
             {
@@ -322,12 +325,20 @@ namespace Game.DevTools.ModelManager
             {
                 known = (key, slot.Need == ModelNeed.Icon || slot.Need == ModelNeed.LookOnly
                     ? new List<string>()
-                    : ModelRules.Warnings(slot.Need, ModelFacts.Of(current.Prefab), current.Place.Scale));
+                    : ModelRules.Warnings(slot.Need, ModelFacts.Of(current.Prefab), current.Place.Scale, PicturesBeside(slot.Id)));
                 _warnings[slot.Id] = known;
             }
 
             problems.AddRange(known.Warnings);
             return problems;
+        }
+
+        /// <summary>The pictures all other models in the game load anyway.</summary>
+        private HashSet<Texture> PicturesBeside(string id)
+        {
+            _picturesOf ??= _slots.Where(s => s.Need != ModelNeed.Icon && s.Need != ModelNeed.LookOnly).Select(s => (s.Id, ModelSwitch.InUse(s).Prefab))
+                .Where(s => s.Prefab != null).ToDictionary(s => s.Id, s => ModelFacts.Of(s.Prefab).Pictures);
+            return new HashSet<Texture>(_picturesOf.Where(p => p.Key != id).SelectMany(p => p.Value));
         }
 
         // ------------------------------------------------------------------ one thing
@@ -511,7 +522,7 @@ namespace Game.DevTools.ModelManager
             {
                 var facts = ModelFacts.Of(prefab);
                 Facts(text, slot, facts, 1f);
-                Problems(text, ModelRules.Warnings(slot.Need, facts));
+                Problems(text, ModelRules.Warnings(slot.Need, facts, 1f, PicturesBeside(slot.Id)));
             }
 
             return text;
@@ -529,6 +540,8 @@ namespace Game.DevTools.ModelManager
             {
                 Line(text, slot.Need == ModelNeed.Weapon
                     ? $"{facts.Size.z * scale:0.00} m long, {facts.Size.y * scale:0.00} m high"
+                    : slot.Need != ModelNeed.Prop && slot.Need != ModelNeed.Glass && slot.Need != ModelNeed.Shatter && slot.Need != ModelNeed.Stain
+                    ? $"{facts.Size.y * scale:0.00} m tall"
                     : $"{facts.Size.y * scale:0.00} m high, {facts.Size.x * scale:0.00} m wide, {facts.Size.z * scale:0.00} m deep");
             }
         }

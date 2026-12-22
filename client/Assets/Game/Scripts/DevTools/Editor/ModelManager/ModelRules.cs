@@ -19,21 +19,24 @@ namespace Game.DevTools.ModelManager
         private static readonly string[] GlassParts = { "Intact", "Broken", "Scatter" };
 
         /// <summary>
-        /// What a browser can take, per model: triangles, pieces to draw, pixels of the largest picture. A little above the
-        /// models the game was measured with; less for what is on the screen many times.
+        /// What a browser can take, per model: triangles and pieces to draw. About twice what the game's own models have
+        /// (measured 2026-12-22), and only a little more for what is on the screen many times.
         /// </summary>
-        public static (int Triangles, int Pieces, int Picture) Budget(ModelNeed need) => need switch
+        public static (int Triangles, int Pieces) Budget(ModelNeed need) => need switch
         {
-            ModelNeed.Weapon => (12000, 6, 2048),
-            ModelNeed.Player => (25000, 8, 4096),
-            ModelNeed.Zombie => (12000, 4, 4096),
-            ModelNeed.Soldier => (16000, 10, 4096),
-            ModelNeed.Person => (30000, 10, 4096),
-            ModelNeed.Prop => (10000, 6, 2048),
-            ModelNeed.Glass => (10000, 8, 2048),
-            ModelNeed.Shatter => (15000, 40, 2048),
-            _ => (20000, 20, 2048),
+            ModelNeed.Weapon => (6000, 6),
+            ModelNeed.Player => (8000, 10),
+            ModelNeed.Zombie => (8000, 3),
+            ModelNeed.Soldier => (9000, 10),
+            ModelNeed.Person => (8000, 10),
+            ModelNeed.Prop => (5000, 6),
+            ModelNeed.Glass => (1000, 8),
+            ModelNeed.Shatter => (1000, 8),
+            _ => (5000, 8),
         };
+
+        /// <summary>A picture larger than this makes the page load noticeably longer.</summary>
+        public const int LargePicture = 2048;
 
         /// <summary>Why this prefab cannot be used here, or null when it can.</summary>
         public static string WhyNot(ModelNeed need, GameObject prefab)
@@ -125,7 +128,8 @@ namespace Game.DevTools.ModelManager
         private static bool HasChild(GameObject prefab, string name) => prefab.GetComponentsInChildren<Transform>(true).Any(t => t.name == name);
 
         /// <summary>What the owner should know about a model that can be used: too heavy for the browser, too large, pink.</summary>
-        public static List<string> Warnings(ModelNeed need, ModelFacts facts, float scale = 1f)
+        /// <param name="known">The pictures the rest of the game loads anyway: most models of one pack share one large picture.</param>
+        public static List<string> Warnings(ModelNeed need, ModelFacts facts, float scale = 1f, ICollection<Texture> known = null)
         {
             var warnings = new List<string>();
             if (need == ModelNeed.Icon || need == ModelNeed.LookOnly)
@@ -138,7 +142,7 @@ namespace Game.DevTools.ModelManager
                 warnings.Add("A part of it would be pink: a material is missing.");
             }
 
-            var (triangles, pieces, picture) = Budget(need);
+            var (triangles, pieces) = Budget(need);
             if (facts.Triangles > triangles)
             {
                 warnings.Add($"Heavy for the browser: {facts.Triangles:N0} triangles, {triangles:N0} is a good limit here.");
@@ -149,9 +153,10 @@ namespace Game.DevTools.ModelManager
                 warnings.Add($"Slow for the browser: it is drawn in {facts.Pieces} pieces, {pieces} is a good limit here.");
             }
 
-            if (facts.LargestPicture > picture)
+            var picture = facts.LargestPicture(known);
+            if (picture > LargePicture)
             {
-                warnings.Add($"Long to load: a picture on it is {facts.LargestPicture} pixels large, {picture} is enough here.");
+                warnings.Add($"The page loads longer: it brings a picture of {picture} pixels that nothing else in the game uses.");
             }
 
             var tall = facts.Size.y * scale;

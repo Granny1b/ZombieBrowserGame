@@ -117,7 +117,7 @@ namespace Game.DevTools.WeaponCreator
 
                 Changed();
             });
-            box.Add(ToolUi.Field("Name", name, "What players read."));
+            box.Add(ToolUi.Field("Name", name, "What players read.", width: ItemParts.Wide));
             box.Add(ItemParts.Number("Damage", "%", 0.1f, 500f, ammo.DamagePermille / 10f, v => Edit(ammo, () => ammo.DamagePermille = Mathf.RoundToInt(v * 10f)),
                 "Of the damage of the weapon."));
             box.Add(ItemParts.Number("Through a vest", "%", 0f, 500f, ammo.PenetrationPermille / 10f, v => Edit(ammo, () => ammo.PenetrationPermille = Mathf.RoundToInt(v * 10f)),
@@ -183,7 +183,7 @@ namespace Game.DevTools.WeaponCreator
                 _newName = e.newValue;
                 Check();
             });
-            box.Add(ToolUi.Field("Name", name, "You can change the name later."));
+            box.Add(ToolUi.Field("Name", name, "You can change the name later.", width: ItemParts.Wide));
             box.Add(problem);
             box.Add(ToolUi.Row(make));
             Check();

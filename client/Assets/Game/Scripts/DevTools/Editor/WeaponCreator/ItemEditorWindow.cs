@@ -163,7 +163,7 @@ namespace Game.DevTools.WeaponCreator
             var box = ToolUi.Section(ItemCreation.Name(item), ItemFields.Kind(item.Category) + ". Ctrl+Z takes a change back.");
             var name = new TextField { isDelayed = true, value = item.DisplayName };
             name.RegisterValueChangedCallback(e => Edit(item, () => item.DisplayName = e.newValue.Trim().Length > 0 ? e.newValue.Trim() : item.DisplayName));
-            box.Add(ToolUi.Field("Name", name, "What players read."));
+            box.Add(ToolUi.Field("Name", name, "What players read.", width: ItemParts.Wide));
             foreach (var field in ItemFields.For(item))
             {
                 box.Add(ItemParts.Number(field.Name, field.Unit, field.Min, field.Max, field.Get(item), v => Edit(item, () => field.Set(item, v)), field.Help));
@@ -226,7 +226,7 @@ namespace Game.DevTools.WeaponCreator
                 _newName = e.newValue;
                 Check();
             });
-            box.Add(ToolUi.Field("Name", name, "You can change the name later."));
+            box.Add(ToolUi.Field("Name", name, "You can change the name later.", width: ItemParts.Wide));
             box.Add(problem);
             box.Add(ToolUi.Row(make));
             Check();

@@ -13,6 +13,9 @@ namespace Game.DevTools.WeaponCreator
     /// <summary>What the windows for ammo and for the other items share.</summary>
     internal static class ItemParts
     {
+        /// <summary>The controls of the small windows, so that there is room for what they mean.</summary>
+        public const float Wide = 190f;
+
         public static VisualElement Tile(ItemDefinition item, string name, string text, bool isOpen, Action click)
         {
             var icon = Picture(item, 32f);
@@ -50,7 +53,7 @@ namespace Game.DevTools.WeaponCreator
             var after = new Label(unit);
             after.style.color = ToolUi.Muted;
             after.style.marginLeft = 4;
-            return ToolUi.Field(name, ToolUi.Row(field, after), hint);
+            return ToolUi.Field(name, ToolUi.Row(field, after), hint, width: Wide);
         }
 
         /// <summary>The picture with the button for another one, and the button that deletes, or why it cannot.</summary>
@@ -118,7 +121,7 @@ namespace Game.DevTools.WeaponCreator
                 setLevel(l);
             });
             levels.SetValueWithoutNotify(levels.choices[level - 1]);
-            box.Add(ToolUi.Field("Add it for", levels, "It starts with 5 % there. Change that in the Loot Editor."));
+            box.Add(ToolUi.Field("Add it for", levels, "It starts with 5 % there. Change that in the Loot Editor.", width: Wide));
             var buttons = ToolUi.Row();
             buttons.style.flexWrap = Wrap.Wrap;
             foreach (var table in others)

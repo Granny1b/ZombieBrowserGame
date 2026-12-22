@@ -53,8 +53,7 @@ namespace Game.DevTools.ModelManager
             var paths = Paths(need == ModelNeed.Icon ? "t:Sprite" : "t:Prefab").Where(p => Fits(need, p));
             if (need == ModelNeed.Zombie || need == ModelNeed.Soldier)
             {
-                var script = ScriptPath();
-                paths = paths.Where(p => Array.IndexOf(AssetDatabase.GetDependencies(p, false), script) >= 0);
+                paths = WithModularZombie(paths.ToList());
             }
 
             return paths.Distinct().Select(p => new ModelCandidate
@@ -69,6 +68,53 @@ namespace Game.DevTools.ModelManager
         internal static List<string> PathsByName(string name, string filter, string extension) => LocalAssetRegistrySetup.PaidFolders().Count == 0
             ? new List<string>()
             : Paths($"{name} {filter}").Where(p => Path.GetFileName(p) == name + extension).Distinct().ToList();
+
+        /// <summary>
+        /// Asking every prefab of the packs takes half a minute the first time, so the answer is kept in Unity's Library folder
+        /// until a prefab comes, goes or changes.
+        /// </summary>
+        private static List<string> WithModularZombie(List<string> paths)
+        {
+            const string file = "Library/ModelManager/zombies.txt";
+            var state = new Hash128();
+            foreach (var path in paths)
+            {
+                state.Append(path);
+                state.Append(File.GetLastWriteTimeUtc(path).Ticks.ToString());
+            }
+
+            var kept = File.Exists(file) ? File.ReadAllLines(file) : Array.Empty<string>();
+            if (kept.Length > 0 && kept[0] == state.ToString())
+            {
+                return kept.Skip(1).ToList();
+            }
+
+            var script = ScriptPath();
+            var found = new List<string>();
+            try
+            {
+                for (var i = 0; i < paths.Count; i++)
+                {
+                    if (i % 100 == 0)
+                    {
+                        EditorUtility.DisplayProgressBar("Looking for zombies in your packs", "Only the first time, and when a pack changed.", (float)i / paths.Count);
+                    }
+
+                    if (Array.IndexOf(AssetDatabase.GetDependencies(paths[i], false), script) >= 0)
+                    {
+                        found.Add(paths[i]);
+                    }
+                }
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(file) ?? ".");
+            File.WriteAllLines(file, found.Prepend(state.ToString()));
+            return found;
+        }
 
         private static string ScriptPath() => AssetDatabase.FindAssets(nameof(ModularZombie) + " t:MonoScript").Select(AssetDatabase.GUIDToAssetPath)
             .First(p => Path.GetFileNameWithoutExtension(p) == nameof(ModularZombie));
