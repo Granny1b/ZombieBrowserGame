@@ -28,6 +28,19 @@ namespace Game.Tests.Zombies
         }
 
         [Test]
+        public void LaunchOptions_HowManyAPlayerIsSent()
+        {
+            var warnings = new List<string>();
+            Assert.That(ZombieLaunchOptions.Parse(new[] { "game" }, null, warnings).Rules, Is.EqualTo(ZombieCrowdRules.Default));
+            Assert.That((ZombieCrowdRules.Default.MaxPerClient, ZombieCrowdRules.Default.MaxEntersPerUpdate), Is.EqualTo((40, 8)));
+            var rules = ZombieLaunchOptions.Parse(new[] { "-zombiesPerClient", "60", "-zombieEntersPerUpdate", "12" }, null, warnings).Rules;
+            Assert.That((rules.MaxPerClient, rules.MaxEntersPerUpdate), Is.EqualTo((60, 12)));
+            Assert.That(warnings, Is.Empty);
+            Assert.That(ZombieLaunchOptions.Parse(new[] { "-zombiesPerClient", "81" }, null, warnings).Rules.MaxPerClient, Is.EqualTo(40));
+            Assert.That(warnings.Count, Is.EqualTo(1));
+        }
+
+        [Test]
         public void TheHud_NamesTheZombie()
         {
             var feed = new KillFeedLine { KillerClientId = KillFeed.ZombieClientId, VictimClientId = 3, WeaponIndex = -1 };

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using FishNet.Connection;
@@ -13,7 +12,6 @@ using Game.Net.Combat;
 using Game.Zombies;
 using UnityEngine;
 using UnityEngine.Scripting;
-using Debug = UnityEngine.Debug;
 
 // Nothing references this assembly: it installs itself, so the linker has to be told to keep it.
 [assembly: AlwaysLinkAssembly]
@@ -53,9 +51,19 @@ namespace Game.Net.FishNet.Zombies
         private bool _warnedCorrupt;
         private uint _nextSpawn;
         private uint _seed = 1u;
-        private double _tickMsSum;
-        private double _tickMsMax;
-        private int _tickSamples;
+        private int _spawnsFailed;
+
+        /// <summary>Crowd bytes to one client.</summary>
+        private sealed class Traffic
+        {
+            public long Bytes;
+            public long BytesAtSecond; // Bytes when the running second began
+            public long BytesAtLine; // ... when the last stats line was written
+        }
+
+        private readonly Dictionary<int, Traffic> _traffic = new Dictionary<int, Traffic>();
+        private readonly RecentTimes _bytesPerSecond = new RecentTimes(1024); // one sample per client and second
+        private uint _lineTick;
 
         /// <summary>Tests and tools: the client's crowd of this process.</summary>
         public ZombieCrowd Crowd => _crowd;
@@ -188,14 +196,16 @@ namespace Game.Net.FishNet.Zombies
 
             _seed = (uint)Environment.TickCount | 1u;
             // Corpses keep their place for a while, so there is room for twice the crowd.
-            _server.Begin(_catalog.Definitions, _options.Count * 2 + 32, _seed);
+            _server.Begin(_catalog.Definitions, _options.Count * 2 + 32, _seed, _options.Rules);
             validation.ResultSink = new ShotResultRouter(NetServices.Damage, _server);
             CrowdServices.Server = this;
             _lastPositions.Clear();
             _prey.Clear();
             _nextSpawn = 0u; // a new server counts its ticks from 0 again
-            _tickMsSum = _tickMsMax = 0d;
-            _tickSamples = 0;
+            _traffic.Clear();
+            _bytesPerSecond.Clear();
+            _lineTick = 0u;
+            _spawnsFailed = 0;
             var spawned = 0;
             for (var i = 0; i < _options.Count; i++)
             {
@@ -203,6 +213,7 @@ namespace Game.Net.FishNet.Zombies
             }
 
             Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null && MapInfo.Active.GroundPoints.Length > 0 ? "over the map" : $"within {_options.AreaM:0.#} m")}, respawn {_options.RespawnS:0.#} s, " +
+                      $"at most {_options.Rules.MaxPerClient} per player ({_options.Rules.MaxEntersPerUpdate} new at a time), " +
                       $"definitions {StableHash.Format(_catalog.ComputeHash())}");
         }
 
@@ -233,6 +244,7 @@ namespace Game.Net.FishNet.Zombies
             if (args.ConnectionState == RemoteConnectionState.Stopped)
             {
                 _lastPositions.Remove(connection.ClientId);
+                _traffic.Remove(connection.ClientId);
                 _server?.ForgetClient(connection.ClientId);
             }
         }
@@ -291,7 +303,7 @@ namespace Game.Net.FishNet.Zombies
 
         void ICrowdServer.Tick(uint tick)
         {
-            var start = Stopwatch.GetTimestamp();
+            var start = ZombieTimings.Now;
             _prey.Clear();
             var players = FishNetPredictedMotor.Spawned;
             for (var i = 0; i < players.Count; i++)
@@ -323,18 +335,29 @@ namespace Game.Net.FishNet.Zombies
             if (_options.RespawnS > 0f && tick >= _nextSpawn)
             {
                 _nextSpawn = tick + (uint)Mathf.Max(1, Mathf.RoundToInt(_options.RespawnS * NetworkTimings.ServerTickRate));
-                if (_server.Stats.Alive < _options.Count)
+                if (_server.Stats.Alive < _options.Count && !SpawnOne(tick))
                 {
-                    SpawnOne(tick);
+                    _spawnsFailed++;
                 }
             }
 
-            _server.Step(tick, _prey, NetServices.HitValidation, NetServices.Damage);
+            var timings = _server.Timings;
+            var spawned = ZombieTimings.Now;
+            _server.Step(tick, _prey, NetServices.HitValidation, NetServices.Damage); // starts the tick's times
+            timings.Add(ZombiePhase.Spawn, ZombieTimings.Now - (spawned - start));
+            var second = tick % NetworkTimings.ServerTickRate == 0u;
+            var clock = ZombieTimings.Now;
             foreach (var connection in _serverManager.Clients.Values)
             {
                 if (!connection.IsActive || !connection.IsAuthenticated ||
-                    !_lastPositions.TryGetValue(connection.ClientId, out var position) ||
-                    !_server.Compose(connection.ClientId, position, tick, _message))
+                    !_lastPositions.TryGetValue(connection.ClientId, out var position))
+                {
+                    continue;
+                }
+
+                var any = _server.Compose(connection.ClientId, position, tick, _message);
+                clock = timings.Add(ZombiePhase.Compose, clock);
+                if (!any)
                 {
                     continue;
                 }
@@ -346,13 +369,33 @@ namespace Game.Net.FishNet.Zombies
                 else
                 {
                     _serverManager.Broadcast(connection, new ZombieBroadcast { Message = _message }, requireAuthenticated: true, Channel.Reliable);
+                    Count(connection.ClientId, ZombieBroadcastSerializers.LastBytes);
+                }
+
+                clock = timings.Add(ZombiePhase.Send, clock);
+            }
+
+            if (second)
+            {
+                foreach (var traffic in _traffic.Values)
+                {
+                    _bytesPerSecond.Add(traffic.Bytes - traffic.BytesAtSecond);
+                    traffic.BytesAtSecond = traffic.Bytes;
                 }
             }
 
-            var ms = (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency;
-            _tickMsSum += ms;
-            _tickMsMax = Math.Max(_tickMsMax, ms);
-            _tickSamples++;
+            timings.Add(ZombiePhase.Tick, start);
+            timings.EndTick();
+        }
+
+        private void Count(int clientId, int bytes)
+        {
+            if (!_traffic.TryGetValue(clientId, out var traffic))
+            {
+                _traffic[clientId] = traffic = new Traffic();
+            }
+
+            traffic.Bytes += bytes;
         }
 
         void ICrowdServer.MakeNoise(int entityId, Vector3 place, float metres) => _server?.MakeNoise(entityId, place, metres);
@@ -380,16 +423,40 @@ namespace Game.Net.FishNet.Zombies
         {
             var s = _server.Stats;
             string F(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
-            json.Append("{\"alive\":").Append(s.Alive).Append(",\"corpses\":").Append(s.Corpses).Append(",\"spawned\":").Append(s.Spawned)
+            var tick = _server.Timings[ZombiePhase.Tick];
+            json.Append("{\"alive\":").Append(s.Alive).Append(",\"target\":").Append(_options.Count).Append(",\"spawnsFailed\":").Append(_spawnsFailed)
+                .Append(",\"corpses\":").Append(s.Corpses).Append(",\"spawned\":").Append(s.Spawned)
                 .Append(",\"deaths\":").Append(s.Deaths).Append(",\"hits\":").Append(s.Hits).Append(",\"severed\":").Append(s.Severed)
                 .Append(",\"helmetHits\":").Append(s.HelmetHits).Append(",\"helmetsLost\":").Append(s.HelmetsLost)
                 .Append(",\"hitsOnGone\":").Append(s.HitsOnGone).Append(",\"hp\":").Append(s.DamageCentiHp / 100)
                 .Append(",\"attacks\":").Append(s.AttacksStarted).Append(",\"attacksLanded\":").Append(s.AttacksLanded).Append(",\"sprintHeard\":").Append(s.SprintHeard)
                 .Append(",\"enters\":").Append(s.Enters).Append(",\"moves\":").Append(s.Moves).Append(",\"events\":").Append(s.Events)
-                .Append(",\"tickMsMean\":").Append(F(_tickSamples > 0 ? _tickMsSum / _tickSamples : 0d))
-                .Append(",\"tickMsMax\":").Append(F(_tickMsMax)).Append('}');
-            _tickMsSum = _tickMsMax = 0d;
-            _tickSamples = 0;
+                .Append(",\"decisions\":").Append(s.Decisions).Append(",\"pathSearches\":").Append(s.PathSearches).Append(",\"pathsWaited\":").Append(s.PathsWaited)
+                .Append(",\"perClientMax\":").Append(_options.Rules.MaxPerClient).Append(",\"setUpdates\":").Append(s.SetUpdates)
+                .Append(",\"setsCapped\":").Append(s.SetsCapped).Append(",\"beyondCap\":").Append(s.BeyondCap).Append(",\"entersWaited\":").Append(s.EntersWaited)
+                .Append(",\"tickMsMean\":").Append(F(tick.Mean)).Append(",\"tickMsMax\":").Append(F(tick.Max));
+            _bytesPerSecond.TakeJson(json.Append(",\"clientBps\":"), "0");
+            _server.Timings.TakeJson(json.Append(",\"phaseMs\":"));
+            json.Append('}');
+            foreach (var traffic in _traffic.Values)
+            {
+                traffic.BytesAtLine = traffic.Bytes;
+            }
+
+            _lineTick = _time.Tick;
+        }
+
+        void ICrowdServer.AppendClientJson(int clientId, StringBuilder json)
+        {
+            if (_server == null || !_server.TakeClientStats(clientId, out var s))
+            {
+                return;
+            }
+
+            var seconds = Math.Max(1u, _time.Tick - _lineTick) / (double)NetworkTimings.ServerTickRate;
+            var bytes = _traffic.TryGetValue(clientId, out var traffic) ? traffic.Bytes - traffic.BytesAtLine : 0L;
+            json.Append(",\"zombies\":{\"set\":").Append(s.Set).Append(",\"inReach\":").Append(s.InReach).Append(",\"updates\":").Append(s.Updates)
+                .Append(",\"capped\":").Append(s.Capped).Append(",\"outBps\":").Append((bytes / seconds).ToString("0", CultureInfo.InvariantCulture)).Append('}');
         }
 
         // ------------------------------------------------------------------ client

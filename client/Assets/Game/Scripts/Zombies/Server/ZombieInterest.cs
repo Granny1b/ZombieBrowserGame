@@ -7,18 +7,13 @@ namespace Game.Zombies.Server
 {
     /// <summary>
     /// Which zombies each client has (ADR 006 Z6): the 3 x 3 grid cells around its player, at most
-    /// <see cref="MaxPerClient"/>, nearest first. It also remembers from and until which tick a client had each one, which is
+    /// <see cref="ZombieCrowdRules.MaxPerClient"/>, nearest first. It also remembers from and until which tick a client had each one, which is
     /// what decides whether its shot may hit it.
     /// </summary>
     internal sealed class ZombieInterest
     {
-        public const int MaxPerClient = 40;
-
         /// <summary>The set is worked out again this often; a client moves well under a metre in between.</summary>
         public const int UpdateTicks = 3;
-
-        /// <summary>New ones per update, so walking into a horde is spread over a few messages.</summary>
-        public const int MaxEntersPerUpdate = 8;
 
         /// <summary>One that is already in the set counts as this much nearer, so the edge of the cap does not flicker.</summary>
         private const float MemberDistanceScale = 0.8f;
@@ -34,7 +29,8 @@ namespace Game.Zombies.Server
             public uint[] Entered;
             public uint[] Left;
             public bool[] Member;
-            public readonly List<int> Members = new List<int>(MaxPerClient);
+            public readonly List<int> Members = new List<int>(64);
+            public ZombieClientStats Stats;
             public bool Started;
             public int CellX;
             public int CellZ;
@@ -45,9 +41,11 @@ namespace Game.Zombies.Server
         private int[] _order = Array.Empty<int>();
         private bool[] _keep = Array.Empty<bool>();
         private int _capacity;
+        private ZombieCrowdRules _rules;
 
-        public void Begin(int capacity)
+        public void Begin(int capacity, in ZombieCrowdRules rules)
         {
+            _rules = rules;
             _clients.Clear();
             _capacity = capacity;
             _distances = new float[capacity];
@@ -56,6 +54,20 @@ namespace Game.Zombies.Server
         }
 
         public void Forget(int clientId) => _clients.Remove(clientId);
+
+        public bool TakeStats(int clientId, out ZombieClientStats stats)
+        {
+            stats = default;
+            if (!_clients.TryGetValue(clientId, out var client))
+            {
+                return false;
+            }
+
+            stats = client.Stats;
+            stats.Set = client.Members.Count;
+            client.Stats = new ZombieClientStats { InReach = stats.InReach };
+            return true;
+        }
 
         /// <summary>Fills leaves and enters, then moves and events for the ones the client already had.</summary>
         public bool Compose(int clientId, Vector3 position, uint tick, ZombieInstance[] zombies, int used,
@@ -91,7 +103,7 @@ namespace Game.Zombies.Server
             if (!client.Started || (tick + (uint)clientId) % UpdateTicks == 0u)
             {
                 client.Started = true;
-                UpdateSet(client, position, tick, zombies, used, m);
+                UpdateSet(client, position, tick, zombies, used, m, ref stats);
             }
 
             foreach (var index in client.Members)
@@ -158,7 +170,8 @@ namespace Game.Zombies.Server
             }
         }
 
-        private void UpdateSet(Client client, Vector3 position, uint tick, ZombieInstance[] zombies, int used, ZombieMessage m)
+        private void UpdateSet(Client client, Vector3 position, uint tick, ZombieInstance[] zombies, int used, ZombieMessage m,
+            ref ZombieServerStats stats)
         {
             var count = 0;
             // Walking along a cell line must not make 40 m of zombies come and go.
@@ -184,8 +197,18 @@ namespace Game.Zombies.Server
                 _order[count++] = i;
             }
 
+            stats.SetUpdates++;
+            client.Stats.Updates++;
+            client.Stats.InReach = count;
+            if (count > _rules.MaxPerClient)
+            {
+                stats.SetsCapped++;
+                stats.BeyondCap += count - _rules.MaxPerClient;
+                client.Stats.Capped++;
+            }
+
             Array.Sort(_distances, _order, 0, count);
-            count = Math.Min(count, MaxPerClient);
+            count = Math.Min(count, _rules.MaxPerClient);
             for (var i = 0; i < count; i++)
             {
                 _keep[_order[i]] = true;
@@ -200,12 +223,18 @@ namespace Game.Zombies.Server
             }
 
             var entered = 0;
-            for (var i = 0; i < count && entered < MaxEntersPerUpdate; i++)
+            for (var i = 0; i < count; i++)
             {
                 var index = _order[i];
                 if (client.Member[index])
                 {
                     continue;
+                }
+
+                if (entered == _rules.MaxEntersPerUpdate)
+                {
+                    stats.EntersWaited++;
+                    break;
                 }
 
                 client.Member[index] = true;

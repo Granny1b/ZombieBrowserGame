@@ -148,6 +148,33 @@ namespace Game.Zombies
         public long Moves;
         public long Events;
         public long DamageCentiHp;
+
+        /// <summary>Decisions made, ways asked for, and decisions that wanted a way when the tick's were used up.</summary>
+        public long Decisions;
+        public long PathSearches;
+        public long PathsWaited;
+
+        /// <summary>Times a client's set was worked out, and how many of those had more zombies in reach than it may have.</summary>
+        public long SetUpdates;
+        public long SetsCapped;
+
+        /// <summary>Zombies in reach that the limit left out, summed over <see cref="SetsCapped"/>.</summary>
+        public long BeyondCap;
+
+        /// <summary>Times one more was to enter than <see cref="ZombieCrowdRules.MaxEntersPerUpdate"/> allows.</summary>
+        public long EntersWaited;
+    }
+
+    /// <summary>One client's part of the crowd, since the last time it was asked for.</summary>
+    public struct ZombieClientStats
+    {
+        /// <summary>Zombies it has now.</summary>
+        public int Set;
+
+        /// <summary>Zombies in reach at the last update, the ones beyond the limit included.</summary>
+        public int InReach;
+        public int Updates;
+        public int Capped;
     }
 
     /// <summary>
@@ -158,8 +185,11 @@ namespace Game.Zombies
     {
         ZombieServerStats Stats { get; }
 
+        /// <summary>What the parts of the tick cost. The adapter adds its own phases and ends the tick.</summary>
+        ZombieTimings Timings { get; }
+
         /// <summary>Forgets everything and starts a crowd of at most <paramref name="capacity"/> bodies.</summary>
-        void Begin(ZombieDefinition[] definitions, int capacity, uint seed);
+        void Begin(ZombieDefinition[] definitions, int capacity, uint seed, in ZombieCrowdRules rules);
 
         bool TrySpawn(int definition, Vector3 feet, float yaw, uint tick, out int index);
 
@@ -170,6 +200,9 @@ namespace Game.Zombies
         bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message);
 
         void ForgetClient(int clientId);
+
+        /// <summary>False when the client never got a message. The counts start over.</summary>
+        bool TakeClientStats(int clientId, out ZombieClientStats stats);
 
         /// <summary>Something loud at a place on the ground, which everybody within <paramref name="metres"/> hears.</summary>
         void MakeNoise(int entityId, Vector3 place, float metres);

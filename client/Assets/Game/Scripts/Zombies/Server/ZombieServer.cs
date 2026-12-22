@@ -15,6 +15,7 @@ namespace Game.Zombies.Server
         /// <summary>Longer than any shot can still be rewound (the hitbox history keeps 48 ticks).</summary>
         internal const uint ReuseAfterTicks = 50;
 
+        private readonly ZombieTimings _timings = new ZombieTimings();
         private readonly ZombieBrain _brain;
         private readonly IZombieLevel _level;
         private readonly ZombieDamage _damage = new ZombieDamage();
@@ -43,7 +44,7 @@ namespace Game.Zombies.Server
         public ZombieServer(IZombieLevel level)
         {
             _level = level;
-            _brain = new ZombieBrain(level);
+            _brain = new ZombieBrain(level, _timings);
         }
 
         public ZombieServerStats Stats
@@ -61,11 +62,16 @@ namespace Game.Zombies.Server
             }
         }
 
+        public ZombieTimings Timings => _timings;
+
         internal ZombieInstance[] Zombies => _zombies;
 
         internal List<ZombieEvent> Events => _events;
 
-        public void Begin(ZombieDefinition[] definitions, int capacity, uint seed)
+        public void Begin(ZombieDefinition[] definitions, int capacity, uint seed) =>
+            Begin(definitions, capacity, seed, ZombieCrowdRules.Default);
+
+        public void Begin(ZombieDefinition[] definitions, int capacity, uint seed, in ZombieCrowdRules rules)
         {
             _definitions = definitions ?? Array.Empty<ZombieDefinition>();
             capacity = Mathf.Clamp(capacity, 0, ushort.MaxValue);
@@ -81,8 +87,9 @@ namespace Game.Zombies.Server
             _events.Clear();
             _results.Clear();
             _damage.Clear();
-            _interest.Begin(capacity);
+            _interest.Begin(capacity, rules);
             _noises.Clear();
+            _timings.Clear();
             if (_findsPaths)
             {
                 _brain.Paths = NavMeshZombiePaths.ForLevel(MapInfo.Active);
@@ -240,11 +247,15 @@ namespace Game.Zombies.Server
 
         public void Step(uint tick, List<ZombiePrey> players, IHitValidationService history, IShotResultSink playerDamage)
         {
+            var clock = ZombieTimings.Now;
+            _timings.BeginTick(tick);
             _events.Clear();
             _results.Clear();
             _damage.Apply(_zombies, tick, _events, _results, ref _stats);
+            clock = _timings.Add(ZombiePhase.Damage, clock);
             HearNoises(tick);
             HearSprinting(players, tick);
+            clock = _timings.Add(ZombiePhase.Senses, clock);
             _brain.BeginTick();
             var used = _used;
             for (var n = 0; n < used; n++)
@@ -280,6 +291,7 @@ namespace Game.Zombies.Server
                 }
             }
 
+            clock = _timings.Add(ZombiePhase.Decide, clock);
             // In the same order in every tick: the rewind finds a body in two ticks by its place.
             for (var i = 0; history != null && i < used; i++)
             {
@@ -289,12 +301,16 @@ namespace Game.Zombies.Server
                     history.RecordPose(new NetTick(tick), ZombieKey.Pose(i, z.DefinitionIndex, z.From, z.To, z.Loss, tick));
                 }
             }
+
+            _timings.Add(ZombiePhase.Record, clock);
         }
 
         public bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message) =>
             _interest.Compose(clientId, position, tick, _zombies, _used, _events, _results, message, ref _stats);
 
         public void ForgetClient(int clientId) => _interest.Forget(clientId);
+
+        public bool TakeClientStats(int clientId, out ZombieClientStats stats) => _interest.TakeStats(clientId, out stats);
 
         public bool AnyNear(Vector3 place, float metres)
         {

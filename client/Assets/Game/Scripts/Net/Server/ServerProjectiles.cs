@@ -234,6 +234,7 @@ namespace Game.Net.Server
                 Chords++;
                 MicrosecondsTotal += microseconds;
                 MicrosecondsMax = Math.Max(MicrosecondsMax, microseconds);
+                ShotTimes.Chord.Add(microseconds);
 
                 if (hit.IsHit)
                 {

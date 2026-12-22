@@ -211,7 +211,7 @@ namespace Game.Tests.Zombies
             for (var i = 0; i < 64; i++) _world.Spawn(new Vector3(i % 8 * 2f, 0f, i / 8 * 2f));
             Assert.That(_world.Server.TrySpawn(0, Vector3.zero, 0f, _world.Tick, out _), Is.False, "full");
             _world.Step(30);
-            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(ZombieInterest.MaxPerClient));
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(ZombieCrowdRules.Default.MaxPerClient));
             _world.Hit(3, ZombiePart.Head, 100);
             _world.Step(61);
             Assert.That(_world.Crowd.TryGet(3, out _), Is.False, "the corpse left");
@@ -268,7 +268,7 @@ namespace Game.Tests.Zombies
             for (var i = 0; i < 60; i++) _world.Spawn(new Vector3(0f, 0f, 1f + i * 0.6f));
             _world.Definition.Settings.WanderRadiusCm = 0;
             _world.Step(60);
-            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(ZombieInterest.MaxPerClient));
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(ZombieCrowdRules.Default.MaxPerClient));
             var before = _world.Server.Stats.Enters;
             for (var i = 0; i < 60; i++)
             {
@@ -277,6 +277,28 @@ namespace Game.Tests.Zombies
             }
 
             Assert.That(_world.Server.Stats.Enters, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void TheLimits_AreRules_AndTheStatsSayWhenTheyBind()
+        {
+            _world.Server.Begin(new[] { _world.Definition }, 64, 7, new ZombieCrowdRules { MaxPerClient = 10, MaxEntersPerUpdate = 3 });
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            for (var i = 0; i < 8; i++) _world.Spawn(new Vector3(0f, 0f, 1f + i * 2f));
+            _world.Step(1);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(3));
+            _world.Step(30);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(8));
+            Assert.That(_world.Server.Stats.SetsCapped, Is.EqualTo(0));
+            Assert.That(_world.Server.Stats.EntersWaited, Is.EqualTo(2));
+            for (var i = 0; i < 8; i++) _world.Spawn(new Vector3(1f, 0f, 1f + i * 2f));
+            _world.Server.TakeClientStats(ZombieTestWorld.Client, out _);
+            _world.Step(30);
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(10));
+            Assert.That(_world.Server.TakeClientStats(ZombieTestWorld.Client, out var client), Is.True);
+            Assert.That((client.Set, client.InReach, client.Updates, client.Capped), Is.EqualTo((10, 16, 10, 10)));
+            Assert.That(_world.Server.Stats.BeyondCap, Is.EqualTo(60));
+            Assert.That(_world.Server.TakeClientStats(77, out _), Is.False);
         }
 
         [Test]

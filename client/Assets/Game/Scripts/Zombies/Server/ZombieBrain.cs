@@ -34,14 +34,24 @@ namespace Game.Zombies.Server
         private const uint PathAgeTicks = 90;
 
         private readonly IZombieLevel _level;
+        private readonly ZombieTimings _timings;
         private int _pathsLeft;
+        private bool _detail;
 
-        public ZombieBrain(IZombieLevel level) => _level = level;
+        public ZombieBrain(IZombieLevel level, ZombieTimings timings)
+        {
+            _level = level;
+            _timings = timings;
+        }
 
         /// <summary>Null: it walks straight and slides along walls.</summary>
         public IZombiePaths Paths { get; set; }
 
-        public void BeginTick() => _pathsLeft = PathsPerTick;
+        public void BeginTick()
+        {
+            _pathsLeft = PathsPerTick;
+            _detail = _timings.Detail;
+        }
 
         /// <summary>A sound by <paramref name="entityId"/> at <paramref name="place"/>: it goes there, unless it sees a player.</summary>
         public static void Hear(ZombieInstance z, int entityId, Vector3 place, uint tick, bool atOnce)
@@ -68,6 +78,7 @@ namespace Game.Zombies.Server
         public void Decide(ZombieInstance z, uint tick, ZombieInstance[] all, int used, List<ZombiePrey> players,
             List<ZombieEvent> events, ref ZombieServerStats stats)
         {
+            stats.Decisions++;
             var settings = z.Settings;
             z.From = z.To;
             z.From.Tick = tick;
@@ -82,7 +93,9 @@ namespace Game.Zombies.Server
             var running = false;
             if (!busy)
             {
+                var clock = _detail ? ZombieTimings.Now : 0L;
                 var visible = FindTarget(z, feet, tick, players);
+                if (_detail) _timings.Add(ZombiePhase.Sight, clock);
                 if (z.Target >= 0)
                 {
                     running = Chase(z, feet, visible, tick, events, ref stats, ref speed, ref heading, ref limit);
@@ -90,7 +103,7 @@ namespace Game.Zombies.Server
                 }
                 else
                 {
-                    Wander(z, feet, tick, ref speed, ref heading, ref limit);
+                    Wander(z, feet, tick, ref stats, ref speed, ref heading, ref limit);
                 }
             }
 
@@ -110,15 +123,19 @@ namespace Game.Zombies.Server
 
                 if (ZombieAnatomy.CanMove(z.Loss))
                 {
+                    var clock = _detail ? ZombieTimings.Now : 0L;
                     step += Push(z, feet, speed > 0f, all, used) * dt;
+                    if (_detail) _timings.Add(ZombiePhase.Push, clock);
                 }
             }
 
             var to = feet;
             if (step.sqrMagnitude > 1e-6f)
             {
+                var clock = _detail ? ZombieTimings.Now : 0L;
                 to = ZombieMotor.MoveOnGrid(_level, feet, step, settings.BodyRadiusCm * 0.01f, settings.BodyHeightCm * 0.01f,
                     settings.StepHeightCm * 0.01f);
+                if (_detail) _timings.Add(ZombiePhase.Move, clock);
                 if (MapInfo.IsSafe(to) && !MapInfo.IsSafe(feet))
                 {
                     to = feet; // the paths lead round a safe zone, but it also walks without one
@@ -238,7 +255,7 @@ namespace Game.Zombies.Server
                 return false;
             }
 
-            if (!Steer(z, feet, z.TargetFeet, tick, ref heading, ref limit))
+            if (!Steer(z, feet, z.TargetFeet, tick, ref stats, ref heading, ref limit))
             {
                 return false; // as near as it can get
             }
@@ -247,7 +264,8 @@ namespace Game.Zombies.Server
             return speed > 0f;
         }
 
-        private void Wander(ZombieInstance z, Vector3 feet, uint tick, ref float speed, ref float heading, ref float limit)
+        private void Wander(ZombieInstance z, Vector3 feet, uint tick, ref ZombieServerStats stats, ref float speed, ref float heading,
+            ref float limit)
         {
             var settings = z.Settings;
             z.State = ZombieState.Idle;
@@ -283,7 +301,7 @@ namespace Game.Zombies.Server
             z.State = ZombieState.Wander;
             heading = ZombieDamage.YawTo(way);
             limit = way.magnitude;
-            if (!Steer(z, feet, z.Goal, tick, ref heading, ref limit))
+            if (!Steer(z, feet, z.Goal, tick, ref stats, ref heading, ref limit))
             {
                 z.Stuck = StuckDecisions + 1; // not from here: another goal next time
                 return;
@@ -296,13 +314,23 @@ namespace Game.Zombies.Server
         /// Turns <paramref name="heading"/> (towards <paramref name="goal"/>) to the next corner of the way there when it cannot
         /// walk straight. False when it stands at the end of a way that gets no nearer.
         /// </summary>
-        private bool Steer(ZombieInstance z, Vector3 feet, Vector3 goal, uint tick, ref float heading, ref float limit)
+        private bool Steer(ZombieInstance z, Vector3 feet, Vector3 goal, uint tick, ref ZombieServerStats stats, ref float heading,
+            ref float limit)
         {
             if (Paths == null)
             {
                 return true;
             }
 
+            var clock = _detail ? ZombieTimings.Now : 0L;
+            var may = FindWay(z, feet, goal, tick, ref stats, ref heading, ref limit);
+            if (_detail) _timings.Add(ZombiePhase.Paths, clock);
+            return may;
+        }
+
+        private bool FindWay(ZombieInstance z, Vector3 feet, Vector3 goal, uint tick, ref ZombieServerStats stats, ref float heading,
+            ref float limit)
+        {
             if (z.Stuck <= StuckDecisions && Paths.Straight(feet, goal))
             {
                 z.CornerCount = 0;
@@ -318,10 +346,16 @@ namespace Game.Zombies.Server
             var moved = Flat(goal - z.PathGoal) > 1f || Mathf.Abs(goal.y - z.PathGoal.y) > 1f;
             var ended = z.Corner >= z.CornerCount;
             var nearly = ended && (z.PathCut || Flat(goal - z.PathGoal) > CornerReached * CornerReached);
-            if (_pathsLeft > 0 && tick >= z.NextPath &&
-                (moved || nearly || z.CornerCount == 0 || age >= PathAgeTicks || z.Stuck > StuckDecisions))
+            var wants = tick >= z.NextPath &&
+                        (moved || nearly || z.CornerCount == 0 || age >= PathAgeTicks || z.Stuck > StuckDecisions);
+            if (wants && _pathsLeft == 0)
+            {
+                stats.PathsWaited++;
+            }
+            else if (wants)
             {
                 _pathsLeft--;
+                stats.PathSearches++;
                 z.CornerCount = Paths.Find(feet, goal, z.Corners);
                 z.PathCut = z.CornerCount == z.Corners.Length;
                 z.NextPath = tick + (z.CornerCount == 0 ? NoPathTicks : RepathTicks);

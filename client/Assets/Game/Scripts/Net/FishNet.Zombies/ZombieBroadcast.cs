@@ -20,6 +20,9 @@ namespace Game.Net.FishNet.Zombies
     {
         private static readonly ZombieMessage Received = new ZombieMessage();
 
+        /// <summary>Bytes of the message written last, without the library's header (packet id, key and length: 5 to 6 B).</summary>
+        internal static int LastBytes { get; private set; }
+
         private struct ByteWriter : IStateByteWriter
         {
             public Writer Writer;
@@ -36,7 +39,9 @@ namespace Game.Net.FishNet.Zombies
         public static void WriteZombieBroadcast(this Writer writer, ZombieBroadcast value)
         {
             var adapter = new ByteWriter { Writer = writer };
+            var start = writer.Length;
             ZombieCodec.Write(ref adapter, value.Message);
+            LastBytes = writer.Length - start;
         }
 
         public static ZombieBroadcast ReadZombieBroadcast(this Reader reader)
