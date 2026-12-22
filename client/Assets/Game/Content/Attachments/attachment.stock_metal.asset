@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f07217cd8afeaeb44a38a9fa7706d25b, type: 3}
+  m_Name: attachment.stock_metal
+  m_EditorClassIdentifier: Game.Weapons::Game.Weapons.AttachmentDefinition
+  Id: attachment.stock_metal
+  DisplayName: Metal stock
+  Slot: 16
+  Classes: 01
+  WeaponIds: []
+  Effects:
+    Recoil: -150
+    Spread: 0
+    Bloom: 0
+    Noise: 0
+    Damage: 0
+    Velocity: 0
+    Handling: 80
+    Reload: 0
+    MagazineRounds: 0
+    Silenced: 0
+  Zooms: []
+  ModelId: attachment.stock_metal
+  IconId: icon.attachment.stock_metal

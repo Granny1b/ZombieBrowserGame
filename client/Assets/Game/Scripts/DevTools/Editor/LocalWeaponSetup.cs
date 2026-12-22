@@ -24,7 +24,7 @@ namespace Game.DevTools.Editor
         public const string WeaponFolder = LocalAssetRegistrySetup.LocalFolder + "/Weapons";
 
         /// <summary>Parts the starter weapons' models come with that those weapons do not have (substrings of child names).</summary>
-        private static readonly string[] Unwanted = { "_Silencer_", "_Stock_01" };
+        private static readonly string[] Unwanted = { "_Silencer_", "_Stock_01", "_Scope_" };
 
         /// <summary>A weapon the owner chose keeps its stock and silencer, but is not swung in its sheath.</summary>
         private static readonly string[] Covers = { "_Sheath" };

@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f07217cd8afeaeb44a38a9fa7706d25b, type: 3}
+  m_Name: attachment.grip_vertical
+  m_EditorClassIdentifier: Game.Weapons::Game.Weapons.AttachmentDefinition
+  Id: attachment.grip_vertical
+  DisplayName: Vertical grip
+  Slot: 4
+  Classes: 02
+  WeaponIds: []
+  Effects:
+    Recoil: -120
+    Spread: 0
+    Bloom: -100
+    Noise: 0
+    Damage: 0
+    Velocity: 0
+    Handling: 0
+    Reload: 0
+    MagazineRounds: 0
+    Silenced: 0
+  Zooms: []
+  ModelId: attachment.grip_vertical
+  IconId: icon.attachment.grip_vertical
