@@ -52,7 +52,7 @@ Goal: 500 alive on a server with p99 of the tick below 10 ms, and 60 per player 
 - **Nothing leaves the PC**: no push, no pull request, no merge into `main`, no deploy, nothing on the VM. The lead asks the owner and does it.
 - Commit in small steps on your own branch, with the noreply address git is set up with. The repository is public: no server address, e-mail, secret or bought art in it.
 - The owner's main checkout is **read only** (it holds the newest art and is open in Unity), other worktrees too. Art comes from the lead's worktree through `tools/copy-local-art.ps1`, newer art from the main checkout by copying into the same git-ignored folder of your own worktree. Run git and Unity in your own worktree only.
-- Every Unity run goes through `tools/unity-slot.sh` (three at a time for all threads). Runs that measure time use `--alone` and stay short. Run only the tests your change can touch while you work, the full EditMode run once at the end.
+- Every Unity run goes through `tools/unity-slot.sh` (three at a time for all threads). Jobs of a few minutes use `--short`; runs that measure time use `--alone` (the PC to themselves) and stay short; builds and full test runs use no flag. PlayMode tests need graphics: no `-nographics`. Run only the tests your change can touch while you work, the full EditMode run once at the end.
 - Never use the Unity MCP tools: they are connected to the owner's open editor.
 - Threads 1 to 4: at most **one** subagent at a time, no workflows. Threads 5 and 6: none, the lead reviews them. The owner's limit is ten agents for everything together.
 - Unity builds rewrite files in `Assets/Settings` and `ProjectSettings`: put them back before a commit (thread 3 commits only what it means to).
