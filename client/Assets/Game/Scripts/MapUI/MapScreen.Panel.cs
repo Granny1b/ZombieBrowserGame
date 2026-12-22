@@ -38,6 +38,8 @@ namespace Game.MapUI
         private void BuildPanel()
         {
             _panel = Framed("Panel", _board, PanelMost, FrameSize);
+            var inside = _panel.Find("Inside").GetComponent<Image>();
+            inside.color = new Color(inside.color.r, inside.color.g, inside.color.b, 1f); // it may lie over the map
             TopWide(Box("Head", _panel, Head).rectTransform, 17f, -17f, 70f);
             var stripes = _skin.Find(MapSkin.Stripes);
             if (stripes != null)
@@ -107,7 +109,7 @@ namespace Game.MapUI
                 Edge = Box("Edge", root, MapWords.Gold),
                 Mark = Box("Mark", root, Color.white),
                 Title = Part("Title", _bold, 25, 1f, 30f, TextAnchor.UpperLeft),
-                Step = Part("Step", _regular, 20, 28f, 24f, TextAnchor.UpperLeft),
+                Step = Part("Step", _regular, 20, 26f, 34f, TextAnchor.UpperLeft), // a line that is higher than this is not drawn at all
                 Distance = Part("Distance", _bold, 23, 3f, 28f, TextAnchor.UpperRight),
                 Followed = Part("Followed", _bold, 18, 29f, 22f, TextAnchor.UpperRight),
                 Mission = -1,

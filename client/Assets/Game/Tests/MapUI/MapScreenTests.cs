@@ -357,6 +357,35 @@ namespace Game.MapUI.Tests
             Assert.That(Rows("Distance")[2], Is.EqualTo("Done"));
         }
 
+        /// <summary>A text that is higher than its box is not drawn at all, and nothing says so.</summary>
+        [TestCase(1920f)]
+        [TestCase(1080f)]
+        public void TheList_IsReallyDrawn(float width)
+        {
+            BeginMissions(12);
+            _world.Size(width, 1080f);
+            Open();
+            if (width < 1500f)
+            {
+                Click(Button("Missions"));
+            }
+
+            Click(Row("Mission 0"));
+            var seen = 0;
+            foreach (var label in _world.Find("Panel").GetComponentsInChildren<Text>())
+            {
+                if (label.transform.parent.name is "MissionRow" or "Mark" && label.text.Length > 0)
+                {
+                    var made = new TextGenerator();
+                    made.Populate(label.text, label.GetGenerationSettings(label.rectTransform.rect.size));
+                    Assert.That(made.characterCountVisible, Is.GreaterThan(label.text.Length / 2), label.name + ": " + label.text);
+                    seen++;
+                }
+            }
+
+            Assert.That(seen, Is.EqualTo(4 * MapScreen.MissionRows + 1));
+        }
+
         [Test]
         public void AClickOnAMission_FollowsIt_OnceMoreNoLonger()
         {
