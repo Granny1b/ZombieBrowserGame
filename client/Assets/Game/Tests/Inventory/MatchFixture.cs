@@ -72,6 +72,7 @@ namespace Game.Inventory.Tests
         public Vector3 Eye => Feet + Vector3.up * 1.6f;
         public float Yaw { get; set; }
         public uint Carried { get; private set; }
+        public uint Worn { get; private set; } = WornItems.Unknown;
         public WeaponState State => _state;
         public WeaponLoadout Loadout => _loadout;
         public WeaponState OwnerState => _ownerState;
@@ -264,6 +265,8 @@ namespace Game.Inventory.Tests
         }
 
         void IInventoryPlayer.SetCarried(uint weapons) => Carried = weapons;
+
+        void IInventoryPlayer.SetWorn(uint worn) => Worn = worn;
     }
 
     /// <summary>A running match without a map: the floor is the player's own height wherever nothing is.</summary>

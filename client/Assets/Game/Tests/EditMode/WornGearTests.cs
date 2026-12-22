@@ -64,6 +64,18 @@ namespace Game.Tests.EditMode
             Assert.That(WornGear.Create("character.other", _registry, _body, _animator), Is.Null);
 
         [Test]
+        public void AnotherBody_GetsNoGear_AndKeepsItsOwnThings()
+        {
+            var other = Keep(new GameObject("Other"));
+            var skin = new GameObject("Skin").AddComponent<SkinnedMeshRenderer>();
+            skin.transform.SetParent(other.transform, false);
+            skin.sharedMesh = Keep(new Mesh { name = "Another" });
+            var pack = Child(other, "Stock pack");
+            Assert.That(WornGear.Create(Character, _registry, other, TestHuman.Build(other, _made)), Is.Null);
+            Assert.That(pack.gameObject.activeSelf, "its own pack stays");
+        }
+
+        [Test]
         public void Helmet_SitsOnTheHead_InPlaceOfTheHat()
         {
             Assert.That(Shown("Hat"), "bareheaded with the hat");

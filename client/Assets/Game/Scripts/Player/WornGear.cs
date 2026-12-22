@@ -46,12 +46,13 @@ namespace Game.Player
         /// <summary>Goes up when a place where a weapon hangs may have moved: another backpack, the harness, the holster.</summary>
         public int MountVersion { get; private set; }
 
-        /// <summary>The gear of a character that was just built, or null without a wear set or a human body.</summary>
+        /// <summary>The gear of a character that was just built, or null without a wear set or when it is made for another body.</summary>
         public static WornGear Create(string characterId, AssetRegistry registry, GameObject instance, Animator animator)
         {
             var set = AssetRegistry.Resolve(WearSet.IdOf(characterId), registry)?.Data as WearSet;
             var body = instance != null ? instance.GetComponentInChildren<SkinnedMeshRenderer>() : null;
-            if (set == null || body == null || animator == null || !animator.isHuman)
+            // Pieces, packs and holster fit one body only: another one keeps its own looks.
+            if (set == null || body == null || body.sharedMesh != set.FitsBody || animator == null || !animator.isHuman)
             {
                 return null;
             }
@@ -90,7 +91,7 @@ namespace Game.Player
 
             var vest = _set.Find(look.Vest);
             var mesh = vest == null ? null : look.VestBroken && vest.BrokenBody != null ? vest.BrokenBody : vest.Body;
-            var wanted = mesh != null && _ownBody == _set.FitsBody ? mesh : _ownBody;
+            var wanted = mesh != null ? mesh : _ownBody;
             if (_body.sharedMesh != wanted)
             {
                 _body.sharedMesh = wanted;

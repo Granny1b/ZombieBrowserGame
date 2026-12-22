@@ -38,6 +38,9 @@ namespace Game.Inventory
 
         /// <summary>What everybody sees on the body: four weapon indexes, 255 = none, primary in the low byte.</summary>
         void SetCarried(uint weapons);
+
+        /// <summary>What everybody sees worn: helmet, armour and backpack (<see cref="WornItems.Pack"/>).</summary>
+        void SetWorn(uint worn);
     }
 
     /// <summary>The items behind one player's weapons, called by its weapon step on the server.</summary>
