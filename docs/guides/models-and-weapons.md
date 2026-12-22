@@ -10,7 +10,7 @@ For the owner of the game. No programming needed. Three windows in Unity's menu 
 
 **Ctrl+Z** takes back what you did. Nothing is deleted without a question. Stop the game before you change something.
 
-Pictures of the windows show bought art, so they are not on GitHub. They are on your computer in `client/AnimationReview/guide/`.
+Pictures of the windows show bought art, so they are not on GitHub. They are on your computer in `client/AnimationReview/guide/`. They are numbered: 1 Model Manager, 2 a new weapon, 3 what is still missing, 4 compare, 5 ammo, 6 Item Editor.
 
 ## Switch a model
 
