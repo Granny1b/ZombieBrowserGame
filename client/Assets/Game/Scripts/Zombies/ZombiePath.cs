@@ -17,7 +17,7 @@ namespace Game.Zombies
         /// <summary>The segment to this keyframe takes <see cref="ZombieKey.FarTicks"/> instead of <see cref="ZombieKey.NearTicks"/>.</summary>
         Far = 8,
 
-        /// <summary>... takes <see cref="ZombieKey.RareTicks"/>: nobody is anywhere near (ADR 025).</summary>
+        /// <summary>... takes <see cref="ZombieKey.RareTicks"/>: idle, and nobody is anywhere near (ADR 025).</summary>
         Rare = 16,
         Known = Moving | Running | Alert | Far | Rare,
     }

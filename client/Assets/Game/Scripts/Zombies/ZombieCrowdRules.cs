@@ -13,13 +13,20 @@ namespace Game.Zombies
 
         /// <summary>
         /// An idle zombie farther than this from every player, and too far to see one, moves in longer steps, metres
-        /// (<see cref="NetInterest.CrowdFastRateDistance"/>). 40 = as it was before ADR 025.
+        /// (<see cref="NetInterest.CrowdFastRateDistance"/>). 40 = every idle one within 40 m at the full rate, as before ADR 025.
         /// </summary>
         public float FastRateM;
+
+        /// <summary>
+        /// An idle zombie farther than this from every player walks straight on in the longest steps, metres. A hit is felt at once
+        /// but it turns or runs only at the end of its step, up to 0.4 s later: so not where somebody shoots through a scope.
+        /// </summary>
+        public float RareRateM;
 
         public static ZombieCrowdRules Default => new ZombieCrowdRules
         {
             MaxPerClient = 40, MaxEntersPerUpdate = 8, FastRateM = NetInterest.CrowdFastRateDistance,
+            RareRateM = NetInterest.CrowdRareRateDistance,
         };
     }
 }

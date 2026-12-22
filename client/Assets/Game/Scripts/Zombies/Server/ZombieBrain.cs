@@ -60,6 +60,9 @@ namespace Game.Zombies.Server
         /// <summary><see cref="ZombieCrowdRules.FastRateM"/>.</summary>
         public float FastRateM { get; set; } = NetInterest.CrowdFastRateDistance;
 
+        /// <summary><see cref="ZombieCrowdRules.RareRateM"/>.</summary>
+        public float RareRateM { get; set; } = NetInterest.CrowdRareRateDistance;
+
         public void Begin(int capacity) => _near = new int[capacity];
 
         public void BeginTick()
@@ -204,7 +207,7 @@ namespace Game.Zombies.Server
                 return ZombieKeyFlags.None;
             }
 
-            if (nearest > NetInterest.CrowdGridCellSize && Fits(ZombieKeyFlags.Rare, speed, limit))
+            if (nearest > RareRateM && Fits(ZombieKeyFlags.Rare, speed, limit))
             {
                 return ZombieKeyFlags.Rare;
             }

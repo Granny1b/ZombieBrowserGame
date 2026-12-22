@@ -8,6 +8,9 @@ namespace Game.Zombies
         /// <summary>The highest tier a map's zone has.</summary>
         public const int MaxTier = 5;
 
+        /// <summary>The corner of the grid cells a client is sent zombies from, metres.</summary>
+        private const float ViewM = 120f;
+
         /// <summary>
         /// One of the types that fit the tier, by weight: an index in <paramref name="definitions"/>, 0 when none fits.
         /// </summary>
@@ -33,6 +36,22 @@ namespace Game.Zombies
             }
 
             return 0;
+        }
+
+        /// <summary>
+        /// Whether somebody standing at <paramref name="feet"/> could see a zombie appear at <paramref name="at"/>: near enough for
+        /// a client to be sent it, and nothing solid between the eyes and its chest or head (ADR 025).
+        /// </summary>
+        public static bool InView(Vector3 feet, Vector3 at, int solid)
+        {
+            if ((at - feet).sqrMagnitude > ViewM * ViewM)
+            {
+                return false;
+            }
+
+            var eye = feet + Vector3.up * 1.7f;
+            return !Physics.Linecast(eye, at + Vector3.up * 1.7f, solid, QueryTriggerInteraction.Ignore) ||
+                   !Physics.Linecast(eye, at + Vector3.up, solid, QueryTriggerInteraction.Ignore);
         }
 
         /// <summary>The part of the zombies at a place of this tier that are this type, 0 to 1 (for the inspector).</summary>

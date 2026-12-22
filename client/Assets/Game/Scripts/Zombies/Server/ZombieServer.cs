@@ -124,6 +124,7 @@ namespace Game.Zombies.Server
             _damage.Clear();
             _interest.Begin(capacity, rules);
             _brain.FastRateM = rules.FastRateM;
+            _brain.RareRateM = rules.RareRateM;
             _noises.Clear();
             _timings.Clear();
             if (_findsPaths)
@@ -190,7 +191,7 @@ namespace Game.Zombies.Server
             z.PathCut = false;
             z.StraightKnown = false;
             z.Asleep = false;
-            z.AwakeUntil = tick;
+            z.AwakeUntil = tick + AwakeTicks; // time to step away from one that appeared at the same place
             z.Stuck = 0;
             z.PauseUntil = tick + (uint)(z.Next01() * CombatUnits.MsToTicks(settings.WanderPauseMaxMs));
             z.BusyUntil = z.NextAttack = z.AttackImpact = z.DeathTick = 0u;

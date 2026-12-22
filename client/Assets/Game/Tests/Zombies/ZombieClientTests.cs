@@ -114,6 +114,31 @@ namespace Game.Tests.Zombies
         }
 
         [Test]
+        public void ANewOne_AppearsOnlyWhereNobodySeesIt()
+        {
+            var place = new Vector3(5000f, 0f, 5000f); // away from what other tests left
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                wall.layer = Game.Net.GameLayers.Level;
+                wall.transform.position = place + new Vector3(0f, 0f, 30f);
+                wall.transform.localScale = new Vector3(10f, 6f, 1f);
+                Physics.SyncTransforms();
+                bool Seen(float x, float z) => ZombieSpawnRules.InView(place, place + new Vector3(x, 0f, z), Game.Net.GameLayers.LevelMask);
+                Assert.That(Seen(0f, 60f), Is.False, "behind the wall");
+                Assert.That(Seen(60f, 0f), Is.True);
+                Assert.That(Seen(130f, 0f), Is.False, "no client is sent one that far away");
+                wall.transform.localScale = new Vector3(10f, 2.4f, 1f); // up to 1.2 m
+                Physics.SyncTransforms();
+                Assert.That(Seen(0f, 60f), Is.True, "the head shows over it");
+            }
+            finally
+            {
+                Object.DestroyImmediate(wall);
+            }
+        }
+
+        [Test]
         public void TheEarliestEnterTick_IsWhatAShotWithoutADrawnZombieMustStayBefore()
         {
             var world = new ZombieTestWorld();

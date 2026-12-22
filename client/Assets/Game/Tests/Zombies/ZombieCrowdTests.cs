@@ -47,6 +47,7 @@ namespace Game.Tests.Zombies
         [Test]
         public void WhatTheClientDraws_IsExactlyWhatTheServerRewindsTo()
         {
+            LongestStepsFrom40();
             var random = new System.Random(5);
             for (var i = 0; i < 12; i++) _world.Spawn(new Vector3(random.Next(-12, 12), 0f, random.Next(-12, 12)), random.Next(360));
             _world.Level.Walls.Add(new Bounds(new Vector3(4f, 1f, 4f), new Vector3(6f, 3f, 1f)));
@@ -307,6 +308,32 @@ namespace Game.Tests.Zombies
             Assert.That(_world.Server.TakeClientStats(77, out _), Is.False);
         }
 
+        /// <summary>As with -zombieRareRate 40: the longest steps from 40 m on, where they are well in view.</summary>
+        private void LongestStepsFrom40()
+        {
+            var rules = ZombieCrowdRules.Default;
+            rules.RareRateM = 40f;
+            _world.Server.Begin(new[] { _world.Definition }, 64, 7, rules);
+        }
+
+        /// <summary>By default one that somebody can shoot at through a scope answers a hit as fast as ever.</summary>
+        [Test]
+        public void TheLongestSteps_StartWhereNobodyShoots([Values(60f, 78f, 90f)] float metres)
+        {
+            var z = _world.Zombie(_world.Spawn(Vector3.zero));
+            var longest = 0u;
+            for (var t = 0; t < 1500; t++)
+            {
+                _world.Players.Clear();
+                _world.Players.Add(new ZombiePrey { EntityId = PlayerId, Feet = z.To.Position + new Vector3(0f, 0f, metres), Ignored = true });
+                var before = z.To.Tick;
+                _world.Step();
+                if (z.Moved && z.To.Tick != before) longest = System.Math.Max(longest, z.To.Tick - _world.Tick);
+            }
+
+            Assert.That(longest, Is.EqualTo((uint)(metres > 80f ? ZombieKey.RareTicks : ZombieKey.FarTicks)));
+        }
+
         /// <summary>The owner's rule: saving must not be felt. Only idle zombies too far off to see anybody take longer steps.</summary>
         [Test]
         public void OnlyIdleOnes_TakeLongerSteps([Values(10f, 24f, 30f, 38f)] float metres, [Values] bool chasing)
@@ -349,6 +376,7 @@ namespace Game.Tests.Zombies
         [Test]
         public void AnIdleWalk_LooksTheSame_ThroughAScope([Values(10f, 30f, 60f)] float metres)
         {
+            LongestStepsFrom40();
             var random = new System.Random(2);
             for (var i = 0; i < 12; i++) _world.Spawn(new Vector3(i * 6f - 23f, 0f, 39f - metres + random.Next(-2, 2)), random.Next(360));
             var eye = new Vector3(10f, 0f, 39f); // so that all stay in the cells it is sent

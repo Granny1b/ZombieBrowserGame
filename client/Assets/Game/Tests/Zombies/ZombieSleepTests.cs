@@ -104,6 +104,8 @@ namespace Game.Tests.Zombies
             var neither = _world.Spawn(new Vector3(-300f, 0f, 0f));
             _world.Step(1200);
             Assert.That(_world.Server.Stats.Awake, Is.Zero);
+            var slept = _world.Zombie(hears).To.Position;
+            Assert.That(slept.magnitude, Is.InRange(20f, 40f), "it may have walked a little before it slept");
             // Who made it is far off by now.
             _world.Players.Add(new ZombiePrey { EntityId = ZombieTestWorld.Shooter, Feet = Away });
             _world.Server.MakeNoise(ZombieTestWorld.Shooter, Vector3.zero, 150f);
@@ -112,12 +114,22 @@ namespace Game.Tests.Zombies
             Assert.That((_world.Zombie(hears).Asleep, _world.Zombie(hit).Asleep, _world.Zombie(neither).Asleep), Is.EqualTo((false, false, true)));
             Assert.That(_world.Zombie(hit).Loss, Is.Not.EqualTo(LimbLoss.None));
             _world.Step(90);
-            Assert.That(_world.Zombie(hears).To.Position.z, Is.LessThan(29f), "it goes to look");
+            Assert.That(_world.Zombie(hears).To.Position.magnitude, Is.LessThan(slept.magnitude - 1f), "it goes to look");
             _world.Hit(neither, ZombiePart.Head, 500, input: 2);
             _world.Step(1);
             Assert.That(_world.Zombie(neither).Alive, Is.False);
             _world.Step(30 * 25);
             Assert.That(_world.Zombie(neither).Active, Is.False, "its corpse goes away though nobody is near");
+        }
+
+        [Test]
+        public void TwoAtTheSamePlace_StepApart_BeforeTheySleep()
+        {
+            var a = _world.Spawn(Vector3.zero);
+            var b = _world.Spawn(Vector3.zero);
+            _world.Step(1200);
+            Assert.That(_world.Server.Stats.Awake, Is.Zero);
+            Assert.That(Vector3.Distance(_world.Zombie(a).To.Position, _world.Zombie(b).To.Position), Is.GreaterThan(0.5f));
         }
 
         [Test]

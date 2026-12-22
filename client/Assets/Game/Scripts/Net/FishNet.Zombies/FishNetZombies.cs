@@ -288,6 +288,14 @@ namespace Game.Net.FishNet.Zombies
                     close |= (player.Feet - at).sqrMagnitude < distance * distance;
                 }
 
+                if (points.Length > 0)
+                {
+                    foreach (var feet in _lastPositions.Values) // the dead too: they look on until they respawn
+                    {
+                        close = close || (feet - at).sqrMagnitude < distance * distance || ZombieSpawnRules.InView(feet, at, GameLayers.LevelMask);
+                    }
+                }
+
                 if (close)
                 {
                     continue;
