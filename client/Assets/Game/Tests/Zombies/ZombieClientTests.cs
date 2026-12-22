@@ -20,11 +20,40 @@ namespace Game.Tests.Zombies
             Assert.That(none.Count, Is.EqualTo(0));
             Assert.That(ZombieLaunchOptions.Parse(new[] { "game" }, n => n == "GAMESERVER_ZOMBIES" ? "12" : null).Count, Is.EqualTo(12));
             var o = ZombieLaunchOptions.Parse(new[] { "-zombies", "5", "-zombieArea", "12.5", "-zombies", "30", "-zombieRespawn", "0" }, _ => "7", warnings);
-            Assert.That((o.Count, o.AreaM, o.RespawnS), Is.EqualTo((30, 12.5f, 0f)));
+            Assert.That((o.Count, o.AreaM, o.RefillPerS), Is.EqualTo((30, 12.5f, 0f)));
             Assert.That(warnings, Is.Empty);
             Assert.That(ZombieLaunchOptions.Parse(new[] { "-zombies", "-4" }, null, warnings).Count, Is.EqualTo(0));
             Assert.That(ZombieLaunchOptions.Parse(new[] { "-zombies", "99999" }, null, warnings).Count, Is.EqualTo(0));
             Assert.That(warnings.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void LaunchOptions_HowFastDeadOnesAreReplaced()
+        {
+            float Rate(params string[] args) => ZombieLaunchOptions.Parse(args, null).RefillPerS;
+            Assert.That(Rate(), Is.EqualTo(6f));
+            Assert.That(Rate("-zombieRefill", "10"), Is.EqualTo(10f));
+            Assert.That(Rate("-zombieRefill", "0"), Is.EqualTo(0f));
+            Assert.That(Rate("-zombieRespawn", "2"), Is.EqualTo(0.5f));
+            Assert.That(Rate("-zombieRespawn", "2", "-zombieRefill", "8"), Is.EqualTo(8f));
+            Assert.That(Rate("-zombieRefill", "31"), Is.EqualTo(6f), "more than one per tick is refused");
+        }
+
+        [Test]
+        public void TheRefill_IsEven_NeverMoreThanOnePerTick_AndKeepsNoStore([Values(0.5f, 6f, 10f, 30f)] float perSecond)
+        {
+            var refill = new ZombieRefill();
+            int Added(int ticks, int alive)
+            {
+                var added = 0;
+                for (var i = 0; i < ticks; i++) added += refill.Due(alive, 100, perSecond) ? 1 : 0;
+                return added;
+            }
+
+            Assert.That(Added(600, 20), Is.EqualTo((int)(perSecond * 20f)));
+            Assert.That(Added(600, 100), Is.EqualTo(0), "full");
+            Assert.That(Added(600, 101), Is.EqualTo(0), "an admin put more there");
+            Assert.That(Added(30, 99), Is.EqualTo((int)perSecond), "no burst after a quiet time");
         }
 
         [Test]

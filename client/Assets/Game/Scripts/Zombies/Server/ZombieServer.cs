@@ -62,6 +62,20 @@ namespace Game.Zombies.Server
             }
         }
 
+        public int Alive
+        {
+            get
+            {
+                var alive = 0;
+                for (var i = 0; i < _used; i++)
+                {
+                    if (_zombies[i].Alive) alive++;
+                }
+
+                return alive;
+            }
+        }
+
         public ZombieTimings Timings => _timings;
 
         internal ZombieInstance[] Zombies => _zombies;

@@ -34,6 +34,9 @@ namespace Game.Net.FishNet.Zombies
         /// <summary>On a real map a zombie must not appear in front of somebody.</summary>
         private const float MinPlayerDistanceOnMap = 45f;
 
+        /// <summary>A little longer than a dead zombie keeps its index (20 s as a corpse, then until no shot reaches back).</summary>
+        private const float CorpsePlaceS = 24f;
+
         private readonly ZombieCrowd _crowd = new ZombieCrowd();
         private readonly ZombieMessage _message = new ZombieMessage();
         private readonly List<ZombiePrey> _prey = new List<ZombiePrey>(32);
@@ -49,7 +52,7 @@ namespace Game.Net.FishNet.Zombies
         private ZombieViews _views;
         private bool _clientRegistered;
         private bool _warnedCorrupt;
-        private uint _nextSpawn;
+        private ZombieRefill _refill;
         private uint _seed = 1u;
         private int _spawnsFailed;
 
@@ -195,13 +198,14 @@ namespace Game.Net.FishNet.Zombies
             }
 
             _seed = (uint)Environment.TickCount | 1u;
-            // Corpses keep their place for a while, so there is room for twice the crowd.
-            _server.Begin(_catalog.Definitions, _options.Count * 2 + 32, _seed, _options.Rules);
+            // Corpses keep their place for a while: room for twice the crowd, or for all that can die in that time.
+            var corpses = Math.Max(_options.Count, Mathf.CeilToInt(_options.RefillPerS * CorpsePlaceS)) + 32;
+            _server.Begin(_catalog.Definitions, _options.Count + corpses, _seed, _options.Rules);
             validation.ResultSink = new ShotResultRouter(NetServices.Damage, _server);
             CrowdServices.Server = this;
             _lastPositions.Clear();
             _prey.Clear();
-            _nextSpawn = 0u; // a new server counts its ticks from 0 again
+            _refill = default;
             _traffic.Clear();
             _bytesPerSecond.Clear();
             _lineTick = 0u;
@@ -212,7 +216,7 @@ namespace Game.Net.FishNet.Zombies
                 if (SpawnOne(_time.Tick)) spawned++;
             }
 
-            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null && MapInfo.Active.GroundPoints.Length > 0 ? "over the map" : $"within {_options.AreaM:0.#} m")}, respawn {_options.RespawnS:0.#} s, " +
+            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null && MapInfo.Active.GroundPoints.Length > 0 ? "over the map" : $"within {_options.AreaM:0.#} m")}, {_options.RefillPerS:0.##} new ones per second at most, " +
                       $"at most {_options.Rules.MaxPerClient} per player ({_options.Rules.MaxEntersPerUpdate} new at a time), " +
                       $"definitions {StableHash.Format(_catalog.ComputeHash())}");
         }
@@ -332,13 +336,9 @@ namespace Game.Net.FishNet.Zombies
                 }
             }
 
-            if (_options.RespawnS > 0f && tick >= _nextSpawn)
+            if (_refill.Due(_server.Alive, _options.Count, _options.RefillPerS) && !SpawnOne(tick))
             {
-                _nextSpawn = tick + (uint)Mathf.Max(1, Mathf.RoundToInt(_options.RespawnS * NetworkTimings.ServerTickRate));
-                if (_server.Stats.Alive < _options.Count && !SpawnOne(tick))
-                {
-                    _spawnsFailed++;
-                }
+                _spawnsFailed++;
             }
 
             var timings = _server.Timings;

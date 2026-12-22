@@ -185,6 +185,9 @@ namespace Game.Zombies
     {
         ZombieServerStats Stats { get; }
 
+        /// <summary>Living zombies, now.</summary>
+        int Alive { get; }
+
         /// <summary>What the parts of the tick cost. The adapter adds its own phases and ends the tick.</summary>
         ZombieTimings Timings { get; }
 
