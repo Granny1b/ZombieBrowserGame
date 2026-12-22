@@ -368,7 +368,7 @@ namespace Game.Net.FishNet.Zombies
                 }
                 else
                 {
-                    _serverManager.Broadcast(connection, new ZombieBroadcast { Message = _message }, requireAuthenticated: true, Channel.Reliable);
+                    _serverManager.Broadcast(connection, new ZombieBroadcast { Message = _message }, requireAuthenticated: true, ChannelTo(connection));
                     Count(connection.ClientId, ZombieBroadcastSerializers.LastBytes);
                 }
 
@@ -386,6 +386,17 @@ namespace Game.Net.FishNet.Zombies
 
             timings.Add(ZombiePhase.Tick, start);
             timings.EndTick();
+        }
+
+        /// <summary>
+        /// A browser's WebSocket is reliable and ordered whatever the channel says, so the crowd goes in the same frame as the
+        /// player states and the reconcile, which are unreliable: one frame per tick instead of two (ADR 025). Over UDP the
+        /// channel is real and a lost crowd message would never be made up for, so there it stays reliable.
+        /// </summary>
+        private Channel ChannelTo(NetworkConnection connection)
+        {
+            var transport = _serverManager.NetworkManager.TransportManager.GetTransport(connection.TransportIndex);
+            return transport != null && transport.GetType() == FishNetPackages.BrowserTransport ? Channel.Unreliable : Channel.Reliable;
         }
 
         private void Count(int clientId, int bytes)

@@ -301,6 +301,41 @@ namespace Game.Tests.Zombies
             Assert.That(_world.Server.TakeClientStats(77, out _), Is.False);
         }
 
+        /// <summary>The owner's rule: saving must not be felt. Only idle zombies too far off to see anybody take longer steps.</summary>
+        [Test]
+        public void OnlyIdleOnes_TakeLongerSteps([Values(10f, 24f, 30f, 38f)] float metres, [Values] bool chasing)
+        {
+            var z = _world.Zombie(_world.Spawn(Vector3.zero, chasing ? 0f : 180f));
+            Assert.That(z.Settings.SightCm, Is.EqualTo(2500), "the distances here are made for this");
+            var intervals = new HashSet<uint>();
+            for (var t = 0; t < 1500; t++)
+            {
+                if (chasing) z.Target = -1;
+                Player(z.To.Position + new Vector3(0f, 0f, metres)); // always as far away
+                if (chasing)
+                {
+                    z.Target = PlayerId;
+                    z.TargetSeen = _world.Tick;
+                    z.TargetFeet = _world.Players[0].Feet;
+                    z.GiveUpAt = _world.Tick + 100;
+                }
+                else
+                {
+                    var ignored = _world.Players[0];
+                    ignored.Ignored = true; // it wanders on whatever it could see
+                    _world.Players[0] = ignored;
+                }
+
+                var before = z.To.Tick;
+                _world.Step();
+                if (z.Moved && z.To.Tick != before) intervals.Add(z.To.Tick - _world.Tick);
+            }
+
+            Assert.That(intervals.Contains(ZombieKey.NearTicks), Is.True, "every turn, and everything that is not idle");
+            Assert.That(intervals.Contains(ZombieKey.FarTicks), Is.EqualTo(!chasing && metres > 25f));
+            Assert.That(intervals.Count, Is.LessThanOrEqualTo(2));
+        }
+
         [Test]
         public void Codec_RoundTripsEveryField_AndSurvivesGarbage()
         {

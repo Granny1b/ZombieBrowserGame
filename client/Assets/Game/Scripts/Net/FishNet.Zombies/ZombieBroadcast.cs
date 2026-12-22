@@ -6,7 +6,7 @@ using Game.Zombies;
 namespace Game.Net.FishNet.Zombies
 {
     /// <summary>
-    /// One tick of the crowd for one client, reliable and ordered (ADR 006 Z6). The byte layout is the library-free
+    /// One tick of the crowd for one client. It must arrive, and in order (ADR 006 Z6): see FishNetZombies.ChannelTo. The byte layout is the library-free
     /// <see cref="ZombieCodec"/>. Null after reading corrupt data.
     /// </summary>
     [UseGlobalCustomSerializer]

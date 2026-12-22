@@ -102,6 +102,7 @@ namespace Game.Zombies.Server
             _results.Clear();
             _damage.Clear();
             _interest.Begin(capacity, rules);
+            _brain.FastRateM = rules.FastRateM;
             _noises.Clear();
             _timings.Clear();
             if (_findsPaths)

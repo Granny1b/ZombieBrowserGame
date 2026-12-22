@@ -18,6 +18,9 @@ namespace Game.Zombies.Server
         private const float EyeHeight = 1.5f;
         private const float CrawlEyeHeight = 0.45f;
         private const float MaxPush = 0.8f;
+
+        /// <summary>One that turns more than this takes short steps.</summary>
+        private const float StraightDegrees = 6f;
         private const float AttackHeight = 1.5f;
 
         /// <summary>It stops walking at this share of its reach, so the next attack lands.</summary>
@@ -50,6 +53,9 @@ namespace Game.Zombies.Server
 
         /// <summary>Null: it walks straight and slides along walls.</summary>
         public IZombiePaths Paths { get; set; }
+
+        /// <summary><see cref="ZombieCrowdRules.FastRateM"/>.</summary>
+        public float FastRateM { get; set; } = NetInterest.CrowdFastRateDistance;
 
         public void BeginTick()
         {
@@ -87,8 +93,6 @@ namespace Game.Zombies.Server
             z.From = z.To;
             z.From.Tick = tick;
             var feet = z.From.Position;
-            var far = NearestDistance(feet, players) > NetInterest.CrowdGridCellSize;
-            var dt = (far ? ZombieKey.FarTicks : ZombieKey.NearTicks) * NetworkTimings.ServerTickInterval;
 
             var busy = tick < z.BusyUntil;
             var speed = 0f;
@@ -111,6 +115,9 @@ namespace Game.Zombies.Server
                 }
             }
 
+            // Only idle ones save: whoever is after a player, or could see one, moves and reacts as fast as ever.
+            var rate = Rate(z, NearestDistance(feet, players), speed, heading, limit);
+            var dt = ZombieKey.Interval(rate) * NetworkTimings.ServerTickInterval;
             var step = Vector3.zero;
             if (!busy)
             {
@@ -156,7 +163,7 @@ namespace Game.Zombies.Server
                 if (running) next.Flags |= ZombieKeyFlags.Running;
             }
 
-            if (far && (next.Feet != z.To.Feet || next.Yaw != z.To.Yaw)) next.Flags |= ZombieKeyFlags.Far;
+            if (next.Feet != z.To.Feet || next.Yaw != z.To.Yaw) next.Flags |= rate;
             if (next.SameAs(z.To))
             {
                 return; // nothing to say: it stays as it is, and the client keeps drawing that
@@ -167,6 +174,30 @@ namespace Game.Zombies.Server
             z.To = next;
             z.Moved = true;
         }
+
+        /// <summary>
+        /// How long the next segment is. Straight on, a long one looks exactly like several short ones, also through a scope; a
+        /// turn and the last step to a corner do not, so an idle zombie always takes those in short ones.
+        /// </summary>
+        private ZombieKeyFlags Rate(ZombieInstance z, float nearest, float speed, float heading, float limit)
+        {
+            if (z.Target >= 0)
+            {
+                return nearest > NetInterest.CrowdGridCellSize ? ZombieKeyFlags.Far : ZombieKeyFlags.None;
+            }
+
+            var fast = Mathf.Min(NetInterest.CrowdGridCellSize, Mathf.Max(FastRateM, z.Settings.SightCm * 0.01f));
+            if (nearest <= fast || speed > 0f && Mathf.Abs(Mathf.DeltaAngle(z.Yaw, heading)) > StraightDegrees)
+            {
+                return ZombieKeyFlags.None;
+            }
+
+            return Fits(ZombieKeyFlags.Far, speed, limit) ? ZombieKeyFlags.Far : ZombieKeyFlags.None;
+        }
+
+        /// <summary>Whether it still walks at the end of a segment this long.</summary>
+        private static bool Fits(ZombieKeyFlags rate, float speed, float limit) =>
+            speed * ZombieKey.Interval(rate) * NetworkTimings.ServerTickInterval <= limit;
 
         /// <summary>The tick an attack hits: whoever stepped out of its reach or arc dodged it.</summary>
         public bool Impact(ZombieInstance z, uint tick, List<ZombiePrey> players, IShotResultSink damage)
