@@ -29,6 +29,8 @@ namespace Game.Zombies.Server
             public uint[] Entered;
             public uint[] Left;
             public bool[] Member;
+
+            /// <summary>In ascending order: the wire has only the gaps between them (ADR 025).</summary>
             public readonly List<int> Members = new List<int>(64);
             public ZombieClientStats Stats;
             public bool Started;
@@ -128,7 +130,10 @@ namespace Game.Zombies.Server
                 }
                 else if (z.Moved)
                 {
-                    m.Moves.Add(new ZombieMove { Index = index, Step = z.Step, Yaw = z.To.Yaw, Flags = z.To.Flags });
+                    m.Moves.Add(new ZombieMove
+                    {
+                        Index = index, Step = z.Step, KeepsYaw = z.KeepsYaw, Yaw = z.KeepsYaw ? (byte)0 : z.To.Yaw, Flags = z.To.Flags,
+                    });
                 }
             }
 
@@ -258,7 +263,7 @@ namespace Game.Zombies.Server
 
                 client.Member[index] = true;
                 client.Entered[index] = tick;
-                client.Members.Add(index);
+                client.Members.Insert(~client.Members.BinarySearch(index), index);
                 entered++;
             }
         }

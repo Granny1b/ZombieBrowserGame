@@ -272,7 +272,7 @@ namespace Game.Tests.Zombies
             with[at] |= 1; // kind 5
             var source = new ByteSource { Cursor = new ByteCursor { Bytes = with } };
             Assert.That(ZombieCodec.Read(ref source, new ZombieMessage()), Is.False);
-            Assert.That(ZombieCodec.WireVersion, Is.EqualTo(2u));
+            Assert.That(ZombieCodec.WireVersion, Is.EqualTo(3u));
         }
 
         [Test]

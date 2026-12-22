@@ -158,6 +158,7 @@ namespace Game.Zombies.Server
             z.From = z.To;
             z.Moved = false;
             z.Step = Vector3Int.zero;
+            z.KeepsYaw = false;
             z.Home = feet;
             z.Random = _random ^ unchecked((uint)(index + 1) * 2654435761u);
             z.Target = -1;

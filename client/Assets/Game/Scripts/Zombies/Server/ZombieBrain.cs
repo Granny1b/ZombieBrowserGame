@@ -144,8 +144,14 @@ namespace Game.Zombies.Server
             if (step.sqrMagnitude > 1e-6f)
             {
                 var clock = _detail ? ZombieTimings.Now : 0L;
-                to = ZombieMotor.MoveOnGrid(_level, feet, step, settings.BodyRadiusCm * 0.01f, settings.BodyHeightCm * 0.01f,
-                    settings.StepHeightCm * 0.01f);
+                // A long step in two halves: the ground under it may rise by more than one step's height.
+                var parts = rate == ZombieKeyFlags.Rare ? 2 : 1;
+                for (var part = 0; part < parts; part++)
+                {
+                    to = ZombieMotor.MoveOnGrid(_level, to, step / parts, settings.BodyRadiusCm * 0.01f, settings.BodyHeightCm * 0.01f,
+                        settings.StepHeightCm * 0.01f);
+                }
+
                 if (_detail) _timings.Add(ZombiePhase.Move, clock);
                 if (MapInfo.IsSafe(to) && !MapInfo.IsSafe(feet))
                 {
@@ -171,6 +177,7 @@ namespace Game.Zombies.Server
 
             next.Tick = tick + (uint)ZombieKey.Interval(next.Flags);
             z.Step = next.Feet - z.To.Feet;
+            z.KeepsYaw = next.Yaw == z.To.Yaw;
             z.To = next;
             z.Moved = true;
         }
@@ -190,6 +197,11 @@ namespace Game.Zombies.Server
             if (nearest <= fast || speed > 0f && Mathf.Abs(Mathf.DeltaAngle(z.Yaw, heading)) > StraightDegrees)
             {
                 return ZombieKeyFlags.None;
+            }
+
+            if (nearest > NetInterest.CrowdGridCellSize && Fits(ZombieKeyFlags.Rare, speed, limit))
+            {
+                return ZombieKeyFlags.Rare;
             }
 
             return Fits(ZombieKeyFlags.Far, speed, limit) ? ZombieKeyFlags.Far : ZombieKeyFlags.None;

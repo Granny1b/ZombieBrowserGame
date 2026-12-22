@@ -6,20 +6,35 @@ namespace Game.Zombies
 {
     /// <summary>
     /// The byte layout of a crowd message (ADR 006 Z6), free of the netcode library. Tick (4 B), a byte with one bit per
-    /// section that is present, then each section as a count and its entries: leave 2 B; enter about 24 B; move 7 B (index 2,
-    /// flags 1, yaw 1, step 3 x 1 B from the previous keyframe, or varints when a step does not fit); event 5 B; hit confirm
-    /// 5 B. The reader never trusts a count, never reads past the end and refuses a message that does not add up.
+    /// section that is present, then each section as a count and its entries. An index is the gap to the entry before it, mostly
+    /// 1 B. Leave 1 B; enter about 23 B; move 4 to 5 B (index, flags, yaw when it turned, a step from the previous keyframe of
+    /// 0, 2 or 3 B, or varints when it does not fit); event 4 B; hit confirm 4 B (ADR 025). The reader never trusts a count,
+    /// never reads past the end and refuses a message that does not add up.
     /// </summary>
     public static class ZombieCodec
     {
         /// <summary>Raise it when the meaning of a byte changes: a client with another layout is refused when it joins.</summary>
-        public const uint WireVersion = 2;
+        public const uint WireVersion = 3;
 
-        public const int MoveBytes = 7;
-        public const int EventBytes = 5;
-        public const int ConfirmBytes = 5;
-        private const int MinEnterBytes = 14;
-        private const byte WideStep = 128;
+        // The least an entry can take: what a count is checked against.
+        private const int MinLeaveBytes = 1;
+        private const int MinEnterBytes = 13;
+        private const int MinMoveBytes = 2;
+        private const int EventBytes = 4;
+        private const int ConfirmBytes = 4;
+
+        // The first byte of a move: the key's flags (5 bits), then these.
+        private const int KeepsYaw = 32;
+        private const int StepShift = 6;
+
+        /// <summary>How a step is written: nothing, x and z in 6 bits and y in 4 (a near zombie), a byte each, or varints.</summary>
+        private enum StepForm
+        {
+            None = 0,
+            Short = 1,
+            Bytes = 2,
+            Wide = 3,
+        }
 
         public static void Write<TWriter>(ref TWriter w, ZombieMessage m)
             where TWriter : struct, IStateByteWriter
@@ -30,15 +45,17 @@ namespace Game.Zombies
             if (m.Leaves.Count > 0)
             {
                 Varint(ref w, (uint)m.Leaves.Count);
-                foreach (var index in m.Leaves) U16(ref w, index);
+                var last = 0;
+                foreach (var index in m.Leaves) Index(ref w, index, ref last);
             }
 
             if (m.Enters.Count > 0)
             {
                 Varint(ref w, (uint)m.Enters.Count);
+                var last = 0;
                 foreach (var e in m.Enters)
                 {
-                    U16(ref w, e.Index);
+                    Index(ref w, e.Index, ref last);
                     w.WriteByte(e.Definition);
                     // On its way: the previous keyframe follows. Standing still: one keyframe says it all.
                     var moving = e.To.Tick > m.Tick;
@@ -58,24 +75,34 @@ namespace Game.Zombies
             if (m.Moves.Count > 0)
             {
                 Varint(ref w, (uint)m.Moves.Count);
+                var next = 0;
                 foreach (var move in m.Moves)
                 {
                     var step = move.Step;
-                    var wide = !Fits(step.x) || !Fits(step.y) || !Fits(step.z);
-                    U16(ref w, move.Index);
-                    w.WriteByte((byte)((byte)(move.Flags & ZombieKeyFlags.Known) | (wide ? WideStep : 0)));
-                    w.WriteByte(move.Yaw);
-                    if (wide)
+                    var form = Form(step);
+                    Varint(ref w, (uint)(move.Index - next)); // ascending, so never negative
+                    next = move.Index + 1;
+                    w.WriteByte((byte)((int)(move.Flags & ZombieKeyFlags.Known) | (move.KeepsYaw ? KeepsYaw : 0) | (int)form << StepShift));
+                    if (!move.KeepsYaw)
                     {
-                        Signed(ref w, step.x);
-                        Signed(ref w, step.y);
-                        Signed(ref w, step.z);
+                        w.WriteByte(move.Yaw);
                     }
-                    else
+
+                    switch (form)
                     {
-                        w.WriteByte((byte)(sbyte)step.x);
-                        w.WriteByte((byte)(sbyte)step.y);
-                        w.WriteByte((byte)(sbyte)step.z);
+                        case StepForm.Short:
+                            U16(ref w, step.x & 63 | (step.z & 63) << 6 | (step.y & 15) << 12);
+                            break;
+                        case StepForm.Bytes:
+                            w.WriteByte((byte)(sbyte)step.x);
+                            w.WriteByte((byte)(sbyte)step.y);
+                            w.WriteByte((byte)(sbyte)step.z);
+                            break;
+                        case StepForm.Wide:
+                            Signed(ref w, step.x);
+                            Signed(ref w, step.y);
+                            Signed(ref w, step.z);
+                            break;
                     }
                 }
             }
@@ -83,9 +110,10 @@ namespace Game.Zombies
             if (m.Events.Count > 0)
             {
                 Varint(ref w, (uint)m.Events.Count);
+                var last = 0;
                 foreach (var e in m.Events)
                 {
-                    U16(ref w, e.Index);
+                    Index(ref w, e.Index, ref last);
                     // The kind's third bit is bit 7: the two below it were full.
                     w.WriteByte((byte)((int)e.Kind & 3 | (int)e.Part << 2 | (e.Own ? 64 : 0) | ((int)e.Kind & 4) << 5));
                     w.WriteByte(e.Direction);
@@ -96,9 +124,10 @@ namespace Game.Zombies
             if (m.Confirms.Count > 0)
             {
                 Varint(ref w, (uint)m.Confirms.Count);
+                var last = 0;
                 foreach (var c in m.Confirms)
                 {
-                    U16(ref w, c.Index);
+                    Index(ref w, c.Index, ref last);
                     w.WriteByte((byte)((int)c.Region | (c.Blocked ? 64 : 0) | (c.Killed ? 128 : 0)));
                     U16(ref w, Math.Min(c.DamageCentiHp, ushort.MaxValue));
                 }
@@ -119,18 +148,24 @@ namespace Game.Zombies
             m.Tick = U32(ref r);
             var sections = r.ReadByte();
             var ok = (sections & ~31) == 0;
-            if (ok && (sections & 1) != 0 && (ok = Count(ref r, 2, out var n)))
+            if (ok && (sections & 1) != 0 && (ok = Count(ref r, MinLeaveBytes, out var n)))
             {
-                for (var i = 0; i < n; i++) m.Leaves.Add(U16(ref r));
+                var last = 0;
+                for (var i = 0; i < n && ok; i++)
+                {
+                    ok = Index(ref r, ref last);
+                    if (ok) m.Leaves.Add(last);
+                }
             }
 
             if (ok && (sections & 2) != 0 && (ok = Count(ref r, MinEnterBytes, out n)))
             {
+                var last = 0;
                 for (var i = 0; i < n && ok; i++)
                 {
-                    ok = r.Remaining >= MinEnterBytes;
+                    ok = Index(ref r, ref last) && r.Remaining >= MinEnterBytes - 1;
                     if (!ok) break;
-                    var e = new ZombieEnter { Index = U16(ref r), Definition = r.ReadByte() };
+                    var e = new ZombieEnter { Index = last, Definition = r.ReadByte() };
                     var bits = U32(ref r);
                     e.Outfit = bits & 0x0FFFFFFFu;
                     e.Dead = (bits & 1u << 28) != 0;
@@ -151,24 +186,39 @@ namespace Game.Zombies
                 }
             }
 
-            if (ok && (sections & 4) != 0 && (ok = Count(ref r, MoveBytes, out n)))
+            if (ok && (sections & 4) != 0 && (ok = Count(ref r, MinMoveBytes, out n)))
             {
+                var next = 0u;
                 for (var i = 0; i < n && ok; i++)
                 {
-                    ok = r.Remaining >= MoveBytes;
+                    ok = Varint(ref r, out var gap) && gap <= ushort.MaxValue && next + gap <= ushort.MaxValue && r.Remaining >= 1;
                     if (!ok) break;
-                    var move = new ZombieMove { Index = U16(ref r) };
-                    var flags = r.ReadByte();
-                    move.Flags = (ZombieKeyFlags)flags & ZombieKeyFlags.Known;
-                    move.Yaw = r.ReadByte();
-                    if ((flags & WideStep) != 0)
+                    next += gap;
+                    var move = new ZombieMove { Index = (int)next++ };
+                    var head = r.ReadByte();
+                    var form = (StepForm)(head >> StepShift);
+                    move.Flags = (ZombieKeyFlags)head & ZombieKeyFlags.Known;
+                    move.KeepsYaw = (head & KeepsYaw) != 0;
+                    ok = r.Remaining >= (move.KeepsYaw ? 0 : 1) + (form == StepForm.Short ? 2 : form == StepForm.None ? 0 : 3);
+                    if (!ok) break;
+                    if (!move.KeepsYaw)
                     {
-                        ok = Signed(ref r, out var x) & Signed(ref r, out var y) & Signed(ref r, out var z);
-                        move.Step = new Vector3Int(x, y, z);
+                        move.Yaw = r.ReadByte();
                     }
-                    else
+
+                    switch (form)
                     {
-                        move.Step = new Vector3Int((sbyte)r.ReadByte(), (sbyte)r.ReadByte(), (sbyte)r.ReadByte());
+                        case StepForm.Short:
+                            var bits = U16(ref r);
+                            move.Step = new Vector3Int(bits << 26 >> 26, bits << 16 >> 28, bits << 20 >> 26);
+                            break;
+                        case StepForm.Bytes:
+                            move.Step = new Vector3Int((sbyte)r.ReadByte(), (sbyte)r.ReadByte(), (sbyte)r.ReadByte());
+                            break;
+                        case StepForm.Wide:
+                            ok = Signed(ref r, out var x) & Signed(ref r, out var y) & Signed(ref r, out var z);
+                            move.Step = new Vector3Int(x, y, z);
+                            break;
                     }
 
                     if (ok) m.Moves.Add(move);
@@ -177,9 +227,12 @@ namespace Game.Zombies
 
             if (ok && (sections & 8) != 0 && (ok = Count(ref r, EventBytes, out n)))
             {
+                var last = 0;
                 for (var i = 0; i < n && ok; i++)
                 {
-                    var e = new ZombieEvent { Index = U16(ref r), Tick = m.Tick, ShooterClientId = -1 };
+                    ok = Index(ref r, ref last) && r.Remaining >= EventBytes - 1;
+                    if (!ok) break;
+                    var e = new ZombieEvent { Index = last, Tick = m.Tick, ShooterClientId = -1 };
                     var what = r.ReadByte();
                     e.Kind = (ZombieEventKind)(what & 3 | what >> 5 & 4);
                     e.Part = (ZombiePart)(what >> 2 & 15);
@@ -193,9 +246,12 @@ namespace Game.Zombies
 
             if (ok && (sections & 16) != 0 && (ok = Count(ref r, ConfirmBytes, out n)))
             {
-                for (var i = 0; i < n; i++)
+                var last = 0;
+                for (var i = 0; i < n && ok; i++)
                 {
-                    var c = new ZombieConfirm { Index = U16(ref r) };
+                    ok = Index(ref r, ref last) && r.Remaining >= ConfirmBytes - 1;
+                    if (!ok) break;
+                    var c = new ZombieConfirm { Index = last };
                     var what = r.ReadByte();
                     c.Region = (HitboxRegion)(what & 7);
                     c.Blocked = (what & 64) != 0;
@@ -213,7 +269,32 @@ namespace Game.Zombies
             return ok;
         }
 
-        private static bool Fits(int step) => step >= sbyte.MinValue && step <= sbyte.MaxValue;
+        private static StepForm Form(Vector3Int step) =>
+            step == Vector3Int.zero ? StepForm.None
+            : Fits(step.x, 5) && Fits(step.z, 5) && Fits(step.y, 3) ? StepForm.Short
+            : Fits(step.x, 7) && Fits(step.y, 7) && Fits(step.z, 7) ? StepForm.Bytes
+            : StepForm.Wide;
+
+        /// <summary>Whether it fits so many bits and a sign.</summary>
+        private static bool Fits(int step, int bits) => step >= -(1 << bits) && step < 1 << bits;
+
+        /// <summary>An index as its distance to the one before it, in either direction.</summary>
+        private static void Index<TWriter>(ref TWriter w, int index, ref int last) where TWriter : struct, IStateByteWriter
+        {
+            Signed(ref w, index - last);
+            last = index;
+        }
+
+        private static bool Index<TReader>(ref TReader r, ref int last) where TReader : struct, IStateByteReader
+        {
+            if (!Signed(ref r, out var gap))
+            {
+                return false;
+            }
+
+            last += gap;
+            return last >= 0 && last <= ushort.MaxValue;
+        }
 
         private static void Key<TWriter>(ref TWriter w, in ZombieKey key) where TWriter : struct, IStateByteWriter
         {

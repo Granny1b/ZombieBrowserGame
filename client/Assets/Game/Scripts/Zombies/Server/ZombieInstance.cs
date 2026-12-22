@@ -25,6 +25,7 @@ namespace Game.Zombies.Server
         /// <summary>Set in the tick that gave it a new keyframe.</summary>
         public bool Moved;
         public Vector3Int Step;
+        public bool KeepsYaw;
 
         /// <summary>Facing with more precision than the wire has, degrees.</summary>
         public float Yaw;

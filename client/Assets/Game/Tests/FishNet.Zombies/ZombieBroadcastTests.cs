@@ -20,14 +20,17 @@ namespace Game.Net.FishNet.Zombies.Tests
         }
 
         [Test]
-        public void AMove_CostsSevenBytes_ThroughFishNet_AndCorruptDataGivesNoMessage()
+        public void AMove_CostsFourOrFiveBytes_ThroughFishNet_AndCorruptDataGivesNoMessage()
         {
             RunGeneratedInitializer("GeneratedWriters___Internal");
             RunGeneratedInitializer("GeneratedReaders___Internal");
             var message = new ZombieMessage { Tick = 123456 };
             for (var i = 0; i < 10; i++)
             {
-                message.Moves.Add(new ZombieMove { Index = i, Step = new Vector3Int(i, 0, -i), Yaw = 9, Flags = ZombieKeyFlags.Moving });
+                message.Moves.Add(new ZombieMove
+                {
+                    Index = i * 40, Step = new Vector3Int(i + 1, 0, -i), KeepsYaw = i >= 5, Yaw = i < 5 ? (byte)9 : (byte)0, Flags = ZombieKeyFlags.Moving,
+                });
             }
 
             var writer = WriterPool.Retrieve();
@@ -35,7 +38,7 @@ namespace Game.Net.FishNet.Zombies.Tests
             {
                 writer.Write(new ZombieBroadcast { Message = message });
                 var bytes = writer.GetArraySegment();
-                Assert.That(bytes.Count, Is.EqualTo(4 + 1 + 1 + 10 * ZombieCodec.MoveBytes));
+                Assert.That(bytes.Count, Is.EqualTo(4 + 1 + 1 + 5 * 5 + 5 * 4));
                 var back = new Reader(bytes, null).Read<ZombieBroadcast>().Message;
                 Assert.That(back.Tick, Is.EqualTo(123456));
                 Assert.That(back.Moves, Is.EqualTo(message.Moves));

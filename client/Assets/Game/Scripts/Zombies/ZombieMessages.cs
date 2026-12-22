@@ -67,12 +67,15 @@ namespace Game.Zombies
     {
         public int Index;
         public Vector3Int Step;
+
+        /// <summary>It faces as before: <see cref="Yaw"/> is not sent (and is 0).</summary>
+        public bool KeepsYaw;
         public byte Yaw;
         public ZombieKeyFlags Flags;
 
         public ZombieKey Apply(in ZombieKey last, uint messageTick) => new ZombieKey
         {
-            Tick = messageTick + (uint)ZombieKey.Interval(Flags), Feet = last.Feet + Step, Yaw = Yaw, Flags = Flags,
+            Tick = messageTick + (uint)ZombieKey.Interval(Flags), Feet = last.Feet + Step, Yaw = KeepsYaw ? last.Yaw : Yaw, Flags = Flags,
         };
     }
 
@@ -97,6 +100,8 @@ namespace Game.Zombies
         public uint Tick;
         public readonly List<int> Leaves = new List<int>(16);
         public readonly List<ZombieEnter> Enters = new List<ZombieEnter>(16);
+
+        /// <summary>In the order of their index, each at most once: the wire has only the gaps.</summary>
         public readonly List<ZombieMove> Moves = new List<ZombieMove>(64);
         public readonly List<ZombieEvent> Events = new List<ZombieEvent>(32);
         public readonly List<ZombieConfirm> Confirms = new List<ZombieConfirm>(8);

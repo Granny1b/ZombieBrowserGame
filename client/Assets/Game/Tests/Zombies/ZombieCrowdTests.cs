@@ -52,6 +52,7 @@ namespace Game.Tests.Zombies
             _world.Level.Walls.Add(new Bounds(new Vector3(4f, 1f, 4f), new Vector3(6f, 3f, 1f)));
             Player(new Vector3(8f, 0f, 8f));
             int compared = 0, crawling = 0, running = 0, missing = 0;
+            var intervals = new Dictionary<int, int>();
             for (var t = 0; t < 900; t++)
             {
                 if (t % 40 == 20)
@@ -82,6 +83,7 @@ namespace Game.Tests.Zombies
                         if (server.Body == ZombieHitShapes.Body(0, ZombieStance.Crawl)) crawling++;
                         if (server.Body == ZombieHitShapes.Body(0, ZombieStance.Run)) running++;
                         if (server.Missing != 0) missing++;
+                        if ((ghost.Flags & ZombieKeyFlags.Moving) != 0) intervals[ZombieKey.Interval(ghost.Flags)] = intervals.GetValueOrDefault(ZombieKey.Interval(ghost.Flags)) + 1;
                     }
                 }
             }
@@ -91,6 +93,10 @@ namespace Game.Tests.Zombies
             Assert.That(crawling, Is.GreaterThan(100));
             Assert.That(running, Is.GreaterThan(100));
             Assert.That(missing, Is.GreaterThan(100));
+            foreach (var ticks in new[] { ZombieKey.NearTicks, ZombieKey.FarTicks, ZombieKey.RareTicks })
+            {
+                Assert.That(intervals.GetValueOrDefault(ticks), Is.GreaterThan(50), $"every rate must be seen: {ticks}");
+            }
         }
 
         [Test]
@@ -336,6 +342,68 @@ namespace Game.Tests.Zombies
             Assert.That(intervals.Count, Is.LessThanOrEqualTo(2));
         }
 
+        /// <summary>
+        /// A scope shows an idle zombie 60 m away as large as one 10 m away. Walking there in long steps it must look the same: no
+        /// jump, no change of pace, no gliding sideways.
+        /// </summary>
+        [Test]
+        public void AnIdleWalk_LooksTheSame_ThroughAScope([Values(10f, 30f, 60f)] float metres)
+        {
+            var random = new System.Random(2);
+            for (var i = 0; i < 12; i++) _world.Spawn(new Vector3(i * 6f - 23f, 0f, 39f - metres + random.Next(-2, 2)), random.Next(360));
+            var eye = new Vector3(10f, 0f, 39f); // so that all stay in the cells it is sent
+            var pace = _world.Zombie(0).Settings.SpeedCmPerS(LimbLoss.None, false) * 0.01f;
+            var turn = _world.Zombie(0).Settings.TurnDegreesPerS;
+            var feet = new Dictionary<int, HitboxPose>();
+            var seen = new Dictionary<int, int>();
+            var picture = 0;
+            var keys = new Dictionary<int, int>();
+            var sideways = new List<float>();
+            float fastest = 0f, quickest = 0f;
+            for (var t = 0; t < 3600; t++)
+            {
+                _world.Players.Clear();
+                _world.Players.Add(new ZombiePrey { EntityId = PlayerId, Feet = eye, Ignored = true });
+                _world.ClientAt = eye;
+                _world.Step();
+                if (t < 10) continue;
+                foreach (var move in _world.In.Moves)
+                {
+                    var ticks = ZombieKey.Interval(move.Flags);
+                    keys[ticks] = keys.GetValueOrDefault(ticks) + 1;
+                }
+
+                for (var frame = 0; frame < 4; frame++) // 120 pictures a second
+                {
+                    _world.Crowd.Advance(new ViewTime(_world.Tick - 4, frame * 0.25f));
+                    picture++;
+                    foreach (var ghost in _world.Crowd.Ghosts)
+                    {
+                        if (!ghost.Drawn) continue;
+                        if (feet.TryGetValue(ghost.Index, out var last) && seen[ghost.Index] == picture - 1)
+                        {
+                            var way = ghost.Pose.Feet - last.Feet;
+                            fastest = Mathf.Max(fastest, way.magnitude * 120f);
+                            quickest = Mathf.Max(quickest, Mathf.Abs(Mathf.DeltaAngle(last.Yaw, ghost.Pose.Yaw)) * 120f);
+                            if (way.magnitude * 120f > pace * 0.5f) sideways.Add(Vector3.Angle(way, Quaternion.Euler(0f, ghost.Pose.Yaw, 0f) * Vector3.forward));
+                        }
+
+                        feet[ghost.Index] = ghost.Pose;
+                        seen[ghost.Index] = picture;
+                    }
+                }
+            }
+
+            Assert.That(_world.Server.Stats.Enters, Is.EqualTo(12), "all in view all the time");
+            sideways.Sort();
+            Debug.Log($"[Zombies] an idle walk at {metres:0} m: keyframes " + string.Join(", ", keys.OrderBy(k => k.Key).Select(k => $"{k.Value} of {k.Key} ticks")) +
+                      $"; pace {pace:0.00}, fastest picture {fastest:0.00} m/s; turn {turn}, quickest {quickest:0} degrees/s; walks beside its facing: p50 " +
+                      $"{sideways[sideways.Count / 2]:0.0}, p99 {sideways[sideways.Count * 99 / 100]:0.0}, most {sideways[sideways.Count - 1]:0.0} degrees");
+            Assert.That(fastest, Is.LessThan(pace * 1.15f + 0.8f), "no jump: its pace, and at most a push from another one");
+            Assert.That(quickest, Is.LessThan(turn * 1.3f), "no snap");
+            Assert.That(sideways[sideways.Count * 99 / 100], Is.LessThan(turn * 0.1f + 6f), "as little as near a player");
+        }
+
         [Test]
         public void Codec_RoundTripsEveryField_AndSurvivesGarbage()
         {
@@ -362,12 +430,25 @@ namespace Game.Tests.Zombies
 
                 for (var i = random.Next(150); i > 0; i--)
                 {
-                    var size = random.Next(10) == 0 ? 5000 : 127;
+                    var size = random.Next(10) == 0 ? 5000 : random.Next(2) == 0 ? 31 : 127;
+                    var height = size == 31 && random.Next(3) > 0 ? 8 : size;
+                    var keeps = random.Next(2) == 0;
                     m.Moves.Add(new ZombieMove
                     {
-                        Index = random.Next(65536), Yaw = (byte)random.Next(256), Flags = (ZombieKeyFlags)random.Next(16),
-                        Step = new Vector3Int(random.Next(-size - 1, size), random.Next(-size, size), random.Next(-size, size)),
+                        Index = random.Next(65536), KeepsYaw = keeps, Yaw = keeps ? (byte)0 : (byte)random.Next(256), Flags = (ZombieKeyFlags)random.Next(32),
+                        Step = random.Next(8) == 0 ? Vector3Int.zero : new Vector3Int(random.Next(-size - 1, size + 1), random.Next(-height, height), random.Next(-size - 1, size + 1)),
                     });
+                }
+
+                // Every index once, in order; the ends of the range too.
+                var moves = m.Moves.GroupBy(x => x.Index).Select(x => x.First()).OrderBy(x => x.Index).ToList();
+                m.Moves.Clear();
+                m.Moves.AddRange(moves);
+                if (round % 10 == 0)
+                {
+                    m.Moves.RemoveAll(x => x.Index == 0 || x.Index == 65535);
+                    m.Moves.Insert(0, new ZombieMove { Index = 0, KeepsYaw = true });
+                    m.Moves.Add(new ZombieMove { Index = 65535, Yaw = 1 });
                 }
 
                 for (var i = random.Next(6); i > 0; i--)
@@ -409,7 +490,7 @@ namespace Game.Tests.Zombies
 
         private static ZombieKey Key(System.Random random, uint tick) => new ZombieKey
         {
-            Tick = tick, Yaw = (byte)random.Next(256), Flags = (ZombieKeyFlags)random.Next(16),
+            Tick = tick, Yaw = (byte)random.Next(256), Flags = (ZombieKeyFlags)random.Next(32),
             Feet = new Vector3Int(random.Next(-50000, 50000), random.Next(-500, 500), random.Next(-50000, 50000)),
         };
 
