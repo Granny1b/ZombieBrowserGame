@@ -19,7 +19,9 @@
         "Game.DevTools.Editor",
         "Game.DevTools.AnimationReview",
         "Game.Inventory.Editor",
-        "Game.WeaponCreator.Editor"
+        "Game.WeaponCreator.Editor",
+        "Game.ModelManager.Editor",
+        "Game.Zombies"
     ],
     "includePlatforms": [
         "Editor"
