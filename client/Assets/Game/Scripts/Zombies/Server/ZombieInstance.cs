@@ -76,6 +76,15 @@ namespace Game.Zombies.Server
 
         public uint DeathTick;
 
+        /// <summary>
+        /// Nobody is anywhere near and it has nothing to do: it stands still, costs nothing and is not in the hitbox history
+        /// (ADR 025). It still hears shots and can be hit; both wake it.
+        /// </summary>
+        public bool Asleep;
+
+        /// <summary>It stays awake until then at least.</summary>
+        public uint AwakeUntil;
+
         /// <summary>When the index may be used again (no shot can be rewound to its last life any more).</summary>
         public uint ReusableAt;
 

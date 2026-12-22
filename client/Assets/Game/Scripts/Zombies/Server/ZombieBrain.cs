@@ -42,11 +42,14 @@ namespace Game.Zombies.Server
 
         private readonly IZombieLevel _level;
         private readonly ZombieTimings _timings;
+        private readonly ZombieGrid _grid;
+        private int[] _near = System.Array.Empty<int>();
         private int _pathsLeft;
         private bool _detail;
 
-        public ZombieBrain(IZombieLevel level, ZombieTimings timings)
+        public ZombieBrain(IZombieLevel level, ZombieTimings timings, ZombieGrid grid)
         {
+            _grid = grid;
             _level = level;
             _timings = timings;
         }
@@ -56,6 +59,8 @@ namespace Game.Zombies.Server
 
         /// <summary><see cref="ZombieCrowdRules.FastRateM"/>.</summary>
         public float FastRateM { get; set; } = NetInterest.CrowdFastRateDistance;
+
+        public void Begin(int capacity) => _near = new int[capacity];
 
         public void BeginTick()
         {
@@ -85,7 +90,7 @@ namespace Game.Zombies.Server
             z.HeardAt = place;
         }
 
-        public void Decide(ZombieInstance z, uint tick, ZombieInstance[] all, int used, List<ZombiePrey> players,
+        public void Decide(ZombieInstance z, uint tick, ZombieInstance[] all, List<ZombiePrey> players,
             List<ZombieEvent> events, ref ZombieServerStats stats)
         {
             stats.Decisions++;
@@ -135,7 +140,7 @@ namespace Game.Zombies.Server
                 if (ZombieAnatomy.CanMove(z.Loss))
                 {
                     var clock = _detail ? ZombieTimings.Now : 0L;
-                    step += Push(z, feet, speed > 0f, all, used) * dt;
+                    step += Push(z, feet, speed > 0f, all) * dt;
                     if (_detail) _timings.Add(ZombiePhase.Push, clock);
                 }
             }
@@ -579,7 +584,7 @@ namespace Game.Zombies.Server
         }
 
         /// <summary>Away from zombies that stand too close, m/s. A standing one only gives way when they really overlap.</summary>
-        private static Vector3 Push(ZombieInstance z, Vector3 feet, bool walking, ZombieInstance[] all, int used)
+        private Vector3 Push(ZombieInstance z, Vector3 feet, bool walking, ZombieInstance[] all)
         {
             var radius = z.Settings.SeparationCm * 0.01f * (walking ? 1f : 0.6f);
             var sum = Vector3.zero;
@@ -588,10 +593,11 @@ namespace Game.Zombies.Server
                 return sum;
             }
 
-            for (var i = 0; i < used; i++)
+            var count = _grid.Near(feet, radius, _near);
+            for (var n = 0; n < count; n++)
             {
-                var other = all[i];
-                if (i == z.Index || !other.Alive)
+                var other = all[_near[n]];
+                if (other == z || !other.Alive)
                 {
                     continue;
                 }

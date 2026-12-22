@@ -136,6 +136,9 @@ namespace Game.Zombies
     public struct ZombieServerStats
     {
         public int Alive;
+
+        /// <summary>Of the living: not asleep (ADR 025).</summary>
+        public int Awake;
         public int Corpses;
         public int Spawned;
         public int Deaths;

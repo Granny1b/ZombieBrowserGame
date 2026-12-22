@@ -21,6 +21,9 @@ namespace Game.Zombies.Server
         /// <summary>A corpse counts as this much farther: in a crowd the living come first.</summary>
         private const float CorpseDistanceScale = 3f;
 
+        /// <summary>A client that is this much further since the last tick did not walk there, metres.</summary>
+        private const float ArrivalMetres = 5f;
+
         /// <summary>How far past a cell line a client, or a zombie in its set, must be before it counts, metres.</summary>
         private const float MemberCellMargin = 4f;
 
@@ -34,6 +37,7 @@ namespace Game.Zombies.Server
             public readonly List<int> Members = new List<int>(64);
             public ZombieClientStats Stats;
             public bool Started;
+            public Vector3 Position;
             public int CellX;
             public int CellZ;
         }
@@ -45,7 +49,8 @@ namespace Game.Zombies.Server
         private Client _asked;
         private float[] _distances = Array.Empty<float>();
         private int[] _order = Array.Empty<int>();
-        private bool[] _keep = Array.Empty<bool>();
+        private bool[] _keep = Array.Empty<bool>(); // all false between two updates
+        private int[] _held = Array.Empty<int>(); // how many clients have each one
         private int _capacity;
         private ZombieCrowdRules _rules;
 
@@ -58,12 +63,35 @@ namespace Game.Zombies.Server
             _distances = new float[capacity];
             _order = new int[capacity];
             _keep = new bool[capacity];
+            _held = new int[capacity];
         }
 
         public void Forget(int clientId)
         {
-            _clients.Remove(clientId);
+            if (_clients.Remove(clientId, out var client))
+            {
+                foreach (var index in client.Members) _held[index]--;
+            }
+
             _asked = null;
+        }
+
+        /// <summary>Whether any client has it now.</summary>
+        public bool IsHeld(int index) => _held[index] > 0;
+
+        /// <summary>Whether a client looks from within <paramref name="metres"/>, also one whose player is dead.</summary>
+        public bool AnyViewerNear(Vector3 place, float metres)
+        {
+            foreach (var client in _clients.Values)
+            {
+                var way = client.Position - place;
+                if (way.x * way.x + way.z * way.z <= metres * metres)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public bool TakeStats(int clientId, out ZombieClientStats stats)
@@ -80,8 +108,11 @@ namespace Game.Zombies.Server
             return true;
         }
 
-        /// <summary>Fills leaves and enters, then moves and events for the ones the client already had.</summary>
-        public bool Compose(int clientId, Vector3 position, uint tick, ZombieInstance[] zombies, int used,
+        /// <summary>
+        /// Fills leaves and enters, then moves and events for the ones the client already had. Only one of
+        /// <paramref name="awake"/> can enter: those are in the hitbox history of this tick.
+        /// </summary>
+        public bool Compose(int clientId, Vector3 position, uint tick, ZombieInstance[] zombies, int used, int[] awake, int awakeCount,
             List<ZombieEvent> events, List<ZombieShotResult> results, ZombieMessage m, ref ZombieServerStats stats)
         {
             if (!_clients.TryGetValue(clientId, out var client))
@@ -105,6 +136,19 @@ namespace Game.Zombies.Server
                 }
             }
 
+            // One that arrives from afar (a respawn, a teleport) finds them asleep: they enter at its next update.
+            if (!client.Started || (position - client.Position).sqrMagnitude > ArrivalMetres * ArrivalMetres)
+            {
+                for (var i = 0; i < used; i++)
+                {
+                    if (zombies[i].Asleep && Flat(zombies[i].To.Position - position) < ZombieServer.WakeMetres * ZombieServer.WakeMetres)
+                    {
+                        ZombieServer.Wake(zombies[i], tick);
+                    }
+                }
+            }
+
+            client.Position = position;
             if (!client.Started)
             {
                 client.CellX = Cell(position.x);
@@ -114,7 +158,7 @@ namespace Game.Zombies.Server
             if (!client.Started || (tick + (uint)clientId) % UpdateTicks == 0u)
             {
                 client.Started = true;
-                UpdateSet(client, position, tick, zombies, used, m, ref stats);
+                UpdateSet(client, position, tick, zombies, awake, awakeCount, m, ref stats);
             }
 
             foreach (var index in client.Members)
@@ -194,16 +238,16 @@ namespace Game.Zombies.Server
             }
         }
 
-        private void UpdateSet(Client client, Vector3 position, uint tick, ZombieInstance[] zombies, int used, ZombieMessage m,
+        private void UpdateSet(Client client, Vector3 position, uint tick, ZombieInstance[] zombies, int[] awake, int awakeCount, ZombieMessage m,
             ref ZombieServerStats stats)
         {
             var count = 0;
             // Walking along a cell line must not make 40 m of zombies come and go.
             var cellX = client.CellX = KeepCell(position.x, client.CellX);
             var cellZ = client.CellZ = KeepCell(position.z, client.CellZ);
-            for (var i = 0; i < used; i++)
+            for (var n = 0; n < awakeCount; n++)
             {
-                _keep[i] = false;
+                var i = awake[n];
                 if (!zombies[i].Active)
                 {
                     continue;
@@ -261,18 +305,27 @@ namespace Game.Zombies.Server
                     break;
                 }
 
+                _held[index]++;
                 client.Member[index] = true;
                 client.Entered[index] = tick;
                 client.Members.Insert(~client.Members.BinarySearch(index), index);
                 entered++;
             }
+
+            for (var i = 0; i < count; i++)
+            {
+                _keep[_order[i]] = false;
+            }
         }
 
-        private static void Leave(Client client, int at, uint tick, ZombieMessage m)
+        private static float Flat(Vector3 way) => way.x * way.x + way.z * way.z;
+
+        private void Leave(Client client, int at, uint tick, ZombieMessage m)
         {
             var index = client.Members[at];
             client.Members.RemoveAt(at);
             client.Member[index] = false;
+            _held[index]--;
             client.Left[index] = tick;
             m.Leaves.Add(index);
         }

@@ -435,7 +435,7 @@ namespace Game.Net.FishNet.Zombies
             var s = _server.Stats;
             string F(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
             var tick = _server.Timings[ZombiePhase.Tick];
-            json.Append("{\"alive\":").Append(s.Alive).Append(",\"target\":").Append(_options.Count).Append(",\"spawnsFailed\":").Append(_spawnsFailed)
+            json.Append("{\"alive\":").Append(s.Alive).Append(",\"awake\":").Append(s.Awake).Append(",\"target\":").Append(_options.Count).Append(",\"spawnsFailed\":").Append(_spawnsFailed)
                 .Append(",\"corpses\":").Append(s.Corpses).Append(",\"spawned\":").Append(s.Spawned)
                 .Append(",\"deaths\":").Append(s.Deaths).Append(",\"hits\":").Append(s.Hits).Append(",\"severed\":").Append(s.Severed)
                 .Append(",\"helmetHits\":").Append(s.HelmetHits).Append(",\"helmetsLost\":").Append(s.HelmetsLost)
