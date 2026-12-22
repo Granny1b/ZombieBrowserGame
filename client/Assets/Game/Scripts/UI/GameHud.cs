@@ -250,7 +250,7 @@ namespace Game.UI
             }
 
             var following = alive && _rig != null && _rig.IsFollowing && _camera != null;
-            var aims = following && GameScreens.Current == null;
+            var aims = following && GameScreens.Current == null && _rig.Scope <= 0f; // a scope has its own crosshair (ScopeHud)
             SetActive(_reticleRoot, aims);
             if (aims)
             {

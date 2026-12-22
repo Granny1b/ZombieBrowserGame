@@ -104,6 +104,35 @@ namespace Game.Player
 
         public bool HasAim => _hasAim;
 
+        /// <summary>
+        /// The magnifications of the scope on the weapon in the hands, smallest first; null or empty = none. With one, aiming
+        /// goes on into it, the wheel changes the magnification, and it stays as chosen until another scope comes.
+        /// </summary>
+        public float[] ScopeZooms
+        {
+            get => _zooms;
+            set
+            {
+                if (!ReferenceEquals(_zooms, value) && value != null && value.Length > 0 && !ReferenceEquals(_lastZooms, value))
+                {
+                    _zoomIndex = 0;
+                    _lastZooms = value;
+                }
+
+                _zooms = value;
+            }
+        }
+
+        private float[] _zooms;
+        private float[] _lastZooms;
+        private int _zoomIndex;
+
+        /// <summary>The magnification chosen, 0 without a scope.</summary>
+        public float ScopeZoom => _zooms != null && _zooms.Length > 0 ? _zooms[Mathf.Min(_zoomIndex, _zooms.Length - 1)] : 0f;
+
+        /// <summary>How far the scope's picture is open, 0 = not looking through one (<see cref="CameraRigPose.Scope"/>).</summary>
+        public float Scope => _target != null && HasPose ? Pose.Scope : 0f;
+
         /// <summary>The rig follows a local player (the HUD shows its reticle only then).</summary>
         public bool IsFollowing => _target != null;
 
@@ -146,6 +175,7 @@ namespace Game.Player
             rig.PitchLimits = pitchLimits;
             look.SetLook(rig.Settings.MouseDegreesPerPixel, pitchLimits); // before the first frame's mouse look
             rig._state = default; // snap on the first frame
+            rig.ScopeZooms = null;
             rig._recoil = rig._recoilTarget = Vector2.zero;
             rig._feel = default;
             rig._hasAim = false;
@@ -166,7 +196,11 @@ namespace Game.Player
             }
         }
 
-        private void OnDisable() => ShowCharacter();
+        private void OnDisable()
+        {
+            ShowCharacter();
+            CameraZoom.Set(1f);
+        }
 
         private void LateUpdate()
         {
@@ -176,6 +210,12 @@ namespace Game.Player
             }
 
             var settings = Settings;
+            var steps = _look.TakeZoomSteps();
+            if (steps != 0 && _zooms != null)
+            {
+                _zoomIndex = Mathf.Clamp(_zoomIndex + steps, 0, Mathf.Max(0, _zooms.Length - 1));
+            }
+
             var follow = settings.Feel.RecoilFollowTime;
             _recoil = follow > 0f
                 ? Vector2.Lerp(_recoilTarget, _recoil, Mathf.Exp(-Time.deltaTime / follow))
@@ -188,6 +228,7 @@ namespace Game.Player
                 Pitch = _look.Pitch + _recoil.y,
                 ShoulderLeft = _look.ShoulderLeft,
                 Aiming = _look.AimHeld,
+                ScopeZoom = ScopeZoom,
             };
 
             var pose = CameraRigMath.Step(ref _state, settings, input, LevelCast, Time.deltaTime);
@@ -198,7 +239,10 @@ namespace Game.Player
             transform.SetPositionAndRotation(
                 pose.Position + pose.Rotation * (Vector3.back * _feel.Push),
                 pose.Rotation * Quaternion.Euler(0f, 0f, _feel.Roll));
-            _camera.fieldOfView = pose.FieldOfView + _feel.Fov;
+            // A kick opens the view by its share: two degrees are nothing at 60 and a jump at 8.
+            _camera.fieldOfView = pose.FieldOfView + _feel.Fov * (pose.Scope > 0f ? pose.SensitivityScale : 1f);
+            CameraZoom.Set(1f / pose.SensitivityScale);
+            _look.WheelZooms = pose.Scope > 0f;
 
             // Where a shot taken now would go, from the camera just placed (the crosshair's blocked state).
             _hasAim = Aim != null && Aim.TryResolveAim(pose.Position, pose.Rotation * Vector3.forward, out _aim);

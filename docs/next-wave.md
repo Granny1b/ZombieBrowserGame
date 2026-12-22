@@ -68,6 +68,8 @@ Goal: 500 alive on a server with p99 of the tick below 10 ms, and 60 per player 
 | Zombie Spawn Editor: zones with their own number, types and refill | 1 |
 | Special zombies for the missions (30 looks are ready) | 2 (download), 5 |
 | Settings menu: mouse, volume, picture quality | 3 |
+| Weapon customization part 2: find, fit and save attachments ([ADR 031](decisions/031-weapon-customization.md)) | 4, 6 |
+| Sending players and zombies further away in the direction a scoped player looks (ADR 031, limits) | 1 |
 | Item Editor, publishing weapons to the API | 6 |
 | Ambience and music | free to start, sounds need the owner's choice |
 | Blocks from the menu also in the game's chat and trade | the owner's answer (master plan, question 2) |

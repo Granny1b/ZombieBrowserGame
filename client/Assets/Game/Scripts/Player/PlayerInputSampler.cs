@@ -219,6 +219,19 @@ namespace Game.Player
         /// <summary>One more press on a 2-bit counter, unless 3 are already waiting (a 4th would wrap to none).</summary>
         public static byte Press(byte seq, byte seen) => WeaponInput.Pending(seen, seq) < 3 ? WeaponInput.NextSeq(seq) : seq;
 
+        /// <summary>The wheel changes the zoom and not the weapon: the player looks through a scope. Set by the camera rig.</summary>
+        public bool WheelZooms { get; set; }
+
+        /// <summary>Steps the wheel was turned while <see cref="WheelZooms"/>, up is closer. Taken by the camera rig.</summary>
+        public int TakeZoomSteps()
+        {
+            var steps = _zoomSteps;
+            _zoomSteps = 0;
+            return steps;
+        }
+
+        private int _zoomSteps;
+
         /// <summary>
         /// Mouse look tuning, set by the camera rig every frame: degrees per pixel (already scaled for the zoom) and the
         /// pitch limits of the player's posture (from the movement definition; the server clamps to the same values).
@@ -338,7 +351,11 @@ namespace Game.Player
             }
 
             var wheel = mouse.scroll.ReadValue().y;
-            if (wheel != 0f && loadout.Armed)
+            if (WheelZooms)
+            {
+                _zoomSteps += wheel > 0f ? 1 : wheel < 0f ? -1 : 0;
+            }
+            else if (wheel != 0f && loadout.Armed)
             {
                 _slot = (byte)loadout.CycleSlot(_slot, wheel < 0f ? 1 : -1); // wheel down: next slot
             }
