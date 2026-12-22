@@ -54,11 +54,24 @@ namespace Game.Zombies
         private float pivotDegrees, pivotDuration;
         private Quaternion pivotStart;
         private bool frozen;
+        private bool byHand;       // the Animator is off and only moves in Step
+        private float steppedAt;   // up to when it has moved
+        private bool starting;     // a clip that began since then
+        private int startId;
+        private bool startSnaps;
+        private float startNormalized, startedAt;
+        private float clipSeconds, clipStart, clipFrom;
         private float settledAt;
         private readonly bool[] shown = new bool[ZombieAnatomy.Count + 1]; // the parts, then the whole body
         private readonly MeshRenderer[] copies = new MeshRenderer[ZombieAnatomy.Count + 1];
         private readonly Mesh[] baked = new Mesh[ZombieAnatomy.Count + 1];
         public bool Alternate => alternate;
+
+        /// <summary>
+        /// How far the current clip is, 1 = its end, growing past that. From the clock, not from the Animator, which does not
+        /// run every frame; every state of the controller plays at speed 1 and leaves only when this class says so.
+        /// </summary>
+        public float ClipTime => clipFrom + (clipSeconds > 0f ? (Time.time - clipStart) / clipSeconds : 0f);
 
         /// <summary>How long a detached limb stays, seconds (from the zombie's definition).</summary>
         public float FragmentSeconds { get => fragmentSeconds; set => fragmentSeconds = Mathf.Max(0f, value); }
@@ -85,6 +98,7 @@ namespace Game.Zombies
         {
             // The Animator can have reset its pose while this instance was in a pool.
             CurrentClip = null;
+            starting = false;
         }
 
         private void Update()
@@ -94,7 +108,7 @@ namespace Game.Zombies
                 float fraction = ZombiePerformance.TurnFraction(1f - (until - Time.time) / pivotDuration);
                 transform.localRotation = pivotStart * Quaternion.Euler(0, pivotDegrees * fraction, 0);
             }
-            if (CurrentClip == null && animator.isActiveAndEnabled) Resume(true);
+            if (CurrentClip == null && (animator.isActiveAndEnabled || byHand)) Resume(true);
             else if (action != null && !IsDead && Time.time >= until) Resume(false);
         }
 
@@ -136,14 +150,30 @@ namespace Game.Zombies
 
         /// <summary>
         /// Draws the body as plain meshes of its current pose instead of skinning it every frame, which WebGL does on the
-        /// CPU (half the frame time of a crowd, ADR 006). The pose then only changes with <see cref="Rebake"/>.
+        /// CPU (half the frame time of a crowd, ADR 006). The pose then only changes with <see cref="Rebake"/>, and the
+        /// Animator and the bones stand still in between (ADR 026): a body that nobody bakes costs nothing.
         /// </summary>
         public void SetFrozen(bool on)
         {
             if (frozen == on) return;
             frozen = on;
-            // With its skins off the Animator thinks nobody sees it.
-            if (animator) animator.cullingMode = on ? AnimatorCullingMode.AlwaysAnimate : AnimatorCullingMode.CullUpdateTransforms;
+            if (animator && on)
+            {
+                // It has run up to now, but off screen it did not write the bones; from here on Step always does.
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                byHand = true;
+                animator.enabled = false;
+                steppedAt = Time.time;
+                Advance(0f);
+            }
+            else if (animator)
+            {
+                Step();
+                byHand = false;
+                animator.enabled = true;
+                animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            }
+
             Refresh();
             if (on) return;
             foreach (var copy in copies)
@@ -152,16 +182,46 @@ namespace Game.Zombies
 
         public bool Frozen => frozen;
 
-        /// <summary>Counts the baked poses, so what is fixed to the body can follow them.</summary>
-        public int Bakes { get; private set; }
+        /// <summary>All bodies together, since <see cref="ZombieViews"/> last read and cleared them (CrowdDrawStats).</summary>
+        internal static int BakesOfFrame, StepsOfFrame;
 
-        /// <summary>All bodies together, since <see cref="ZombieViews"/> last read and cleared it (CrowdDrawStats).</summary>
-        internal static int BakesOfFrame;
+        /// <summary>Moves the Animator of a frozen body to now, with a clip that began in between at its own time.</summary>
+        private void Step()
+        {
+            if (!byHand || !animator || !isActiveAndEnabled) return;
+            if (starting)
+            {
+                starting = false;
+                if (!startSnaps && startedAt > steppedAt) Advance(startedAt - steppedAt);
+                steppedAt = startedAt;
+                Begin(startId, startSnaps, startNormalized);
+                Advance(Time.time - steppedAt);
+            }
+            else if (Time.time > steppedAt)
+            {
+                Advance(Time.time - steppedAt);
+            }
 
-        /// <summary>Call after the Animator ran (LateUpdate).</summary>
+            steppedAt = Time.time;
+        }
+
+        private void Advance(float seconds)
+        {
+            if (!animator.runtimeAnimatorController) return;
+            StepsOfFrame++;
+            animator.Update(seconds);
+        }
+
+        private void Begin(int id, bool snap, float normalized)
+        {
+            if (snap) animator.Play(id, 0, normalized);
+            else animator.CrossFadeInFixedTime(id, blendSeconds, 0, 0);
+        }
+
+        /// <summary>Takes the pose of this moment. Call after the Animators ran (LateUpdate).</summary>
         public void Rebake()
         {
-            Bakes++;
+            Step();
             BakesOfFrame++;
             for (int i = 0; i < shown.Length; ++i)
             {
@@ -360,7 +420,7 @@ namespace Game.Zombies
         private bool Play(string clip, bool snap, float normalized = 0)
         {
             if (!animator) animator = GetComponent<Animator>();
-            if (!animator || !animator.runtimeAnimatorController || !animator.isActiveAndEnabled ||
+            if (!animator || !animator.runtimeAnimatorController || !(byHand ? isActiveAndEnabled : animator.isActiveAndEnabled) ||
                 GameInfo.IsDedicatedServer || (!Application.isPlaying && !animator.isInitialized)) return false;
             if (!snap && CurrentClip == clip && action == null) return true;
             int id = Animator.StringToHash("Base Layer." + clip);
@@ -370,9 +430,24 @@ namespace Game.Zombies
                 if (animator.isInitialized) CurrentClip = clip;
                 return false;
             }
-            if (snap) animator.Play(id, 0, normalized);
-            else animator.CrossFadeInFixedTime(id, blendSeconds, 0, 0);
+            if (byHand)
+            {
+                // Shown with the next pose. A second one before that replaces it: nobody saw the first.
+                startId = id;
+                startSnaps = snap || (starting && startSnaps); // it has not left the pose of before the snap yet
+                startNormalized = normalized;
+                startedAt = Time.time;
+                starting = true;
+            }
+            else
+            {
+                Begin(id, snap, normalized);
+            }
+
             CurrentClip = clip;
+            SecondsOf(animator.runtimeAnimatorController).TryGetValue(clip, out clipSeconds);
+            clipStart = Time.time;
+            clipFrom = normalized;
             MotionStarted?.Invoke(clip, normalized);
             return true;
         }
@@ -428,7 +503,7 @@ namespace Game.Zombies
         private static void ResetStatics()
         {
             ClipSeconds.Clear();
-            BakesOfFrame = 0;
+            BakesOfFrame = StepsOfFrame = 0;
         }
 
         private void Detach(LimbLoss removed)

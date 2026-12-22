@@ -294,7 +294,8 @@ namespace Game.Zombies
 
             // Also what an event did between two frames (a cut or a death bakes at once).
             CrowdDrawStats.Bakes = ModularZombie.BakesOfFrame;
-            ModularZombie.BakesOfFrame = 0;
+            CrowdDrawStats.AnimatorSteps += ModularZombie.StepsOfFrame;
+            ModularZombie.BakesOfFrame = ModularZombie.StepsOfFrame = 0;
         }
 
         /// <summary>A new connection starts on clean ground.</summary>

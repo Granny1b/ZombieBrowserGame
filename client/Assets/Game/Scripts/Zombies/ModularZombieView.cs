@@ -33,7 +33,7 @@ namespace Game.Zombies
         private float _cameraDistance;
         private bool _far;
         private float _nextPose;
-        private int _corpseFrames;
+        private bool _laidOut;
         private readonly ZombieAudio _audio;
         private readonly ZombieArmorLook _armor;
         private ZombieFlinch _flinch;
@@ -113,10 +113,8 @@ namespace Game.Zombies
             _cameraDistance = 0f;
             _flinch = default;
             _root.SetActive(true);
-            _animator.enabled = true;
-            _corpseFrames = 0;
+            _laidOut = false;
             SetFar(false);
-            _body.SetFrozen(false);
             _armor.Show(_catalog.Get(ghost.Definition).Settings.HelmetHits > 0 && !ghost.HelmetLost);
             _nextPose = Time.time + Beat(ghost) / FarPosesPerSecond;
             _body.FragmentSeconds = _catalog.Get(ghost.Definition).Settings.DebrisMs * 0.001f;
@@ -175,29 +173,19 @@ namespace Game.Zombies
                 _nextPose = Mathf.Max(_nextPose + interval, Time.time + interval * (0.5f + 0.5f * Beat(ghost)));
                 _body.Rebake();
             }
-
-            _armor.Follow(_body);
         }
 
-        /// <summary>A corpse that lies still becomes plain meshes, once, and its Animator stops.</summary>
+        /// <summary>A corpse that lies still becomes plain meshes, once.</summary>
         private void KeepCorpse()
         {
-            if (_corpseFrames > 2)
+            if (_laidOut)
             {
                 return;
             }
 
-            _body.SetFrozen(true); // also makes the Animator write the final pose when the body is off screen
-            if (++_corpseFrames > 2)
-            {
-                _body.Rebake();
-                _animator.enabled = false;
-                _armor.Release(); // the bones stay as they were baked
-            }
-            else
-            {
-                _armor.Follow(_body);
-            }
+            _laidOut = true;
+            if (_body.Frozen) _body.Rebake();
+            else _body.SetFrozen(true);
         }
 
         private void SetFar(bool far)
@@ -249,6 +237,7 @@ namespace Game.Zombies
         {
             if (_root != null)
             {
+                _body.SetFrozen(false);
                 _root.SetActive(false);
             }
         }

@@ -127,6 +127,91 @@ namespace Game.Tests.PlayMode
             }
         }
 
+        /// <summary>
+        /// A baked body whose Animator only moves when it takes a pose has the same pose as one that is animated every frame,
+        /// through walking, an attack, a cut and a fall, and moves on without a jump when it is skinned again (ADR 026).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ABodyThatRestsBetweenItsPoses_KeepsTimeWithOneThatDoesNot()
+        {
+            GameObject prefab = null;
+            foreach (var guid in AssetDatabase.FindAssets("Infected_Cinder t:Prefab"))
+            {
+                prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+            }
+
+            if (GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which draws no zombies.");
+            if (!prefab) Assert.Ignore("The local modular character library is not in this checkout.");
+            var live = Object.Instantiate(prefab).GetComponent<ModularZombie>();
+            var rests = Object.Instantiate(prefab, new Vector3(3f, 0f, 0f), Quaternion.identity).GetComponent<ModularZombie>();
+            var both = new[] { live, rests };
+            var bones = both.Select(b => b.GetComponentsInChildren<SkinnedMeshRenderer>(true)[0].bones).ToArray();
+            var animator = rests.GetComponent<Animator>();
+            float Apart()
+            {
+                var most = 0f;
+                for (var i = 0; i < bones[0].Length; i++) most = Mathf.Max(most, Quaternion.Angle(bones[0][i].localRotation, bones[1][i].localRotation));
+                return most;
+            }
+
+            IEnumerator Run(string what, float seconds, float posesPerSecond)
+            {
+                var next = 0f;
+                for (var t = 0f; t < seconds; t += Time.deltaTime)
+                {
+                    yield return null;
+                    if (t < next) continue;
+                    next += 1f / posesPerSecond;
+                    rests.Rebake();
+                    if (t > 0.3f) Assert.That(Apart(), Is.LessThan(12f), $"{what} after {t:0.00} s: {rests.CurrentClip}");
+                }
+            }
+
+            Time.captureFramerate = 60; // the two are one frame apart where the test looks: keep that short
+            try
+            {
+                foreach (var body in both)
+                {
+                    body.GetComponent<Animator>().cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    body.Restore(ZombieAnatomy.Preset(ZombieStyle.Cinder), LimbLoss.None, isMoving: true);
+                }
+
+                yield return null;
+                rests.SetFrozen(true);
+                Assert.That(animator.enabled, Is.False);
+                var held = bones[1].Select(b => b.localRotation).ToArray();
+                for (var i = 0; i < 10; i++) yield return null;
+                Assert.That(bones[1].Select(b => b.localRotation), Is.EqualTo(held), "nothing moves between two poses");
+                yield return Run("walking", 1.2f, 10f);
+                foreach (var body in both) body.ConfirmedAttack(true, 1, 1f);
+                yield return Run("attacking", 1f, 7f);
+                foreach (var body in both) body.Sever(ZombiePart.ThighL, false);
+                yield return Run("falling", 0.6f, 10f);
+                for (var i = 0; i < 30; i++) yield return null; // out of view: no poses at all
+                foreach (var body in both) body.SetMotion(true, true);
+                for (var i = 0; i < 90; i++) yield return null;
+                yield return Run("seen again", 0.5f, 15f);
+                Assert.That(rests.CurrentClip, Is.EqualTo(live.CurrentClip));
+                rests.SetFrozen(false);
+                Assert.That(animator.enabled, Is.True);
+                Assert.That(Apart(), Is.LessThan(12f), "skinned again, at once");
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                for (var i = 0; i < 5; i++) yield return null;
+                Assert.That(Apart(), Is.LessThan(12f), "and it runs on by itself");
+                foreach (var body in both) body.Die();
+                rests.SetFrozen(true);
+                yield return new WaitForSeconds(3f);
+                rests.Rebake();
+                Assert.That(rests.Settled && live.Settled);
+                Assert.That(Apart(), Is.LessThan(2f), "both lie the same way");
+            }
+            finally
+            {
+                Time.captureFramerate = 0;
+                foreach (var body in both) Object.Destroy(body.gameObject);
+            }
+        }
+
         /// <summary>The licensed body follows the crowd: limbs, crawling, death and reuse without a second body.</summary>
         [UnityTest]
         public IEnumerator TheModularBody_FollowsTheCrowd_AndIsReused()
