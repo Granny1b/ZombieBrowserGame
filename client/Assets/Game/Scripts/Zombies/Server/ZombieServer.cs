@@ -165,6 +165,7 @@ namespace Game.Zombies.Server
             z.CornerCount = 0;
             z.NextPath = 0u;
             z.PathCut = false;
+            z.StraightKnown = false;
             z.Stuck = 0;
             z.PauseUntil = tick + (uint)(z.Next01() * CombatUnits.MsToTicks(settings.WanderPauseMaxMs));
             z.BusyUntil = z.NextAttack = z.AttackImpact = z.DeathTick = 0u;

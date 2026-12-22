@@ -154,6 +154,9 @@ namespace Game.Zombies
         public long PathSearches;
         public long PathsWaited;
 
+        /// <summary>Times it was looked up whether one can walk straight on (the answer is kept for a while).</summary>
+        public long StraightChecks;
+
         /// <summary>Times a client's set was worked out, and how many of those had more zombies in reach than it may have.</summary>
         public long SetUpdates;
         public long SetsCapped;

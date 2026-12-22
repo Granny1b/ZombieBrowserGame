@@ -37,6 +37,10 @@ namespace Game.Zombies.Server
         }
 
         private readonly Dictionary<int, Client> _clients = new Dictionary<int, Client>();
+
+        // A shot asks for the same client once per body it comes near.
+        private int _askedId;
+        private Client _asked;
         private float[] _distances = Array.Empty<float>();
         private int[] _order = Array.Empty<int>();
         private bool[] _keep = Array.Empty<bool>();
@@ -47,13 +51,18 @@ namespace Game.Zombies.Server
         {
             _rules = rules;
             _clients.Clear();
+            _asked = null;
             _capacity = capacity;
             _distances = new float[capacity];
             _order = new int[capacity];
             _keep = new bool[capacity];
         }
 
-        public void Forget(int clientId) => _clients.Remove(clientId);
+        public void Forget(int clientId)
+        {
+            _clients.Remove(clientId);
+            _asked = null;
+        }
 
         public bool TakeStats(int clientId, out ZombieClientStats stats)
         {
@@ -151,8 +160,18 @@ namespace Game.Zombies.Server
         /// <summary>The client had it at every tick its view blends.</summary>
         public bool Had(int clientId, int index, ViewTime view)
         {
-            if (!_clients.TryGetValue(clientId, out var client) || (uint)index >= (uint)_capacity ||
-                client.Entered[index] == 0u || view.Tick < client.Entered[index])
+            if (_asked == null || _askedId != clientId)
+            {
+                if (!_clients.TryGetValue(clientId, out _asked))
+                {
+                    return false;
+                }
+
+                _askedId = clientId;
+            }
+
+            var client = _asked;
+            if ((uint)index >= (uint)_capacity || client.Entered[index] == 0u || view.Tick < client.Entered[index])
             {
                 return false;
             }

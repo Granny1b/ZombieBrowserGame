@@ -33,6 +33,10 @@ namespace Game.Zombies.Server
         private const uint NoPathTicks = 30; // a search that finds nothing is the dearest of all
         private const uint PathAgeTicks = 90;
 
+        // How long a wanderer keeps the answer to "can it walk straight there?": yes, and no.
+        private const uint StraightTicks = 30;
+        private const uint NotStraightTicks = 6;
+
         private readonly IZombieLevel _level;
         private readonly ZombieTimings _timings;
         private int _pathsLeft;
@@ -331,7 +335,7 @@ namespace Game.Zombies.Server
         private bool FindWay(ZombieInstance z, Vector3 feet, Vector3 goal, uint tick, ref ZombieServerStats stats, ref float heading,
             ref float limit)
         {
-            if (z.Stuck <= StuckDecisions && Paths.Straight(feet, goal))
+            if (z.Stuck <= StuckDecisions && Straight(z, feet, goal, tick, ref stats))
             {
                 z.CornerCount = 0;
                 return true;
@@ -382,6 +386,27 @@ namespace Game.Zombies.Server
             heading = ZombieDamage.YawTo(way);
             limit = Mathf.Max(0.05f, way.magnitude);
             return true;
+        }
+
+        /// <summary>
+        /// <see cref="IZombiePaths.Straight"/>, asked again only when the answer can have changed: it is most of what a walking
+        /// zombie costs, and from a way that was free every place further on it is free too (ADR 025). One that no longer gets on
+        /// asks at once, and one that is after somebody asks every time: its reactions must not suffer.
+        /// </summary>
+        private bool Straight(ZombieInstance z, Vector3 feet, Vector3 goal, uint tick, ref ZombieServerStats stats)
+        {
+            var age = tick - z.StraightTick;
+            if (z.Target < 0 && z.StraightKnown && z.Stuck == 0 && age <= (z.StraightFree ? StraightTicks : NotStraightTicks) &&
+                Flat(goal - z.StraightGoal) < 1f && Mathf.Abs(goal.y - z.StraightGoal.y) < 0.5f)
+            {
+                return z.StraightFree;
+            }
+
+            stats.StraightChecks++;
+            z.StraightKnown = true;
+            z.StraightTick = tick;
+            z.StraightGoal = goal;
+            return z.StraightFree = Paths.Straight(feet, goal);
         }
 
         private static float Flat(Vector3 way) => way.x * way.x + way.z * way.z;

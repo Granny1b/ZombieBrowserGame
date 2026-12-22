@@ -249,6 +249,51 @@ namespace Game.Tests.Zombies
             Assert.That(nowhere.Asked, Is.InRange(8, 8 * 12), "each at most once per second");
         }
 
+        private sealed class Open : IZombiePaths
+        {
+            public int Looked;
+
+            public bool Straight(Vector3 from, Vector3 to)
+            {
+                Looked++;
+                return true;
+            }
+
+            public int Find(Vector3 from, Vector3 to, Vector3[] corners) => 0;
+        }
+
+        /// <summary>ADR 025: the answer to "can it walk straight there?" is kept while it can still be the same.</summary>
+        [Test]
+        public void Straight_IsLookedUpAgain_OnlyWhenItCanHaveChanged()
+        {
+            var world = new ZombieTestWorld();
+            var paths = new Open();
+            world.Server.Paths = paths;
+            var z = world.Zombie(world.Spawn(Vector3.zero));
+            int walking = 0, looked = 0;
+            for (var t = 0; t < 1800; t++)
+            {
+                var before = world.Server.Stats.Decisions;
+                paths.Looked = 0;
+                world.Step();
+                if (world.Server.Stats.Decisions > before && z.State == ZombieState.Wander) walking++;
+                looked += paths.Looked;
+            }
+
+            Assert.That(z.Target, Is.LessThan(0));
+            Assert.That(walking, Is.GreaterThan(50));
+            Assert.That(looked, Is.InRange(1, walking / 3), "a wanderer asks now and then");
+
+            // One that is after a player asks at every decision, as before.
+            world.Players.Add(new ZombiePrey { EntityId = ZombieTestWorld.Shooter, Feet = z.To.Position + Quaternion.Euler(0f, z.Yaw, 0f) * Vector3.forward * 20f });
+            world.Step(12);
+            Assert.That(z.Target, Is.EqualTo(ZombieTestWorld.Shooter));
+            paths.Looked = 0;
+            world.Step(30);
+            Assert.That(paths.Looked, Is.EqualTo(10));
+            world.Dispose();
+        }
+
         private sealed class NoWay : IZombiePaths
         {
             public int Asked;

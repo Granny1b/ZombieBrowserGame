@@ -431,7 +431,7 @@ namespace Game.Net.FishNet.Zombies
                 .Append(",\"hitsOnGone\":").Append(s.HitsOnGone).Append(",\"hp\":").Append(s.DamageCentiHp / 100)
                 .Append(",\"attacks\":").Append(s.AttacksStarted).Append(",\"attacksLanded\":").Append(s.AttacksLanded).Append(",\"sprintHeard\":").Append(s.SprintHeard)
                 .Append(",\"enters\":").Append(s.Enters).Append(",\"moves\":").Append(s.Moves).Append(",\"events\":").Append(s.Events)
-                .Append(",\"decisions\":").Append(s.Decisions).Append(",\"pathSearches\":").Append(s.PathSearches).Append(",\"pathsWaited\":").Append(s.PathsWaited)
+                .Append(",\"decisions\":").Append(s.Decisions).Append(",\"pathSearches\":").Append(s.PathSearches).Append(",\"pathsWaited\":").Append(s.PathsWaited).Append(",\"straightChecks\":").Append(s.StraightChecks)
                 .Append(",\"perClientMax\":").Append(_options.Rules.MaxPerClient).Append(",\"setUpdates\":").Append(s.SetUpdates)
                 .Append(",\"setsCapped\":").Append(s.SetsCapped).Append(",\"beyondCap\":").Append(s.BeyondCap).Append(",\"entersWaited\":").Append(s.EntersWaited)
                 .Append(",\"tickMsMean\":").Append(F(tick.Mean)).Append(",\"tickMsMax\":").Append(F(tick.Max));

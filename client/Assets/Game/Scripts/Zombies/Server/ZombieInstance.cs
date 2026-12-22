@@ -55,6 +55,12 @@ namespace Game.Zombies.Server
         public uint NextPath;
         public bool PathCut;
 
+        // Whether it can walk straight to a place, as last looked up (ZombieBrain.Straight).
+        public bool StraightKnown;
+        public bool StraightFree;
+        public Vector3 StraightGoal;
+        public uint StraightTick;
+
         public bool HasGoal;
         public Vector3 Goal;
         public int Stuck;
