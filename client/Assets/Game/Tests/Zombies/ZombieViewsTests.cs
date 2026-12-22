@@ -75,7 +75,9 @@ namespace Game.Tests.Zombies
         {
             public bool Full;
             public void Show(ZombieGhost ghost) { }
-            public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion) => Full = fullMotion;
+            public void Place(ZombieGhost ghost, in ZombieDraw how) => Full = how.FullMotion;
+            public bool InView => true;
+            public bool Settled => false;
             public void Happened(ZombieGhost ghost, in ZombieEvent what) { }
             public void Flinch(Vector3 direction, float strength) { }
             public void Count() { }
@@ -103,7 +105,7 @@ namespace Game.Tests.Zombies
             }
 
             Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(30));
-            Assert.That(living, Is.EqualTo(ZombieViews.FullMotionCount));
+            Assert.That(living, Is.EqualTo(ZombieLookSettings.Active.FullMotionCount));
         }
 
         [Test]

@@ -13,6 +13,12 @@ namespace Game.Tests.PlayMode
 {
     public sealed class ZombieViewPlayTests
     {
+        /// <summary>What the plan says for a lone body at this distance.</summary>
+        private static ZombieDraw How(float metres, bool full = true) => new ZombieDraw
+        {
+            Distance = metres, FullMotion = full && metres < 25f, Shadow = metres < 20f, Pose = metres >= 25f || !full, Detail = metres < 25f ? 0 : 2,
+        };
+
         [UnityTest]
         public IEnumerator Debris_IsCapped_AndLandsOnTheLevelUnderIt()
         {
@@ -83,7 +89,7 @@ namespace Game.Tests.PlayMode
                 yield return null;
                 var skins = root.GetComponentsInChildren<SkinnedMeshRenderer>().Where(s => s.enabled).ToArray();
                 Assert.That(skins.Length, Is.EqualTo(ZombieAnatomy.Count - 1));
-                view.Place(ghost, 40f, true);
+                view.Place(ghost, How(40));
                 var copies = root.GetComponentsInChildren<MeshRenderer>().Where(c => c.enabled).ToArray();
                 Assert.That(copies.Length, Is.EqualTo(skins.Length));
                 Assert.That(skins.All(s => !s.enabled));
@@ -93,15 +99,15 @@ namespace Game.Tests.PlayMode
                 Assert.That(body.min.y, Is.EqualTo(0f).Within(0.12f));
                 Assert.That(new Vector2(body.center.x - 2f, body.center.z - 3f).magnitude, Is.LessThan(0.35f));
 
-                view.Place(ghost, 5f, true);
+                view.Place(ghost, How(5));
                 Assert.That(skins.All(s => s.enabled) && copies.All(c => !c.enabled), "near again: skinned");
-                view.Place(ghost, 5f, false);
+                view.Place(ghost, How(5, false));
                 Assert.That(skins.All(s => !s.enabled) && copies.All(c => c.enabled), "near, but one too many: baked");
-                view.Place(ghost, 5f, true);
+                view.Place(ghost, How(5));
                 view.Happened(ghost, new ZombieEvent { Kind = ZombieEventKind.Death });
                 for (var t = 0f; t < 5f; t += Time.deltaTime)
                 {
-                    view.Place(ghost, 5f, true);
+                    view.Place(ghost, How(5));
                     yield return null;
                 }
 
@@ -111,10 +117,10 @@ namespace Game.Tests.PlayMode
                 Assert.That(All(copies.Select(c => c.bounds)).size.y, Is.LessThan(0.9f), "lying down");
                 view.Hide();
                 view.Show(ghost);
-                view.Place(ghost, 40f, true);
+                view.Place(ghost, How(40));
                 copies = root.GetComponentsInChildren<MeshRenderer>().Where(c => c.enabled).ToArray();
                 Assert.That(All(copies.Select(c => c.bounds)).size.y, Is.GreaterThan(1.4f), "a reused body stands up at once, also far away");
-                view.Place(ghost, 5f, true);
+                view.Place(ghost, How(5));
                 yield return null;
                 yield return null;
                 Assert.That(root.GetComponentsInChildren<SkinnedMeshRenderer>().Count(s => s.enabled), Is.EqualTo(ZombieAnatomy.Count - 1));
@@ -248,9 +254,9 @@ namespace Game.Tests.PlayMode
                 Assert.That(animator.cullingMode, Is.EqualTo(AnimatorCullingMode.CullUpdateTransforms));
                 Assert.That(DetachedZombiePart.AliveCount, Is.EqualTo(0), "no debris for what happened before");
 
-                view.Place(ghost, 5f, true);
+                view.Place(ghost, How(5));
                 Assert.That(body.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(r => r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off));
-                view.Place(ghost, 30f, true);
+                view.Place(ghost, How(30));
                 Assert.That(body.GetComponentsInChildren<SkinnedMeshRenderer>(true).All(r => r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off));
 
                 view.Happened(ghost, new ZombieEvent { Kind = ZombieEventKind.Attack, Data = 128 });

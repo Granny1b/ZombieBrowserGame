@@ -251,6 +251,13 @@ namespace Game.Zombies
             }
         }
 
+        /// <summary>The baked copies cast shadows like the skins do now.</summary>
+        public void CopyShadows()
+        {
+            for (int i = 0; i < copies.Length; ++i)
+                if (copies[i]) copies[i].shadowCastingMode = (i < slots.Length ? slots[i].skin : combined).shadowCastingMode;
+        }
+
         /// <summary>A camera saw it in the last frame, baked or skinned.</summary>
         public bool InView
         {

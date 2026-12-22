@@ -9,16 +9,8 @@ namespace Game.Zombies
     /// <summary>Draws a zombie with a registry prefab that has a <see cref="ModularZombie"/> (ADR 006 Z7).</summary>
     public sealed class ModularZombieView : IZombieView
     {
-        /// <summary>Shadows are off beyond this distance (and back on a little nearer, so they do not flicker).</summary>
-        public const float ShadowDistance = 20f;
-        private const float ShadowHysteresis = 2f;
-
-        /// <summary>Beyond this distance a body never moves at the full frame rate.</summary>
-        public const float FullMotionDistance = 25f;
-        private const float FarPosesPerSecond = 10f;
-
-        /// <summary>Nearer, but not among the <see cref="ZombieViews.FullMotionCount"/> nearest.</summary>
-        private const float CrowdedPosesPerSecond = 15f;
+        /// <summary>From this detail level on (about 20 m away, farther when aiming) each vertex follows one bone and small gear is not drawn.</summary>
+        private const int CoarseLevel = 2;
 
         private readonly ZombieCatalog _catalog;
         private readonly GameObject _root;
@@ -31,9 +23,7 @@ namespace Game.Zombies
         private readonly Quaternion _turn;
         private bool _castsShadows = true;
         private float _cameraDistance;
-        private bool _far;
-        private float _nextPose;
-        private bool _laidOut;
+        private int _detail = -1;
         private readonly ZombieAudio _audio;
         private readonly ZombieArmorLook _armor;
         private ZombieFlinch _flinch;
@@ -102,6 +92,9 @@ namespace Game.Zombies
         /// <summary>The zombies' sounds and when each animation makes them, in the local registry.</summary>
         public const string SoundBankId = "sound.zombie.infected";
 
+        public bool InView => _body.InView;
+        public bool Settled => _body.Settled;
+
         public void Flinch(Vector3 direction, float strength)
         {
             if (!_body.Settled) _flinch.Hit(direction, _body.NeedsCrawl ? strength * 0.4f : strength);
@@ -113,10 +106,7 @@ namespace Game.Zombies
             _cameraDistance = 0f;
             _flinch = default;
             _root.SetActive(true);
-            _laidOut = false;
-            SetFar(false);
             _armor.Show(_catalog.Get(ghost.Definition).Settings.HelmetHits > 0 && !ghost.HelmetLost);
-            _nextPose = Time.time + Beat(ghost) / FarPosesPerSecond;
             _body.FragmentSeconds = _catalog.Get(ghost.Definition).Settings.DebrisMs * 0.001f;
             Move(ghost);
 
@@ -129,13 +119,10 @@ namespace Game.Zombies
             _animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
         }
 
-        /// <summary>0..1, different for neighbours, so that they do not all get their pose in the same frame.</summary>
-        private static float Beat(ZombieGhost ghost) => Mathf.Repeat(ghost.Index * 0.618034f, 1f);
-
-        public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion)
+        public void Place(ZombieGhost ghost, in ZombieDraw how)
         {
             Move(ghost);
-            _cameraDistance = cameraDistance;
+            _cameraDistance = how.Distance;
             var alert = (ghost.Flags & ZombieKeyFlags.Alert) != 0;
             if (alert && !_alert && !ghost.Dead && _audio != null)
             {
@@ -144,62 +131,51 @@ namespace Game.Zombies
 
             _alert = alert;
             _body.SetMotion((ghost.Flags & ZombieKeyFlags.Moving) != 0, (ghost.Flags & ZombieKeyFlags.Running) != 0);
-            var shadows = cameraDistance < (_castsShadows ? ShadowDistance + ShadowHysteresis : ShadowDistance);
-            if (shadows != _castsShadows)
+            SetShadows(how.Shadow);
+            var freezes = !how.FullMotion && !_body.Frozen;
+            if (how.FullMotion || how.Pose || freezes)
             {
-                _castsShadows = shadows;
-                for (var i = 0; i < _renderers.Length; i++)
-                {
-                    _renderers[i].shadowCastingMode = shadows ? _shadows[i] : ShadowCastingMode.Off;
-                }
-
-                if (_body.Frozen)
-                {
-                    _body.Rebake(); // the copies take over the shadow setting
-                }
+                SetDetail(how.Detail);
             }
 
-            if (_body.Settled)
+            if (how.FullMotion || freezes)
             {
-                KeepCorpse();
-                return;
+                _body.SetFrozen(!how.FullMotion); // bakes when it freezes
             }
-
-            SetFar(cameraDistance > (_far ? FullMotionDistance : FullMotionDistance + ShadowHysteresis));
-            _body.SetFrozen(_far || !fullMotion);
-            if (_body.Frozen && Time.time >= _nextPose && _body.BakedInView)
+            else if (how.Pose)
             {
-                var interval = 1f / (_far ? FarPosesPerSecond : CrowdedPosesPerSecond);
-                _nextPose = Mathf.Max(_nextPose + interval, Time.time + interval * (0.5f + 0.5f * Beat(ghost)));
                 _body.Rebake();
             }
         }
 
-        /// <summary>A corpse that lies still becomes plain meshes, once.</summary>
-        private void KeepCorpse()
+        private void SetShadows(bool on)
         {
-            if (_laidOut)
+            if (on == _castsShadows)
             {
                 return;
             }
 
-            _laidOut = true;
-            if (_body.Frozen) _body.Rebake();
-            else _body.SetFrozen(true);
+            _castsShadows = on;
+            for (var i = 0; i < _renderers.Length; i++)
+            {
+                _renderers[i].shadowCastingMode = on ? _shadows[i] : ShadowCastingMode.Off;
+            }
+
+            _body.CopyShadows();
         }
 
-        private void SetFar(bool far)
+        private void SetDetail(int level)
         {
-            if (far == _far && _skins[0].quality != SkinQuality.Auto)
+            if (level == _detail)
             {
                 return;
             }
 
-            _far = far;
-            _armor.SetDetail(!far);
+            _detail = level;
+            _armor.SetDetail(level < CoarseLevel);
             foreach (var skin in _skins)
             {
-                skin.quality = far ? SkinQuality.Bone1 : SkinQuality.Bone2;
+                skin.quality = level < CoarseLevel ? SkinQuality.Bone2 : SkinQuality.Bone1;
             }
         }
 
@@ -230,7 +206,7 @@ namespace Game.Zombies
             else CrowdDrawStats.FullMotion++;
             if (_body.InView) CrowdDrawStats.Drawn++;
             if (_animator.enabled) CrowdDrawStats.AnimatorSteps++;
-            CrowdDrawStats.PerDetail[0]++;
+            CrowdDrawStats.PerDetail[Mathf.Clamp(_detail, 0, CrowdDrawStats.PerDetail.Length - 1)]++;
         }
 
         public void Hide()

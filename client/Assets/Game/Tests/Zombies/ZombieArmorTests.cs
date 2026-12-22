@@ -325,7 +325,7 @@ namespace Game.Tests.Zombies
                 _world.Hit(index, ZombiePart.Head, 100);
                 _world.Step();
                 _world.Crowd.Advance(new ViewTime(_world.Tick, 0f));
-                view.Place(ghost, 5f, true);
+                view.Place(ghost, new ZombieDraw { Distance = 5f, FullMotion = true });
                 Assert.That(Visible(), Is.EqualTo(ZombieAnatomy.Count + 1));
             }
             finally

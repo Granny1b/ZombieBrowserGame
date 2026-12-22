@@ -13,9 +13,14 @@ namespace Game.Zombies
         /// <summary>It appears as it is now: the right limbs, no effects.</summary>
         void Show(ZombieGhost ghost);
 
-        /// <summary>Every frame: where it stands and how it moves.</summary>
-        /// <param name="fullMotion">One of the few that may move at the full frame rate.</param>
-        void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion);
+        /// <summary>Every frame: where it stands, how it moves, and what it may cost.</summary>
+        void Place(ZombieGhost ghost, in ZombieDraw how);
+
+        /// <summary>A camera saw it in the last frame.</summary>
+        bool InView { get; }
+
+        /// <summary>Dead, and lies still.</summary>
+        bool Settled { get; }
 
         void Happened(ZombieGhost ghost, in ZombieEvent what);
 
@@ -34,12 +39,6 @@ namespace Game.Zombies
     /// </summary>
     public sealed class ZombieViews : IZombieCrowdListener, IDisposable
     {
-        /// <summary>
-        /// So many living bodies nearest to the camera move at the full frame rate. WebGL skins on the CPU, about 0.2 ms for
-        /// each body and frame, so a horde around the player must not all do it (ADR 006, frame time budget).
-        /// </summary>
-        public const int FullMotionCount = 10;
-
         private const float OwnPuffSeconds = 1f;
         private const float DribbleSeconds = 0.35f;
         private const float DribbleDistance = 15f;
@@ -49,8 +48,10 @@ namespace Game.Zombies
         private readonly Dictionary<int, Stack<IZombieView>> _pool = new Dictionary<int, Stack<IZombieView>>();
         private readonly List<IZombieView> _all = new List<IZombieView>();
         private readonly Dictionary<int, (float When, bool Sparks)> _ownPuffs = new Dictionary<int, (float, bool)>();
-        private readonly List<float> _ranks = new List<float>();
-        private readonly List<float> _sorted = new List<float>();
+        private readonly Dictionary<int, ZombieDrawPlan.Body> _drawn = new Dictionary<int, ZombieDrawPlan.Body>();
+        private readonly Stack<ZombieDrawPlan.Body> _spare = new Stack<ZombieDrawPlan.Body>();
+        private readonly List<ZombieDrawPlan.Body> _bodies = new List<ZombieDrawPlan.Body>();
+        private readonly ZombieDrawPlan _plan = new ZombieDrawPlan();
         private readonly BloodFx _blood;
         private readonly bool _forceGreyBox;
         private Camera _camera;
@@ -93,12 +94,22 @@ namespace Game.Zombies
             }
 
             ghost.View = view;
+            var body = _spare.Count > 0 ? _spare.Pop() : new ZombieDrawPlan.Body();
+            body.Reset();
+            body.Beat = Mathf.Repeat(ghost.Index * 0.618034f, 1f);
+            _drawn[ghost.Index] = body;
             view.Show(ghost);
         }
 
         public void Left(ZombieGhost ghost)
         {
             _ownPuffs.Remove(ghost.Index);
+            if (_drawn.TryGetValue(ghost.Index, out var body))
+            {
+                _drawn.Remove(ghost.Index);
+                _spare.Push(body);
+            }
+
             if (ghost.View is IZombieView view)
             {
                 view.Hide();
@@ -244,28 +255,40 @@ namespace Game.Zombies
                 _camera = Camera.main;
             }
 
-            var eye = _camera != null ? _camera.transform.position : Vector3.zero;
-            var ahead = _camera != null ? _camera.transform.forward : Vector3.forward;
-            _ranks.Clear();
-            _sorted.Clear();
-            for (var i = 0; i < ghosts.Count; i++)
+            var eye = Vector3.zero;
+            var ahead = Vector3.forward;
+            var zoom = 1f;
+            if (_camera != null)
             {
-                // Those behind the camera count as farther: nobody sees them move.
-                var to = ghosts[i].Pose.Feet - eye;
-                var rank = !ghosts[i].Drawn || ghosts[i].Dead ? float.PositiveInfinity
-                    : to.magnitude * (Vector3.Dot(to, ahead) < -1f ? 3f : 1f);
-                _ranks.Add(rank);
-                _sorted.Add(rank);
+                eye = _camera.transform.position;
+                ahead = _camera.transform.forward;
+                zoom = Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(25f * Mathf.Deg2Rad);
             }
 
-            _sorted.Sort();
-            var last = _sorted.Count > FullMotionCount ? _sorted[FullMotionCount - 1] : float.PositiveInfinity;
+            _bodies.Clear();
             for (var i = 0; i < ghosts.Count; i++)
             {
-                if (ghosts[i].Drawn)
+                var ghost = ghosts[i];
+                if (!ghost.Drawn || !(ghost.View is IZombieView view) || !_drawn.TryGetValue(ghost.Index, out var body)) continue;
+                var to = ghost.Pose.Feet - eye;
+                body.Distance = to.magnitude;
+                // Those behind the camera count as farther: nobody sees them move.
+                body.Rank = body.Distance * (Vector3.Dot(to, ahead) < -1f ? 3f : 1f);
+                body.Depth = Vector3.Dot(to + Vector3.up, ahead) * zoom;
+                body.Dead = ghost.Dead;
+                body.Settled = view.Settled;
+                body.InView = view.InView;
+                _bodies.Add(body);
+            }
+
+            _plan.Step(_bodies, Time.time, ZombieLookSettings.Active);
+            for (int i = 0, at = 0; i < ghosts.Count; i++)
+            {
+                var ghost = ghosts[i];
+                if (ghost.Drawn && ghost.View is IZombieView view && _drawn.TryGetValue(ghost.Index, out var body) && _bodies[at] == body)
                 {
-                    // The dead play their fall in full; they are few and soon lie still.
-                    (ghosts[i].View as IZombieView)?.Place(ghosts[i], Vector3.Distance(eye, ghosts[i].Pose.Feet), ghosts[i].Dead || _ranks[i] <= last);
+                    at++;
+                    view.Place(ghost, body.Draw);
                 }
             }
 
@@ -315,6 +338,7 @@ namespace Game.Zombies
 
             _all.Clear();
             _pool.Clear();
+            _drawn.Clear();
             ClearCount();
             if (_root != null)
             {
@@ -440,7 +464,7 @@ namespace Game.Zombies
             _diedAt = ghost.Dead ? float.NegativeInfinity : float.PositiveInfinity;
             _root.SetActive(true);
             Shape(ghost.Pose.Body, ghost.Loss, ghost.HelmetLost);
-            Place(ghost, 0f, true);
+            Place(ghost, default);
         }
 
         public void Happened(ZombieGhost ghost, in ZombieEvent what)
@@ -451,7 +475,11 @@ namespace Game.Zombies
 
         public void Flinch(Vector3 direction, float strength) => _flinch.Hit(direction, strength);
 
-        public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion)
+        /// <summary>It costs the same however it is drawn, so nothing waits for these.</summary>
+        public bool InView => false;
+        public bool Settled => false;
+
+        public void Place(ZombieGhost ghost, in ZombieDraw how)
         {
             if (ghost.Pose.Body != _body || ghost.Loss != _loss || ghost.HelmetLost != _bare)
             {

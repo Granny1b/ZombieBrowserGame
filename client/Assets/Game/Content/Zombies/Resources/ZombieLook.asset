@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 078f869d9885420481c218a66f780290, type: 3}
+  m_Name: ZombieLook
+  m_EditorClassIdentifier: Game.Zombies::Game.Zombies.ZombieLookSettings
+  FullMotionCount: 10
+  FullMotionDistance: 25
+  Slack: 1.15
+  SwapsPerFrame: 2
+  BakesPerFrame: 8
+  PosesPerSecond:
+  - 15
+  - 15
+  - 10
+  - 7
+  ShadowCount: 10
+  ShadowDistance: 20
+  DetailDistances:
+  - 12
+  - 25
+  - 45
+  DetailSlack: 1.1
+  DetailDelay: 0.5
