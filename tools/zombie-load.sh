@@ -9,7 +9,7 @@ build=$1 out=$2 zombies=$3 bots=$4 seconds=$5; shift 5
 port=${PORT:-7900} udp=${UDP:-7901} spawn=${SPAWN:--20,-60,60}
 weapons=(ar_carbine ar_carbine shotgun_pump ar_battle ar_carbine pistol_light sniper_bolt pistol_heavy)
 [ -n "${WEAPONS:-}" ] && read -r -a weapons <<< "$WEAPONS"
-mkdir -p "$out"; rm -f "$out"/*.log "$out"/ss-*
+mkdir -p "$out"; rm -f "$out"/*.log "$out"/ss-* "$out"/first "$out"/last
 out=$(cd "$out" && pwd)
 cd "$build" || exit 1
 game="./GameServer.x86_64 -batchmode -nographics"

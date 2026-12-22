@@ -3,6 +3,7 @@
 
   tools/zombie-load.py [--phases] <output folder>...
 """
+import glob
 import json
 import re
 import statistics as st
@@ -33,12 +34,20 @@ def wire(folder):
     return tuple(sum(b[k][i] - a[k][i] for k in both) / len(both) / (t1 - t0) for i in (0, 1))
 
 
+def bots(folder, s):
+    """Fewer bots than started, or a server that fell behind, make a run look better than it is: say so in the row."""
+    started = len(glob.glob(f"{folder}/bot*.log"))
+    there = min(x["clients"] for x in s)
+    slow = min(x["ticksPerS"] for x in s)
+    return f"{there}" + (f" OF {started}: DOES NOT COUNT" if there < started else "") + (f", ONLY {slow:.1f} TICKS/S" if slow < 29.5 else "")
+
+
 def main():
     folders = [a for a in sys.argv[1:] if not a.startswith("--")]
     phases = "--phases" in sys.argv
-    print("| Run | Alive (target) | Tick p50 / p99 / worst | Crowd mean / p99 / max | Shot mean / p99 | Wait p99 | Crowd kbit/s mean / p99 | "
+    print("| Run | Bots | Alive (target) | Tick p50 / p99 / worst | Crowd mean / p99 / max | Shot mean / p99 | Wait p99 | Crowd kbit/s mean / p99 | "
           "All kbit/s | Segments/s | Set | Cap binds | Paths waited | Killed/s | Hits agreed |")
-    print("|" + "---|" * 14)
+    print("|" + "---|" * 15)
     for folder in folders:
         s = lines(folder)
         if not s:
@@ -57,8 +66,8 @@ def main():
         shots = [x["fire"]["rewindUs"] for x in s if x["fire"]["rewindUs"]["n"]]
         waits = [x["fire"]["arrivalUs"] for x in s if x["fire"]["arrivalUs"]["n"]]
         m = lambda v: st.median(v) if v else 0
-        print(f"| {folder.rstrip('/').split('/')[-1]} | {med(lambda x: x['zombies']['alive']):.0f} ({z[-1]['target']}) "
-              f"| {med(lambda x: x['tickMs']['p50']):.2f} / {med(lambda x: x['tickMs']['p99']):.2f} / {max(x['tickMs']['p99'] for x in s):.2f} "
+        print(f"| {folder.rstrip('/').split('/')[-1]} | {bots(folder, s)} | {med(lambda x: x['zombies']['alive']):.0f} ({z[-1]['target']}) "
+              f"| {med(lambda x: x['tickMs']['p50']):.2f} / {med(lambda x: x['tickMs']['p99']):.2f} / {max(x['tickMs']['max'] for x in s):.2f} "
               f"| {med(lambda x: x['zombies']['phaseMs']['tick']['mean']):.2f} / {med(lambda x: x['zombies']['phaseMs']['tick']['p99']):.2f} / {max(q['phaseMs']['tick']['max'] for q in z):.2f} "
               f"| {m([q['mean'] for q in shots]):.0f} / {m([q['p99'] for q in shots]):.0f} us | {m([q['p99'] for q in waits]):.0f} us "
               f"| {med(lambda x: x['zombies']['clientBps']['mean']) * 8 / 1000:.1f} / {med(lambda x: x['zombies']['clientBps']['p99']) * 8 / 1000:.1f} "
