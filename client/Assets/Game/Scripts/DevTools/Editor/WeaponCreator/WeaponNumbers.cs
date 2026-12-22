@@ -18,12 +18,20 @@ namespace Game.DevTools.WeaponCreator
 
         private readonly WeaponSettings _settings;
         private readonly CombatRulesSettings _rules;
+        private readonly HitTarget _target;
 
         /// <summary>The time for a number of shots is simulated; the charts ask for the same few again and again.</summary>
         private readonly Dictionary<int, int> _timeOfShots = new Dictionary<int, int>();
 
+        /// <summary>Against the body of a healthy player without a vest.</summary>
         public WeaponNumbers(WeaponCatalog catalog, WeaponDefinition weapon)
+            : this(catalog, weapon, HitTarget.Body)
         {
+        }
+
+        public WeaponNumbers(WeaponCatalog catalog, WeaponDefinition weapon, HitTarget target)
+        {
+            _target = target;
             _rules = catalog.BakeRules();
             _settings = catalog.Bake(weapon);
             ReloadMs = weapon.IsMelee ? 0 : WeaponEdits.FullReloadMs(weapon);
@@ -67,11 +75,21 @@ namespace Game.DevTools.WeaponCreator
             }
         }
 
-        /// <summary>Health points one shot takes from the body, all pellets that usually hit together. NaN = too far.</summary>
-        public float Damage(int distanceCm) =>
-            distanceCm > MostCm ? float.NaN : TtkModel.ShotCentiHp(_settings, HitboxRegion.Torso, distanceCm, Hitting(distanceCm)) / 100f;
+        /// <summary>Health points one shot takes, all pellets that usually hit together. NaN = too far.</summary>
+        public float Damage(int distanceCm)
+        {
+            if (distanceCm > MostCm)
+            {
+                return float.NaN;
+            }
 
-        /// <summary>Hits on the body to kill a healthy player without armor, or <see cref="Never"/>.</summary>
+            var damage = TtkModel.ShotCentiHp(_settings, _target.Region, distanceCm, Hitting(distanceCm), _target.ArmorPermille);
+            // A hit on the head that always kills has a number without a meaning; all health is what it takes.
+            var kills = _target.Region == HitboxRegion.Head && _settings.HeadshotsKill && damage > 0;
+            return (kills ? _rules.MaxHealthCentiHp : damage) / 100f;
+        }
+
+        /// <summary>Hits to kill a healthy player, or <see cref="Never"/>.</summary>
         public int ShotsToKill(int distanceCm)
         {
             if (distanceCm > MostCm)
@@ -79,7 +97,7 @@ namespace Game.DevTools.WeaponCreator
                 return Never;
             }
 
-            var shots = TtkModel.ShotsToKill(_settings, _rules.MaxHealthCentiHp, HitboxRegion.Torso, distanceCm, Hitting(distanceCm));
+            var shots = TtkModel.ShotsToKill(_settings, _rules.MaxHealthCentiHp, _target.Region, distanceCm, Hitting(distanceCm), _target.ArmorPermille);
             return shots == int.MaxValue ? Never : shots;
         }
 
@@ -94,7 +112,7 @@ namespace Game.DevTools.WeaponCreator
 
             if (!_timeOfShots.TryGetValue(shots, out var ms))
             {
-                ms = TtkModel.MinTtkMs(_settings, _rules.MaxHealthCentiHp, HitboxRegion.Torso, distanceCm, Hitting(distanceCm));
+                ms = TtkModel.MinTtkMs(_settings, _rules.MaxHealthCentiHp, _target.Region, distanceCm, Hitting(distanceCm), _target.ArmorPermille);
                 _timeOfShots.Add(shots, ms);
             }
 

@@ -53,6 +53,13 @@ namespace Game.DevTools.WeaponCreator
             }
         }
 
+        /// <summary>The way it fires at first; one it did not have until now is switched on.</summary>
+        public static void StartWith(WeaponDefinition weapon, FireMode mode)
+        {
+            weapon.FireModes |= CombatUnits.ToFlag(mode);
+            weapon.DefaultFireMode = mode;
+        }
+
         public static List<FireMode> Modes(WeaponDefinition weapon) =>
             new[] { FireMode.Semi, FireMode.Burst, FireMode.Auto }.Where(m => weapon.FireModes.Has(m)).ToList();
 
