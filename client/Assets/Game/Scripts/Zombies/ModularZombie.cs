@@ -155,10 +155,14 @@ namespace Game.Zombies
         /// <summary>Counts the baked poses, so what is fixed to the body can follow them.</summary>
         public int Bakes { get; private set; }
 
+        /// <summary>All bodies together, since <see cref="ZombieViews"/> last read and cleared it (CrowdDrawStats).</summary>
+        internal static int BakesOfFrame;
+
         /// <summary>Call after the Animator ran (LateUpdate).</summary>
         public void Rebake()
         {
             Bakes++;
+            BakesOfFrame++;
             for (int i = 0; i < shown.Length; ++i)
             {
                 var copy = copies[i];
@@ -184,6 +188,18 @@ namespace Game.Zombies
                 baked[i].RecalculateBounds(); // a bake keeps the bounds of the standing body: a corpse would be culled wrongly
                 copy.shadowCastingMode = skin.shadowCastingMode;
                 copy.enabled = true;
+            }
+        }
+
+        /// <summary>A camera saw it in the last frame, baked or skinned.</summary>
+        public bool InView
+        {
+            get
+            {
+                if (frozen) return BakedInView;
+                for (int i = 0; i < shown.Length; ++i)
+                    if (shown[i] && (i < slots.Length ? slots[i].skin : combined).isVisible) return true;
+                return false;
             }
         }
 
@@ -409,7 +425,11 @@ namespace Game.Zombies
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => ClipSeconds.Clear();
+        private static void ResetStatics()
+        {
+            ClipSeconds.Clear();
+            BakesOfFrame = 0;
+        }
 
         private void Detach(LimbLoss removed)
         {

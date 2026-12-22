@@ -236,6 +236,15 @@ namespace Game.Zombies
             }
         }
 
+        public void Count()
+        {
+            if (_body.Frozen) CrowdDrawStats.Frozen++;
+            else CrowdDrawStats.FullMotion++;
+            if (_body.InView) CrowdDrawStats.Drawn++;
+            if (_animator.enabled) CrowdDrawStats.AnimatorSteps++;
+            CrowdDrawStats.PerDetail[0]++;
+        }
+
         public void Hide()
         {
             if (_root != null)

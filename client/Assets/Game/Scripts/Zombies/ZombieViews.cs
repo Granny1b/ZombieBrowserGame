@@ -21,6 +21,9 @@ namespace Game.Zombies
 
         /// <summary>A shot from <paramref name="direction"/> (it flies that way) knocks it back for a moment. Looks only.</summary>
         void Flinch(Vector3 direction, float strength);
+
+        /// <summary>Adds what it is now to <see cref="CrowdDrawStats"/>.</summary>
+        void Count();
         void Hide();
         void Destroy();
     }
@@ -268,6 +271,30 @@ namespace Game.Zombies
 
             Dribble(ghosts);
             _blood.Update();
+            CountFrame(ghosts);
+        }
+
+        private static void ClearCount()
+        {
+            CrowdDrawStats.Bodies = CrowdDrawStats.Drawn = CrowdDrawStats.FullMotion = CrowdDrawStats.Frozen = 0;
+            CrowdDrawStats.Cut = CrowdDrawStats.Bakes = CrowdDrawStats.AnimatorSteps = 0;
+            Array.Clear(CrowdDrawStats.PerDetail, 0, CrowdDrawStats.PerDetail.Length);
+        }
+
+        private static void CountFrame(IReadOnlyList<ZombieGhost> ghosts)
+        {
+            ClearCount();
+            for (var i = 0; i < ghosts.Count; i++)
+            {
+                if (!ghosts[i].Drawn || !(ghosts[i].View is IZombieView view)) continue;
+                CrowdDrawStats.Bodies++;
+                if (ghosts[i].Loss != LimbLoss.None) CrowdDrawStats.Cut++;
+                view.Count();
+            }
+
+            // Also what an event did between two frames (a cut or a death bakes at once).
+            CrowdDrawStats.Bakes = ModularZombie.BakesOfFrame;
+            ModularZombie.BakesOfFrame = 0;
         }
 
         /// <summary>A new connection starts on clean ground.</summary>
@@ -287,6 +314,7 @@ namespace Game.Zombies
 
             _all.Clear();
             _pool.Clear();
+            ClearCount();
             if (_root != null)
             {
                 Remove(_root.gameObject);
@@ -435,6 +463,14 @@ namespace Game.Zombies
             _root.transform.SetPositionAndRotation(ghost.Pose.Feet + Vector3.up * (0.15f * fallen), _flinch.Turn(Time.time) * Quaternion.Euler(pitch, ghost.Pose.Yaw, 0f));
             // A crawler already lies down: dead, it sinks flat.
             _root.transform.localScale = new Vector3(1f, ZombieAnatomy.Crawling(ghost.Loss) ? 1f - 0.6f * fallen : 1f, 1f);
+        }
+
+        /// <summary>Moves by its transform alone: always in full, nothing to skin or bake.</summary>
+        public void Count()
+        {
+            CrowdDrawStats.FullMotion++;
+            CrowdDrawStats.PerDetail[0]++;
+            if (_parts[0].TryGetComponent<Renderer>(out var torso) && torso.isVisible) CrowdDrawStats.Drawn++;
         }
 
         public void Hide()

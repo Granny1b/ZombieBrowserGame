@@ -1,3 +1,5 @@
+using System.Linq;
+using Game.Core;
 using Game.Net;
 using Game.Zombies;
 using NUnit.Framework;
@@ -76,6 +78,7 @@ namespace Game.Tests.Zombies
             public void Place(ZombieGhost ghost, float cameraDistance, bool fullMotion) => Full = fullMotion;
             public void Happened(ZombieGhost ghost, in ZombieEvent what) { }
             public void Flinch(Vector3 direction, float strength) { }
+            public void Count() { }
             public void Hide() { }
             public void Destroy() { }
         }
@@ -101,6 +104,25 @@ namespace Game.Tests.Zombies
 
             Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(30));
             Assert.That(living, Is.EqualTo(ZombieViews.FullMotionCount));
+        }
+
+        [Test]
+        public void EachFrameIsCounted_ForTheFrameLog()
+        {
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            for (var i = 0; i < 6; i++) _world.Spawn(new Vector3(0f, 0f, 3f + i));
+            Frame();
+            Frame();
+            _world.Hit(2, ZombiePart.HandL, 15);
+            Frame();
+            Frame();
+            Assert.That(CrowdDrawStats.Bodies, Is.EqualTo(6));
+            Assert.That(CrowdDrawStats.FullMotion + CrowdDrawStats.Frozen, Is.EqualTo(6));
+            Assert.That(CrowdDrawStats.Cut, Is.EqualTo(1));
+            Assert.That(CrowdDrawStats.PerDetail.Sum(), Is.EqualTo(6));
+            _world.Crowd.Clear();
+            _views.Update(_world.Crowd);
+            Assert.That(CrowdDrawStats.Bodies + CrowdDrawStats.PerDetail.Sum(), Is.EqualTo(0));
         }
 
         [Test]
