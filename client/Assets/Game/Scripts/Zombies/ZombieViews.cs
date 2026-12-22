@@ -57,6 +57,9 @@ namespace Game.Zombies
         private readonly ZombieDrawPlan _plan = new ZombieDrawPlan();
         private readonly BloodFx _blood;
         private readonly bool _forceGreyBox;
+        /// <summary>From this zoom on the picture shows so little that what is beside it must not take the places. Aiming is below.</summary>
+        private const float ScopeFrom = 2f;
+
         /// <summary>So long one that this player hit, or that began an attack, goes before the others. Longer than a fall.</summary>
         private const float FocusSeconds = 2.5f;
 
@@ -281,17 +284,18 @@ namespace Game.Zombies
                 var ghost = ghosts[i];
                 if (!ghost.Drawn || !(ghost.View is IZombieView view) || !_drawn.TryGetValue(ghost.Index, out var body)) continue;
                 var to = ghost.Pose.Feet - eye;
-                body.Distance = to.magnitude;
-                // Those behind the camera count as farther: nobody sees them move.
-                body.Rank = body.Distance * (Vector3.Dot(to, ahead) < -1f ? 3f : 1f);
+                body.InView = view.InView;
+                body.Distance = CameraZoom.Apparent(to.magnitude);
+                // Those behind the camera count as farther: nobody sees them move. Through a scope, all outside its picture.
+                var unseen = Vector3.Dot(to, ahead) < -1f || (CameraZoom.Factor > ScopeFrom && !body.InView);
+                body.Rank = body.Distance * (unseen ? CameraZoom.Factor * 3f : 1f);
                 body.Shot = Time.time - body.ShotAt < FocusSeconds;
                 if (body.Shot) body.Rank = 0f;
                 else if (Time.time - body.AttackedAt < FocusSeconds) body.Rank *= 0.5f;
-                body.Depth = Vector3.Dot(to + Vector3.up, ahead) * zoom;
+                body.Depth = Vector3.Dot(to + Vector3.up, ahead) * zoom; // has the zoom from the field of view already
                 body.Dead = ghost.Dead;
                 body.Settled = view.Settled;
                 body.Low = view.Low;
-                body.InView = view.InView;
                 _bodies.Add(body);
             }
 

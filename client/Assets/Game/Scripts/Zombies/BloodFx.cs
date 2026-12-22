@@ -116,7 +116,7 @@ namespace Game.Zombies
             if (camera != null)
             {
                 var local = camera.transform.InverseTransformPoint(at);
-                if (local.z < -1f || local.sqrMagnitude > MaxDistance * MaxDistance)
+                if (local.z < -1f || CameraZoom.Apparent(local.magnitude) > MaxDistance)
                 {
                     return; // behind the camera or too far to notice
                 }
@@ -167,7 +167,7 @@ namespace Game.Zombies
         /// </summary>
         public bool Mark(BloodStain kind, Vector3 from, Vector3 direction, float reach, float seconds, float scale = 1f, Camera camera = null)
         {
-            if (camera != null && (camera.transform.position - from).sqrMagnitude > MaxDistance * MaxDistance)
+            if (camera != null && CameraZoom.Apparent(Vector3.Distance(camera.transform.position, from)) > MaxDistance)
             {
                 return false; // a far fight must not use up the stains around the player
             }

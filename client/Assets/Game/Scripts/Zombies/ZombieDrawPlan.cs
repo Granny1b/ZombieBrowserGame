@@ -5,7 +5,7 @@ namespace Game.Zombies
     /// <summary>What the plan decided for one body in this frame.</summary>
     public struct ZombieDraw
     {
-        /// <summary>Metres from the camera.</summary>
+        /// <summary>Metres from the camera, as near as its zoom makes it look (<see cref="Game.Core.CameraZoom"/>).</summary>
         public float Distance;
 
         /// <summary>Skinned and animated in every frame. The others are drawn as a baked pose.</summary>
@@ -30,9 +30,10 @@ namespace Game.Zombies
         public sealed class Body
         {
             // Set by the caller every frame.
+            /// <summary>Metres from the camera, as near as its zoom makes it look.</summary>
             public float Distance;
 
-            /// <summary>Distance for the choice of the full-motion bodies: farther for one behind the camera.</summary>
+            /// <summary>Distance for the choice of who moves in full and casts a shadow: farther for one that nobody can see.</summary>
             public float Rank;
 
             /// <summary>This player's shots hit it just now: it moves in full with its finest mesh, however far away.</summary>
@@ -262,7 +263,7 @@ namespace Game.Zombies
                 foreach (var body in bodies)
                 {
                     if (body.Wanted || body.Distance > settings.ShadowDistance + (body.Draw.Shadow ? ShadowMargin : 0f)) continue;
-                    var rank = body.Draw.Shadow ? body.Distance / settings.Slack : body.Distance;
+                    var rank = body.Draw.Shadow ? body.Rank / settings.Slack : body.Rank;
                     if (rank < least)
                     {
                         least = rank;

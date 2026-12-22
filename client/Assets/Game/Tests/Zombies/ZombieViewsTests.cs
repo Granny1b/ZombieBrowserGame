@@ -74,8 +74,9 @@ namespace Game.Tests.Zombies
         private sealed class Probe : IZombieView
         {
             public bool Full;
+            public ZombieDraw How;
             public void Show(ZombieGhost ghost) { }
-            public void Place(ZombieGhost ghost, in ZombieDraw how) => Full = how.FullMotion;
+            public void Place(ZombieGhost ghost, in ZombieDraw how) => Full = (How = how).FullMotion;
             public bool InView => true;
             public bool Settled => false;
             public bool Low => false;
@@ -107,6 +108,33 @@ namespace Game.Tests.Zombies
 
             Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(30));
             Assert.That(living, Is.EqualTo(ZombieLookSettings.Active.FullMotionCount));
+        }
+
+        /// <summary>In an 8x scope one at 72 m is as large as one at 9 m, so it gets the same motion and shadow.</summary>
+        [Test]
+        public void ThroughAScope_AFarOneIsDrawnLikeANearOne([Values(1f, 8f)] float zoom)
+        {
+            var crowd = new ZombieCrowd { Listener = _views };
+            try
+            {
+                CameraZoom.Set(zoom);
+                var key = new ZombieKey { Tick = 10, Feet = PoseQuantization.ToGrid(new Vector3(0f, 0f, 9f * 8f)) };
+                var message = new ZombieMessage { Tick = 10 };
+                message.Enters.Add(new ZombieEnter { Index = 4, From = key, To = key });
+                crowd.Apply(message);
+                crowd.Advance(new ViewTime(10, 0f));
+                Assert.That(crowd.TryGet(4, out var ghost));
+                var probe = new Probe();
+                ghost.View = probe;
+                _views.Update(crowd);
+                Assert.That(probe.How.Distance, Is.EqualTo(72f / zoom).Within(0.1f));
+                Assert.That((probe.How.FullMotion, probe.How.Shadow), Is.EqualTo((zoom > 1f, zoom > 1f)));
+            }
+            finally
+            {
+                CameraZoom.Set(1f);
+                crowd.Clear();
+            }
         }
 
         [Test]
