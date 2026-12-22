@@ -325,12 +325,19 @@ namespace Game.DevTools.ModelManager
             {
                 known = (key, slot.Need == ModelNeed.Icon || slot.Need == ModelNeed.LookOnly
                     ? new List<string>()
-                    : ModelRules.Warnings(slot.Need, ModelFacts.Of(current.Prefab), current.Place.Scale, PicturesBeside(slot.Id)));
+                    : WarningsOfUsed(slot, current));
                 _warnings[slot.Id] = known;
             }
 
             problems.AddRange(known.Warnings);
             return problems;
+        }
+
+        /// <summary>The large picture of the game's own model is not news and nothing to do something about; that of a choice is.</summary>
+        private List<string> WarningsOfUsed(ModelSlot slot, ModelSwitch.Current current)
+        {
+            var facts = ModelFacts.Of(current.Prefab);
+            return ModelRules.Warnings(slot.Need, facts, current.Place.Scale, current.IsChosen ? PicturesBeside(slot.Id) : facts.Pictures);
         }
 
         /// <summary>The pictures all other models in the game load anyway.</summary>

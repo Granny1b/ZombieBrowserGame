@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Game.Core;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -22,6 +23,7 @@ namespace Game.DevTools.ModelManager
         private RenderTexture _target;
         private GameObject _model, _holder;
         private GameObject _source;
+        private readonly List<Material> _copies = new List<Material>();
         private Bounds _bounds;
 
         public ModelStage()
@@ -44,6 +46,7 @@ namespace Game.DevTools.ModelManager
                 Object.DestroyImmediate(_holder);
             }
 
+            DropCopies();
             (_source, _model, _holder) = (prefab, null, null);
             if (prefab == null)
             {
@@ -56,6 +59,7 @@ namespace Game.DevTools.ModelManager
             _model.transform.SetParent(_holder.transform, false);
             _model.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             _model.SetActive(true);
+            UseCopies(_model);
             StandAtEase(_model);
             foreach (var system in _model.GetComponentsInChildren<ParticleSystem>(true))
             {
@@ -71,11 +75,56 @@ namespace Game.DevTools.ModelManager
             _bounds = Measure();
         }
 
+        /// <summary>Drawing a material can change it (see <see cref="ModelFacts"/>), and the owner's files are only looked at here.</summary>
+        private void UseCopies(GameObject model)
+        {
+            var copies = new Dictionary<Material, Material>();
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                var materials = renderer.sharedMaterials;
+                for (var i = 0; i < materials.Length; i++)
+                {
+                    if (materials[i] == null)
+                    {
+                        continue;
+                    }
+
+                    if (!copies.TryGetValue(materials[i], out var copy))
+                    {
+                        copies[materials[i]] = copy = Object.Instantiate(materials[i]);
+                        copy.hideFlags = HideFlags.HideAndDontSave;
+                        _copies.Add(copy);
+                    }
+
+                    materials[i] = copy;
+                }
+
+                renderer.sharedMaterials = materials;
+            }
+        }
+
+        private void DropCopies()
+        {
+            foreach (var copy in _copies.Where(c => c != null))
+            {
+                Object.DestroyImmediate(copy);
+            }
+
+            _copies.Clear();
+        }
+
         /// <summary>A person with movements takes the first moment of standing still; without them the arms stay out.</summary>
         private static void StandAtEase(GameObject model)
         {
             var animator = model.GetComponentInChildren<Animator>();
-            var clips = animator != null && animator.runtimeAnimatorController != null ? animator.runtimeAnimatorController.animationClips : Array.Empty<AnimationClip>();
+            var moves = animator != null ? animator.runtimeAnimatorController : null;
+            if (moves == null && animator != null && animator.avatar != null && animator.avatar.isHuman && ModelSlots.Local != null &&
+                ModelSlots.Local.TryGet(AssetRegistry.PlayerCharacterId, out var player))
+            {
+                moves = player.Controller; // people move like the player in the game
+            }
+
+            var clips = moves != null ? moves.animationClips : Array.Empty<AnimationClip>();
             bool Has(AnimationClip clip, string word) => clip.name.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
             var idle = clips.Where(c => c != null && Has(c, "Idle")).OrderBy(c => Has(c, "Crouch") || Has(c, "Crawl")).FirstOrDefault();
             if (idle != null)
@@ -193,6 +242,7 @@ namespace Game.DevTools.ModelManager
                 Object.DestroyImmediate(_holder);
             }
 
+            DropCopies();
             _preview.Cleanup();
         }
     }
@@ -293,7 +343,7 @@ namespace Game.DevTools.ModelManager
         private static string Key(Object model, ModelNeed need)
         {
             var path = AssetDatabase.GetAssetPath(model);
-            return string.IsNullOrEmpty(path) ? null : $"{AssetDatabase.AssetPathToGUID(path)}_{AssetDatabase.GetAssetDependencyHash(path)}_{YawFor(need):0}_2";
+            return string.IsNullOrEmpty(path) ? null : $"{AssetDatabase.AssetPathToGUID(path)}_{AssetDatabase.GetAssetDependencyHash(path)}_{YawFor(need):0}_3";
         }
 
         public void Dispose()

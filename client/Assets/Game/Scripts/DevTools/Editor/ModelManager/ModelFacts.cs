@@ -72,7 +72,7 @@ namespace Game.DevTools.ModelManager
 
                     if (materials.Add(material))
                     {
-                        facts.Pictures.UnionWith(material.GetTexturePropertyNameIDs().Select(material.GetTexture).Where(t => t != null));
+                        facts.Pictures.UnionWith(PicturesOf(material));
                     }
                 }
             }
@@ -80,6 +80,25 @@ namespace Game.DevTools.ModelManager
             facts.Materials = materials.Count;
             facts.Size = isFirst ? Vector3.zero : bounds.size;
             return facts;
+        }
+
+        /// <summary>
+        /// Read from the file, never with Material.GetTexture: that makes URP work out the drawing order anew, and a material with
+        /// an order of its own would be saved with another one (the blood stains are such).
+        /// </summary>
+        private static IEnumerable<Texture> PicturesOf(Material material)
+        {
+            using var file = new SerializedObject(material);
+            var entries = file.FindProperty("m_SavedProperties.m_TexEnvs");
+            for (var i = 0; i < entries.arraySize; i++)
+            {
+                var entry = entries.GetArrayElementAtIndex(i);
+                if (entry.FindPropertyRelative("second.m_Texture").objectReferenceValue is Texture picture &&
+                    material.shader.FindPropertyIndex(entry.FindPropertyRelative("first").stringValue) >= 0)
+                {
+                    yield return picture;
+                }
+            }
         }
 
         /// <summary>How much larger a skin is drawn than its mesh was made.</summary>

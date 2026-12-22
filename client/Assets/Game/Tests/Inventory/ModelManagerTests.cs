@@ -308,6 +308,28 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void LookingAtAModel_ChangesNoMaterialOfTheGame()
+        {
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>("Assets/Game/Content/AssetRegistry.asset");
+            var stains = registry.Entries.Where(e => e.Id.StartsWith("decal.blood.") && e.Prefab != null).Select(e => e.Prefab).ToList();
+            var materials = stains.SelectMany(p => p.GetComponentsInChildren<Renderer>(true)).SelectMany(r => r.sharedMaterials).Distinct().ToList();
+            var clean = materials.Where(m => !EditorUtility.IsDirty(m)).ToList();
+            Assert.That(materials, Is.Not.Empty);
+
+            using (var stage = new ModelStage())
+            {
+                foreach (var stain in stains)
+                {
+                    ModelFacts.Of(stain).LargestPicture();
+                    stage.Show(stain);
+                    stage.Render(64, 64, 205f, 80f, 1f, Color.black);
+                }
+            }
+
+            Assert.That(clean.Where(m => EditorUtility.IsDirty(m)).Select(m => m.name), Is.Empty);
+        }
+
+        [Test]
         public void Facts_ASkinMadeInCentimetres_IsMeasuredInMetres()
         {
             var root = Model("root");
