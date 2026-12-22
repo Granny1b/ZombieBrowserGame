@@ -36,6 +36,7 @@ namespace Game.Zombies
             _root = root;
             _body = body;
             _bank = entry.Data as ZombieMeshBank;
+            if (!body.Fits(_bank)) _bank = null; // no lighter meshes, or those of another prefab: the original at every distance
             _offset = entry.Offset;
             _turn = Quaternion.Euler(entry.Rotation);
             root.transform.localScale = Vector3.one * entry.Scale;
@@ -96,6 +97,7 @@ namespace Game.Zombies
 
         public bool InView => _body.InView;
         public bool Settled => _body.Settled;
+        public bool Low => _body.Low;
 
         public void Flinch(Vector3 direction, float strength)
         {

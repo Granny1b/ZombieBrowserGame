@@ -19,6 +19,11 @@ namespace Game.Tests.PlayMode
             Distance = metres, FullMotion = full && metres < 25f, Shadow = metres < 20f, Pose = metres >= 25f || !full, Detail = metres < 25f ? 0 : 2,
         };
 
+        /// <summary>The bought prefab of exactly this name (the search also finds its lighter variants), null in a clean clone.</summary>
+        internal static GameObject LocalBody(string name) => AssetDatabase.FindAssets(name + " t:Prefab")
+            .Select(guid => AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid)))
+            .FirstOrDefault(asset => asset != null && asset.name == name && asset.GetComponent<ModularZombie>() != null);
+
         [UnityTest]
         public IEnumerator Debris_IsCapped_AndLandsOnTheLevelUnderIt()
         {
@@ -62,11 +67,7 @@ namespace Game.Tests.PlayMode
         [UnityTest]
         public IEnumerator FarBodiesAndCorpses_AreBakedMeshes_WhereTheSkinnedBodyWas()
         {
-            GameObject prefab = null;
-            foreach (var guid in AssetDatabase.FindAssets("Infected_Cinder t:Prefab"))
-            {
-                prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
-            }
+            var prefab = LocalBody("Infected_Cinder");
 
             if (GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which draws no zombies.");
             if (!prefab) Assert.Ignore("The local modular character library is not in this checkout.");
@@ -140,11 +141,7 @@ namespace Game.Tests.PlayMode
         [UnityTest]
         public IEnumerator ABodyThatRestsBetweenItsPoses_KeepsTimeWithOneThatDoesNot()
         {
-            GameObject prefab = null;
-            foreach (var guid in AssetDatabase.FindAssets("Infected_Cinder t:Prefab"))
-            {
-                prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
-            }
+            var prefab = LocalBody("Infected_Cinder");
 
             if (GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which draws no zombies.");
             if (!prefab) Assert.Ignore("The local modular character library is not in this checkout.");
@@ -222,11 +219,7 @@ namespace Game.Tests.PlayMode
         [UnityTest]
         public IEnumerator TheModularBody_FollowsTheCrowd_AndIsReused()
         {
-            GameObject prefab = null;
-            foreach (var guid in AssetDatabase.FindAssets("Infected_Cinder t:Prefab"))
-            {
-                prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
-            }
+            var prefab = LocalBody("Infected_Cinder");
 
             if (Game.Core.GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which draws no zombies.");
             if (!prefab) Assert.Ignore("The local modular character library is not in this checkout.");

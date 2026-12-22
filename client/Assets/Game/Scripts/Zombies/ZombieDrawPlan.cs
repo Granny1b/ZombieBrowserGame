@@ -35,6 +35,12 @@ namespace Game.Zombies
             /// <summary>Distance for the choice of the full-motion bodies: farther for one behind the camera.</summary>
             public float Rank;
 
+            /// <summary>This player's shots hit it just now: it moves in full with its finest mesh, however far away.</summary>
+            public bool Shot;
+
+            /// <summary>For the caller: when that was, and when it last began an attack.</summary>
+            public float ShotAt, AttackedAt;
+
             /// <summary>Depth in front of the camera as if its field of view were 50 degrees; 0 or less = behind it.</summary>
             public float Depth;
 
@@ -45,6 +51,9 @@ namespace Game.Zombies
             /// <summary>Dead, and lies still.</summary>
             public bool Settled;
 
+            /// <summary>Flat on the ground by now: lies dead, or crawls.</summary>
+            public bool Low;
+
             /// <summary>A camera saw it in the last frame.</summary>
             public bool InView;
 
@@ -53,19 +62,24 @@ namespace Game.Zombies
             internal bool Known;
             internal bool Wanted;
             internal bool LaidOut;
+            internal bool BakedLow;
             internal int BakedDetail;
             internal float NextPose;
             internal float CoarserAt;
             internal float Urgency;
 
+            /// <summary>Since when a body that needs no regular poses waits for one.</summary>
+            internal float WaitsSince;
+
             /// <summary>It is another zombie now.</summary>
             public void Reset()
             {
                 Draw = default;
-                Known = Wanted = LaidOut = Dead = Settled = InView = false;
+                Known = Wanted = LaidOut = BakedLow = Dead = Settled = Low = InView = Shot = false;
                 BakedDetail = 0;
                 NextPose = Urgency = 0f;
-                CoarserAt = float.PositiveInfinity;
+                ShotAt = AttackedAt = float.NegativeInfinity;
+                CoarserAt = WaitsSince = float.PositiveInfinity;
             }
         }
 
@@ -96,7 +110,14 @@ namespace Game.Zombies
             {
                 if (!body.Known)
                 {
-                    body.Draw.Detail = settings.LevelAt(body.Depth > 0f ? body.Depth : body.Distance);
+                    body.Draw.Detail = body.Shot ? 0 : settings.LevelAt(body.Depth > 0f ? body.Depth : body.Distance);
+                    continue;
+                }
+
+                if (body.Shot)
+                {
+                    body.Draw.Detail = 0;
+                    body.CoarserAt = float.PositiveInfinity;
                     continue;
                 }
 
@@ -206,15 +227,29 @@ namespace Game.Zombies
         }
 
         private static bool TooFar(Body body, ZombieLookSettings settings) =>
-            body.Distance > settings.FullMotionDistance + (body.Draw.FullMotion ? FullMotionMargin : 0f);
+            !body.Shot && body.Distance > settings.FullMotionDistance + (body.Draw.FullMotion ? FullMotionMargin : 0f);
 
         /// <summary>The view bakes it now, with the mesh it should have.</summary>
         private static void Freeze(Body body, float now, ZombieLookSettings settings)
         {
             body.Draw.FullMotion = false;
+            Baked(body);
+            body.NextPose = now + settings.PoseInterval(body.Draw.Detail) * (0.5f + 0.5f * body.Beat);
+        }
+
+        private static void Baked(Body body)
+        {
             body.BakedDetail = body.Draw.Detail;
             body.LaidOut = body.Settled;
-            body.NextPose = now + settings.PoseInterval(body.Draw.Detail) * (0.5f + 0.5f * body.Beat);
+            body.BakedLow = body.Low;
+            body.WaitsSince = float.PositiveInfinity;
+        }
+
+        /// <summary>How urgent a single pose is. It grows, or a corpse would wait for as long as the living want more than there is.</summary>
+        private static float Once(Body body, float first, float now, ZombieLookSettings settings)
+        {
+            if (float.IsPositiveInfinity(body.WaitsSince)) body.WaitsSince = now;
+            return first + (now - body.WaitsSince) / settings.PoseInterval(body.Draw.Detail);
         }
 
         private static void ChooseShadows(List<Body> bodies, ZombieLookSettings settings)
@@ -249,17 +284,24 @@ namespace Game.Zombies
                 body.Draw.Pose = false;
                 body.Urgency = 0f;
                 if (body.Draw.FullMotion) continue;
-                if (body.Settled && !body.LaidOut)
+                if (body.Settled ? !body.LaidOut : !body.InView && body.Low && !body.BakedLow)
                 {
-                    // Its last pose, also out of view: the bounds of the standing one would hide the corpse at the edge.
-                    body.Urgency = FinerFirst;
+                    // Also out of view: the bounds of the standing pose would hide it at the edge of the picture.
+                    body.Urgency = Once(body, FinerFirst, now, settings);
                     continue;
                 }
 
                 if (!body.InView) continue;
-                if (!body.Settled && now >= body.NextPose) body.Urgency = 1f + (now - body.NextPose) / settings.PoseInterval(body.Draw.Detail);
-                if (body.BakedDetail > body.Draw.Detail) body.Urgency += FinerFirst;
-                else if (body.BakedDetail < body.Draw.Detail && body.Settled) body.Urgency = 1f; // the living change with their next pose
+                var finer = body.BakedDetail > body.Draw.Detail;
+                if (body.Settled)
+                {
+                    if (body.BakedDetail != body.Draw.Detail) body.Urgency = Once(body, finer ? FinerFirst : 1f, now, settings);
+                    continue;
+                }
+
+                // The living change to a coarser mesh with their next pose.
+                if (now >= body.NextPose) body.Urgency = 1f + (now - body.NextPose) / settings.PoseInterval(body.Draw.Detail);
+                if (finer) body.Urgency += FinerFirst;
             }
 
             for (; left > 0; left--)
@@ -274,8 +316,7 @@ namespace Game.Zombies
                 if (best == null) return;
                 var interval = settings.PoseInterval(best.Draw.Detail);
                 best.Draw.Pose = true;
-                best.BakedDetail = best.Draw.Detail;
-                best.LaidOut = best.Settled;
+                Baked(best);
                 best.NextPose = UnityEngine.Mathf.Max(best.NextPose + interval, now + interval * (0.5f + 0.5f * best.Beat));
             }
         }

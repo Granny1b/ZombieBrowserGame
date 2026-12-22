@@ -29,6 +29,24 @@ namespace Game.Zombies
         [SerializeField] private Mesh[] _bodies = Array.Empty<Mesh>();
         [SerializeField] private Gear[] _gear = Array.Empty<Gear>();
 
+        [Tooltip("Vertices of the original of each style and part: how a body knows that these meshes are its own.")]
+        [SerializeField] private int[] _originals = Array.Empty<int>();
+
+        /// <summary>
+        /// Whether these are the lighter meshes of that body: the prefab behind a zombie type can be switched while the entry
+        /// keeps the bank of the old one. <paramref name="originals"/>: its own meshes, by <see cref="Index"/> of level 1.
+        /// </summary>
+        public bool Fits(Mesh[] originals)
+        {
+            if (originals.Length != _originals.Length) return false;
+            for (var i = 0; i < originals.Length; i++)
+            {
+                if ((originals[i] != null ? originals[i].vertexCount : 0) != _originals[i]) return false;
+            }
+
+            return true;
+        }
+
         /// <summary>Null when the original stays.</summary>
         public Mesh Body(int level, int style, int slot)
         {
@@ -52,8 +70,9 @@ namespace Game.Zombies
         public static int Index(int level, int style, int slot) => ((level - 1) * ZombieAnatomy.Styles + style) * Slots + slot;
 
 #if UNITY_EDITOR
-        public void Configure(Mesh[] bodies, Gear[] gear)
+        public void Configure(Mesh[] originals, Mesh[] bodies, Gear[] gear)
         {
+            _originals = Array.ConvertAll(originals, mesh => mesh != null ? mesh.vertexCount : 0);
             _bodies = bodies;
             _gear = gear;
         }

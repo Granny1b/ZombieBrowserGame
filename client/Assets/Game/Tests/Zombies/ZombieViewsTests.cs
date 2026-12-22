@@ -78,6 +78,7 @@ namespace Game.Tests.Zombies
             public void Place(ZombieGhost ghost, in ZombieDraw how) => Full = how.FullMotion;
             public bool InView => true;
             public bool Settled => false;
+            public bool Low => false;
             public void Happened(ZombieGhost ghost, in ZombieEvent what) { }
             public void Flinch(Vector3 direction, float strength) { }
             public void Count() { }

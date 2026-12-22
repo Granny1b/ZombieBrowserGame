@@ -14,13 +14,7 @@ namespace Game.Tests.PlayMode
         [UnityTest]
         public IEnumerator LiveContactsMatchTheActionAndRestoresStayQuiet()
         {
-            GameObject prefab = null;
-            foreach (var guid in AssetDatabase.FindAssets("Infected_Triage t:Prefab"))
-            {
-                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
-                if (asset && asset.GetComponent<ModularZombie>()) { prefab = asset; break; }
-            }
-
+            var prefab = ZombieViewPlayTests.LocalBody("Infected_Triage");
             if (Game.Core.GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which plays no sound.");
             if (!prefab) Assert.Ignore("Local modular prefab library missing.");
             var bank = Game.Core.AssetRegistry.Resolve(ModularZombieView.SoundBankId, null)?.Data as ZombieSoundBank;
@@ -96,6 +90,42 @@ namespace Game.Tests.PlayMode
                 Assert.AreEqual(1, events.FindAll(s => s == ZombieSound.Fall).Count);
                 actor.SetActive(false);
                 Assert.IsEmpty(actor.GetComponentsInChildren<AudioSource>(true), "the voices belong to GameAudio");
+            }
+            finally { Object.Destroy(actor); }
+        }
+
+        /// <summary>A zombie behind the player's back takes no poses at all and is still heard (ADR 026).</summary>
+        [UnityTest]
+        public IEnumerator ABodyThatNobodySees_IsHeardOnTime()
+        {
+            var prefab = ZombieViewPlayTests.LocalBody("Infected_Triage");
+            if (Game.Core.GameInfo.IsDedicatedServer) Assert.Ignore("The active build target is the dedicated server, which plays no sound.");
+            if (!prefab) Assert.Ignore("Local modular prefab library missing.");
+            var bank = Game.Core.AssetRegistry.Resolve(ModularZombieView.SoundBankId, null)?.Data as ZombieSoundBank;
+            if (!bank) Assert.Ignore("No local zombie sounds on this machine (Tools > Setup > Add Sounds To Local Registry).");
+            var actor = Object.Instantiate(prefab);
+            try
+            {
+                var body = actor.GetComponent<ModularZombie>();
+                if (!actor.TryGetComponent<ZombieAudio>(out var audio)) audio = actor.AddComponent<ZombieAudio>();
+                audio.bank = bank;
+                var events = new List<ZombieSound>();
+                audio.Played += events.Add;
+                yield return null;
+                body.SetFrozen(true);
+                Assert.IsFalse(actor.GetComponent<Animator>().enabled);
+                body.SetMotion(true);
+                yield return new WaitForSeconds(2.6f);
+                Assert.GreaterOrEqual(events.FindAll(s => s == ZombieSound.Step).Count, 3);
+                events.Clear();
+                Assert.IsTrue(body.TryCombo(ZombieCombo.Frenzy));
+                yield return new WaitWhile(() => body.IsBusy, System.TimeSpan.FromSeconds(5), () => Assert.Fail("Frenzy timeout"));
+                Assert.AreEqual(3, events.FindAll(s => s == ZombieSound.Swing).Count);
+                events.Clear();
+                body.Die();
+                yield return new WaitForSeconds(1.7f);
+                Assert.AreEqual(1, events.FindAll(s => s == ZombieSound.Death).Count);
+                Assert.AreEqual(1, events.FindAll(s => s == ZombieSound.Fall).Count);
             }
             finally { Object.Destroy(actor); }
         }

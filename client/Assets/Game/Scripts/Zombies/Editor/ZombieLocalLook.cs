@@ -41,10 +41,19 @@ namespace Game.Zombies.Editor
                     continue;
                 }
 
-                var outfits = Outfits.Contains(name) ? Outfits.Select(Find).Where(p => p != null).ToArray() : new[] { prefab };
-                registry.Set(new AssetRegistry.Entry { Id = id, Prefab = prefab, Scale = 1f, Data = ZombieMeshBankBuilder.Build(id, prefab, outfits) });
+                registry.Set(new AssetRegistry.Entry { Id = id, Prefab = prefab, Scale = 1f, Data = BuildLighterMeshes(id, prefab) });
                 Debug.Log($"[Zombies] {id} -> {AssetDatabase.GetAssetPath(prefab)} (local only)");
             }
+        }
+
+        /// <summary>
+        /// Builds the lighter meshes of <paramref name="prefab"/> for the entry's <c>Data</c>, replacing the local asset of that
+        /// id. Null when the artist made none for it: then the original is drawn at every distance.
+        /// </summary>
+        public static ZombieMeshBank BuildLighterMeshes(string id, GameObject prefab)
+        {
+            var outfits = Outfits.Contains(prefab.name) ? Outfits.Select(Find).Where(p => p != null).ToArray() : new[] { prefab };
+            return ZombieMeshBankBuilder.Build(id, prefab, outfits);
         }
 
         internal static GameObject Find(string name)

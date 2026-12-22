@@ -66,6 +66,8 @@ namespace Game.Zombies
         private readonly MeshRenderer[] copies = new MeshRenderer[ZombieAnatomy.Count + 1];
         private readonly Mesh[] baked = new Mesh[ZombieAnatomy.Count + 1];
         private Mesh[] originals; // of the prefab, by ZombieMeshBank.Index of level 1
+        private ZombieMeshBank fitting; // the bank that was last compared with them, and the answer
+        private bool fits;
         public bool Alternate => alternate;
 
         /// <summary>
@@ -124,6 +126,32 @@ namespace Game.Zombies
 
         public void SetPreset(ZombieStyle style) => SetAppearance(ZombieAnatomy.Preset(style));
 
+        /// <summary>Whether the bank holds the lighter meshes of this body, not of the look its type had before.</summary>
+        public bool Fits(ZombieMeshBank bank)
+        {
+            if (!Ready || !bank) return false;
+            if (originals == null)
+            {
+                originals = new Mesh[ZombieAnatomy.Styles * ZombieMeshBank.Slots];
+                for (int style = 0; style < ZombieAnatomy.Styles; ++style)
+                {
+                    for (int i = 0; i < ZombieAnatomy.Count; ++i)
+                        originals[ZombieMeshBank.Index(1, style, i)] = style < slots[i].variants.Length ? slots[i].variants[style] : null;
+                    originals[ZombieMeshBank.Index(1, style, ZombieAnatomy.Count)] = style < presets.Length ? presets[style] : null;
+                }
+            }
+
+            if (fitting != bank)
+            {
+                fitting = bank;
+                fits = bank.Fits(originals);
+                for (int i = 0; i < slots.Length; ++i) fits &= slots[i].variants.Length >= ZombieAnatomy.Styles;
+                fits &= presets.Length >= ZombieAnatomy.Styles;
+            }
+
+            return fits;
+        }
+
         /// <summary>
         /// Draws all four styles with the meshes of another detail level, 0 = the prefab's own. Only meshes change: not the
         /// lost limbs, the motion, or anything an event did. Nothing is announced and nothing falls off. A frozen body keeps
@@ -131,18 +159,8 @@ namespace Game.Zombies
         /// </summary>
         public void SetDetail(ZombieMeshBank bank, int level)
         {
-            if (!Ready || !bank) return;
+            if (!Fits(bank)) return;
             const int whole = ZombieAnatomy.Count;
-            if (originals == null)
-            {
-                originals = new Mesh[ZombieAnatomy.Styles * ZombieMeshBank.Slots];
-                for (int style = 0; style < ZombieAnatomy.Styles; ++style)
-                {
-                    for (int i = 0; i < whole; ++i) originals[ZombieMeshBank.Index(1, style, i)] = slots[i].variants[style];
-                    originals[ZombieMeshBank.Index(1, style, whole)] = presets[style];
-                }
-            }
-
             // Every style, not only the one it wears: the look changes when the body is used again.
             for (int style = 0; style < ZombieAnatomy.Styles; ++style)
             {
@@ -324,6 +342,9 @@ namespace Game.Zombies
 
         /// <summary>The death take has played out; nothing about it changes any more.</summary>
         public bool Settled => IsDead && Time.time >= settledAt;
+
+        /// <summary>Flat on the ground by now: lies dead, or crawls and is done with falling.</summary>
+        public bool Low => IsDead ? Settled : NeedsCrawl && action != "Zombie_DropToCrawl" && action != "Zombie_DropToCrawl_B";
 
         private void OnDestroy()
         {

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Game.Net;
 using Game.Zombies;
 using NUnit.Framework;
 using UnityEngine;
@@ -54,7 +55,7 @@ namespace Game.Tests.Zombies
             for (var slot = 0; slot <= Whole; slot++)
                 lighter[ZombieMeshBank.Index(level, style, slot)] = Make(level, style, slot);
             _bank = ScriptableObject.CreateInstance<ZombieMeshBank>();
-            _bank.Configure(lighter, new ZombieMeshBank.Gear[0]);
+            _bank.Configure(Originals(), lighter, new ZombieMeshBank.Gear[0]);
             _made.Add(_bank);
         }
 
@@ -65,6 +66,10 @@ namespace Game.Tests.Zombies
             foreach (var made in _made) if (made) Object.DestroyImmediate(made);
             _made.Clear();
         }
+
+        /// <summary>The meshes the body in SetUp was built with, in the bank's order.</summary>
+        private Mesh[] Originals() => Enumerable.Range(0, ZombieAnatomy.Styles * ZombieMeshBank.Slots)
+            .Select(i => Make(0, i / ZombieMeshBank.Slots, i % ZombieMeshBank.Slots)).ToArray();
 
         private MeshRenderer[] Copies() => _body.GetComponentsInChildren<MeshRenderer>(true);
 
@@ -162,6 +167,107 @@ namespace Game.Tests.Zombies
             Check(0, 0x05555555u, LimbLoss.None, "an empty bank");
             _body.SetDetail(null, 3);
             Check(0, 0x05555555u, LimbLoss.None, "no bank");
+            Assert.That(_body.Fits(_bank), Is.True);
+            var others = Originals();
+            others[7] = Make(1, 2, 3);
+            _bank.Configure(others, Enumerable.Range(0, ZombieMeshBank.Levels * others.Length).Select(_ => others[7]).ToArray(), new ZombieMeshBank.Gear[0]);
+            var switched = Object.Instantiate(_body.gameObject).GetComponent<ModularZombie>();
+            _made.Add(switched.gameObject);
+            Assert.That(switched.Fits(_bank), Is.False);
+            switched.SetDetail(_bank, 3);
+            Assert.That(switched.GetComponentsInChildren<SkinnedMeshRenderer>(true).Select(s => s.sharedMesh),
+                Is.EqualTo(_skins.Select(s => s.sharedMesh)), "the bank of the prefab this type had before");
+        }
+
+        /// <summary>The whole way: registry entry with a bank, view, plan's answer, meshes on screen, and the counters of the frame log.</summary>
+        [Test]
+        public void TheView_DrawsTheLevelThePlanAsksFor_AlsoAfterReuse()
+        {
+            var helmet = new GameObject(ZombieArmorLook.HelmetName, typeof(MeshFilter), typeof(MeshRenderer));
+            helmet.transform.SetParent(_body.transform, false);
+            Mesh original = Make(0, 0, 0), light = Make(1, 0, 0);
+            helmet.GetComponent<MeshFilter>().sharedMesh = original;
+            var bodies = new Mesh[ZombieMeshBank.Levels * ZombieAnatomy.Styles * ZombieMeshBank.Slots];
+            for (var level = 1; level <= ZombieMeshBank.Levels; level++)
+            for (var style = 0; style < ZombieAnatomy.Styles; style++)
+            for (var slot = 0; slot <= Whole; slot++)
+                bodies[ZombieMeshBank.Index(level, style, slot)] = _bank.Body(level, style, slot);
+            _bank.Configure(Originals(), bodies, new[] { new ZombieMeshBank.Gear { Original = original, Lighter = new[] { light, light, light } } });
+            var world = new ZombieTestWorld();
+            var root = new GameObject("views").transform;
+            _made.Add(root.gameObject);
+            try
+            {
+                var index = world.Spawn(new Vector3(0f, 0f, 5f));
+                world.Step(3);
+                world.Crowd.Advance(new ViewTime(world.Tick - 1, 0f));
+                world.Crowd.TryGet(index, out var ghost);
+                var view = ModularZombieView.TryBuild(ZombieCatalog.Active, new Game.Core.AssetRegistry.Entry { Id = "test", Prefab = _body.gameObject, Scale = 1f, Data = _bank }, root);
+                view.Show(ghost);
+                var body = root.GetComponentInChildren<ModularZombie>();
+                var skin = body.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(s => s.name == $"slot {Whole}");
+                var worn = body.GetComponentsInChildren<MeshFilter>(true).First(f => f.name == ZombieArmorLook.HelmetName);
+                var style0 = (int)ZombieAnatomy.Style(body.Appearance, ZombiePart.Torso);
+                void Draws(int level, string when)
+                {
+                    Assert.That(skin.sharedMesh.vertexCount, Is.EqualTo(Vertices(level, style0, Whole)), when);
+                    Assert.That(worn.sharedMesh, Is.SameAs(level == 0 ? original : light), when);
+                }
+
+                view.Place(ghost, new ZombieDraw { FullMotion = true, Detail = 0 });
+                Draws(0, "near");
+                view.Place(ghost, new ZombieDraw { Detail = 2 });
+                Draws(2, "farther: baked with its new mesh");
+                view.Place(ghost, new ZombieDraw { Detail = 3 });
+                Draws(2, "the mesh waits for the next pose");
+                view.Place(ghost, new ZombieDraw { Detail = 3, Pose = true });
+                Draws(3, "with the pose");
+                Game.Core.CrowdDrawStats.Frozen = Game.Core.CrowdDrawStats.FullMotion = 0;
+                System.Array.Clear(Game.Core.CrowdDrawStats.PerDetail, 0, Game.Core.CrowdDrawStats.PerDetail.Length);
+                view.Count();
+                Assert.That((Game.Core.CrowdDrawStats.Frozen, Game.Core.CrowdDrawStats.FullMotion, Game.Core.CrowdDrawStats.PerDetail[3]), Is.EqualTo((1, 0, 1)));
+                view.Hide();
+                view.Show(ghost);
+                view.Place(ghost, new ZombieDraw { FullMotion = true, Detail = 0 });
+                Draws(0, "used again, near");
+                foreach (var copy in body.GetComponentsInChildren<MeshFilter>(true).Where(f => f.name == "Baked pose")) _made.Add(copy.sharedMesh);
+            }
+            finally
+            {
+                world.Dispose();
+            }
+        }
+
+        [Test]
+        public void ALightenedMesh_KeepsItsShape_AndHoldsOnlyWhatIsDrawn([Values(1, 3)] int level, [Values] bool bare)
+        {
+            var source = Make(0, 0, 5);
+            var n = source.vertexCount;
+            source.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            source.triangles = new[] { 0, 1, 2, 2, 3, 4 };
+            source.normals = Enumerable.Repeat(Vector3.up, n).ToArray();
+            source.tangents = Enumerable.Repeat(new Vector4(1f, 0f, 0f, 1f), n).ToArray();
+            source.uv = Enumerable.Range(0, n).Select(i => new Vector2(i, 1f)).ToArray();
+            source.uv2 = source.uv;
+            source.colors32 = Enumerable.Repeat(new Color32(1, 2, 3, 4), n).ToArray();
+            source.bindposes = new[] { Matrix4x4.identity, Matrix4x4.Translate(Vector3.up), Matrix4x4.Translate(Vector3.right) };
+            source.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = 2, weight0 = 0.5f, boneIndex1 = 1, weight1 = 0.3f, boneIndex2 = 0, weight2 = 0.2f }, n).ToArray();
+            var copy = Game.Zombies.Editor.ZombieMeshBankBuilder.Lighten(source, level, bare);
+            _made.Add(copy);
+            Assert.That(copy.vertices, Is.EqualTo(source.vertices));
+            Assert.That(copy.normals, Is.EqualTo(source.normals));
+            Assert.That(copy.triangles, Is.EqualTo(source.triangles));
+            Assert.That(copy.uv, Is.EqualTo(source.uv));
+            Assert.That(copy.bindposes, Is.EqualTo(source.bindposes));
+            Assert.That(copy.bounds, Is.EqualTo(source.bounds));
+            Assert.That(copy.isReadable, Is.True, "WebGL skins on the processor");
+            Assert.That(copy.indexFormat, Is.EqualTo(UnityEngine.Rendering.IndexFormat.UInt16));
+            Assert.That((copy.tangents.Length > 0, copy.uv2.Length > 0, copy.colors32.Length > 0), Is.EqualTo((!bare, !bare, !bare)));
+            var weight = copy.boneWeights[n - 1];
+            Assert.That(copy.GetBonesPerVertex()[n - 1], Is.EqualTo(ZombieMeshBank.BonesPerVertex(level)));
+            Assert.That(weight.boneIndex0, Is.EqualTo(2));
+            Assert.That(weight.weight0 + weight.weight1, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(weight.weight0, Is.EqualTo(level == 1 ? 0.625f : 1f).Within(1e-3f));
         }
 
         [Test]
@@ -171,7 +277,7 @@ namespace Game.Tests.Zombies
             helmet.transform.SetParent(_body.transform, false);
             Mesh original = Make(0, 0, 0), light = Make(1, 0, 0);
             helmet.GetComponent<MeshFilter>().sharedMesh = original;
-            _bank.Configure(new Mesh[0], new[] { new ZombieMeshBank.Gear { Original = original, Lighter = new[] { light, light, null } } });
+            _bank.Configure(new Mesh[0], new Mesh[0], new[] { new ZombieMeshBank.Gear { Original = original, Lighter = new[] { light, light, null } } });
             var look = new ZombieArmorLook(_body.transform);
             look.Show(false);
             foreach (var (level, mesh) in new[] { (1, light), (2, light), (3, original), (0, original) })

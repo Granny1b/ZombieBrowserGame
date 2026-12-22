@@ -223,6 +223,76 @@ namespace Game.Tests.Zombies
         }
 
         [Test]
+        public void ACorpseGetsItsTurn_WhenTheLivingWantMorePosesThanThereAre([Values(60, 80)] int count, [Values(20, 30)] int fps, [Values] bool inView)
+        {
+            for (var i = 0; i < count; i++) Add(3f + i * 0.3f);
+            var corpse = Add(40f, inView);
+            void Run(float seconds, System.Func<bool> until = null)
+            {
+                for (var t = 0f; t < seconds && (until == null || !until()); t += 1f / fps)
+                {
+                    _now += 1f / fps;
+                    _plan.Step(_bodies, _now, _settings);
+                }
+            }
+
+            corpse.Dead = true;
+            Run(3f);
+            corpse.Settled = corpse.Low = true;
+            var from = _now;
+            corpse.Draw.Pose = false;
+            Run(5f, () => corpse.Draw.Pose);
+            Assert.That(corpse.Draw.Pose, Is.True, "laid out");
+            Assert.That(_now - from, Is.LessThan(1.5f));
+            corpse.InView = true;
+            Run(1f);
+            corpse.Depth = 5f; // somebody aims at it
+            from = _now;
+            corpse.Draw.Pose = false;
+            Run(5f, () => corpse.Draw.Pose);
+            Assert.That((corpse.Draw.Pose, corpse.Draw.Detail), Is.EqualTo((true, 0)));
+            Assert.That(_now - from, Is.LessThan(1.5f));
+        }
+
+        [Test]
+        public void OneThatFellToACrawlOutOfView_IsBakedLowOnce()
+        {
+            for (var i = 0; i < 10; i++) Add(3f);
+            var body = Add(15f, inView: false);
+            for (var i = 0; i < 30; i++) Frame();
+            body.Low = true;
+            var poses = 0;
+            for (var i = 0; i < 120; i++)
+            {
+                Frame();
+                if (body.Draw.Pose) poses++;
+            }
+
+            Assert.That(poses, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TheOneThePlayerShoots_MovesInFullWithTheFinestMesh_AlsoFarAway()
+        {
+            for (var i = 0; i < 40; i++) Add(3f + i * 0.5f);
+            var target = Add(60f);
+            for (var i = 0; i < 30; i++) Frame();
+            Assert.That((target.Draw.FullMotion, target.Draw.Detail), Is.EqualTo((false, 3)));
+            target.Shot = true;
+            target.Rank = 0f;
+            Frame();
+            Assert.That((target.Draw.FullMotion, target.Draw.Detail), Is.EqualTo((true, 0)));
+            Assert.That(Full, Is.EqualTo(_settings.FullMotionCount));
+            target.Dead = true;
+            Frame();
+            Assert.That(target.Draw.FullMotion, Is.True, "its fall too");
+            target.Dead = target.Shot = false;
+            target.Rank = 60f;
+            for (var i = 0; i < 60; i++) Frame();
+            Assert.That((target.Draw.FullMotion, target.Draw.Detail), Is.EqualTo((false, 3)));
+        }
+
+        [Test]
         public void ShadowsAreForTheNearest_AndDoNotFlicker()
         {
             for (var i = 0; i < 40; i++) Add(2f + i);

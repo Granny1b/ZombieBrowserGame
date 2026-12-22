@@ -13,7 +13,7 @@ namespace Game.Zombies.Editor
     /// variants <c>&lt;prefab&gt;_LOD1..3</c> and copies them without the vertex data the game never uses. Only the copies are
     /// referenced, so a build gets neither the variants nor a look that no definition wears.
     /// </summary>
-    internal static class ZombieMeshBankBuilder
+    public static class ZombieMeshBankBuilder
     {
         private const string Folder = LocalAssetRegistrySetup.LocalFolder + "/Zombies";
 
@@ -32,7 +32,7 @@ namespace Game.Zombies.Editor
                     var variant = ZombieLocalLook.Find($"{look.name}_LOD{level}");
                     if (variant == null)
                     {
-                        Debug.LogWarning($"[Zombies] no {look.name}_LOD{level}: {id} keeps its original mesh there.");
+                        Debug.Log($"[Zombies] no {look.name}_LOD{level}: {id} keeps its original mesh there.");
                         continue;
                     }
 
@@ -43,6 +43,12 @@ namespace Game.Zombies.Editor
                     {
                         // A variant holds the lighter meshes of the style it wears; the rest are still the originals.
                         if (meshes[at] == null || meshes[at] == originals[at]) continue;
+                        if (originals[at] != null && !originals[at].bindposes.SequenceEqual(meshes[at].bindposes))
+                        {
+                            Debug.LogWarning($"[Zombies] {variant.name}: {meshes[at].name} has other bones than {originals[at].name}; the original stays.");
+                            continue;
+                        }
+
                         bodies[(level - 1) * meshes.Length + at] = Copy(meshes[at], level, bare, copies, ref bytes[level]);
                     }
 
@@ -52,6 +58,7 @@ namespace Game.Zombies.Editor
                         var path = AnimationUtility.CalculateTransformPath(filter.transform, look.transform);
                         var lighter = variant.transform.Find(path)?.GetComponent<MeshFilter>()?.sharedMesh;
                         if (filter.sharedMesh == null || lighter == null || lighter == filter.sharedMesh) continue;
+                        if (gear.TryGetValue(filter.sharedMesh, out var known) && known[level - 1] != null) continue; // a mesh worn twice
                         if (!gear.TryGetValue(filter.sharedMesh, out var levels)) gear[filter.sharedMesh] = levels = new Mesh[ZombieMeshBank.Levels];
                         levels[level - 1] = Copy(lighter, level, bare, copies, ref bytes[level]);
                     }
@@ -68,7 +75,7 @@ namespace Game.Zombies.Editor
             var file = $"{Folder}/{id}.asset";
             AssetDatabase.DeleteAsset(file);
             var bank = ScriptableObject.CreateInstance<ZombieMeshBank>();
-            bank.Configure(bodies, gear.Select(g => new ZombieMeshBank.Gear { Original = g.Key, Lighter = g.Value }).ToArray());
+            bank.Configure(Meshes(prefab.GetComponent<ModularZombie>()), bodies, gear.Select(g => new ZombieMeshBank.Gear { Original = g.Key, Lighter = g.Value }).ToArray());
             AssetDatabase.CreateAsset(bank, file);
             foreach (var mesh in copies.Values) AssetDatabase.AddObjectToAsset(mesh, bank);
             EditorUtility.SetDirty(bank);
@@ -86,12 +93,12 @@ namespace Game.Zombies.Editor
             {
                 for (var part = 0; part < ZombieAnatomy.Count; part++)
                 {
-                    meshes[ZombieMeshBank.Index(1, style, part)] = (Mesh)data.FindProperty(
-                        $"slots.Array.data[{part}].variants.Array.data[{style}]").objectReferenceValue;
+                    meshes[ZombieMeshBank.Index(1, style, part)] = data.FindProperty(
+                        $"slots.Array.data[{part}].variants.Array.data[{style}]")?.objectReferenceValue as Mesh;
                 }
 
-                meshes[ZombieMeshBank.Index(1, style, ZombieAnatomy.Count)] = (Mesh)data.FindProperty(
-                    $"presets.Array.data[{style}]").objectReferenceValue;
+                meshes[ZombieMeshBank.Index(1, style, ZombieAnatomy.Count)] = data.FindProperty(
+                    $"presets.Array.data[{style}]")?.objectReferenceValue as Mesh;
             }
 
             return meshes;
@@ -113,7 +120,16 @@ namespace Game.Zombies.Editor
         private static Mesh Copy(Mesh source, int level, bool bare, Dictionary<Mesh, Mesh> copies, ref long bytes)
         {
             if (copies.TryGetValue(source, out var copy)) return copy;
-            copy = new Mesh { name = source.name, indexFormat = source.vertexCount > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            copy = copies[source] = Lighten(source, level, bare);
+            for (var stream = 0; stream < copy.vertexBufferCount; stream++) bytes += (long)copy.GetVertexBufferStride(stream) * copy.vertexCount;
+            bytes += copy.triangles.Length * (copy.indexFormat == IndexFormat.UInt16 ? 2 : 4);
+            return copy;
+        }
+
+        /// <summary>The same shape with only what is drawn. <paramref name="bare"/>: without tangents, second UVs and colours.</summary>
+        public static Mesh Lighten(Mesh source, int level, bool bare)
+        {
+            var copy = new Mesh { name = source.name, indexFormat = source.vertexCount > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             copy.SetVertices(source.vertices);
             copy.SetNormals(source.normals);
             var uv = new List<Vector4>();
@@ -124,6 +140,7 @@ namespace Game.Zombies.Editor
             }
 
             if (!bare && source.HasVertexAttribute(VertexAttribute.Tangent)) copy.SetTangents(source.tangents);
+            if (!bare && source.HasVertexAttribute(VertexAttribute.Color)) copy.SetColors(source.colors32);
             if (source.bindposeCount > 0)
             {
                 TrimBones(source, copy, ZombieMeshBank.BonesPerVertex(level));
@@ -134,9 +151,7 @@ namespace Game.Zombies.Editor
             for (var i = 0; i < source.subMeshCount; i++) copy.SetTriangles(source.GetTriangles(i), i, false);
             copy.bounds = source.bounds;
             copy.UploadMeshData(false); // stays readable: WebGL skins on the CPU
-            for (var stream = 0; stream < copy.vertexBufferCount; stream++) bytes += (long)copy.GetVertexBufferStride(stream) * copy.vertexCount;
-            bytes += copy.triangles.Length * (copy.indexFormat == IndexFormat.UInt16 ? 2 : 4);
-            return copies[source] = copy;
+            return copy;
         }
 
         /// <summary>The strongest bones only, as many as the renderer uses at this level anyway.</summary>

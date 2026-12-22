@@ -22,6 +22,9 @@ namespace Game.Zombies
         /// <summary>Dead, and lies still.</summary>
         bool Settled { get; }
 
+        /// <summary>Flat on the ground by now: lies dead, or crawls.</summary>
+        bool Low { get; }
+
         void Happened(ZombieGhost ghost, in ZombieEvent what);
 
         /// <summary>A shot from <paramref name="direction"/> (it flies that way) knocks it back for a moment. Looks only.</summary>
@@ -54,6 +57,9 @@ namespace Game.Zombies
         private readonly ZombieDrawPlan _plan = new ZombieDrawPlan();
         private readonly BloodFx _blood;
         private readonly bool _forceGreyBox;
+        /// <summary>So long one that this player hit, or that began an attack, goes before the others. Longer than a fall.</summary>
+        private const float FocusSeconds = 2.5f;
+
         private Camera _camera;
         private float _nextDribble;
         private int _dribbler;
@@ -120,11 +126,14 @@ namespace Game.Zombies
         public void Happened(ZombieGhost ghost, in ZombieEvent what)
         {
             (ghost.View as IZombieView)?.Happened(ghost, what);
+            _drawn.TryGetValue(ghost.Index, out var body);
             if (what.Kind == ZombieEventKind.Attack)
             {
+                if (body != null) body.AttackedAt = Time.time;
                 return;
             }
 
+            if (what.Own && body != null) body.ShotAt = Time.time;
             var at = PartCentre(ghost, what.Part);
             var toShooter = Quaternion.Euler(0f, ZombieKey.UnpackYaw(what.Direction), 0f) * Vector3.forward;
             var seconds = _catalog.Get(ghost.Definition).Settings.StainMs * 0.001f;
@@ -168,6 +177,7 @@ namespace Game.Zombies
 
         public void OwnShot(ZombieGhost ghost, Vector3 point, Vector3 direction)
         {
+            if (_drawn.TryGetValue(ghost.Index, out var body)) body.ShotAt = Time.time;
             var sparks = HelmetAt(ghost, point, direction);
             _ownPuffs[ghost.Index] = (Time.time, sparks);
             if (sparks)
@@ -274,9 +284,13 @@ namespace Game.Zombies
                 body.Distance = to.magnitude;
                 // Those behind the camera count as farther: nobody sees them move.
                 body.Rank = body.Distance * (Vector3.Dot(to, ahead) < -1f ? 3f : 1f);
+                body.Shot = Time.time - body.ShotAt < FocusSeconds;
+                if (body.Shot) body.Rank = 0f;
+                else if (Time.time - body.AttackedAt < FocusSeconds) body.Rank *= 0.5f;
                 body.Depth = Vector3.Dot(to + Vector3.up, ahead) * zoom;
                 body.Dead = ghost.Dead;
                 body.Settled = view.Settled;
+                body.Low = view.Low;
                 body.InView = view.InView;
                 _bodies.Add(body);
             }
@@ -478,6 +492,7 @@ namespace Game.Zombies
         /// <summary>It costs the same however it is drawn, so nothing waits for these.</summary>
         public bool InView => false;
         public bool Settled => false;
+        public bool Low => false;
 
         public void Place(ZombieGhost ghost, in ZombieDraw how)
         {
