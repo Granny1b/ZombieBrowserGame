@@ -57,10 +57,10 @@ namespace Game.Zombies
         private bool byHand;       // the Animator is off and only moves in Step
         private float steppedAt;   // up to when it has moved
         private bool starting;     // a clip that began since then
-        private int startId;
         private bool startSnaps;
-        private float startNormalized, startedAt;
+        private int clipId;
         private float clipSeconds, clipStart, clipFrom;
+        private float blendedAt;   // from when it no longer mixes with the clip before
         private float settledAt;
         private readonly bool[] shown = new bool[ZombieAnatomy.Count + 1]; // the parts, then the whole body
         private readonly MeshRenderer[] copies = new MeshRenderer[ZombieAnatomy.Count + 1];
@@ -248,20 +248,28 @@ namespace Game.Zombies
         private void Step()
         {
             if (!byHand || !animator || !isActiveAndEnabled) return;
-            if (starting)
+            float now = Time.time;
+            bool began = starting;
+            starting = false;
+            if ((began && startSnaps) || (steppedAt < blendedAt && now >= blendedAt))
             {
-                starting = false;
-                if (!startSnaps && startedAt > steppedAt) Advance(startedAt - steppedAt);
-                steppedAt = startedAt;
-                Begin(startId, startSnaps, startNormalized);
-                Advance(Time.time - steppedAt);
+                // Nothing left to mix: go straight to where the clip is.
+                Begin(clipId, true, ClipTime);
+                Advance(0f);
             }
-            else if (Time.time > steppedAt)
+            else if (began)
             {
-                Advance(Time.time - steppedAt);
+                if (clipStart > steppedAt) Advance(clipStart - steppedAt);
+                Begin(clipId, false, 0f);
+                Advance(0f); // the first step after a CrossFade only starts it and loses its time
+                Advance(now - clipStart);
+            }
+            else if (now > steppedAt)
+            {
+                Advance(now - steppedAt);
             }
 
-            steppedAt = Time.time;
+            steppedAt = now;
         }
 
         private void Advance(float seconds)
@@ -502,10 +510,7 @@ namespace Game.Zombies
             if (byHand)
             {
                 // Shown with the next pose. A second one before that replaces it: nobody saw the first.
-                startId = id;
                 startSnaps = snap || (starting && startSnaps); // it has not left the pose of before the snap yet
-                startNormalized = normalized;
-                startedAt = Time.time;
                 starting = true;
             }
             else
@@ -515,8 +520,10 @@ namespace Game.Zombies
 
             CurrentClip = clip;
             SecondsOf(animator.runtimeAnimatorController).TryGetValue(clip, out clipSeconds);
+            clipId = id;
             clipStart = Time.time;
             clipFrom = normalized;
+            blendedAt = snap ? clipStart : clipStart + blendSeconds;
             MotionStarted?.Invoke(clip, normalized);
             return true;
         }

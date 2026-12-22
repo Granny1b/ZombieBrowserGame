@@ -13,6 +13,30 @@ namespace Game.Tests.PlayMode
 {
     public sealed class ZombieViewPlayTests
     {
+        /// <summary>Goes on in LateUpdate, after the Animators, where the game takes its poses; a coroutine would be a frame early.</summary>
+        private sealed class Late : MonoBehaviour
+        {
+            public readonly System.Collections.Generic.Stack<IEnumerator> Steps = new System.Collections.Generic.Stack<IEnumerator>();
+            public System.Runtime.ExceptionServices.ExceptionDispatchInfo Failed;
+
+            private void LateUpdate()
+            {
+                try
+                {
+                    while (Steps.Count > 0 && Failed == null)
+                    {
+                        if (!Steps.Peek().MoveNext()) Steps.Pop();
+                        else if (Steps.Peek().Current is IEnumerator inner) Steps.Push(inner);
+                        else return;
+                    }
+                }
+                catch (System.Exception e)
+                {
+                    Failed = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+                }
+            }
+        }
+
         /// <summary>What the plan says for a lone body at this distance.</summary>
         private static ZombieDraw How(float metres, bool full = true) => new ZombieDraw
         {
@@ -108,7 +132,7 @@ namespace Game.Tests.PlayMode
                 view.Happened(ghost, new ZombieEvent { Kind = ZombieEventKind.Death });
                 for (var t = 0f; t < 5f; t += Time.deltaTime)
                 {
-                    view.Place(ghost, How(5));
+                    view.Place(ghost, How(5, !view.Settled)); // the plan lets a settled corpse rest
                     yield return null;
                 }
 
@@ -157,6 +181,15 @@ namespace Game.Tests.PlayMode
                 return most;
             }
 
+            // The skinned one starts each clip a frame late, so a fast swing is some degrees apart: the clock is the strict test.
+            void Same(string what)
+            {
+                var state = animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
+                Assert.That(state.IsName(rests.CurrentClip), $"{what}: plays {rests.CurrentClip}");
+                Assert.That(state.normalizedTime * state.length, Is.EqualTo(rests.ClipTime * state.length).Within(0.02f), $"{what}: seconds into {rests.CurrentClip}");
+                Assert.That(Apart(), Is.LessThan(15f), $"{what}: {rests.CurrentClip}");
+            }
+
             IEnumerator Run(string what, float seconds, float posesPerSecond)
             {
                 var next = 0f;
@@ -166,12 +199,11 @@ namespace Game.Tests.PlayMode
                     if (t < next) continue;
                     next += 1f / posesPerSecond;
                     rests.Rebake();
-                    if (t > 0.3f) Assert.That(Apart(), Is.LessThan(12f), $"{what} after {t:0.00} s: {rests.CurrentClip}");
+                    Same($"{what} after {t:0.00} s");
                 }
             }
 
-            Time.captureFramerate = 60; // the two are one frame apart where the test looks: keep that short
-            try
+            IEnumerator Compare()
             {
                 foreach (var body in both)
                 {
@@ -188,6 +220,19 @@ namespace Game.Tests.PlayMode
                 yield return Run("walking", 1.2f, 10f);
                 foreach (var body in both) body.ConfirmedAttack(true, 1, 1f);
                 yield return Run("attacking", 1f, 7f);
+                foreach (var gap in new[] { 3, 9, 40 }) // unseen from the middle of a blend on: shorter and longer than the blend
+                {
+                    foreach (var body in both) body.ConfirmedAttack(false, (uint)gap, 1f);
+                    for (var i = 0; i < 3; i++) yield return null;
+                    rests.Rebake();
+                    for (var i = 0; i < gap; i++) yield return null;
+                    rests.Rebake();
+                    Same($"unseen for {gap} frames");
+                    for (var i = 0; i < 5; i++) yield return null;
+                    rests.Rebake();
+                    Same("after the blend");
+                }
+
                 foreach (var body in both) body.Sever(ZombiePart.ThighL, false);
                 yield return Run("falling", 0.6f, 10f);
                 for (var i = 0; i < 30; i++) yield return null; // out of view: no poses at all
@@ -197,16 +242,25 @@ namespace Game.Tests.PlayMode
                 Assert.That(rests.CurrentClip, Is.EqualTo(live.CurrentClip));
                 rests.SetFrozen(false);
                 Assert.That(animator.enabled, Is.True);
-                Assert.That(Apart(), Is.LessThan(12f), "skinned again, at once");
+                Assert.That(Apart(), Is.LessThan(15f), "skinned again, at once");
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 for (var i = 0; i < 5; i++) yield return null;
-                Assert.That(Apart(), Is.LessThan(12f), "and it runs on by itself");
+                Assert.That(Apart(), Is.LessThan(15f), "and it runs on by itself");
                 foreach (var body in both) body.Die();
                 rests.SetFrozen(true);
-                yield return new WaitForSeconds(3f);
+                for (var i = 0; i < 200; i++) yield return null;
                 rests.Rebake();
                 Assert.That(rests.Settled && live.Settled);
                 Assert.That(Apart(), Is.LessThan(2f), "both lie the same way");
+            }
+
+            Time.captureFramerate = 60;
+            try
+            {
+                var late = live.gameObject.AddComponent<Late>();
+                late.Steps.Push(Compare());
+                while (late.Steps.Count > 0 && late.Failed == null) yield return null;
+                late.Failed?.Throw();
             }
             finally
             {
