@@ -24,7 +24,8 @@ namespace Game.DevTools.Editor
     /// Other methods: <see cref="BuildWebGL"/>, <see cref="BuildWindows"/>.
     /// <c>-devBuild</c> makes a Development build (BuildOptions.Development: dev player, profiler connection, full stack traces).
     /// <c>-wasm2023</c> (WebGL only) builds with "Target WebAssembly 2023" on, into <c>Builds/WebGL-wasm2023/</c>, and
-    /// restores the project setting afterwards (ADR 001 spike M7; the project default stays off).
+    /// restores the project setting afterwards (ADR 001 spike M7; the project default stays off). <c>-bench</c> and <c>-code</c>
+    /// (WebGL only): see <see cref="BenchFlag"/> and <see cref="CodeFlag"/>.
     /// Every build gets a <c>licenses/</c> folder with the notices of the redistributed netcode packages
     /// (<see cref="LicenseFiles"/>); a missing file fails the build.
     /// Paid art: the git-ignored local asset registry override (<see cref="LocalAssetRegistrySetup"/>) is packed into
@@ -44,8 +45,8 @@ namespace Game.DevTools.Editor
         public const string WebGLFolder = BuildsFolder + "/WebGL";
         public const string WindowsFolder = BuildsFolder + "/Windows";
 
-        /// <summary>Output of a WebGL build with <see cref="Wasm2023Flag"/>; kept apart from the deployable <see cref="WebGLFolder"/>.</summary>
-        public const string WebGLWasm2023Folder = BuildsFolder + "/WebGL-wasm2023";
+        /// <summary>The output of a WebGL build. Only the plain one is meant for the server.</summary>
+        public static string WebGLOutput(bool bench, bool wasm2023) => WebGLFolder + (bench ? "-bench" : "") + (wasm2023 ? "-wasm2023" : "");
 
         /// <summary>
         /// Fixed name of the server executable inside <see cref="LinuxServerFolder"/>.
@@ -64,6 +65,27 @@ namespace Game.DevTools.Editor
         /// Unity's WebAssembly 2023 feature set includes WebAssembly.Table and BigInt, whatever their own settings say.
         /// </summary>
         public const string Wasm2023Flag = "-wasm2023";
+
+        /// <summary>
+        /// WebGL only: a release build that also has the frame log and the benchmark (ADR 027), into <c>Builds/WebGL-bench/</c>.
+        /// Never deploy it. A Development build has them too, but its engine code is slower than what players get.
+        /// </summary>
+        public const string BenchFlag = "-bench";
+
+        /// <summary>Added to the build's defines by <see cref="BenchFlag"/>.</summary>
+        public const string BenchDefine = "GAME_BENCH";
+
+        /// <summary>
+        /// WebGL only: <c>-code BuildTimes</c> (or RuntimeSpeed, RuntimeSpeedLTO, DiskSize, DiskSizeLTO) sets Unity's "Code
+        /// Optimization" for this build. Without it: <see cref="ReleaseCode"/>, and BuildTimes for a Development build.
+        /// </summary>
+        public const string CodeFlag = "-code";
+
+        /// <summary>Players get code made to run fast. Unity keeps this setting in Library, so the build must set it itself.</summary>
+        public const string ReleaseCode = "RuntimeSpeed";
+        public const string DevelopmentCode = "BuildTimes";
+        private const string CodeSetting = "CodeOptimization";
+        private static readonly string[] CodeChoices = { DevelopmentCode, ReleaseCode, "RuntimeSpeedLTO", "DiskSize", "DiskSizeLTO" };
 
         /// <summary>
         /// <c>-map aldervale</c>: builds that generated local map (<see cref="LocalMapGenerator"/>, ADR 008) instead of the
@@ -119,26 +141,31 @@ namespace Game.DevTools.Editor
         public static void BuildWebGL()
         {
             var wasm2023 = EditorTaskRunner.HasCommandLineFlag(Wasm2023Flag);
+            var bench = EditorTaskRunner.HasCommandLineFlag(BenchFlag);
             EditorTaskRunner.Run("Build WebGL", () =>
             {
+                var code = CodeFor(EditorTaskRunner.CommandLineValue(CodeFlag), EditorTaskRunner.HasCommandLineFlag(DevBuildFlag));
                 // Changed for this build only: restored even when the build fails, so ProjectSettings.asset keeps
                 // the project default (off) on disk.
                 var previousWasm2023 = PlayerSettings.WebGL.wasm2023;
+                var previousCode = EditorUserBuildSettings.GetPlatformSettings(nameof(BuildTarget.WebGL), CodeSetting);
                 try
                 {
                     Build(new BuildJob
                     {
-                        Label = wasm2023 ? "WebGL wasm2023" : "WebGL",
+                        Label = "WebGL" + (bench ? " bench" : "") + (wasm2023 ? " wasm2023" : ""),
                         Target = BuildTarget.WebGL,
                         Group = BuildTargetGroup.WebGL,
                         Subtarget = 0,
-                        OutputFolder = wasm2023 ? WebGLWasm2023Folder : WebGLFolder,
+                        OutputFolder = WebGLOutput(bench, wasm2023),
+                        Defines = bench ? new[] { BenchDefine } : null,
                         ExecutableName = null, // WebGL builds into a folder (index.html + Build/ + TemplateData/)
-                        Configure = () => ConfigureWebGL(wasm2023),
+                        Configure = () => ConfigureWebGL(wasm2023, code),
                     });
                 }
                 finally
                 {
+                    EditorUserBuildSettings.SetPlatformSettings(nameof(BuildTarget.WebGL), CodeSetting, previousCode);
                     if (PlayerSettings.WebGL.wasm2023 != previousWasm2023)
                     {
                         PlayerSettings.WebGL.wasm2023 = previousWasm2023;
@@ -174,16 +201,31 @@ namespace Game.DevTools.Editor
         /// <c>Content-Encoding: br</c> for <c>*.br</c> (browsers only accept br over HTTPS or localhost).
         /// No decompression fallback: it adds a JS decompressor and slower startup; the proxy config is the fix instead.
         /// </summary>
-        private static void ConfigureWebGL(bool wasm2023)
+        private static void ConfigureWebGL(bool wasm2023, string code)
         {
+            EditorUserBuildSettings.SetPlatformSettings(nameof(BuildTarget.WebGL), CodeSetting, code);
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
             PlayerSettings.WebGL.decompressionFallback = false;
             PlayerSettings.WebGL.wasm2023 = wasm2023;
             Debug.Log($"[Build WebGL] compression={PlayerSettings.WebGL.compressionFormat}, " +
                       $"decompressionFallback={PlayerSettings.WebGL.decompressionFallback}, " +
+                      $"code={EditorUserBuildSettings.GetPlatformSettings(nameof(BuildTarget.WebGL), CodeSetting)}, " +
                       $"wasm2023={PlayerSettings.WebGL.wasm2023} (webAssemblyTable={PlayerSettings.WebGL.webAssemblyTable}, " +
                       $"webAssemblyBigInt={PlayerSettings.WebGL.webAssemblyBigInt}, " +
                       $"exceptionSupport={PlayerSettings.WebGL.exceptionSupport})");
+        }
+
+        /// <summary>Unity's name of the code setting for a build. Throws on a name it does not know: it would build with another one.</summary>
+        public static string CodeFor(string asked, bool development)
+        {
+            if (string.IsNullOrEmpty(asked))
+            {
+                return development ? DevelopmentCode : ReleaseCode;
+            }
+
+            return CodeChoices.Contains(asked)
+                ? asked
+                : throw new ArgumentException($"{CodeFlag} {asked}: use one of {string.Join(", ", CodeChoices)}");
         }
 
         private static void LogScriptingBackend(NamedBuildTarget target)
@@ -201,6 +243,7 @@ namespace Game.DevTools.Editor
             public string ExecutableName;
             public bool Server; // dedicated server: no local-only (paid) assets
             public Action Configure;
+            public string[] Defines; // only for this build
         }
 
         private static string ProjectRoot => Path.GetDirectoryName(Application.dataPath);
@@ -267,6 +310,7 @@ namespace Game.DevTools.Editor
                 targetGroup = job.Group,
                 subtarget = job.Subtarget,
                 options = development ? BuildOptions.Development : BuildOptions.None,
+                extraScriptingDefines = job.Defines,
             };
 
             if (job.Server)
