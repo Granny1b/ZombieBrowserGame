@@ -131,6 +131,31 @@ namespace Game.Tests.SafeZone
         }
 
         [Test]
+        public void TheEasyOnes_ComeFirst_AndTheRiskIsSaid()
+        {
+            var map = New("Map of the test").AddComponent<Game.Net.MapInfo>();
+            map.Zones = Enumerable.Range(0, 6).Select(i => new Game.Net.MapZone
+            {
+                Id = "z" + i, Centre = new Vector3(i * 100f, 0f, 25f), Radius = 40f, Tier = i < 5 ? 5 - i : 2,
+            }).ToArray();
+            Game.Net.MapInfo.Active = map;
+            try
+            {
+                _missions.Begin(Places(6, 0));
+                _screen.Open(Giver(Vector3.zero), 0f);
+                Assert.That(Texts("Title").Select(t => t.Substring(0, 9)), Is.EqualTo(new[] { "Mission 4", "Mission 3", "Mission 5", "Mission 2", "Mission 1" }));
+                Assert.That(Texts("Risk")[0], Is.EqualTo("RISK 1   LOW"));
+                Assert.That(Texts("Text"), Does.Contain("More   (1 / 2)"));
+                _screen.Choose(0);
+                Assert.That(_missions.Tracked, Is.EqualTo(4), "the row, not the number in the catalog");
+            }
+            finally
+            {
+                Game.Net.MapInfo.Active = null;
+            }
+        }
+
+        [Test]
         public void TheFollowedMission_IsTheOneOnTheScreen()
         {
             var far = new Vector3(0f, 0f, 1000f);

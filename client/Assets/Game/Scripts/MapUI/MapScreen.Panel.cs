@@ -1,3 +1,4 @@
+using Game.Missions;
 using Game.UI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,19 +8,28 @@ namespace Game.MapUI
 {
     public sealed partial class MapScreen
     {
-        private const int MostMissions = 4;
-        private const float Inset = 40f, MissionsTop = -318f, MissionHeight = 92f, BesideMetres = 60f;
+        internal const int MissionRows = 7;
+        private const float Inset = 40f, MissionsTop = -316f, MissionHeight = 56f, MissionText = 60f;
+
+        private static readonly Color RowIdle = new Color(0.17f, 0.2f, 0.21f, 1f);
+        private static readonly Color Dim = new Color(0.55f, 0.6f, 0.58f, 1f);
 
         private struct MissionRow
         {
             public GameObject Root;
-            public Text Title, Step, Distance;
+            public Text Title, Step, Distance, Risk, Followed;
+            public Image Mark, Edge;
             public int Mission, AtStep, Wait;
+
+            /// <summary>It can be done now. A row that waits takes no click.</summary>
+            public bool CanFollow;
         }
 
-        private readonly MissionRow[] _missionRows = new MissionRow[MostMissions];
+        private readonly MissionRow[] _missionRows = new MissionRow[MissionRows];
+        private readonly MissionList _list = new MissionList();
+        private int _firstShown, _saidFirst, _saidCount;
         private RectTransform _panel;
-        private Text _name, _where, _risk, _missionsHead, _noMissions, _tipName, _tipText;
+        private Text _name, _where, _risk, _missionsHead, _missionsRange, _noMissions, _tipName, _tipText;
         private Image _riskMark;
         private GameObject _tip, _personLegend, _npcLegend;
         private int _saidPin, _saidMetres, _saidHere;
@@ -57,32 +67,79 @@ namespace Game.MapUI
             _risk.rectTransform.offsetMin += new Vector2(22f, 0f);
             TopWide(Box("Line", _panel, GridLine).rectTransform, Inset, -270f, 2f);
 
-            _missionsHead = Line("MissionsHead", _bold, 22, MapWords.Pale, -282f, 28f);
+            _missionsHead = Line("MissionsHead", _bold, 22, MapWords.Pale, -280f, 28f);
+            _missionsRange = Line("MissionsRange", _regular, 21, MapWords.Pale, -281f, 28f);
+            _missionsRange.alignment = TextAnchor.UpperRight;
+            _missionsRange.rectTransform.offsetMax -= new Vector2(84f, 0f);
+            BuildMore();
             _noMissions = Line("NoMissions", _regular, 24, MapWords.Pale, MissionsTop, 30f);
-            for (var i = 0; i < MostMissions; i++)
+            for (var i = 0; i < MissionRows; i++)
             {
-                var top = MissionsTop - i * MissionHeight;
-                var root = Rect("Mission", _panel, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
-                Stretch(root, 0f);
-                var row = new MissionRow
-                {
-                    Root = root.gameObject,
-                    Title = Line("Title", _bold, 27, MapWords.Gold, top, 32f, root),
-                    Step = Line("Step", _regular, 23, MapWords.Bone, top - 32f, 56f, root),
-                    Distance = Line("Distance", _bold, 25, MapWords.Bone, top, 32f, root),
-                    Mission = -1,
-                };
-                row.Distance.alignment = TextAnchor.UpperRight;
-                row.Step.horizontalOverflow = HorizontalWrapMode.Wrap;
-                row.Step.verticalOverflow = VerticalWrapMode.Truncate;
-                _missionRows[i] = row;
+                BuildMission(i);
             }
 
+            (_saidFirst, _saidCount) = (-1, -1);
             BuildLegend();
             BuildTip();
             _saidPin = -2;
             _saidSquare = null;
         }
+
+        private void BuildMore()
+        {
+            var back = Box("Button", _panel, UiKit.Plain);
+            back.rectTransform.anchorMin = back.rectTransform.anchorMax = back.rectTransform.pivot = Vector2.one;
+            UiKit.Place(back.rectTransform, -Inset, -276f, 74f, 32f);
+            var text = Label("Text", back.transform, 20, TextAnchor.MiddleCenter, MapWords.Bone, _bold);
+            Stretch(text.rectTransform, 0f);
+            text.text = "More";
+            _buttons[MoreButton] = new Clickable { Rect = back.rectTransform, Back = back, Text = text, Idle = UiKit.Plain, Does = Does.More };
+        }
+
+        private void BuildMission(int index)
+        {
+            var back = Box("MissionRow", _panel, RowIdle);
+            var root = back.rectTransform;
+            TopWide(root, Inset - 8f, MissionsTop - index * MissionHeight, MissionHeight - 4f);
+            var row = new MissionRow
+            {
+                Root = back.gameObject,
+                Edge = Box("Edge", root, MapWords.Gold),
+                Mark = Box("Mark", root, Color.white),
+                Title = Part("Title", _bold, 25, 1f, 30f, TextAnchor.UpperLeft),
+                Step = Part("Step", _regular, 20, 28f, 24f, TextAnchor.UpperLeft),
+                Distance = Part("Distance", _bold, 23, 3f, 28f, TextAnchor.UpperRight),
+                Followed = Part("Followed", _bold, 18, 29f, 22f, TextAnchor.UpperRight),
+                Mission = -1,
+            };
+            TopLeft(row.Edge.rectTransform, 0f, 0f, 5f, MissionHeight - 4f);
+            TopLeft(row.Mark.rectTransform, 14f, -9f, 34f, 34f);
+            row.Risk = Label("Risk", row.Mark.transform, 24, TextAnchor.MiddleCenter, new Color(0.05f, 0.07f, 0.08f, 1f), _bold);
+            row.Risk.GetComponent<Shadow>().enabled = false;
+            Stretch(row.Risk.rectTransform, 0f);
+            row.Step.horizontalOverflow = HorizontalWrapMode.Wrap; // what does not fit is left out, a word at a time
+            row.Step.verticalOverflow = VerticalWrapMode.Truncate;
+            row.Followed.color = MapWords.Gold;
+            row.Followed.text = "Following";
+            _missionRows[index] = row;
+            _buttons[FirstMission + index] = new Clickable
+            {
+                Rect = root, Back = back, Text = row.Title, Idle = RowIdle, Does = Does.Mission, Number = index,
+            };
+
+            Text Part(string name, Font font, int size, float down, float height, TextAnchor side)
+            {
+                var text = Label(name, root, size, side, MapWords.Bone, font);
+                TopWide(text.rectTransform, 0f, -down, height);
+                text.rectTransform.offsetMin += new Vector2(MissionText, 0f);
+                text.rectTransform.offsetMax -= new Vector2(12f, 0f);
+                return text;
+            }
+        }
+
+        /// <returns>The mission in the row of a button, -1 = the button is no row.</returns>
+        private int MissionAt(int button) =>
+            button >= FirstMission && button < FirstMission + MissionRows ? _missionRows[button - FirstMission].Mission : -1;
 
         private void BuildLegend()
         {
@@ -187,46 +244,64 @@ namespace Game.MapUI
             DrawMissions(pin, feet);
         }
 
+        /// <summary>The list (ADR 029): the same order as at the quest giver.</summary>
         /// <param name="pin">Only the missions of this place, -1 = all.</param>
         private void DrawMissions(int pin, Vector3 feet)
         {
-            SetText(_missionsHead, pin >= 0 ? "MISSIONS HERE" : "MISSIONS");
-            var places = _missions.Places;
-            var shown = 0;
-            for (var i = 0; places != null && i < places.Count && shown < MostMissions; i++)
+            _list.Sort(_missions, Time.time, pin); // a pin has the number of its zone
+            _firstShown = Mathf.Clamp(_firstShown, 0, Mathf.Max(0, _list.Count - MissionRows));
+            SetText(_missionsHead, _list.Count == 0 ? "MISSIONS" : pin >= 0 ? "MISSIONS HERE: CLICK TO FOLLOW" : "MISSIONS: CLICK ONE TO FOLLOW IT");
+            SetText(_noMissions, _list.Count > 0 ? string.Empty : pin >= 0 ? "None here" : "None on this map");
+            var hasMore = _list.Count > MissionRows;
+            Show(_buttons[MoreButton].Rect.gameObject, hasMore);
+            Show(_missionsRange.gameObject, hasMore);
+            if (hasMore && (_saidFirst != _firstShown || _saidCount != _list.Count))
             {
-                if (!places.Has(i))
-                {
-                    continue;
-                }
-
-                var place = _missions.CurrentPlace(i);
-                if (pin >= 0 && NearestPin(place) != pin)
-                {
-                    continue;
-                }
-
-                ref var row = ref _missionRows[shown++];
-                var step = _missions.StepOf(i);
-                var wait = _missions.WaitSeconds(i, Time.time);
-                wait = wait > 90 ? (wait + 59) / 60 * 60 : wait; // the text changes with the minute
-                if (row.Mission != i || row.AtStep != step || row.Wait != wait)
-                {
-                    (row.Mission, row.AtStep, row.Wait) = (i, step, wait);
-                    var mission = places.Catalog.Missions[i];
-                    row.Title.text = mission.Title;
-                    row.Step.text = wait > 0 ? MissionWords.Wait(wait) : MissionWords.Step(mission, step);
-                }
-
-                SetText(row.Distance, wait > 0 ? string.Empty : MapWords.Distance((place - feet).magnitude));
-                Show(row.Root, true);
+                (_saidFirst, _saidCount) = (_firstShown, _list.Count);
+                _missionsRange.text = $"{_firstShown + 1}-{_firstShown + MissionRows} of {_list.Count}";
             }
 
-            SetText(_noMissions, shown > 0 ? string.Empty : pin >= 0 ? "None" : "None on this map");
-            for (var i = shown; i < MostMissions; i++)
+            for (var i = 0; i < MissionRows; i++)
             {
-                Show(_missionRows[i].Root, false);
+                var isUsed = _firstShown + i < _list.Count;
+                Show(_missionRows[i].Root, isUsed);
+                if (isUsed)
+                {
+                    DrawMission(ref _missionRows[i], _list[_firstShown + i], feet);
+                }
             }
+        }
+
+        private void DrawMission(ref MissionRow row, int mission, Vector3 feet)
+        {
+            var place = _missions.CurrentPlace(mission);
+            var step = _missions.StepOf(mission);
+            var wait = _missions.WaitSeconds(mission, Time.time);
+            wait = wait > 90 ? (wait + 59) / 60 * 60 : wait; // the text changes with the minute
+            if (row.Mission != mission || row.AtStep != step || row.Wait != wait)
+            {
+                (row.Mission, row.AtStep, row.Wait, row.CanFollow) = (mission, step, wait, wait == 0);
+                var definition = _missions.Places.Catalog.Missions[mission];
+                var risk = _list.RiskOf(mission);
+                row.Title.text = definition.Title;
+                row.Step.text = $"{definition.Place} {MapArea.SquareOf(_area.ToUv(place))}   " +
+                                (wait > 0 ? MapWords.Again(wait) : MissionWords.Step(definition, step));
+                row.Risk.text = risk > 0 ? risk.ToString() : "?";
+                row.Mark.color = wait > 0 ? Dim : (Color)MapWords.ColourOf(risk, false);
+                row.Title.color = wait > 0 ? Dim : (Color)MapWords.Gold;
+                row.Step.color = wait > 0 ? Dim : (Color)MapWords.Bone;
+            }
+
+            SetText(row.Distance, wait > 0 ? "Done" : MapWords.Distance((place - feet).magnitude));
+            row.Distance.color = wait > 0 ? Dim : (Color)MapWords.Bone;
+            var isFollowed = _missions.Tracked == mission;
+            if (row.Followed.gameObject.activeSelf != isFollowed)
+            {
+                Show(row.Followed.gameObject, isFollowed);
+                row.Step.rectTransform.offsetMax = new Vector2(isFollowed ? -100f : -12f, row.Step.rectTransform.offsetMax.y);
+            }
+
+            Show(row.Edge.gameObject, isFollowed);
         }
 
         /// <summary>Where zones overlap the safe one counts, then the one with the highest risk: the order of the names.</summary>
@@ -241,23 +316,6 @@ namespace Game.MapUI
             }
 
             return -1;
-        }
-
-        /// <returns>-1: out in the open.</returns>
-        private int NearestPin(Vector3 place)
-        {
-            var best = -1;
-            var nearest = float.MaxValue;
-            for (var i = 0; i < _pins.Length; i++)
-            {
-                var distance = Flat(_pins[i].Zone.Centre - place);
-                if (distance < nearest && distance < _pins[i].Zone.Radius + BesideMetres)
-                {
-                    (best, nearest) = (i, distance);
-                }
-            }
-
-            return best;
         }
 
         private static float Flat(Vector3 way) => Mathf.Sqrt(way.x * way.x + way.z * way.z);
