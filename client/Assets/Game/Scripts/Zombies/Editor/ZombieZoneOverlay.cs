@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Game.DevTools.Editor;
 using Game.Net;
 using UnityEditor;
@@ -7,6 +8,8 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
+
+[assembly: InternalsVisibleTo("Game.Tests.Zombies")]
 
 namespace Game.Zombies.Editor
 {
@@ -28,6 +31,7 @@ namespace Game.Zombies.Editor
         private readonly List<int> _triangles = new List<int>();
         private float[] _heights = Array.Empty<float>();
         private (Vector2, int, int, float) _heightsOf;
+        private bool _inStroke;
 
         /// <summary>The brush, metres. 0 = no brush in the hand.</summary>
         public float BrushM { get; set; }
@@ -191,12 +195,13 @@ namespace Game.Zombies.Editor
 
                 case EventType.MouseDown when e.button == 0 && !e.alt && !Tools.viewToolActive && HandleUtility.nearestControl == id:
                     GUIUtility.hotControl = id;
-                    if (Under(ray, out var first)) Stroke(first, true, e.control || e.command);
+                    _inStroke = false;
+                    Drag(ray, e);
                     e.Use();
                     break;
 
                 case EventType.MouseDrag when GUIUtility.hotControl == id:
-                    if (Under(ray, out var next)) Stroke(next, false, e.control || e.command);
+                    Drag(ray, e);
                     e.Use();
                     break;
 
@@ -215,6 +220,14 @@ namespace Game.Zombies.Editor
 
                     break;
             }
+        }
+
+        /// <summary>The stroke begins at the first ground under the mouse, which need not be where the button went down.</summary>
+        internal void Drag(Ray ray, Event e)
+        {
+            if (!Under(ray, out var place)) return;
+            Stroke(place, !_inStroke, e.control || e.command);
+            _inStroke = true;
         }
 
         private static bool Under(Ray ray, out Vector3 place)

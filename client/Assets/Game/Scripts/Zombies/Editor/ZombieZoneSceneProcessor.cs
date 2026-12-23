@@ -81,6 +81,11 @@ namespace Game.Zombies.Editor
                          EditorUserBuildSettings.standaloneBuildSubtarget == StandaloneBuildSubtarget.Server;
             Debug.Log($"[Zombies] painted zones in this {(server ? "server" : "client")} build: {(found.Count > 0 ? string.Join(", ", found) : "none")}, " +
                       $"of {report.packedAssets.Length} packed files");
+            if (report.packedAssets.Length == 0)
+            {
+                Debug.LogError("[Zombies] this build does not say what was packed, so nobody looked whether painted zones are in it.");
+            }
+
             if (!server && found.Count > 0)
             {
                 throw new BuildFailedException($"A client build must not know where zombies live, and this one has {string.Join(", ", found)}.");

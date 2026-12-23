@@ -44,6 +44,7 @@ namespace Game.Zombies.Server
 
         private readonly List<Noise> _noises = new List<Noise>(16);
         private readonly bool _findsPaths;
+        private bool _hasLevelPaths;
 
         /// <summary>A shot of this tick, as a zombie hears it.</summary>
         private struct Noise
@@ -130,7 +131,9 @@ namespace Game.Zombies.Server
             _timings.Clear();
             if (_findsPaths)
             {
-                _brain.Paths = NavMeshZombiePaths.ForLevel(MapInfo.Active);
+                var paths = NavMeshZombiePaths.ForLevel(MapInfo.Active);
+                _brain.Paths = paths;
+                _hasLevelPaths = paths != null;
             }
         }
 
@@ -203,6 +206,8 @@ namespace Game.Zombies.Server
             _stats.Spawned++;
             return true;
         }
+
+        public bool CanStand(Vector3 feet) => ZombiePlaceCheck.HasRoom(feet) && (!_hasLevelPaths || ZombiePlaceCheck.OnPaths(feet));
 
         public void SetZone(int index, int zone) => _zombies[index].Zone = zone;
 

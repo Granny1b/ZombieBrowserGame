@@ -123,6 +123,8 @@ namespace Game.Tests.Zombies
         [Test]
         public void EachZone_ComesBackAtItsOwnRate()
         {
+            var fast = Server(Layout((2000, 600f)), 1000);
+            Assert.That(Run(fast, 1u, 30 * 60).Count, Is.EqualTo(300).Within(2), "600 a minute, and half the zombies: no turn is lost to rounding");
             var zones = Server(Layout((100, 60f), (100, 6f), (100, 0f)), 300);
             var spawned = Run(zones, 1u, 30 * 60);
             Assert.That(spawned.Count(s => s.Zone == 0), Is.EqualTo(60).Within(1));
@@ -188,6 +190,52 @@ namespace Game.Tests.Zombies
 
             Assert.That(Run(zones, 400u, 31).Count(s => s.Zone == 0), Is.GreaterThanOrEqualTo(1), "they left");
             Assert.That(zones.IsWaiting(0), Is.False);
+        }
+
+        /// <summary>
+        /// The server has six turns a second for all zones. Eight large zones full of players must not use them up: the small one
+        /// beside them comes back at its own rate, and they do at once when the players leave.
+        /// </summary>
+        [Test]
+        public void ManyBlockedZones_LeaveTheServersTurnsToAFreeOne()
+        {
+            var numbers = Enumerable.Repeat((60, 120f), 8).Append((10, 30f)).ToArray();
+            var total = numbers.Sum(n => n.Item1);
+            var zones = Server(Layout(numbers), total);
+            var refill = new ZombieRefill();
+            var blocked = true;
+            int most = 0, tries = 0, free = 0;
+            void Run(uint from, uint to)
+            {
+                for (var tick = from; tick < to; tick++)
+                {
+                    zones.Pass();
+                    if (!refill.Due(zones.Alive.Sum(), total, ZombieLaunchOptions.DefaultRefillPerS)) continue;
+                    var now = 0;
+                    var got = zones.Turn(tick, (int zone, uint _, out bool players) =>
+                    {
+                        now++;
+                        players = blocked && zone < 8;
+                        return !players;
+                    }, out var failures);
+                    Assert.That(failures, Is.EqualTo(0), "waiting for players is no failure");
+                    most = Mathf.Max(most, now);
+                    tries += now;
+                    free += got == 8 ? 1 : 0;
+                }
+            }
+
+            Run(1u, 1u + 10 * 30);
+            Assert.That(free, Is.EqualTo(5).Within(1), "30 a minute for 10 s");
+            Run(301u, 301u + 20 * 30);
+            Assert.That(zones.Alive[8], Is.EqualTo(10), "full after 20 s");
+            Assert.That(Enumerable.Range(0, 8).All(zones.IsWaiting), Is.True);
+            Assert.That(most, Is.LessThanOrEqualTo(ZombieZones.TriesPerTurn));
+            Assert.That(tries / 30f, Is.LessThanOrEqualTo(12f), "tries a second");
+            blocked = false;
+            Run(901u, 901u + 5 * 30);
+            Assert.That(zones.Alive.Take(8).Sum(), Is.EqualTo(30).Within(2), "all six turns a second");
+            Assert.That(zones.Alive.Take(8), Has.All.GreaterThan(0));
         }
 
         // ------------------------------------------------------------------ which kind, where
@@ -320,6 +368,26 @@ namespace Game.Tests.Zombies
             Assert.That(layout.ZoneAt(at), Is.EqualTo(-1));
             var corner = ZombieZoneEdits.CellsWithin(layout, new Vector3(-5000f, 0f, 0f), 24f);
             Assert.That(corner, Is.Empty);
+        }
+
+        /// <summary>The first point on the ground takes the Undo step, also when the button went down beside the map.</summary>
+        [Test]
+        public void AStrokeThatBeginsInTheSky_StartsWhereTheGroundDoes()
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            _made.Add(floor);
+            floor.layer = GameLayers.Level;
+            floor.transform.position = new Vector3(-700f, 0f, -700f);
+            Physics.SyncTransforms();
+            using var overlay = new ZombieZoneOverlay();
+            var firsts = new List<bool>();
+            overlay.Stroke = (_, first, _) => firsts.Add(first);
+            var mouse = new Event();
+            overlay.Drag(new Ray(new Vector3(-650f, 50f, -700f), Vector3.down), mouse);
+            Assert.That(firsts, Is.Empty);
+            var ground = new Ray(new Vector3(-700f, 50f, -700f), Vector3.down);
+            for (var i = 0; i < 3; i++) overlay.Drag(ground, mouse);
+            Assert.That(firsts, Is.EqualTo(new[] { true, false, false }));
         }
 
         [Test]

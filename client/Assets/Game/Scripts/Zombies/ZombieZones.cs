@@ -19,6 +19,12 @@ namespace Game.Zombies
         /// <summary>As many places as one try looks at.</summary>
         public const int Attempts = 12;
 
+        /// <summary>Zones that are tried when it is time for one more zombie. Few, because each looks along the eyes of all players.</summary>
+        public const int TriesPerTurn = 2;
+
+        /// <summary>Puts a zombie in a zone. False when it found no place, because of players or for another reason.</summary>
+        public delegate bool Spawner(int zone, uint tick, out bool playersInTheWay);
+
         private const float TicksPerMinute = 60f * NetworkTimings.ServerTickRate;
 
         private sealed class Zone
@@ -34,7 +40,8 @@ namespace Game.Zombies
             public float Credit;
             public uint RetryAt;
             public uint LastTurn;
-            public bool Waiting;
+            public bool Failed; // its last try
+            public bool Waiting; // ... because of players
         }
 
         private readonly Zone[] _zones;
@@ -50,7 +57,7 @@ namespace Game.Zombies
 
         public int Count => _zones.Length;
 
-        /// <summary>Living zombies per zone, for the caller to fill before <see cref="Next"/>.</summary>
+        /// <summary>Living zombies per zone, for the caller to fill before <see cref="Pass"/>.</summary>
         public int[] Alive => _alive;
 
         public string IdOf(int zone) => _zones[zone].Id;
@@ -162,17 +169,47 @@ namespace Game.Zombies
                 if (_alive[i] >= zone.Target)
                 {
                     zone.Credit = 0f; // no store of missed turns
-                    zone.Waiting = false;
+                    zone.Failed = zone.Waiting = false;
                 }
                 else
                 {
-                    zone.Credit = Mathf.Min(1f, zone.Credit + zone.PerTick);
+                    zone.Credit = Mathf.Min(1f + zone.PerTick, zone.Credit + zone.PerTick); // one turn, and what is left of a tick
                 }
             }
         }
 
-        /// <summary>The zone that gets the next zombie: of those whose turn it is by their own rate the one that misses most. -1 = none.</summary>
-        public int Next(uint tick)
+        /// <summary>
+        /// One turn of the server's refill: a zombie for one zone. The server has few turns (6 per second), so a zone where players
+        /// stand must not use them up: one whose last try failed is looked at first, and when it fails again the same turn goes to
+        /// one that can have a zombie. So the blocked cost the others nothing, and are not forgotten when the players leave.
+        /// </summary>
+        /// <returns>The zone that got one, -1 = none.</returns>
+        public int Turn(uint tick, Spawner spawn, out int failures)
+        {
+            failures = 0;
+            for (var i = 0; i < TriesPerTurn; i++)
+            {
+                var zone = Next(tick, i == 0);
+                if (zone < 0) break;
+                var spawned = spawn(zone, tick, out var playersInTheWay);
+                Tried(zone, spawned, playersInTheWay, tick);
+                if (spawned)
+                {
+                    _alive[zone]++;
+                    return zone;
+                }
+
+                if (!playersInTheWay) failures++;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// The zone that is tried next: of those whose turn it is by their own rate the one that misses most. Those whose last try
+        /// failed come before or after all others, the one that was tried longest ago first. -1 = none.
+        /// </summary>
+        public int Next(uint tick, bool failedFirst = false)
         {
             var next = -1;
             for (var i = 0; i < _zones.Length; i++)
@@ -183,15 +220,18 @@ namespace Game.Zombies
                     continue;
                 }
 
-                var gap = zone.Target - _alive[i];
-                var best = next < 0 ? 0 : _zones[next].Target - _alive[next];
-                if (gap > best || gap == best && zone.LastTurn < _zones[next].LastTurn)
-                {
-                    next = i;
-                }
+                if (next < 0 || IsBefore(i, next, failedFirst)) next = i;
             }
 
             return next;
+        }
+
+        private bool IsBefore(int a, int b, bool failedFirst)
+        {
+            Zone one = _zones[a], other = _zones[b];
+            if (one.Failed != other.Failed) return one.Failed == failedFirst;
+            int gap = one.Target - _alive[a], best = other.Target - _alive[b];
+            return !one.Failed && gap != best ? gap > best : one.LastTurn < other.LastTurn;
         }
 
         /// <summary>What became of the try in a zone.</summary>
@@ -200,8 +240,9 @@ namespace Game.Zombies
         {
             var z = _zones[zone];
             z.LastTurn = tick;
+            z.Failed = !spawned;
             z.Waiting = !spawned && playersInTheWay;
-            if (spawned) z.Credit = 0f;
+            if (spawned) z.Credit -= 1f;
             else z.RetryAt = tick + RetryTicks;
         }
 

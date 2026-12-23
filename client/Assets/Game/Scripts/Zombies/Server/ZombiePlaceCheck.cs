@@ -2,11 +2,12 @@ using Game.Net;
 using UnityEngine;
 using UnityEngine.AI;
 
-namespace Game.Zombies
+namespace Game.Zombies.Server
 {
     /// <summary>
     /// Whether a zombie can stand at a place of the painted zones (ADR 032). The spawn editor asks it when the places are made, the
-    /// server when it starts: the map may have changed in between.
+    /// server when it starts: the map may have changed in between. It is here and not beside the zones, because a client build that
+    /// asks Unity's navigation anything carries that whole module.
     /// </summary>
     public static class ZombiePlaceCheck
     {
@@ -18,16 +19,5 @@ namespace Game.Zombies
         /// <summary>It is part of the level's paths (<see cref="MapInfo.ZombiePaths"/>), which must be loaded.</summary>
         public static bool OnPaths(Vector3 feet) =>
             NavMesh.SamplePosition(feet, out var hit, 1f, NavMesh.AllAreas) && Mathf.Abs(hit.position.y - feet.y) < 0.6f;
-
-        /// <summary>False on a level without paths: there nothing can be said about them.</summary>
-        public static bool AnyOnPaths(Vector3[] places)
-        {
-            foreach (var place in places)
-            {
-                if (OnPaths(place)) return true;
-            }
-
-            return false;
-        }
     }
 }

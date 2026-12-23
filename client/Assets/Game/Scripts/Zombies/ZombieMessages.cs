@@ -207,6 +207,9 @@ namespace Game.Zombies
 
         bool TrySpawn(int definition, Vector3 feet, float yaw, uint tick, out int index);
 
+        /// <summary>Whether the level has ground and room for a body there and, where it has paths, one can walk there. After <see cref="Begin"/>.</summary>
+        bool CanStand(Vector3 feet);
+
         /// <summary>Says which zone of the map's layout one belongs to (ADR 032). A new one belongs to none.</summary>
         void SetZone(int index, int zone);
 

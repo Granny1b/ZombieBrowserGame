@@ -58,6 +58,7 @@ namespace Game.Net.FishNet.Zombies
 
         /// <summary>The map's painted zones (ADR 032); null = zombies appear at the map's own places, in proportion to their number.</summary>
         private ZombieZones _zones;
+        private ZombieZones.Spawner _spawnInZone;
         private uint _zonesAtTick; // when the stats line may list them again
 
         /// <summary>Crowd bytes to one client.</summary>
@@ -350,9 +351,8 @@ namespace Game.Net.FishNet.Zombies
                 return null;
             }
 
-            var walkable = ZombiePlaceCheck.AnyOnPaths(layout.Places);
             var zones = ZombieZones.Create(layout, _catalog.Definitions, _options.Count, _seed,
-                at => !map.IsSafeAt(at) && ZombiePlaceCheck.HasRoom(at) && (!walkable || ZombiePlaceCheck.OnPaths(at)), out var dropped);
+                at => !map.IsSafeAt(at) && _server.CanStand(at), out var dropped);
             if (zones == null)
             {
                 Debug.LogError($"{LogTag} no painted zone has zombies and a place for them: they are not used.");
@@ -407,8 +407,8 @@ namespace Game.Net.FishNet.Zombies
         }
 
         /// <summary>
-        /// Once per tick: the zone that misses most, of those whose own rate says it is time. The server's rate and total still
-        /// count, with the zombies that belong to no zone.
+        /// Once per tick: one more for the zone that <see cref="ZombieZones.Turn"/> chooses. The server's rate and total still count,
+        /// with the zombies that belong to no zone.
         /// </summary>
         private void RefillZones(uint tick)
         {
@@ -419,16 +419,8 @@ namespace Game.Net.FishNet.Zombies
                 return;
             }
 
-            var zone = _zones.Next(tick);
-            if (zone < 0)
-            {
-                return;
-            }
-
-            var spawned = SpawnInZone(zone, tick, out var noticed);
-            _zones.Tried(zone, spawned, noticed, tick);
-            if (spawned) _zones.Alive[zone]++;
-            else if (!noticed) _spawnsFailed++; // a zone that waits for players to leave is no failure
+            _zones.Turn(tick, _spawnInZone ??= SpawnInZone, out var failures);
+            _spawnsFailed += failures; // a zone that waits for players to leave is none
         }
 
         void ICrowdServer.Tick(uint tick)
