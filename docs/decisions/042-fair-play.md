@@ -71,16 +71,22 @@ The difference (0.04 of the 33 ms a step may take) is smaller than that between 
 
 A third bot heard both all the time. The server asks every two seconds.
 
-**Ordinary bots and the limits.** 20 bots, 200 zombies, four minutes on each connection; on the poor one also a bot that plays at double speed. Most in one ordinary bot:
+**Ordinary bots and the limits.** 20 bots, 200 zombies, eleven minutes on each connection; on the poor one also a bot that plays at double speed. Most in one ordinary bot over the whole run (the limits look at ten minutes):
 
-| Connection | Not where it looked | Its gun did not fire | Too much movement |
-|---|---|---|---|
-| Good | 1 | 0 | 24 s |
-| Poor (120 ms, 2 % lost, three bots freeze now and then) | 1 | 5 | 31 s |
-| Very poor (300 ms, 5 % lost, the same) | 0 | 0 | 32 s |
-| The bot at double speed, poor connection | 0 | 110 | 175 s |
+| Connection | Not where it looked | Its gun did not fire | Too long ago | Too much movement | Named |
+|---|---|---|---|---|---|
+| Limit | 8 | 30 | 60 shots and 60 % | 200 s | |
+| Good | 0 | 4 | 8 shots, 1 % | 38 s | nobody |
+| Slow (200 ms, 2 % lost) | 1 | 5 | 45 shots, 7 % | 47 s | nobody |
+| Poor (120 ms, 2 % lost, three bots freeze now and then) | 2 | 17 | 45 shots, 8 % | 80 s | none of them |
+| Very poor (300 ms, 5 % lost, the same) | 0 | 0 | 81 shots, 8 % | 39 s | nobody |
+| The bot at double speed, poor connection | 0 | 171 | fewer than 31 shots | 503 s | yes |
 
-In eleven minutes on the poor connection the fast bot was named, with 179 shots its gun did not fire and 493 seconds. Seven ordinary bots were named too, all for shots at where the others were too long ago: the limit then was 30 shots and a fifth of all, and the server's cap of 250 ms decided what was too long. That is why the rule above asks for the whole measured delay, and for 60 shots and 60 %. **Ten minutes with this last rule are not measured yet.**
+The nearest an ordinary bot came to a limit was 17 of the 30 shots that its gun did not fire. Head shots were at most 27 % of the hits (limit 70 %).
+
+An earlier run is the reason for the rule on late shots. There the limit was 30 shots and a fifth of all, and the server's cap of 250 ms decided what was too long ago: seven ordinary bots on the poor connection were named.
+
+Bots are not people: how these limits fit real players shows only in play.
 
 ## Not in this round
 

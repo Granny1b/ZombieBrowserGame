@@ -85,6 +85,50 @@ internal static class OpsEndpoints
             TryLong(request, "beforeId", out var beforeId)
                 ? Read(ops, c => ops.ModerationAsync(beforeId, c), ct)
                 : Task.FromResult<IResult>(ApiErrors.Result(400, BadQuery, "beforeId must be a number.")));
+
+        data.MapGet(RelativeToPrefix(ItemChanges), (HttpRequest request, OpsReader ops, CancellationToken ct) =>
+            TryGuid(request, "character", out var character) && character is { } characterId
+            && TryTime(request, "from", out var from) && TryTime(request, "to", out var to) && TryLong(request, "beforeId", out var beforeId)
+            && !(from > to)
+                ? ReadOrNotFound(ops, c => ops.ItemChangesAsync(characterId, from, to, beforeId, c), ct)
+                : Task.FromResult<IResult>(ApiErrors.Result(400, BadQuery, "character must be an id, from and to times (from first), beforeId a number.")));
+
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsReports), (HttpRequest request, OpsReader ops, CancellationToken ct) =>
+            TryTime(request, "before", out var before) && TryGuid(request, "beforeId", out var beforeId)
+                ? Read(ops, c => ops.ReportsAsync(before, beforeId, c), ct)
+                : Task.FromResult<IResult>(ApiErrors.Result(400, BadQuery, "before must be a time like 2026-12-18T06:00:00Z, beforeId a report id.")));
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsReport), (Guid id, OpsReader ops, CancellationToken ct) =>
+            ReadOrNotFound(ops, c => ops.ReportAsync(id, c), ct));
+        data.MapGet(RelativeToPrefix(ApiRoutes.OpsReportPicture), Picture);
+    }
+
+    /// <summary>What came to one character and left it. GET with <c>character</c>, <c>from</c>, <c>to</c> and <c>beforeId</c> (ADR 041).</summary>
+    public const string ItemChanges = ApiRoutes.OpsItems + "/changes";
+
+    /// <summary>
+    /// A player sent these bytes, so the browser is told what they are and to do nothing else with them: a fixed type, no
+    /// guessing, and a policy that lets nothing run even if somebody opens the address by itself.
+    /// </summary>
+    private static async Task<IResult> Picture(Guid id, HttpContext http, OpsReader ops, CancellationToken ct)
+    {
+        IResult? picture = null;
+        var answer = await ReadOrNotFound(ops, async c =>
+        {
+            var bytes = await ops.ReportPictureAsync(id, c);
+            picture = bytes is null ? null : TypedResults.Bytes(bytes, "image/jpeg");
+            return bytes;
+        }, ct);
+        if (picture is null)
+        {
+            return answer;
+        }
+
+        var headers = http.Response.Headers;
+        headers.XContentTypeOptions = "nosniff";
+        headers.ContentSecurityPolicy = "default-src 'none'; sandbox; frame-ancestors 'none'";
+        headers.XFrameOptions = "DENY";
+        headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        return picture;
     }
 
     private static Task<IResult> Read<T>(OpsReader ops, Func<CancellationToken, Task<T>> work, CancellationToken ct) =>

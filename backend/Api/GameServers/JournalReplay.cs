@@ -53,6 +53,7 @@ internal sealed class JournalReplay
 
     public List<ItemAuditEntry> Audit { get; } = [];
 
+    /// <summary>Checkpoints and missions that were left out because they made no sense.</summary>
     public int SkippedStates { get; private set; }
 
     /// <summary>The next entry. Null = fine, else what is wrong.</summary>
@@ -63,7 +64,22 @@ internal sealed class JournalReplay
             return ApplyItem(item, seq);
         }
 
-        if (Here(entry.CharacterId) is not { } visitor)
+        var here = Here(entry.CharacterId);
+        if (entry.Kind == JournalKinds.Mission)
+        {
+            if (here is null || entry.Mission is not { } mission)
+            {
+                SkippedStates++; // the step is lost; stopping the server would cost everybody more (ADR 039)
+            }
+            else
+            {
+                here.Missions[mission.MissionId] = mission;
+            }
+
+            return null;
+        }
+
+        if (here is not { } visitor)
         {
             return $"character {entry.CharacterId} is not in this run's world";
         }
@@ -548,6 +564,9 @@ internal sealed class JournalReplay
 
         /// <summary>The last checkpoint since the batch began or the character died.</summary>
         public CharacterStateDto? State { get; set; }
+
+        /// <summary>What the batch said last about each mission, by its id. A death changes nothing about them.</summary>
+        public Dictionary<string, MissionEntry> Missions { get; } = [];
 
         public bool Left { get; set; }
     }

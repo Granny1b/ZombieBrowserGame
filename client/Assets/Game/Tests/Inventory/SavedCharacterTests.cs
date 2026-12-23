@@ -47,6 +47,13 @@ namespace Game.Inventory.Tests
         /// <summary>What a newer one lists.</summary>
         public string[] Reasons = { ItemReasons.Trade, ItemReasons.Fit, ItemReasons.Unfit };
 
+        /// <summary>The kinds of entries it takes besides the ones from the start (ADR 039).</summary>
+        public string[] ExtraKinds = { JournalKinds.Mission };
+
+        /// <summary>What it has of the missions, by character and mission.</summary>
+        public readonly Dictionary<(string Character, string Mission), MissionProgressDto> Missions =
+            new Dictionary<(string, string), MissionProgressDto>();
+
         /// <summary>The entries themselves, as they arrived.</summary>
         public readonly List<JournalEntryDto> Entries = new List<JournalEntryDto>();
 
@@ -106,7 +113,7 @@ namespace Game.Inventory.Tests
                 ? new ApiAnswer<StartRunResponse>(0, null)
                 : new ApiAnswer<StartRunResponse>(201, OldApi
                     ? JsonUtility.FromJson<StartRunResponse>("{\"runId\":\"run\"}")
-                    : Wire(new StartRunResponse { runId = "run", reasons = Reasons }))));
+                    : Wire(new StartRunResponse { runId = "run", reasons = Reasons, kinds = ExtraKinds }))));
         }
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer)
@@ -145,6 +152,10 @@ namespace Game.Inventory.Tests
 
                         break;
                     case JournalKinds.State: _characters[entry.characterId].State = entry.state; break;
+                    case JournalKinds.Mission:
+                        Assert.That(!OldApi && ExtraKinds.Contains(entry.kind), "an older API refuses the whole batch for this, and the server stops");
+                        Missions[(entry.characterId, entry.mission.missionId)] = entry.mission;
+                        break;
                     case JournalKinds.Died:
                         Assert.That(Carried(entry.characterId), Is.Empty);
                         (_characters[entry.characterId].State, _characters[entry.characterId].KitDue) = (null, true);
@@ -154,7 +165,7 @@ namespace Game.Inventory.Tests
 
             var answered = OldApi
                 ? JsonUtility.FromJson<JournalResponse>("{\"lastSeq\":" + _lastSeq + "}")
-                : Wire(new JournalResponse { lastSeq = _lastSeq, reasons = Reasons });
+                : Wire(new JournalResponse { lastSeq = _lastSeq, reasons = Reasons, kinds = ExtraKinds });
             _answers.Enqueue(() => answer(new ApiAnswer<JournalResponse>(200, answered)));
         }
 
@@ -171,6 +182,7 @@ namespace Game.Inventory.Tests
                 accountId = saved.Account, stash = ItemsOf(saved.Account), stashSlots = StashSlots,
                 characterId = request.ticket, characterName = "x", kitDue = saved.KitDue, hasState = saved.State != null,
                 state = saved.State, standing = Standing, items = ItemsOf(request.ticket),
+                missions = OldApi || ExtraKinds.Length == 0 ? null : Missions.Where(m => m.Key.Character == request.ticket).Select(m => m.Value).ToArray(),
             };
             _answers.Enqueue(() => answer(new ApiAnswer<RedeemTicketResponse>(200, Wire(found))));
         }

@@ -251,7 +251,51 @@ namespace Game.Missions.Editor
             box.Add(Number("How long (seconds)", step.Seconds, "Change time", value => step.Seconds = value, null));
             box.Add(Number("How near (metres)", step.RadiusM, "Change distance", value => step.RadiusM = value, null));
             box.Add(Number("Zombies hear it (metres)", step.NoiseM, "Change noise", value => step.NoiseM = value, "0 = silent; a rifle shot is about 100"));
+            AddGuard(box, step.Guard);
             return box;
+        }
+
+        private static readonly Dictionary<MissionGuardWhen, string> WhenWords = new Dictionary<MissionGuardWhen, string>
+        {
+            { MissionGuardWhen.OnArrival, "A player on this step comes near" },
+            { MissionGuardWhen.OnNoise, "The work is heard" },
+            { MissionGuardWhen.AtLastStep, "Only the last step is left" },
+        };
+
+        /// <summary>Kind and moment are only shown when guards come at all.</summary>
+        private void AddGuard(VisualElement box, MissionGuard guard)
+        {
+            var number = new IntegerField { value = guard.Number, isDelayed = true };
+            number.RegisterValueChangedCallback(e => Change("Change guards", () =>
+            {
+                guard.Number = Mathf.Clamp(e.newValue, 0, MissionDefinition.MaxGuards);
+                if (guard.IsSet && string.IsNullOrWhiteSpace(guard.ZombieId))
+                {
+                    guard.ZombieId = MissionEdits.ZombieKinds().Keys.FirstOrDefault() ?? string.Empty;
+                }
+            }, true));
+            box.Add(ToolUi.Field("Zombies that guard it", number, $"0 = none, at most {MissionDefinition.MaxGuards}; once per run of the mission"));
+            if (!guard.IsSet)
+            {
+                return;
+            }
+
+            var kinds = MissionEdits.ZombieKinds();
+            var ids = kinds.Keys.ToList();
+            if (!ids.Contains(guard.ZombieId))
+            {
+                ids.Insert(0, guard.ZombieId);
+            }
+
+            string Kind(string id) => kinds.TryGetValue(id, out var name) ? name : $"{id} (gone)";
+            var kind = new PopupField<string>(ids, guard.ZombieId, Kind, Kind);
+            kind.RegisterValueChangedCallback(e => Change("Change kind of guard", () => guard.ZombieId = e.newValue));
+            box.Add(ToolUi.Field("Kind of zombie", kind));
+
+            string When(MissionGuardWhen moment) => WhenWords[moment];
+            var when = new PopupField<MissionGuardWhen>(WhenWords.Keys.ToList(), guard.When, When, When);
+            when.RegisterValueChangedCallback(e => Change("Change when guards come", () => guard.When = e.newValue));
+            box.Add(ToolUi.Field("They come when", when));
         }
 
         private VisualElement RewardRow(MissionDefinition mission, int index, ItemDefinition[] items)

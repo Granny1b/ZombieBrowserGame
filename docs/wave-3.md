@@ -2,7 +2,7 @@
 
 Planned 2026-12-23 by the lead session, which alone edits this file. Base branch for every thread: `test/wave-3` (= `main` at 4638c3c plus this file and the hooks below). It follows [the next wave](next-wave.md); the closed files of [the master plan](master-plan.md) still count, except where this file says otherwise.
 
-**State (2026-12-23, afternoon):** all six threads of round 1 are done and combined with the hooks of round 2. Of round 2, fair-play (ADR 042) and publish (ADR 040) are combined too; the other four are at work, and weather (ADR 044) has its first stage ordered. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
+**State (2026-12-23, evening):** all six threads of round 1 are done and combined with the hooks of round 2. Of round 2, fair-play (ADR 042), publish (ADR 040), mission-progress (ADR 039), reports (ADR 041) and rehearsal (ADR 043) are combined too; special-zombies (ADR 038) is being measured, and weather (ADR 044) is at work on its first stage. What the rehearsal found is fixed: after an outage `SaveLink` sends what waited in batches of 250. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
 
 ## What the owner asked for
 
@@ -273,7 +273,7 @@ Nobody waits for these: the default is used until he answers.
 | 8 | How rare are weapon parts? | Rare in military places, very rare in houses |
 | 9 | May snipers reach players who cannot see them? | Yes, up to 160 m |
 | 10 | Does a block also hide chat and refuse trade? | Yes, both ways, not in the party chat |
-| 11 | May testers send pictures, and how long do they stay? | Yes, 30 days |
+| 11 | May testers send pictures, and how long do they stay? | Yes, 30 days, and up to 14 more in the backups |
 | 12 | Is the picture "Low" still good enough? | Today's picture for everybody, Low by choice |
 | 13 | May the rehearsal run once against the live server, and when is the test? | Local only, no date |
 | 14 | His Unity shows an older checkout without the new tools. Update it, or open another worktree? | It is not touched |

@@ -15,7 +15,8 @@ internal sealed record OpsOverview(
     OpsRefusalRow? LatestRefusal,
     OpsContentRow? LatestContent,
     IReadOnlyList<OpsTable> Tables,
-    IReadOnlyList<OpsAlert> Alerts);
+    IReadOnlyList<OpsAlert> Alerts,
+    int ReportsLastDay);
 
 internal sealed record OpsCounts(
     int Accounts,
@@ -152,7 +153,8 @@ internal sealed record OpsItemRow(
     int Durability,
     string? LoadedAmmoId,
     int LoadedRounds,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? Parts);
 
 /// <summary>What one owner has. <paramref name="Total"/> counts all of it, <paramref name="Items"/> shows the first ones.</summary>
 internal sealed record OpsItemList(string Owner, Guid OwnerId, string? OwnerName, int Total, IReadOnlyList<OpsItemRow> Items);
@@ -188,4 +190,49 @@ internal sealed record OpsAuditRow(
     int LoadedRoundsAfter,
     bool First,
     Guid? RunId,
-    long? JournalSeq);
+    long? JournalSeq,
+    string? PartsBefore,
+    string? PartsAfter,
+    Guid ItemId);
+
+/// <summary>
+/// What came to a character and what left it between two moments (ADR 041), newest first. <paramref name="Next"/> asks for
+/// the older ones; null = these are all.
+/// </summary>
+internal sealed record OpsItemChanges(
+    Guid CharacterId,
+    string? CharacterName,
+    DateTimeOffset From,
+    DateTimeOffset To,
+    IReadOnlyList<OpsAuditRow> Changes,
+    long? Next,
+    IReadOnlyDictionary<Guid, string> Names);
+
+/// <summary>A bug report in the list (ADR 041). <paramref name="Text"/> is its beginning.</summary>
+internal sealed record OpsReportRow(
+    Guid Id,
+    DateTimeOffset At,
+    Guid AccountId,
+    string AccountName,
+    Guid? CharacterId,
+    string? CharacterName,
+    string Text,
+    string? MapId,
+    string Build,
+    float FramesPerSecond,
+    bool HasPicture,
+    bool HasLog);
+
+internal sealed record OpsReportList(IReadOnlyList<OpsReportRow> Reports, DateTimeOffset? Next, Guid? NextId);
+
+/// <summary>One bug report. The picture has its own route; <paramref name="Content"/> is the fingerprint of the client's content.</summary>
+internal sealed record OpsReportDetail(
+    OpsReportRow Report,
+    string Text,
+    float X,
+    float Y,
+    float Z,
+    string Content,
+    string Device,
+    Guid? RunId,
+    string? Log);

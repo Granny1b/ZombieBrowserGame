@@ -4,6 +4,7 @@
     "references": [
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
+        "Game.Contracts",
         "Game.Core",
         "Game.Net",
         "Game.Missions",
@@ -12,7 +13,8 @@
         "Game.Inventory",
         "Game.Player",
         "Game.DevTools.Editor",
-        "Game.UI"
+        "Game.UI",
+        "Game.Zombies"
     ],
     "includePlatforms": [
         "Editor"

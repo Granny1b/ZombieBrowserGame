@@ -67,7 +67,7 @@ public sealed class ContractTests
         { typeof(PartyStartRequest), "serverId" },
         { typeof(ServerListResponse), "servers" },
         { typeof(MissionProgressDto), "missionId started step openAgainAt" },
-        { typeof(ReportRequest), "text characterId serverId mapId x y z build contentHash device framesPerSecond log picture" },
+        { typeof(ReportRequest), "id text characterId serverId mapId x y z build contentHash device framesPerSecond log picture" },
         { typeof(ReportResponse), "id" },
         { typeof(ServerDto), "id name mapId players places" },
         { typeof(ServerStatusRequest), "players places zombies seconds ticksPerSecond tickP50Ms tickP99Ms tickMaxMs kilobytesInPerSecond kilobytesOutPerSecond memoryMb journalWaiting" },

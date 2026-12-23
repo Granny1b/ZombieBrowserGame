@@ -4,6 +4,9 @@ using Game.Api.Ops;
 using Game.Api.Tests.Persistence;
 using Game.Contracts.Api;
 using Game.Contracts.Common;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Game.Api.Tests.Ops;
 
@@ -56,6 +59,10 @@ public sealed class OpsAccessTests
         ApiRoutes.OpsItem.Replace("{id:guid}", Guid.NewGuid().ToString(), StringComparison.Ordinal),
         ApiRoutes.OpsModeration,
         ApiRoutes.OpsHost,
+        ApiRoutes.OpsReports,
+        ApiRoutes.OpsReport.Replace("{id:guid}", Guid.NewGuid().ToString(), StringComparison.Ordinal),
+        ApiRoutes.OpsReportPicture.Replace("{id:guid}", Guid.NewGuid().ToString(), StringComparison.Ordinal),
+        OpsEndpoints.ItemChanges + "?character=" + Guid.NewGuid(),
     ];
 
     [Fact]
@@ -169,5 +176,33 @@ public sealed class OpsAccessTests
             using var response = await client.SendAsync(request, Ct);
             Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
         }
+
+        // Every route under the dashboard's address, also one that somebody adds later.
+        var routes = api.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => ("/" + e.RoutePattern.RawText!.TrimStart('/')).StartsWith(ApiRoutes.Ops, StringComparison.Ordinal))
+            .ToList();
+        Assert.True(routes.Count >= DataRoutes.Count, $"{routes.Count} routes");
+        Assert.All(routes, r => Assert.Equal(["GET"], r.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods));
+    }
+
+    /// <summary>Players write names and reports. The page has no way to turn a text into a part of itself.</summary>
+    [Fact]
+    public async Task ThePage_NeverMakesHtmlFromData()
+    {
+        await using var api = Api();
+        using var script = await GetAsync(api, ApiRoutes.Ops + "/ops.js");
+        var text = await script.Content.ReadAsStringAsync(Ct);
+        foreach (var way in new[]
+                 {
+                     "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "createContextualFragment", "DOMParser", "setHTML", "srcdoc", "eval(", "new Function",
+                     "blob:", "createObjectURL",
+                 })
+        {
+            Assert.DoesNotContain(way, text, StringComparison.Ordinal);
+        }
+
+        // One picture on the whole page, and its address starts with a fixed type.
+        Assert.Equal(1, text.Split("src:").Length - 1);
+        Assert.Contains("return \"data:image/jpeg;base64,\" + btoa(text);", text, StringComparison.Ordinal);
     }
 }

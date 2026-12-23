@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Linq.Expressions;
 using Game.Api.Data;
 using Game.Api.GameServers;
 using Game.Contracts.Items;
@@ -29,6 +30,9 @@ internal sealed class OpsReader(
     public const int MaxSessions = 200;
     public const int MaxPayloadChars = 200_000;
     public const int MaxQueryLength = 64;
+    public const int MaxChanges = 200;
+    public const int MaxSpanDays = 31;
+    public const int ReportStart = 160;
 
     /// <summary>
     /// Runs <paramref name="work"/> in a read-only transaction that is rolled back afterwards. Repeatable read: every query of
@@ -81,7 +85,8 @@ internal sealed class OpsReader(
             await RefusalRows(db.JournalRefusals.AsNoTracking().OrderByDescending(r => r.Id)).FirstOrDefaultAsync(ct),
             latestContent,
             await TablesAsync(ct),
-            []);
+            [],
+            await db.BugReports.CountAsync(r => r.At > dayAgo, ct));
     }
 
     /// <summary>What the alerts need from the database (ADR 022 D7): the open runs and the newest refusals of the last day.</summary>
@@ -413,6 +418,55 @@ internal sealed class OpsReader(
             m.Until,
             m.Reason));
 
+    // ------------------------------------------------------------------ bug reports (ADR 041)
+
+    /// <summary>Bug reports, newest first. The cursor is the time and id of the last one of the page before.</summary>
+    public async Task<OpsReportList> ReportsAsync(DateTimeOffset? before, Guid? beforeId, CancellationToken ct)
+    {
+        var query = db.BugReports.AsNoTracking();
+        if (before is { } time && beforeId is { } id)
+        {
+            query = query.Where(r => EF.Functions.LessThan(ValueTuple.Create(r.At, r.Id), ValueTuple.Create(time, id)));
+        }
+        else if (before is { } onlyTime)
+        {
+            query = query.Where(r => r.At < onlyTime);
+        }
+
+        var rows = await ReportRows(query.OrderByDescending(r => r.At).ThenByDescending(r => r.Id).Take(PageSize + 1)).ToListAsync(ct);
+        var page = rows.Take(PageSize).ToList();
+        var more = rows.Count > PageSize;
+        return new OpsReportList(page, more ? page[^1].At : null, more ? page[^1].Id : null);
+    }
+
+    public async Task<OpsReportDetail?> ReportAsync(Guid id, CancellationToken ct)
+    {
+        var query = db.BugReports.AsNoTracking().Where(r => r.Id == id);
+        var row = await ReportRows(query).FirstOrDefaultAsync(ct);
+        return row is null
+            ? null
+            : await query.Select(r => new OpsReportDetail(row, r.Text, r.X, r.Y, r.Z, r.ContentHash, r.Device, r.RunId, r.Log)).FirstAsync(ct);
+    }
+
+    /// <summary>The picture's bytes: checked as a JPG when they came in (<see cref="Reports.JpegPicture"/>).</summary>
+    public Task<byte[]?> ReportPictureAsync(Guid id, CancellationToken ct) =>
+        db.BugReports.AsNoTracking().Where(r => r.Id == id).Select(r => r.Picture).FirstOrDefaultAsync(ct);
+
+    private IQueryable<OpsReportRow> ReportRows(IQueryable<BugReport> query) =>
+        query.Select(r => new OpsReportRow(
+            r.Id,
+            r.At,
+            r.AccountId,
+            db.Accounts.Where(a => a.Id == r.AccountId).Select(a => a.Name).First(),
+            r.CharacterId,
+            db.Characters.Where(c => c.Id == r.CharacterId).Select(c => c.Name).FirstOrDefault(),
+            r.Text.Substring(0, ReportStart),
+            r.MapId,
+            r.Build,
+            r.FramesPerSecond,
+            r.Picture != null,
+            r.Log != null));
+
     // ------------------------------------------------------------------ items
 
     /// <summary>What one owner has; null when <paramref name="owner"/> is not one of the three.</summary>
@@ -449,11 +503,7 @@ internal sealed class OpsReader(
             .Where(e => e.ItemId == id)
             .OrderBy(e => e.Id)
             .Take(MaxHistory + 1)
-            .Select(e => new OpsAuditRow(
-                e.Id, e.At, e.DefinitionId, e.Reason, e.RelatedId, e.FromOwner, e.FromId, e.ToOwner, e.ToId,
-                e.QuantityBefore, e.QuantityAfter, e.DurabilityBefore, e.DurabilityAfter,
-                e.LoadedAmmoBefore, e.LoadedAmmoAfter, e.LoadedRoundsBefore, e.LoadedRoundsAfter,
-                e.First, e.RunId, e.JournalSeq))
+            .Select(AuditRow)
             .ToListAsync(ct);
         var shown = history.Take(MaxHistory).ToList();
 
@@ -465,10 +515,60 @@ internal sealed class OpsReader(
         return new OpsItemDetail(id, item, shown, history.Count > MaxHistory, await NamesAsync(mentioned, ct));
     }
 
+    private static readonly Expression<Func<ItemAuditEntry, OpsAuditRow>> AuditRow = e => new OpsAuditRow(
+        e.Id, e.At, e.DefinitionId, e.Reason, e.RelatedId, e.FromOwner, e.FromId, e.ToOwner, e.ToId,
+        e.QuantityBefore, e.QuantityAfter, e.DurabilityBefore, e.DurabilityAfter,
+        e.LoadedAmmoBefore, e.LoadedAmmoAfter, e.LoadedRoundsBefore, e.LoadedRoundsAfter,
+        e.First, e.RunId, e.JournalSeq, e.AttachmentsBefore, e.AttachmentsAfter, e.ItemId);
+
+    /// <summary>
+    /// What came to a character and what left it in a time span (ADR 041); null = no such character. The audit has no index
+    /// by character (it would cost with every item change), so this goes over the runs the character was in at that time and
+    /// over what was done in the menu: both are in the index by run.
+    /// </summary>
+    public async Task<OpsItemChanges?> ItemChangesAsync(
+        Guid characterId, DateTimeOffset? from, DateTimeOffset? to, long? beforeId, CancellationToken ct)
+    {
+        var accountId = await db.Characters.Where(c => c.Id == characterId).Select(c => (Guid?)c.AccountId).FirstOrDefaultAsync(ct);
+        if (accountId is null)
+        {
+            return null;
+        }
+
+        var end = to ?? time.GetUtcNow();
+        var start = from ?? end.AddDays(-1);
+        if (end - start > TimeSpan.FromDays(MaxSpanDays))
+        {
+            start = end.AddDays(-MaxSpanDays);
+        }
+
+        var runIds = await db.WorldSessions.AsNoTracking()
+            .Where(s => s.AccountId == accountId && s.CharacterId == characterId && s.StartedAt <= end && (s.EndedAt == null || s.EndedAt >= start))
+            .Select(s => s.RunId)
+            .Distinct()
+            .ToListAsync(ct);
+        var before = beforeId ?? long.MaxValue;
+        // MATERIALIZED: otherwise PostgreSQL walks back through the whole table by id, hoping to find enough rows soon.
+        var ids = await db.Database.SqlQuery<long>(
+            $"""
+             WITH span AS MATERIALIZED (
+                 SELECT id FROM item_audit
+                 WHERE (run_id = ANY({runIds}) OR run_id IS NULL) AND id < {before} AND at >= {start} AND at <= {end}
+                   AND (from_id = {characterId} OR to_id = {characterId}))
+             SELECT id AS "Value" FROM span ORDER BY id DESC LIMIT {MaxChanges + 1}
+             """).ToListAsync(ct);
+        var shown = ids.Take(MaxChanges).ToList();
+        var rows = await db.ItemAudit.AsNoTracking().Where(e => shown.Contains(e.Id)).OrderByDescending(e => e.Id).Select(AuditRow).ToListAsync(ct);
+        var names = await NamesAsync(
+            rows.SelectMany(e => new[] { e.FromId, e.ToId, e.RunId }).Append(characterId).OfType<Guid>().Distinct().ToList(), ct);
+        return new OpsItemChanges(
+            characterId, names.GetValueOrDefault(characterId), start, end, rows, ids.Count > MaxChanges ? shown[^1] : null, names);
+    }
+
     private static IQueryable<OpsItemRow> ItemRows(IQueryable<ItemInstance> query) =>
         query.Select(i => new OpsItemRow(
             i.Id, i.DefinitionId, i.CharacterId, i.StashAccountId, i.WorldRunId, i.Container, i.Slot, i.Quantity, i.Durability,
-            i.LoadedAmmoId, i.LoadedRounds, i.UpdatedAt));
+            i.LoadedAmmoId, i.LoadedRounds, i.UpdatedAt, i.Attachments));
 
     /// <summary>Names for ids that may be a character ("Name (account)"), an account ("account Name") or a run ("run on server").</summary>
     private async Task<Dictionary<Guid, string>> NamesAsync(List<Guid> list, CancellationToken ct)

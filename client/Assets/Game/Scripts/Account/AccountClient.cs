@@ -289,10 +289,12 @@ namespace Game.Account
 
         /// <summary>Any other request with this login: a feature's own routes.</summary>
         /// <param name="done">The answer (null when it did not work) and the code of what went wrong, empty when nothing did.</param>
-        public void Send<T>(bool isPost, string route, object body, Action<T, string> done)
-            where T : class => Call(isPost, route, body, done);
+        /// <param name="seconds">How long a POST may take; only something large needs more than usual.</param>
+        public void Send<T>(bool isPost, string route, object body, Action<T, string> done, float seconds = ApiHttp.TimeoutSeconds)
+            where T : class => Call(isPost, route, body, done, seconds: seconds);
 
-        private void Call<T>(bool isPost, string route, object body, Action<T, string> done, bool again = false)
+        private void Call<T>(
+            bool isPost, string route, object body, Action<T, string> done, bool again = false, float seconds = ApiHttp.TimeoutSeconds)
             where T : class
         {
             var account = AccountId;
@@ -316,7 +318,7 @@ namespace Game.Account
             };
             if (isPost)
             {
-                _http.Post(route, _access, body, answered);
+                _http.Post(route, _access, body, answered, seconds);
             }
             else
             {
@@ -331,7 +333,7 @@ namespace Game.Account
                 }
                 else if (code.Length == 0)
                 {
-                    Call(isPost, route, body, done, true);
+                    Call(isPost, route, body, done, true, seconds);
                 }
                 else
                 {

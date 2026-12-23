@@ -22,6 +22,12 @@ namespace Game.Contracts.Reports
     [Serializable]
     public class ReportRequest
     {
+        /// <summary>
+        /// The report's id (UUID), made by the client when the player begins: sending the same one again stores nothing twice.
+        /// Empty: the API makes one.
+        /// </summary>
+        public string id;
+
         /// <summary>What the player wrote.</summary>
         public string text;
 

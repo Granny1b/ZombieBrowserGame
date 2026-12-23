@@ -31,7 +31,7 @@ namespace Game.Tests.EditMode
 
             public void Get(string route, string bearer, Action<int, string> answer) => Post(route, bearer, null, answer);
 
-            public void Post(string route, string bearer, object body, Action<int, string> answer) =>
+            public void Post(string route, string bearer, object body, Action<int, string> answer, float seconds = 0f) =>
                 Open.Add(new Call { Route = route, Bearer = bearer, Body = body, Answer = answer });
 
             public Call Take(string route)
