@@ -4,7 +4,8 @@
 #   tools/unity-slot.sh "$UNITY" -batchmode ...
 #   tools/unity-slot.sh --short <command>     a few minutes at most (chosen tests, a generator): goes before a waiting --alone
 #   tools/unity-slot.sh --alone <command>     nothing else runs: for measurements that need a quiet PC
-# While an --alone waits it holds no slot, but no new long job starts; after 20 minutes no short one either.
+# While an --alone waits it holds no slot, but no new long job starts. Short ones do, for as long as a long job
+# is still running anyway, and otherwise for 20 minutes.
 set -u
 root="${ZGZ_SLOT_DIR:-$HOME/.zgz-unity-slots}"
 count=3
@@ -14,7 +15,7 @@ case "${1:-}" in --alone) kind=alone; shift ;; --short) kind=short; shift ;; esa
 [ $# -gt 0 ] || { echo "usage: unity-slot.sh [--short|--alone] command..." >&2; exit 2; }
 mkdir -p "$root"
 held=()
-drop() { rm -f "$1/pid"; rmdir "$1" 2>/dev/null; }
+drop() { rm -f "$1/pid" "$1/short"; rmdir "$1" 2>/dev/null; }
 release() { for s in ${held[@]+"${held[@]}"}; do drop "$s"; done; held=(); }
 trap release EXIT
 trap 'exit 130' INT TERM
@@ -22,7 +23,7 @@ trap 'exit 130' INT TERM
 # Takes a lock: slot1..slot3, or "alone" (the measurement whose turn is next).
 take() {
   local slot="$root/$1" pid
-  if mkdir "$slot" 2>/dev/null; then echo $$ > "$slot/pid"; held+=("$slot"); return 0; fi
+  if mkdir "$slot" 2>/dev/null; then [ $kind = short ] && : > "$slot/short"; echo $$ > "$slot/pid"; held+=("$slot"); return 0; fi
   pid=$(cat "$slot/pid" 2>/dev/null || true)
   # The owner is gone (killed): free the slot. The rename lets only one waiter do it.
   if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && mv "$slot" "$slot.dead.$$" 2>/dev/null; then
@@ -33,10 +34,11 @@ take() {
 
 # A waiting measurement goes first.
 must_wait() {
-  local pid since
+  local pid since i
   pid=$(cat "$root/alone/pid" 2>/dev/null) || return 1
   kill -0 "$pid" 2>/dev/null || return 1
   [ $kind = long ] && return 0
+  for i in $(seq 1 $count); do [ -e "$root/slot$i/pid" ] && [ ! -e "$root/slot$i/short" ] && return 1; done
   since=$(stat -c %Y "$root/alone/pid" 2>/dev/null) || return 1
   [ $(($(date +%s) - since)) -gt "$patience" ]
 }
