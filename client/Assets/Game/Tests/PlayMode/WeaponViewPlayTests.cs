@@ -183,6 +183,88 @@ namespace Game.Tests.PlayMode
             Object.Destroy(registry);
         }
 
+        /// <summary>
+        /// Another player's reload, which only a flag tells about, ends or is broken off at any moment: hands and weapon go on
+        /// from where they are. Nothing is lost by a hitch, a frame without time, or while nobody looks.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AReloadThatEndsAtAnyMoment_NeverJumps_AndNothingIsAllocated()
+        {
+            IgnoreOnTheServer();
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset");
+            var body = AssetRegistry.Resolve(AssetRegistry.PlayerCharacterId, registry);
+            if (body == null || body.Prefab == null)
+            {
+                Assert.Ignore("no local character model on this machine");
+            }
+
+            const float frame = 1f / 60f;
+            var view = Create(registry, out var driver);
+            var late = _player.AddComponent<AfterAnimation>();
+            var input = new WeaponViewInput { Anim = Ready(false) };
+            input.Anim.StageSecondsLeft = -1f;
+            var dt = frame;
+            var worst = 0f;
+            Vector3 right = default, left = default;
+            late.Do = () =>
+            {
+                driver.Drive(new CharacterAnimInput { Grounded = true }, dt);
+                view.Show(input, dt);
+                Vector3 r = view.RightArm.PalmPosition, l = view.LeftArm.PalmPosition;
+                worst = Mathf.Max(worst, Mathf.Max(Vector3.Distance(r, right), Vector3.Distance(l, left)));
+                (right, left) = (r, l);
+            };
+
+            IEnumerator Run(int frames, WeaponPhase phase)
+            {
+                input.Anim.Phase = phase;
+                for (var i = 0; i < frames; i++)
+                {
+                    yield return null;
+                }
+            }
+
+            for (var index = 0; index < _catalog.Weapons.Length; index++)
+            {
+                input.WeaponIndex = index;
+                yield return Run(90, WeaponPhase.Ready);
+                if (_catalog.Weapons[index].IsMelee)
+                {
+                    continue;
+                }
+
+                foreach (var frames in new[] { 20, 50, 75, 92, 110, 137 })
+                {
+                    yield return Run(frames, WeaponPhase.Reloading);
+                    worst = 0f;
+                    yield return Run(40, WeaponPhase.Ready);
+                    Assert.Less(worst, 0.09f, $"{_catalog.Weapons[index].Id}, over after {frames} frames");
+                }
+
+                foreach (var odd in new[] { 0f, 0.5f })
+                {
+                    yield return Run(40, WeaponPhase.Reloading);
+                    dt = odd;
+                    yield return Run(2, WeaponPhase.Reloading);
+                    dt = frame;
+                    _camera.transform.Rotate(0f, 180f, 0f);
+                    yield return Run(5, WeaponPhase.Reloading);
+                    _camera.transform.Rotate(0f, 180f, 0f);
+                    yield return Run(40, WeaponPhase.Ready);
+                    Assert.Less(Vector3.Distance(right, view.Weapon.position), 0.6f, "the hand is a number and near the weapon");
+                    Assert.Less(Vector3.Distance(left, view.Weapon.position), 1f);
+                }
+
+                yield return Run(30, WeaponPhase.Reloading);
+                Assert.That(() => view.Show(input, frame), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "reload");
+                yield return Run(3, WeaponPhase.Ready);
+                Assert.That(() => view.Show(input, frame), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "open seams");
+                input.WeaponIndex = (index + 1) % _catalog.Weapons.Length;
+                yield return Run(50, WeaponPhase.Ready);
+                Assert.That(() => view.Show(input, frame), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "weapon change");
+            }
+        }
+
         /// <summary>A remote player swaps the gun in the hands with one in its backpack: the old one is not carried any more.</summary>
         [UnityTest]
         public IEnumerator AWeaponThatWentIntoTheBackpack_DoesNotStayOnTheBack()

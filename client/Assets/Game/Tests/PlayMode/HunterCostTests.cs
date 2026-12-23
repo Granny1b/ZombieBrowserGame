@@ -56,6 +56,7 @@ namespace Game.Tests.PlayMode
             var camera = new GameObject("Camera", typeof(Camera));
             camera.transform.SetPositionAndRotation(new Vector3(0f, 3f, -9f), Quaternion.Euler(12f, 0f, 0f));
             camera.GetComponent<Camera>().targetTexture = screen;
+            camera.tag = "MainCamera"; // how far away a player is counts from it
             var field = typeof(AssetRegistry).GetField("_localOverride", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
             var art = AssetRegistry.LocalOverride;
             var old = ScriptableObject.CreateInstance<AssetRegistry>();
@@ -77,9 +78,9 @@ namespace Game.Tests.PlayMode
                     men.Add(Create(registry, new Vector3(i % 5 * 1.6f - 3.2f, 0f, i / 5 * 1.8f)));
                 }
 
-                foreach (var seen in new[] { true, false })
+                foreach (var from in new[] { "near", "far", "unseen" })
                 {
-                    camera.transform.rotation = Quaternion.Euler(12f, seen ? 0f : 180f, 0f);
+                    camera.transform.SetPositionAndRotation(from == "far" ? new Vector3(0f, 12f, -50f) : new Vector3(0f, 3f, -9f), Quaternion.Euler(12f, from == "unseen" ? 180f : 0f, 0f));
                     var watch = new Stopwatch();
                     var worst = 0L;
                     var frame = 0;
@@ -109,7 +110,7 @@ namespace Game.Tests.PlayMode
 
                     after.Do = null;
                     Object.Destroy(after);
-                    lines.Add($"{(hunter ? "hunter" : "old")} {(seen ? "seen" : "unseen")}: {watch.Elapsed.TotalMilliseconds / Frames:0.000} ms a frame for {Players}, " +
+                    lines.Add($"{(hunter ? "hunter" : "old")} {from}: {watch.Elapsed.TotalMilliseconds / Frames:0.000} ms a frame for {Players}, " +
                               $"worst {worst * 1000.0 / Stopwatch.Frequency:0.000}");
                 }
 
@@ -133,7 +134,7 @@ namespace Game.Tests.PlayMode
             var cycle = t % 6f;
             var weapon = (index + (int)(t / 6f)) % catalog.Weapons.Length;
             var pitch = 30f * Mathf.Sin(t);
-            var anim = new WeaponAnimInput { Phase = WeaponPhase.Ready, Aiming = cycle > 3f, StageSecondsLeft = -1f };
+            var anim = new WeaponAnimInput { Phase = cycle > 0.9f && cycle < 2.9f && !catalog.Weapons[weapon].IsMelee ? WeaponPhase.Reloading : WeaponPhase.Ready, Aiming = cycle > 3f, StageSecondsLeft = -1f };
             var input = new WeaponViewInput { WeaponIndex = weapon, Anim = anim, AimPitch = pitch };
             var body = new CharacterAnimInput { Grounded = true, Velocity = new Vector3(Mathf.Sin(t), 0f, Mathf.Cos(t)) * 0.9f, AimPitch = pitch, Aiming = anim.Aiming };
             watch.Start();

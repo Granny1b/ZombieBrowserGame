@@ -139,7 +139,7 @@ namespace Game.Player
         private float _lastProgress;
         private bool _handles; // last frame the arms were posed by it
         private float _sprinting, _sprintingSpeed; // 0..1: in the carry of a sprint
-        private float _handled = 1f; // 0..1: not in a swing, which has its own motion
+        private float _handled = 1f; // 0..1: posed by the handling, not by the pose model
         private float _breath;
         private TransferSet _moves;
         private bool _moving; // last frame the weapon was between the body and the hands
@@ -525,8 +525,10 @@ namespace Game.Player
             _leftSeam.Step(dt);
             var ready = moving ? key.ready : 1f;
             var seen = _transfer != null && _body.isVisible && !_hidden;
-            var handles = seen && _handling != null && _current.Moves != null; // unseen the pose model is enough for the muzzle
-            _handled = Mathf.MoveTowards(_handled, _model.ShownPhase == WeaponPhase.Swing ? 0f : 1f, dt / 0.12f);
+            // The pose model has a swing, a draw without a place on the body to draw from, and players too far away to see fingers.
+            var others = _model.ShownPhase == WeaponPhase.Swing || _model.ShownPhase == WeaponPhase.Switching && !_model.Transfers || _detail == 2;
+            _handled = Mathf.MoveTowards(_handled, others ? 0f : 1f, dt / 0.12f);
+            var handles = seen && _handling != null && _current.Moves != null && _handled > 0f; // unseen the pose model is enough for the muzzle
             // Carried in a sprint the pose model has it. The way between is longer than its own, so it takes a little longer.
             _sprinting = dt <= 0f ? _sprinting
                 : Mathf.SmoothDamp(_sprinting, _model.SprintWeight, ref _sprintingSpeed, _model.ShotIsDue ? 0.015f : 0.055f, float.PositiveInfinity, dt);
@@ -646,7 +648,10 @@ namespace Game.Player
             if (handles)
             {
                 // A reload that does not run to its end: the hand goes on from where it is, with what comes instead.
-                var broken = _handling.Part != _lastPart && _lastPart != ReloadPart.None && _lastProgress < 0.9f;
+                // Another player's model does not know the closing stage of a shell reload: it goes from a shell straight to ready.
+                var over = _handling.Part == ReloadPart.None;
+                var broken = _handling.Part != _lastPart && _lastPart != ReloadPart.None &&
+                             (_lastProgress < (over ? 0.98f : 0.9f) || over && (_lastPart == ReloadPart.ShellStart || _lastPart == ReloadPart.ShellRound));
                 if (broken && !moving)
                 {
                     _weaponSeam.Cut(SeamOut);
@@ -1339,6 +1344,10 @@ namespace Game.Player
                     var inverse = Quaternion.Inverse(transform.rotation);
                     _weaponSeam.Position = inverse * (_current.Mount.position - transform.position);
                     _weaponSeam.Rotation = inverse * _current.Mount.rotation;
+                }
+                else
+                {
+                    _weaponSeam = default;
                 }
 
                 _moving = false;

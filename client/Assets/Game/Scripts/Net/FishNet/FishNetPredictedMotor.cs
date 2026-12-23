@@ -1225,7 +1225,11 @@ namespace Game.Net.FishNet
                 }
             }
 
-            _weaponView.Carry(CarriedAt(0), CarriedAt(1), CarriedAt(2), CarriedAt(3));
+            if (!IsDeadView) // the body keeps what it carried when it died, like its helmet (ADR 028 H1)
+            {
+                _weaponView.Carry(CarriedAt(0), CarriedAt(1), CarriedAt(2), CarriedAt(3));
+            }
+
             _weaponView.Show(input, Time.deltaTime);
         }
 
