@@ -109,7 +109,7 @@ namespace Game.Persistence
         {
             var unknown = catalog.IndexOf(dto.definitionId) < 0 ? dto.definitionId
                 : dto.loadedRounds > 0 && catalog.IndexOf(dto.loadedAmmoId) < 0 ? dto.loadedAmmoId
-                : null;
+                : Array.Find(PartsOf(dto), id => catalog.IndexOf(id) < 0 || catalog[catalog.IndexOf(id)].PartNumber == 0);
             problem = unknown != null ? $"this build has no '{unknown}'" : null;
             return unknown == null;
         }
@@ -122,9 +122,67 @@ namespace Game.Persistence
                 return false;
             }
 
+            var ids = PartsOf(dto);
+            if (ids.Length > WeaponParts.Places || ids.Length > 0 && dto.quantity > 1)
+            {
+                return false; // more than there are places, or a stack of weapons
+            }
+
+            // The content may have moved a part to a place that another one has. It waits in a free place, where it does not
+            // belong, and InventoryWorld.Repair takes it off: no reason to keep a player out.
+            var parts = default(WeaponParts);
+            var clashing = new List<int>();
+            foreach (var part in ids)
+            {
+                var settings = catalog[catalog.IndexOf(part)];
+                if (parts[settings.PartPlace] != 0)
+                {
+                    clashing.Add(settings.PartNumber);
+                }
+                else
+                {
+                    parts = parts.With(settings.PartPlace, settings.PartNumber);
+                }
+            }
+
+            foreach (var number in clashing)
+            {
+                var place = 0;
+                while (parts[place] != 0)
+                {
+                    place++;
+                }
+
+                parts = parts.With(place, number);
+            }
+
             item = new ItemInstance(id, catalog.IndexOf(dto.definitionId), dto.quantity, dto.durability,
-                dto.loadedRounds > 0 ? catalog.IndexOf(dto.loadedAmmoId) : -1, dto.loadedRounds);
+                dto.loadedRounds > 0 ? catalog.IndexOf(dto.loadedAmmoId) : -1, dto.loadedRounds).WithParts(parts);
             return true;
+        }
+
+        /// <summary>The ids of the parts on a stored weapon (ADR 034). An API from before the parts sends null.</summary>
+        private static string[] PartsOf(ItemDto dto) =>
+            string.IsNullOrEmpty(dto.attachments) ? Array.Empty<string>() : dto.attachments.Split(',');
+
+        /// <summary>The contract's text for the parts on a weapon: their ids in the order of the places, empty for none.</summary>
+        private static string TextOf(WeaponParts parts, ItemCatalog catalog)
+        {
+            if (parts.IsEmpty)
+            {
+                return string.Empty;
+            }
+
+            var ids = new List<string>();
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                if (parts[place] != 0)
+                {
+                    ids.Add(catalog[catalog.PartItem(parts[place])].Id);
+                }
+            }
+
+            return string.Join(",", ids);
         }
 
         public static string IdOf(Guid id) => id.ToString("D");
@@ -136,6 +194,7 @@ namespace Game.Persistence
                 return new ItemStateDto
                 {
                     owner = ItemOwners.None, ownerId = string.Empty, container = string.Empty, loadedAmmoId = string.Empty,
+                    attachments = string.Empty,
                 };
             }
 
@@ -153,6 +212,7 @@ namespace Game.Persistence
                 durability = item.Durability,
                 loadedAmmoId = item.LoadedRounds > 0 ? world.Catalog[item.LoadedAmmo].Id : string.Empty,
                 loadedRounds = item.LoadedRounds,
+                attachments = TextOf(item.Parts, world.Catalog),
             };
         }
 
@@ -172,6 +232,8 @@ namespace Game.Persistence
             ItemChangeReason.Death => ItemReasons.Death,
             ItemChangeReason.Expired => ItemReasons.Expired,
             ItemChangeReason.Trade => ItemReasons.Trade,
+            ItemChangeReason.Fit => ItemReasons.Fit,
+            ItemChangeReason.Unfit => ItemReasons.Unfit,
             _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "No text for this reason."),
         };
     }

@@ -92,7 +92,7 @@ MonoBehaviour:
   ReachCm: 0
   SweepRadiusCm: 0
   NoiseRadiusCm: 9000
-  AttachmentSlots: 0
+  AttachmentSlots: 17
   ModelId: weapon.shotgun_pump
   IconId: icon.weapon.shotgun_pump
   FireSoundId: sfx.weapon.shotgun_pump.fire

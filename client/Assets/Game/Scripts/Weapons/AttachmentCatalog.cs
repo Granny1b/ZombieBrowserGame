@@ -64,6 +64,13 @@ namespace Game.Weapons
             }
         }
 
+        /// <summary>
+        /// What a fitted part changes on this weapon (ADR 034). The one it comes with changes nothing, also when a found one is
+        /// fitted in its place: its effects are in the weapon's own numbers.
+        /// </summary>
+        public AttachmentEffects EffectsOn(WeaponDefinition weapon, AttachmentDefinition part) =>
+            part == null || StandardOf(weapon, part.Slot) == part ? default : part.Effects;
+
         /// <param name="weapons">Also checks every part on every weapon it fits; null = the parts alone.</param>
         public List<string> Validate(WeaponCatalog weapons)
         {
@@ -133,6 +140,12 @@ namespace Game.Weapons
             foreach (var part in Attachments)
             {
                 h = StableHash.Add(h, part != null ? part.ComputeHash() : 0u);
+            }
+
+            // The part a weapon comes with has no effect on it (ADR 031 A7), so both sides must agree on which that is.
+            foreach (var standard in Standards)
+            {
+                h = StableHash.Add(StableHash.Add(h, (int)standard.Class), standard.Part != null ? standard.Part.Id : string.Empty);
             }
 
             return h;

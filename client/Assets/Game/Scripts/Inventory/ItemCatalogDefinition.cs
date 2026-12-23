@@ -28,12 +28,24 @@ namespace Game.Inventory
 
         public static ItemCatalogDefinition Load() => Resources.Load<ItemCatalogDefinition>(ResourcePath);
 
-        public ItemSettings[] Bake(WeaponCatalog weapons)
+        /// <param name="parts">Null = the game's own (<see cref="AttachmentCatalog.Load"/>).</param>
+        public ItemSettings[] Bake(WeaponCatalog weapons, AttachmentCatalog parts = null)
         {
+            parts = parts != null ? parts : AttachmentCatalog.Load();
             var items = new ItemSettings[Items.Length];
+            var known = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in Items)
+            {
+                if (item != null && item.Category == ItemCategory.Weapon)
+                {
+                    known.Add(item.Id);
+                }
+            }
+
             for (var i = 0; i < items.Length; i++)
             {
-                items[i] = Items[i] != null ? Items[i].Bake(weapons) : new ItemSettings();
+                items[i] = Items[i] != null ? Items[i].Bake(weapons, parts) : new ItemSettings();
+                items[i].PartWeaponIds = Array.FindAll(items[i].PartWeaponIds ?? Array.Empty<string>(), known.Contains);
             }
 
             return items;
@@ -53,6 +65,7 @@ namespace Game.Inventory
         public List<string> Validate(WeaponCatalog weapons)
         {
             var problems = new List<string>();
+            var parts = AttachmentCatalog.Load();
             foreach (var item in Items)
             {
                 if (item == null)
@@ -66,6 +79,10 @@ namespace Game.Inventory
                 else if (item.Category == ItemCategory.Ammo && (weapons == null || weapons.FindAmmo(item.Id) == null))
                 {
                     problems.Add($"{item.Id}: no ammo with this id in the weapon catalog.");
+                }
+                else if (item.Category == ItemCategory.Attachment && (parts == null || parts.Find(item.Id) == null))
+                {
+                    problems.Add($"{item.Id}: no attachment with this id in the list of attachments.");
                 }
             }
 

@@ -1,5 +1,6 @@
 #if GAME_RULES
 using System.Net;
+using Game.Api.GameServers;
 using Game.Contracts.Api;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
@@ -320,7 +321,7 @@ public sealed class SaveLinkWithoutDatabaseTests
             new ApiAnswer<JournalResponse>(200, new JournalResponse { lastSeq = batch.Request.firstSeq + batch.Request.entries.Length - 1, code = "" }));
 
         public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer) =>
-            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString() }));
+            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString(), reasons = RunService.ExtraReasons }));
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer) => Batches.Add((request, answer));
 
@@ -435,7 +436,7 @@ internal sealed class MemorySaves : ISaves
     {
         await _store.StartServerAsync();
         _run = Guid.NewGuid();
-        return new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = _run.ToString(), reasons = [ItemReasons.Trade] });
+        return new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = _run.ToString(), reasons = RunService.ExtraReasons });
     }
 
     public async Task<ApiAnswer<JournalResponse>> SendAsync(string runId, JournalRequest request)
@@ -479,7 +480,7 @@ internal sealed class MemorySaves : ISaves
 
     public async Task<List<Seen>> CarriedAsync(string character) =>
         [.. (await _store.ItemsAsync()).Where(i => i.CharacterId == Guid.Parse(character) || i.StashAccountId == Guid.Parse(_accounts[character])).Select(i => new Seen(
-            i.DefinitionId, i.CharacterId is null ? ItemOwners.Stash : ItemOwners.Character, i.CharacterId is null ? _accounts[character] : character, i.Container ?? "", i.Slot ?? 0, i.Quantity, i.Durability, i.LoadedAmmoId ?? "", i.LoadedRounds))];
+            i.DefinitionId, i.CharacterId is null ? ItemOwners.Stash : ItemOwners.Character, i.CharacterId is null ? _accounts[character] : character, i.Container ?? "", i.Slot ?? 0, i.Quantity, i.Durability, i.LoadedAmmoId ?? "", i.LoadedRounds, i.Attachments ?? ""))];
 
     public Task<HashSet<string>> InWorldAsync() => Task.FromResult(_store.Present());
 }
@@ -493,6 +494,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
     [
         "connect", "connect", "connect", "connect", "drop out", "drop out", "take over", "stayed out", "spawn", "spawn", "spawn", "body goes", "body goes",
         "death", "respawn", "pickup", "pickup", "pickup", "drop", "move", "move", "stash in", "stash in", "stash out", "load", "fire", "loot", "loot", "checkpoint", "trade", "trade",
+        "fit", "fit", "fit", "unfit",
         "deliver", "deliver", "deliver", "deliver", "deliver", "deliver", "request lost", "answer lost", "answer lost", "crash",
     ];
 
@@ -502,6 +504,8 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
         new ItemSettings { Id = Journal.Rifle, Category = ItemCategory.Weapon, EquipSlots = EquipSlotFlags.LongGun, MagazineSize = 30, AmmoIds = [Journal.Ammo] },
         new ItemSettings { Id = Journal.Vest, Category = ItemCategory.Armor, EquipSlots = EquipSlotFlags.Armor, MaxDurability = 100, ArmorPermille = 250 },
         new ItemSettings { Id = "backpack.small", Category = ItemCategory.Backpack, EquipSlots = EquipSlotFlags.Backpack, ExtraSlots = 4 },
+        new ItemSettings { Id = Journal.Silencer, Category = ItemCategory.Attachment, PartNumber = 1, PartPlace = 1, PartWeaponIds = [Journal.Rifle] },
+        new ItemSettings { Id = Journal.LongMagazine, Category = ItemCategory.Attachment, PartNumber = 2, PartPlace = 3, PartRounds = 10, PartWeaponIds = [Journal.Rifle] },
     ]);
 
     private sealed class Body
@@ -642,8 +646,10 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
 
     private List<Body> Bodies() => [.. _sessions.All.Select(s => s.Body).OfType<Body>()];
 
-    private ItemSpec Loot() => random.Next(4) switch
+    private ItemSpec Loot() => random.Next(6) switch
     {
+        4 => new ItemSpec(4),
+        5 => new ItemSpec(5),
         0 => new ItemSpec(1, 1, random.Next(31)),
         1 => new ItemSpec(2, 1, 0, random.Next(1, 101)),
         2 => new ItemSpec(3),
@@ -803,6 +809,15 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
 
                 var traded = _world.Trade(actor, Offer(actor), partner.Session.Character, Offer(partner.Session.Character));
                 return traded.Ok && traded.Changes.Count > 0;
+            case "fit": // ADR 034: one part becomes a byte of the weapon, and the other way round, whatever crashes between
+            case "unfit":
+                var own = _world.FindCharacter(actor);
+                var carried = new[] { own.Equipment, own.Backpack }.SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(s => c[s]))
+                    .Where(i => !i.IsEmpty).OrderBy(_ => random.Next()).ToList();
+                var part = carried.FirstOrDefault(i => Catalog[i.Item].PartNumber > 0);
+                var gun = carried.FirstOrDefault(i => i.Item == 1 && (operation == "fit" || !i.Parts.IsEmpty));
+                var changed = operation == "fit" ? _world.Fit(actor, part.Id, gun.Id) : _world.Unfit(actor, gun.Id, gun.Parts[1] != 0 ? 1 : 3);
+                return changed.Ok && changed.Changes.Count > 0;
             case "checkpoint":
                 _sessions.Checkpoint(body.Session, new CharacterPlace(random.Next(10) == 0 ? float.NaN : 1, 2, 3, 4, 5000, Needs()));
                 return true;
@@ -860,7 +875,8 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
                 if (!item.IsEmpty)
                 {
                     items.Add(new Seen(Catalog[item.Item].Id, name.Length > 0 ? ItemOwners.Character : ItemOwners.Stash, container.Owner.Id.ToString(), name, slot, item.Quantity,
-                        item.Durability, item.LoadedRounds > 0 ? Catalog[item.LoadedAmmo].Id : "", item.LoadedRounds));
+                        item.Durability, item.LoadedRounds > 0 ? Catalog[item.LoadedAmmo].Id : "", item.LoadedRounds,
+                        string.Join(',', Enumerable.Range(0, WeaponParts.Places).Where(p => item.Parts[p] != 0).Select(p => Catalog[Catalog.PartItem(item.Parts[p])].Id))));
                 }
             }
         }
@@ -919,6 +935,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
         await DeliverAsync(false, false);
         Assert.Equal(SaveState.Ready, _link.State);
         Assert.True(_link.Knows(ItemReasons.Trade), "the API says it takes trades (ADR 021 T6)");
+        Assert.True(_link.Knows(ItemReasons.Fit) && _link.Knows(ItemReasons.Unfit), "and parts (ADR 034)");
         Assert.False(_link.Knows("barter"));
         foreach (var character in _characters)
         {

@@ -72,6 +72,7 @@ namespace Game.Inventory.Tests
         public Vector3 Eye => Feet + Vector3.up * 1.6f;
         public float Yaw { get; set; }
         public uint Carried { get; private set; }
+        public ulong[] CarriedParts { get; private set; } = new ulong[4];
         public uint Worn { get; private set; } = WornItems.Unknown;
         public WeaponState State => _state;
         public WeaponLoadout Loadout => _loadout;
@@ -265,6 +266,8 @@ namespace Game.Inventory.Tests
         }
 
         void IInventoryPlayer.SetCarried(uint weapons) => Carried = weapons;
+
+        void IInventoryPlayer.SetCarriedParts(ulong[] parts) => CarriedParts = (ulong[])parts.Clone();
 
         void IInventoryPlayer.SetWorn(uint worn) => Worn = worn;
     }

@@ -6,7 +6,8 @@ namespace Game.Net.Combat
     /// <summary>Weapons by catalog index, baked: settings and ammo key, with an empty magazine and no reserve.</summary>
     public interface IWeaponLookup
     {
-        bool TryGet(int weaponIndex, out WeaponSlotLoadout entry);
+        /// <param name="parts">What is fitted on it (<see cref="FittedParts"/>); false when one of them does not go there.</param>
+        bool TryGet(int weaponIndex, ulong parts, out WeaponSlotLoadout entry);
     }
 
     /// <summary>
@@ -27,7 +28,11 @@ namespace Game.Net.Combat
             /// <summary>The new weapon with its magazine; no weapon = the slot becomes empty. The reserve is not read.</summary>
             public WeaponSlotLoadout Entry;
 
-            /// <summary>The weapon comes from this slot, with whatever its magazine holds at that moment.</summary>
+            /// <summary>
+            /// The weapon comes from this slot, with whatever its magazine holds at that moment. With an <see cref="Entry"/> it
+            /// is the same weapon with other parts (ADR 034): rounds its magazine has no room for any more are gone from the
+            /// weapon, and the server puts them in the backpack at that tick.
+            /// </summary>
             public sbyte From;
         }
 
@@ -83,6 +88,13 @@ namespace Game.Net.Combat
                     {
                         entry.Magazine = liveMagazine;
                     }
+
+                    if (change.Entry.HasWeapon)
+                    {
+                        var magazine = Math.Min(entry.Magazine, change.Entry.Settings.MagazineSize);
+                        entry = change.Entry;
+                        entry.Magazine = (byte)magazine;
+                    }
                 }
 
                 loadout.Set(change.Slot, entry);
@@ -120,12 +132,13 @@ namespace Game.Net.Combat
 
     /// <summary>
     /// Bytes of a <see cref="LoadoutChange"/> and of the loadout a player spawns with. Tick (4 B), a count byte (slots in the
-    /// low 3 bits, reserves above), per slot 1 B (slot 2 b, kind 2 b, from 2 b) plus weapon index and magazine for a new
-    /// weapon, per reserve the ammo key and a zigzag varint: 8-9 B for the usual change.
+    /// low 3 bits, reserves above), per slot 1 B (slot 2 b, kind 2 b, from 2 b, "parts follow" 1 b) plus weapon index and
+    /// magazine for a new weapon, weapon index and parts for other parts on one, per reserve the ammo key and a zigzag varint: 8-9 B for the usual change.
     /// </summary>
     public static class LoadoutChangeCodec
     {
-        private const int KindEmpty = 0, KindWeapon = 1, KindFrom = 2;
+        private const int KindEmpty = 0, KindWeapon = 1, KindFrom = 2, KindRefit = 3;
+        private const int PartsFollow = 64;
 
         public static byte[] Write(LoadoutChange change)
         {
@@ -202,12 +215,24 @@ namespace Game.Net.Combat
             bytes.Add((byte)(change.Slots.Count | change.Reserves.Count << 3));
             foreach (var slot in change.Slots)
             {
-                var kind = slot.From != LoadoutChange.NotFromSlot ? KindFrom : slot.Entry.HasWeapon ? KindWeapon : KindEmpty;
-                bytes.Add((byte)((slot.Slot & 3) | kind << 2 | (kind == KindFrom ? slot.From & 3 : 0) << 4));
-                if (kind == KindWeapon)
+                var kind = slot.From != LoadoutChange.NotFromSlot
+                    ? slot.Entry.HasWeapon ? KindRefit : KindFrom
+                    : slot.Entry.HasWeapon ? KindWeapon : KindEmpty;
+                var hasParts = kind == KindRefit || kind == KindWeapon && slot.Entry.Parts != 0;
+                bytes.Add((byte)((slot.Slot & 3) | kind << 2 | (kind >= KindFrom ? slot.From & 3 : 0) << 4 | (hasParts ? PartsFollow : 0)));
+                if (kind == KindWeapon || kind == KindRefit)
                 {
                     bytes.Add((byte)slot.Entry.WeaponIndex);
+                }
+
+                if (kind == KindWeapon)
+                {
                     bytes.Add(slot.Entry.Magazine);
+                }
+
+                if (hasParts)
+                {
+                    FittedParts.Write(bytes, slot.Entry.Parts);
                 }
             }
 
@@ -247,7 +272,14 @@ namespace Game.Net.Combat
 
                 var head = bytes[at++];
                 var slot = new LoadoutChange.SlotChange { Slot = (byte)(head & 3), From = LoadoutChange.NotFromSlot };
-                switch (head >> 2 & 3)
+                var kind = head >> 2 & 3;
+                var hasParts = (head & PartsFollow) != 0;
+                if (head >= 128 || hasParts != (kind == KindRefit) && kind != KindWeapon)
+                {
+                    return false;
+                }
+
+                switch (kind)
                 {
                     case KindEmpty:
                         break;
@@ -255,16 +287,24 @@ namespace Game.Net.Combat
                         slot.From = (sbyte)(head >> 4 & 3);
                         break;
                     case KindWeapon:
-                        if (at + 2 > bytes.Length || weapons == null || !weapons.TryGet(bytes[at], out slot.Entry))
+                    case KindRefit:
+                        slot.From = kind == KindRefit ? (sbyte)(head >> 4 & 3) : LoadoutChange.NotFromSlot;
+                        if (at + (kind == KindWeapon ? 2 : 1) > bytes.Length)
                         {
                             return false;
                         }
 
-                        slot.Entry.Magazine = bytes[at + 1];
-                        at += 2;
+                        var weapon = bytes[at++];
+                        var magazine = kind == KindWeapon ? bytes[at++] : (byte)0;
+                        var parts = 0UL;
+                        if (hasParts && !FittedParts.TryRead(bytes, ref at, out parts) || weapons == null ||
+                            !weapons.TryGet(weapon, parts, out slot.Entry))
+                        {
+                            return false;
+                        }
+
+                        slot.Entry.Magazine = magazine;
                         break;
-                    default:
-                        return false;
                 }
 
                 change.Slots.Add(slot);

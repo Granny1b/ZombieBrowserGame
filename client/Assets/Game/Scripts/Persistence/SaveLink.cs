@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
+using Game.Contracts.Items;
 using Game.Inventory.Server;
 
 namespace Game.Persistence
@@ -74,7 +75,8 @@ namespace Game.Persistence
 
         /// <summary>
         /// Whether the API accepts this reason beyond the first ones (ADR 021 T6): only what it listed in its last answer, when
-        /// the run started or a batch was stored. An older API lists nothing, so this stops using a reason after one batch.
+        /// the run started or a batch was stored. An older API lists nothing, so this stops using a reason after one batch. One from
+        /// before the parts on weapons (ADR 034) refuses the entries themselves: a run does not start with it.
         /// </summary>
         public bool Knows(string reason) => _reasons != null && Array.IndexOf(_reasons, reason) >= 0;
 
@@ -337,6 +339,14 @@ namespace Game.Persistence
             {
                 _runId = answer.Value.runId;
                 _reasons = answer.Value.reasons ?? Array.Empty<string>();
+                if (!Knows(ItemReasons.Fit) && !Knows(ItemReasons.Unfit))
+                {
+                    // Every item entry has the field "attachments", and an older API refuses fields it does not know: the first
+                    // batch would end the run in the middle of the game. Better before anybody joins.
+                    Fail("this API is from before the parts on weapons (ADR 034) and would refuse every item change; update the API first");
+                    return;
+                }
+
                 _journalFailures = 0;
                 _lastGood = _now;
                 State = SaveState.Ready;

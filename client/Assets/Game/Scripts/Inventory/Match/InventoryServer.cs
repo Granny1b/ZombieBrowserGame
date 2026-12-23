@@ -152,6 +152,7 @@ namespace Game.Inventory.Match
             {
                 var specs = KitItems.Of(_content, kitWeapon, out startItem);
                 AddTestSurvivalKit(specs);
+                AddTestParts(specs);
                 var kit = _world.GiveKit(id, specs);
                 if (!kit.Ok)
                 {
@@ -176,6 +177,20 @@ namespace Game.Inventory.Match
 
             spawn = character.Weapons.Spawn(start);
             return character.Weapons;
+        }
+
+        /// <summary>TEST ONLY (<c>-partsKit</c>): the parts most guns take, so bots have something to fit.</summary>
+        private void AddTestParts(List<ItemSpec> specs)
+        {
+            if (!_options.PartsKit)
+            {
+                return;
+            }
+
+            foreach (var id in new[] { "attachment.silencer", "attachment.sight_red_dot", "attachment.magazine_large" })
+            {
+                KitItems.Add(_content, specs, id, 1);
+            }
         }
 
         /// <summary>
@@ -387,7 +402,7 @@ namespace Game.Inventory.Match
             {
                 Answer(client, request.Id, InventoryReply.Dead, 0);
             }
-            else if (IsTrade(request.Kind))
+            else if (request.Kind.IsTrade())
             {
                 ReceiveTrade(client, character, request);
             }
@@ -548,6 +563,9 @@ namespace Game.Inventory.Match
                                 : !any ? w.Move(id, item, to, amount) : wear ? w.Equip(id, item) : w.Put(id, item, target, amount);
                     };
                     break;
+                case InventoryRequestKind.Fit:
+                case InventoryRequestKind.Unfit:
+                    return PreparePart(character, request, item, out operation);
                 default:
                     return InventoryReply.BadRequest;
             }
@@ -802,7 +820,7 @@ namespace Game.Inventory.Match
                 view.Item = new ItemView
                 {
                     Handle = HandleOf(item.Id), Item = item.Item, Quantity = item.Quantity, Durability = item.Durability,
-                    LoadedRounds = item.LoadedRounds,
+                    LoadedRounds = item.LoadedRounds, Parts = item.Parts,
                 };
             }
 

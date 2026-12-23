@@ -167,6 +167,10 @@ namespace Game.Net.FishNet.Survival.Tests
         {
         }
 
+        public void SetCarriedParts(ulong[] parts)
+        {
+        }
+
         public void SetWorn(uint worn)
         {
         }

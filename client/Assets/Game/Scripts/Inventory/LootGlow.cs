@@ -24,6 +24,7 @@ namespace Game.Inventory
             ItemCategory.Food => new Color(0.4f, 1f, 0.35f),
             ItemCategory.Drink => new Color(0.35f, 0.75f, 1f),
             ItemCategory.Backpack => new Color(0.3f, 0.6f, 1f),
+            ItemCategory.Attachment => new Color(1f, 0.62f, 0.3f),
             ItemCategory.Armor => new Color(0.3f, 0.6f, 1f),
             ItemCategory.Helmet => new Color(0.3f, 0.6f, 1f),
             _ => new Color(0.8f, 0.9f, 1f),

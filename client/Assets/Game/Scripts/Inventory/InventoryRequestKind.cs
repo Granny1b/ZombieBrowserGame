@@ -36,6 +36,14 @@ namespace Game.Inventory
 
         /// <summary>End the trade, or take back the own question.</summary>
         TradeCancel = 12,
+
+        // ---- Parts of weapons (ADR 034). Appended: the numbers are on the wire.
+
+        /// <summary>Put the part with this handle on the own weapon <see cref="InventoryRequest.Weapon"/>.</summary>
+        Fit = 13,
+
+        /// <summary>Take the part in <see cref="InventoryRequest.Slot"/> (a place of <see cref="WeaponParts"/>) off this weapon.</summary>
+        Unfit = 14,
     }
 
     /// <summary>The container a <see cref="InventoryRequestKind.Move"/> puts an item in, as the client names it.</summary>
@@ -98,5 +106,13 @@ namespace Game.Inventory
 
         /// <summary>Another use is running.</summary>
         Busy,
+
+        // ---- Parts of weapons (ADR 034).
+
+        /// <summary>The weapon in the hands is being reloaded, drawn or fired: first finish that.</summary>
+        WeaponBusy,
+
+        /// <summary>The server cannot save parts right now, or its API does not know them yet.</summary>
+        PartsOff,
     }
 }

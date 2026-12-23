@@ -151,6 +151,7 @@ namespace Game.Net.FishNet
             _content = ItemContent.Active;
             SharedContent.Set("items", _content != null ? _content.Hash : 0u);
             SharedContent.Set("itemMessages", InventoryCodec.Version);
+            SharedContent.Set("attachments", _content != null ? _content.PartsHash : 0u);
             if (_content == null || _client == null || _serverManager == null)
             {
                 Debug.LogError($"{LogTag} no item catalog or NetworkManager; items are off (Tools > Setup > Create Item Content).");

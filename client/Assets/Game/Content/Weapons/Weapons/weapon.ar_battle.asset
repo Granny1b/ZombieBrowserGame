@@ -82,7 +82,7 @@ MonoBehaviour:
   ReachCm: 0
   SweepRadiusCm: 0
   NoiseRadiusCm: 13000
-  AttachmentSlots: 0
+  AttachmentSlots: 15
   ModelId: weapon.ar_battle
   IconId: icon.weapon.ar_battle
   FireSoundId: sfx.weapon.ar_battle.fire

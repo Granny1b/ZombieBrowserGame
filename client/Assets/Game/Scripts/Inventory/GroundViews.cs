@@ -221,6 +221,11 @@ namespace Game.Inventory
             }
 
             var category = _content.Catalog.IsItem(item) ? _content.Catalog[item].Category : ItemCategory.Misc;
+            if (category == ItemCategory.Attachment)
+            {
+                return BuildPart(_content.PartOf(_content.Catalog[item].PartNumber));
+            }
+
             return category switch
             {
                 ItemCategory.Ammo => Box(new Vector3(0.18f, 0.1f, 0.12f), new Color(0.85f, 0.7f, 0.2f), AmmoName),
@@ -263,6 +268,27 @@ namespace Game.Inventory
                 Destroy(c);
             }
 
+            return root;
+        }
+
+        // On its side, like the weapons; a small dark box without the owner's art.
+        private GameObject BuildPart(AttachmentDefinition part)
+        {
+            var prefab = part != null ? AssetRegistry.Resolve(part.ModelId, null)?.Prefab : null;
+            if (prefab == null)
+            {
+                return Box(new Vector3(0.06f, 0.06f, 0.18f), new Color(0.15f, 0.16f, 0.17f));
+            }
+
+            var root = new GameObject(part.Id);
+            var model = Instantiate(prefab, root.transform, false);
+            model.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            model.layer = 0;
+
+            // Its origin is where it is mounted, so what is lowest now is what lies on the floor.
+            var mesh = model.GetComponent<MeshFilter>();
+            var width = mesh != null && mesh.sharedMesh != null ? mesh.sharedMesh.bounds.min.x : 0f;
+            model.transform.localPosition = Vector3.up * -width;
             return root;
         }
 

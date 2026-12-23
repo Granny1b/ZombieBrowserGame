@@ -111,6 +111,19 @@ namespace Game.Inventory.Editor
                 d.Usable = true;
             }), 2f, 0, false, 0, 40));
 
+            // ADR 034, appended: every part of ADR 031 as a thing to find.
+            foreach (var part in StarterAttachmentsGenerator.Ensure().Attachments.Where(a => a != null))
+            {
+                items.Add(Item(part.Id, d =>
+                {
+                    d.DisplayName = part.DisplayName;
+                    d.Category = ItemCategory.Attachment;
+                    d.WeightGrams = PartGrams(part.Id);
+                    d.ModelId = part.ModelId;
+                    d.IconId = part.IconId;
+                }));
+            }
+
             var catalog = AssetDatabase.LoadAssetAtPath<ItemCatalogDefinition>(CatalogPath);
             if (catalog == null)
             {
@@ -261,6 +274,19 @@ namespace Game.Inventory.Editor
             _ => (60, 12),
         };
 
+        private static int PartGrams(string id) => id switch
+        {
+            "attachment.scope_long" => 700,
+            "attachment.scope_medium" => 450,
+            "attachment.sight_red_dot" => 150,
+            "attachment.silencer" => 400,
+            "attachment.brake" => 150,
+            "attachment.grip_vertical" => 120,
+            "attachment.magazine_large" => 200,
+            "attachment.stock_metal" => 600,
+            _ => 250,
+        };
+
         private static ItemDefinition Backpack(string id, string name, int grams, int slots, int carryGrams) => Item(id, d =>
         {
             d.DisplayName = name;
@@ -320,7 +346,27 @@ namespace Game.Inventory.Editor
             {
                 AddRow("loot.house", Row("drink.water", 20, 15, 10, 5, 1, 2));
             }
+
+            // ADR 034: rare in military places, very rare in houses, never in the first kit. The long-range scope is in no list:
+            // every sniper rifle has one, so finding it would be worth nothing.
+            foreach (var part in MilitaryParts.Where(added.Contains))
+            {
+                AddRow("loot.military", Row(part, 0, 1, 1, 2));
+            }
+
+            foreach (var part in HouseParts.Where(added.Contains))
+            {
+                AddRow("loot.house", Row(part, 1, 1, 1, 1));
+            }
         }
+
+        private static readonly string[] MilitaryParts =
+        {
+            "attachment.scope_medium", "attachment.sight_red_dot", "attachment.silencer", "attachment.brake",
+            "attachment.grip_vertical", "attachment.magazine_large", "attachment.stock_metal",
+        };
+
+        private static readonly string[] HouseParts = { "attachment.sight_red_dot", "attachment.silencer" };
 
         /// <summary>Adds the row to the list with this id when it has no row of that item yet.</summary>
         private static void AddRow(string tableId, LootTableDefinition.Row row)

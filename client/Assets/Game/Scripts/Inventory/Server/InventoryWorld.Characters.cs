@@ -38,7 +38,7 @@ namespace Game.Inventory.Server
             {
                 var item = stored.Item;
                 if (item.IsEmpty || !Catalog.IsItem(item.Item) || item.Quantity < 1 || item.Durability < 0 || item.LoadedRounds < 0 ||
-                    (item.LoadedRounds > 0 && !Catalog.IsItem(item.LoadedAmmo)) || stored.Slot < 0 ||
+                    (item.LoadedRounds > 0 && !Catalog.IsItem(item.LoadedAmmo)) || HasUnknownPart(item) || stored.Slot < 0 ||
                     (stored.Equipped && stored.Slot >= CarryRules.EquipSlotCount))
                 {
                     throw new ArgumentException($"Not an item or not a place: {item} in slot {stored.Slot}.", nameof(items));
@@ -59,7 +59,7 @@ namespace Game.Inventory.Server
                 var container = stored.Equipped ? character.Equipment : character.Backpack;
                 container.Set(stored.Slot, stored.Item);
                 Index.Add(stored.Item.Id, new SlotAddress(container.Id, stored.Slot));
-                AddUnits(_created, stored.Item, 1);
+                AddUnits(Catalog, _created, stored.Item, 1);
             }
 
             return character;
@@ -87,6 +87,19 @@ namespace Game.Inventory.Server
             return RemoveCharacter(id);
         }
 
+        private bool HasUnknownPart(in ItemInstance item)
+        {
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                if (item.Parts[place] != 0 && Catalog.PartItem(item.Parts[place]) < 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private void TakeOut(ItemContainer container)
         {
             for (var slot = 0; slot < container.SlotCount; slot++)
@@ -94,7 +107,7 @@ namespace Game.Inventory.Server
                 var item = container[slot];
                 if (!item.IsEmpty)
                 {
-                    AddUnits(_used, item, 1);
+                    AddUnits(Catalog, _used, item, 1);
                     Index.Remove(item.Id);
                     container.Set(slot, default);
                 }
@@ -103,8 +116,8 @@ namespace Game.Inventory.Server
 
         /// <summary>
         /// The content may have changed since a character was saved, and every later operation insists on its limits. Ordinary
-        /// operations, in the journal, put right what is no longer allowed, first in the stash and then on the character: rounds
-        /// that do not fit become stacks, better than new becomes new, a stack that is too big is split. What finds no room on
+        /// operations, in the journal, put right what is no longer allowed, first in the stash and then on the character: a part
+        /// that no longer goes on its weapon comes off, rounds that do not fit become stacks, better than new becomes new, a stack that is too big is split. What finds no room on
         /// the character goes to its stash, and only then to the ground. Nothing leaves the stash (<see cref="LoadStash"/>
         /// made sure there is room). More slots or weight than allowed may stay (ADR 007 I3).
         /// </summary>
@@ -160,6 +173,20 @@ namespace Game.Inventory.Server
             }
 
             var settings = Catalog[item.Item];
+            var wrong = Catalog.FirstWrongPart(item.Item, item.Parts);
+            if (wrong >= 0)
+            {
+                return Run(ItemChangeReason.Unfit, tx =>
+                {
+                    tx.AllowInvalid = true; // the next steps look after the rest
+                    tx.Set(at, item.WithParts(item.Parts.With(wrong, 0)));
+                    var part = new ItemInstance(tx.Mint(), Catalog.PartItem(item.Parts[wrong]), 1);
+                    tx.Set(FreePlace(tx, character), part);
+                    tx.Relate(part.Id, id);
+                    return InventoryError.None;
+                });
+            }
+
             var surplus = SurplusRounds(item);
             if (surplus > 0)
             {

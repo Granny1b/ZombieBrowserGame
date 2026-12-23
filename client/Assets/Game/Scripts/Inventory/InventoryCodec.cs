@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Game.Net;
+using Game.Net.Combat;
 using UnityEngine;
 
 namespace Game.Inventory
@@ -14,7 +15,7 @@ namespace Game.Inventory
         public const int CellSize = NetInterest.CrowdGridCellSize;
 
         /// <summary>Raise it when the layout changes: another version is not let in.</summary>
-        public const uint Version = 4u;
+        public const uint Version = 5u;
 
         private const int MaxList = 4096;
         private const int OffsetBits = 14;
@@ -44,12 +45,20 @@ namespace Game.Inventory
                 w.WriteByte((byte)request.Place);
                 w.WriteByte(request.Slot);
             }
+            else if (request.Kind == InventoryRequestKind.Fit)
+            {
+                WriteUInt(ref w, request.Weapon);
+            }
+            else if (request.Kind == InventoryRequestKind.Unfit)
+            {
+                w.WriteByte(request.Slot);
+            }
         }
 
         public static bool ReadRequest<TReader>(ref TReader r, out InventoryRequest request) where TReader : struct, IStateByteReader
         {
             request = default;
-            if (!ReadByte(ref r, out request.Id) || !ReadByte(ref r, out var kind) || kind > (byte)InventoryRequestKind.TradeCancel ||
+            if (!ReadByte(ref r, out request.Id) || !ReadByte(ref r, out var kind) || kind > (byte)InventoryRequestKind.Unfit ||
                 !ReadUInt(ref r, out request.Handle) || !ReadUInt(ref r, out var amount) || amount > int.MaxValue)
             {
                 return false;
@@ -57,6 +66,16 @@ namespace Game.Inventory
 
             request.Kind = (InventoryRequestKind)kind;
             request.Amount = (int)amount;
+            if (request.Kind == InventoryRequestKind.Fit)
+            {
+                return ReadUInt(ref r, out request.Weapon);
+            }
+
+            if (request.Kind == InventoryRequestKind.Unfit)
+            {
+                return ReadByte(ref r, out request.Slot) && request.Slot < WeaponParts.Places;
+            }
+
             if (request.Kind != InventoryRequestKind.Move)
             {
                 return true;
@@ -156,6 +175,8 @@ namespace Game.Inventory
                 {
                     WriteUInt(ref w, (uint)Mathf.Max(0, item.LoadedAmmo));
                 }
+
+                WriteParts(ref w, item.Parts);
             }
         }
 
@@ -205,6 +226,11 @@ namespace Game.Inventory
                     }
 
                     item.LoadedAmmo = (int)ammo;
+                }
+
+                if (!ReadParts(ref r, out item.Parts))
+                {
+                    return false;
                 }
 
                 t.Theirs.Add(item);
@@ -303,7 +329,8 @@ namespace Game.Inventory
             return true;
         }
 
-        // Place 2 b, has an item 1 b, more than one 1 b, worn 1 b, loaded 1 b, locked 1 b (instead of an item); the slot; then only
+        // Place 2 b, has an item 1 b, more than one 1 b, worn 1 b, loaded 1 b, locked 1 b (instead of an item), parts on it 1 b;
+        // the slot; then only
         // what the bits say.
         private static void WriteSlots<TWriter>(ref TWriter w, List<InventoryMessage.OwnSlot> slots) where TWriter : struct, IStateByteWriter
         {
@@ -314,7 +341,7 @@ namespace Game.Inventory
                 var full = !item.IsEmpty;
                 w.WriteByte((byte)((int)slot.Place | (full ? 4 : 0) | (full && item.Quantity != 1 ? 8 : 0) |
                                    (full && item.Durability > 0 ? 16 : 0) | (full && item.LoadedRounds > 0 ? 32 : 0) |
-                                   (!full && slot.Lock != StashLock.None ? 64 : 0)));
+                                   (!full && slot.Lock != StashLock.None ? 64 : 0) | (full && !item.Parts.IsEmpty ? 128 : 0)));
                 w.WriteByte(slot.Slot);
                 if (!full)
                 {
@@ -342,7 +369,49 @@ namespace Game.Inventory
                 {
                     WriteUInt(ref w, (uint)item.LoadedRounds);
                 }
+
+                if (!item.Parts.IsEmpty)
+                {
+                    WriteParts(ref w, item.Parts);
+                }
             }
+        }
+
+        // A bit per place that has a part, then their numbers, like FittedParts.
+        private static void WriteParts<TWriter>(ref TWriter w, WeaponParts parts) where TWriter : struct, IStateByteWriter
+        {
+            w.WriteByte(FittedParts.Mask(parts.Packed));
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                if (parts[place] != 0)
+                {
+                    w.WriteByte((byte)parts[place]);
+                }
+            }
+        }
+
+        private static bool ReadParts<TReader>(ref TReader r, out WeaponParts parts) where TReader : struct, IStateByteReader
+        {
+            parts = default;
+            if (!ReadByte(ref r, out var mask) || mask >= 1 << WeaponParts.Places)
+            {
+                return false;
+            }
+
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                if ((mask >> place & 1) != 0)
+                {
+                    if (!ReadByte(ref r, out var number) || number == 0)
+                    {
+                        return false;
+                    }
+
+                    parts = parts.With(place, number);
+                }
+            }
+
+            return true;
         }
 
         private static bool ReadSlots<TReader>(ref TReader r, List<InventoryMessage.OwnSlot> slots) where TReader : struct, IStateByteReader
@@ -354,7 +423,7 @@ namespace Game.Inventory
 
             for (var i = 0; i < count; i++)
             {
-                if (!ReadByte(ref r, out var bits) || bits > 127 || (bits & 64) != 0 && (bits & 60) != 0 || (bits & 3) > (int)InventoryPlace.Open || !ReadByte(ref r, out var index))
+                if (!ReadByte(ref r, out var bits) || (bits & 64) != 0 && (bits & 188) != 0 || (bits & 4) == 0 && (bits & 128) != 0 || (bits & 3) > (int)InventoryPlace.Open || !ReadByte(ref r, out var index))
                 {
                     return false;
                 }
@@ -372,9 +441,11 @@ namespace Game.Inventory
                 else if ((bits & 4) != 0)
                 {
                     uint quantity = 1, durability = 0, loaded = 0;
+                    var parts = default(WeaponParts);
                     if (!ReadUInt(ref r, out var handle) || handle == 0u || !ReadUInt(ref r, out var item) ||
                         (bits & 8) != 0 && !ReadUInt(ref r, out quantity) || (bits & 16) != 0 && !ReadUInt(ref r, out durability) ||
-                        (bits & 32) != 0 && !ReadUInt(ref r, out loaded))
+                        (bits & 32) != 0 && !ReadUInt(ref r, out loaded) ||
+                        (bits & 128) != 0 && (!ReadParts(ref r, out parts) || parts.IsEmpty))
                     {
                         return false;
                     }
@@ -382,7 +453,7 @@ namespace Game.Inventory
                     slot.Item = new ItemView
                     {
                         Handle = handle, Item = (int)item, Quantity = (int)quantity, Durability = (int)durability,
-                        LoadedRounds = (int)loaded,
+                        LoadedRounds = (int)loaded, Parts = parts,
                     };
                 }
 

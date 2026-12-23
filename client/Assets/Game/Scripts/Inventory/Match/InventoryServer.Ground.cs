@@ -51,9 +51,13 @@ namespace Game.Inventory.Match
         }
 
         /// <summary>Weapons and clothes everybody sees on the player; the adapter sends only what changed.</summary>
+        private readonly ulong[] _carriedParts = new ulong[4];
+
         private void ShowOnBody(Character character)
         {
             character.Player.SetCarried(character.Weapons.Carried());
+            character.Weapons.CarriedParts(_carriedParts);
+            character.Player.SetCarriedParts(_carriedParts);
             var worn = character.Items.Equipment;
             character.Player.SetWorn(WornItems.Pack(worn[(int)EquipSlot.Helmet], worn[(int)EquipSlot.Armor], worn[(int)EquipSlot.Backpack], _content.Catalog));
         }

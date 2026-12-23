@@ -31,6 +31,7 @@ namespace Game.UI
         private Camera _camera;
         private ThirdPersonCameraRig _rig;
         private int _weaponIndex = -1;
+        private ulong _parts;
         private float[] _zooms;
         private float _shownZoom;
 
@@ -168,17 +169,19 @@ namespace Game.UI
             }
 
             var index = loadout.WeaponIndexAt(state.Weapon.Slot);
-            if (index != _weaponIndex)
+            var parts = loadout.Get(state.Weapon.Slot).Parts;
+            if (index != _weaponIndex || parts != _parts)
             {
                 _weaponIndex = index;
-                _zooms = ZoomsAt(_attachments, _weapons(), index);
+                _parts = parts;
+                _zooms = ZoomsAt(_attachments, _weapons(), index, parts);
             }
 
             return _zooms;
         }
 
-        /// <summary>The magnifications the weapon at <paramref name="index"/> comes with, null for none.</summary>
-        internal static float[] ZoomsAt(AttachmentCatalog attachments, WeaponCatalog weapons, int index)
+        /// <summary>The magnifications of the sight on the weapon at <paramref name="index"/>, a fitted one or its own; null for none.</summary>
+        internal static float[] ZoomsAt(AttachmentCatalog attachments, WeaponCatalog weapons, int index, ulong parts = 0UL)
         {
             var list = weapons != null ? weapons.Weapons : null;
             if (attachments == null || list == null || index < 0 || index >= list.Length)
@@ -186,7 +189,7 @@ namespace Game.UI
                 return null;
             }
 
-            var optic = attachments.StandardOf(list[index], AttachmentSlotFlags.Optic);
+            var optic = AttachmentLooks.PartAt(attachments, list[index], parts, 0);
             return optic != null && optic.Zooms != null && optic.Zooms.Length > 0 ? optic.Zooms : null;
         }
 

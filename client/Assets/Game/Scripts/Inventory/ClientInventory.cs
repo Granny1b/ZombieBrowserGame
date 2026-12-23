@@ -81,7 +81,7 @@ namespace Game.Inventory
         /// </summary>
         public bool RequestTrade(InventoryRequestKind kind, uint handle = 0u, int amount = 0)
         {
-            if (Link == null || _pending.Count >= MaxPending || kind < InventoryRequestKind.TradeAsk)
+            if (Link == null || _pending.Count >= MaxPending || !kind.IsTrade())
             {
                 return false;
             }
@@ -112,9 +112,10 @@ namespace Game.Inventory
         }
 
         /// <summary>Asks the server. False when nothing was sent: no connection, or too many requests without an answer.</summary>
-        public bool Request(InventoryRequestKind kind, uint handle, int amount = 0, InventoryPlace place = default, int slot = 0)
+        public bool Request(InventoryRequestKind kind, uint handle, int amount = 0, InventoryPlace place = default, int slot = 0,
+            uint weapon = 0u)
         {
-            if (Link == null || _pending.Count >= MaxPending || handle == 0u || IsPending(handle))
+            if (Link == null || _pending.Count >= MaxPending || handle == 0u || IsPending(handle) || weapon != 0u && IsPending(weapon))
             {
                 return false;
             }
@@ -127,7 +128,7 @@ namespace Game.Inventory
 
             var request = new InventoryRequest
             {
-                Id = _lastId, Kind = kind, Handle = handle, Amount = amount, Place = place, Slot = (byte)slot,
+                Id = _lastId, Kind = kind, Handle = handle, Amount = amount, Place = place, Slot = (byte)slot, Weapon = weapon,
             };
             _pending.Add(_lastId, request);
             Requests++;
@@ -135,12 +136,18 @@ namespace Game.Inventory
             return true;
         }
 
+        /// <summary>Asks for a part to be put on a weapon (ADR 034).</summary>
+        public bool RequestFit(uint part, uint weapon) => weapon != 0u && Request(InventoryRequestKind.Fit, part, weapon: weapon);
+
+        /// <summary>Asks for the part in a place (<see cref="WeaponParts"/>) to be taken off a weapon.</summary>
+        public bool RequestUnfit(uint weapon, int place) => Request(InventoryRequestKind.Unfit, weapon, slot: place);
+
         /// <summary>An answer about this item is still under way.</summary>
         public bool IsPending(uint handle)
         {
             foreach (var request in _pending.Values)
             {
-                if (request.Handle == handle)
+                if (request.Handle == handle || request.Weapon == handle)
                 {
                     return true;
                 }
@@ -319,7 +326,14 @@ namespace Game.Inventory
             }
 
             var ammo = content.Catalog.DefaultAmmo(item.Item);
-            return (long)content.Catalog[item.Item].WeightGrams * item.Quantity +
+            var parts = 0L;
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                var part = content.Catalog.PartItem(item.Parts[place]);
+                parts += part >= 0 ? content.Catalog[part].WeightGrams : 0;
+            }
+
+            return parts + (long)content.Catalog[item.Item].WeightGrams * item.Quantity +
                    (ammo >= 0 ? (long)content.Catalog[ammo].WeightGrams * item.LoadedRounds : 0);
         }
 

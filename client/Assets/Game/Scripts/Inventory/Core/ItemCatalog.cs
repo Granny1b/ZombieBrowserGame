@@ -27,6 +27,8 @@ namespace Game.Inventory
 
         private readonly ItemSettings[] _items;
         private readonly int[][] _ammo;
+        private readonly int[][] _partWeapons;
+        private readonly int[] _partItems = new int[WeaponParts.MaxNumber + 1];
         private readonly Dictionary<string, int> _index = new Dictionary<string, int>(StringComparer.Ordinal);
 
         /// <exception cref="ArgumentException">The items have problems (<see cref="Validate"/>).</exception>
@@ -40,6 +42,8 @@ namespace Game.Inventory
 
             _items = new ItemSettings[items.Count];
             _ammo = new int[items.Count][];
+            _partWeapons = new int[items.Count][];
+            Array.Fill(_partItems, -1);
             for (var i = 0; i < items.Count; i++)
             {
                 _items[i] = items[i].Copy();
@@ -50,6 +54,11 @@ namespace Game.Inventory
             for (var i = 0; i < _items.Length; i++)
             {
                 _ammo[i] = Array.ConvertAll(_items[i].AmmoIds, IndexOf);
+                _partWeapons[i] = Array.ConvertAll(_items[i].PartWeaponIds, IndexOf);
+                if (_items[i].PartNumber > 0)
+                {
+                    _partItems[_items[i].PartNumber] = i;
+                }
             }
         }
 
@@ -69,6 +78,61 @@ namespace Game.Inventory
         public int DefaultAmmo(int weapon) => _ammo[weapon].Length > 0 ? _ammo[weapon][0] : -1;
 
         public bool Accepts(int weapon, int ammo) => Array.IndexOf(_ammo[weapon], ammo) >= 0;
+
+        // ---- Parts on weapons (ADR 034)
+
+        /// <summary>The item that is this part when it is not on a weapon, -1 when there is no such part.</summary>
+        public int PartItem(int number) => number > 0 && number < _partItems.Length ? _partItems[number] : -1;
+
+        /// <summary>Does this item go on this weapon?</summary>
+        public bool PartFits(int weapon, int part) => Array.IndexOf(_partWeapons[part], weapon) >= 0;
+
+        /// <summary>Does this weapon come with this part (the sniper's own scope)?</summary>
+        public bool ComesWith(int weapon, int part) =>
+            IsItem(weapon) && Array.IndexOf(_items[part].PartStandardOnIds, _items[weapon].Id) >= 0;
+
+        /// <summary>It fits, and it is not what the weapon has anyway: worth putting on.</summary>
+        public bool PartGoesOn(int weapon, int part) => PartFits(weapon, part) && !ComesWith(weapon, part);
+
+        /// <summary>The first place with a part that does not belong there on this item, -1 when all is well.</summary>
+        public int FirstWrongPart(int item, WeaponParts parts)
+        {
+            for (var place = 0; place < WeaponParts.Places && !parts.IsEmpty; place++)
+            {
+                if (parts[place] != 0 && !IsRight(item, parts, place))
+                {
+                    return place;
+                }
+            }
+
+            return -1;
+        }
+
+        private bool IsRight(int item, WeaponParts parts, int place)
+        {
+            var part = PartItem(parts[place]);
+            return part >= 0 && _items[part].PartPlace == place && PartFits(item, part);
+        }
+
+        /// <summary>The rounds a weapon holds with its parts; a part that does not belong on it does not count.</summary>
+        public int MagazineSize(int weapon, WeaponParts parts)
+        {
+            var size = _items[weapon].MagazineSize;
+            if (size == 0 || parts.IsEmpty)
+            {
+                return size;
+            }
+
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                size += parts[place] != 0 && IsRight(weapon, parts, place) ? _items[PartItem(parts[place])].PartRounds : 0;
+            }
+
+            return Math.Max(1, Math.Min(MaxMagazine, size)); // as AttachmentMath.Apply
+        }
+
+        /// <summary>The rounds this very weapon holds.</summary>
+        public int MagazineSize(in ItemInstance weapon) => MagazineSize(weapon.Item, weapon.Parts);
 
         /// <summary>Every problem, in plain words (empty = fine). Also what the Item Editor shows.</summary>
         public static List<string> Validate(IReadOnlyList<ItemSettings> items)
@@ -98,11 +162,18 @@ namespace Game.Inventory
                 }
             }
 
+            var parts = new HashSet<int>();
             foreach (var item in items)
             {
-                if (item != null)
+                if (item == null)
                 {
-                    ValidateItem(item, categories, problems);
+                    continue;
+                }
+
+                ValidateItem(item, categories, problems);
+                if (item.PartNumber > 0 && !parts.Add(item.PartNumber))
+                {
+                    problems.Add($"{item.Id}: another part has the number {item.PartNumber} already.");
                 }
             }
 
@@ -150,6 +221,7 @@ namespace Game.Inventory
             }
 
             ValidateUse(item, problems);
+            ValidatePart(item, categories, problems);
 
             var ammo = item.AmmoIds ?? Array.Empty<string>();
             if (item.Category != ItemCategory.Weapon && (item.MagazineSize > 0 || ammo.Length > 0))
@@ -166,6 +238,44 @@ namespace Game.Inventory
                 if (id == null || !categories.TryGetValue(id, out var category) || category != ItemCategory.Ammo)
                 {
                     problems.Add($"{item.Id}: '{id}' is not an ammo item.");
+                }
+            }
+        }
+
+        /// <summary>A part for a weapon (ADR 034): one per slot, so that fitting it always uses up a whole item.</summary>
+        private static void ValidatePart(ItemSettings item, Dictionary<string, ItemCategory> categories, List<string> problems)
+        {
+            var weapons = item.PartWeaponIds ?? Array.Empty<string>();
+            if (item.Category != ItemCategory.Attachment)
+            {
+                if (item.PartNumber != 0 || item.PartRounds != 0 || weapons.Length > 0)
+                {
+                    problems.Add($"{item.Id}: only an attachment goes on a weapon.");
+                }
+
+                return;
+            }
+
+            if (item.PartNumber < 1 || item.PartNumber > WeaponParts.MaxNumber)
+            {
+                problems.Add($"{item.Id}: it is not in the list of attachments, or too far down in it.");
+            }
+
+            if (item.PartPlace < 0 || item.PartPlace >= WeaponParts.Places)
+            {
+                problems.Add($"{item.Id}: place {item.PartPlace} is not one of the {WeaponParts.Places} places of a weapon.");
+            }
+
+            if (item.MaxStack != 1 || item.EquipSlots != 0 || item.MaxDurability != 0 || item.Usable)
+            {
+                problems.Add($"{item.Id}: an attachment does not stack, is not worn, does not wear and is not used up.");
+            }
+
+            foreach (var id in weapons)
+            {
+                if (id == null || !categories.TryGetValue(id, out var category) || category != ItemCategory.Weapon)
+                {
+                    problems.Add($"{item.Id}: '{id}' is not a weapon.");
                 }
             }
         }

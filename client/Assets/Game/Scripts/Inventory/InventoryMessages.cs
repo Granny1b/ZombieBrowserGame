@@ -18,8 +18,11 @@ namespace Game.Inventory
         /// <summary>Move only.</summary>
         public InventoryPlace Place;
 
-        /// <summary>Move only. <see cref="AnySlot"/> = the server chooses.</summary>
+        /// <summary>Move only. <see cref="AnySlot"/> = the server chooses. For Unfit the place on the weapon.</summary>
         public byte Slot;
+
+        /// <summary>Fit only: the handle of the weapon.</summary>
+        public uint Weapon;
 
         /// <summary>
         /// Where it fits: worn in a slot that takes it, or in the backpack or open container on stacks of its kind and then a
@@ -36,6 +39,9 @@ namespace Game.Inventory
         public int Quantity;
         public int Durability;
         public int LoadedRounds;
+
+        /// <summary>A weapon's parts (ADR 034).</summary>
+        public WeaponParts Parts;
 
         public bool IsEmpty => Handle == 0u;
     }

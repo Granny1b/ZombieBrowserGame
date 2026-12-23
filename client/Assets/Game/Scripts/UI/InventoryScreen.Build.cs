@@ -26,6 +26,8 @@ namespace Game.UI
         private const float Foot = 44f;
         private const float SmallWorn = 118f;
         private const float WeaponHigh = 96f;
+        private const float PartCell = (WornWidth - 4f * Gap) / WeaponParts.Places;
+        private const float PartsHead = 24f;
         private const float WornWidth = 3f * SmallWorn + 2f * Gap;
         private const float BoardY = 20f;
         private const float BoardHeight = Head + Rows * CellStep - Gap + 2f * Pad + Foot;
@@ -45,6 +47,7 @@ namespace Game.UI
         private static readonly Color Backdrop = new Color(0.02f, 0.03f, 0.03f, 0.62f);
         private static readonly Color Panel = new Color(0.07f, 0.08f, 0.08f, 0.9f);
         private static readonly Color Plain = new Color(1f, 1f, 1f, 0.07f);
+        private static readonly Color ChosenBack = new Color(1f, 0.75f, 0.35f, 0.14f);
         private static readonly Color Hover = new Color(1f, 1f, 1f, 0.2f);
         private static readonly Color Button = new Color(1f, 1f, 1f, 0.14f);
         private static readonly Color ButtonHover = new Color(1f, 1f, 1f, 0.3f);
@@ -65,6 +68,7 @@ namespace Game.UI
         private RectTransform _board;
         private RectTransform _leftPanel;
         private RectTransform _packPanel;
+        private RectTransform _wornPanel;
         private RectTransform _takeAllButton;
         private Image _takeAllBack;
         private RectTransform _pageButtons;
@@ -82,6 +86,7 @@ namespace Game.UI
         private Text _tipName;
         private Text _tipText;
         private Text _notice;
+        private Text _partsTitle;
 
         /// <summary>One square of the screen, and what it showed last.</summary>
         internal sealed class Slot
@@ -103,6 +108,11 @@ namespace Game.UI
             public StashLock Lock;
 
             public StashLock DrawnLock;
+
+            /// <summary>A place for a part: how many in the backpack would go there.</summary>
+            public int InPack;
+
+            public int DrawnInPack;
             public int Version = -1;
             public float PopAt = -1f;
 
@@ -127,6 +137,7 @@ namespace Game.UI
             BuildLeft(left, height);
             BuildWorn(left + Pad, worn, height);
             BuildPack(left + worn + 2f * Pad, pack, height);
+            BuildParts();
 
             _notice = Label("Notice", _board, 24, TextAnchor.MiddleCenter, Amber, _font);
             _notice.rectTransform.anchorMin = Vector2.zero;
@@ -195,7 +206,8 @@ namespace Game.UI
             title.text = "WORN";
             var wide = new Vector2(WornWidth, WeaponHigh);
             var half = new Vector2((WornWidth - Gap) * 0.5f, WeaponHigh);
-            var small = new Vector2(SmallWorn, SmallWorn);
+            var small = new Vector2(SmallWorn, WeaponHigh);
+            _wornPanel = panel;
             const float row = WeaponHigh + Gap;
             Worn(panel, EquipSlot.Primary, 0f, 0f, wide);
             Worn(panel, EquipSlot.Secondary, 0f, row, wide);
@@ -206,7 +218,24 @@ namespace Game.UI
             Worn(panel, EquipSlot.Backpack, 2f * (SmallWorn + Gap), 3f * row, small);
             var keys = Label("Keys", panel, 17, TextAnchor.LowerLeft, Quiet, _font);
             Stretch(keys.rectTransform, Pad);
-            keys.text = "Drag: move      Shift + drag: half\nRight-click: take, wear, put away\nG: drop      1-4: to a weapon slot\nTab: close";
+            keys.text = "Drag: move, fit parts      Shift + drag: half\nRight-click: take, wear, put away\nG: drop      1-4: to a weapon slot\nTab: close";
+        }
+
+        /// <summary>The places for parts of the chosen weapon, under what is worn (ADR 034; after the artist's HUD_Attachments).</summary>
+        private void BuildParts()
+        {
+            const float down = 4f * (WeaponHigh + Gap);
+            _partsTitle = Label("Parts", _wornPanel, 16, TextAnchor.MiddleLeft, Quiet, _font);
+            TopLeft(_partsTitle.rectTransform, new Vector2(Pad, -Head - Pad - down), new Vector2(WornWidth, PartsHead));
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                AddSlot(_wornPanel, new ItemSpot(ItemArea.Parts, place),
+                    new Vector2(Pad + place * (PartCell + Gap), -Head - Pad - down - PartsHead), new Vector2(PartCell, PartCell),
+                    InventoryActions.PlaceNames[place]);
+                var label = _slots[_slots.Count - 1].Label;
+                label.fontSize = 13;
+                label.alignment = TextAnchor.UpperCenter;
+            }
         }
 
         private void BuildPack(float x, float width, float height)

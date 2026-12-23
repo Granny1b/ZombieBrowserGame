@@ -72,7 +72,7 @@ MonoBehaviour:
   ReachCm: 0
   SweepRadiusCm: 0
   NoiseRadiusCm: 18000
-  AttachmentSlots: 0
+  AttachmentSlots: 3
   ModelId: weapon.sniper_bolt
   IconId: icon.weapon.sniper_bolt
   FireSoundId: sfx.weapon.sniper_bolt.fire

@@ -7,7 +7,8 @@ namespace Game.Inventory
     /// <summary>
     /// Inventory options of a server process (ADR 007): <c>-lootRefill S</c> (dev: loot spots refill S seconds after they
     /// were emptied, whoever is near; 0 = the normal rule, the default), <c>-loot off</c> (no loot spots) and
-    /// <c>-itemAudit</c> (dev: count every item in the match each few seconds and log what does not balance). Like
+    /// <c>-itemAudit</c> (dev: count every item in the match each few seconds and log what does not balance), <c>-partsKit</c>
+    /// (tests only: every new life starts with a silencer, a red dot sight and a large magazine in the backpack). Like
     /// <c>LaunchOptions</c> the last occurrence wins.
     /// </summary>
     public struct InventoryLaunchOptions
@@ -16,6 +17,10 @@ namespace Game.Inventory
         public float TestRefillS;
 
         public bool NoLoot;
+
+        /// <summary>TEST ONLY: parts for weapons in every starting kit (ADR 034).</summary>
+        public bool PartsKit;
+
         public bool Audit;
 
         /// <summary>A bot leaves items alone (<c>-botLoot off</c>), as before ADR 007.</summary>
@@ -33,6 +38,10 @@ namespace Game.Inventory
                 if (Is(args[i], "-itemAudit"))
                 {
                     options.Audit = true;
+                }
+                else if (Is(args[i], "-partsKit"))
+                {
+                    options.PartsKit = true;
                 }
                 else if (Is(args[i], "-botLoot"))
                 {

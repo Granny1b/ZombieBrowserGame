@@ -133,6 +133,7 @@ namespace Game.DevTools.Editor
             }
 
             AddIconsOfOwnWeapons(registry);
+            AddIconsOfParts(registry);
             SaveRegistry(registry);
             Debug.Log($"{Tag} {LocalAssetRegistrySetup.RegistryPath}: {HudSkinIds.FieldKit} -> {source.name} (stripped copy in {HudFolder}), " +
                       $"{icons.Length - missing.Count} of {icons.Length} item icons" +
@@ -159,6 +160,32 @@ namespace Game.DevTools.Editor
                 if (problem != null)
                 {
                     Debug.LogWarning($"{Tag} {weapon.IconId}: {problem}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// The icons of the weapon parts (ADR 034), from their models: the packs have no pictures of them. Made anew every time,
+        /// except one the owner chose.
+        /// </summary>
+        private static void AddIconsOfParts(AssetRegistry registry)
+        {
+            var catalog = AttachmentCatalog.Load();
+            foreach (var part in catalog != null ? catalog.Attachments : Array.Empty<AttachmentDefinition>())
+            {
+                if (part == null || catalog.Visuals == null || registry.TryGet(part.IconId, out var entry) && entry.Prefab != null &&
+                    AssetImporter.GetAtPath(IconPath(part.IconId)) is { userData: Chosen })
+                {
+                    continue;
+                }
+
+                var model = Array.Find(catalog.Visuals.Models, m => m.ModelId == part.ModelId);
+                var problem = string.IsNullOrEmpty(model.PrefabName)
+                    ? "it has no model"
+                    : Try(() => AddIcon(registry, part.IconId, model.PrefabName, model.PackName));
+                if (problem != null)
+                {
+                    Debug.LogWarning($"{Tag} {part.IconId}: {problem}");
                 }
             }
         }
@@ -268,17 +295,22 @@ namespace Game.DevTools.Editor
                 return "The weapon has no model to make a picture of.";
             }
 
-            var sprite = FindIconSprite(entry.PrefabName, entry.PackName);
+            return AddIcon(registry, iconId, entry.PrefabName, entry.PackName);
+        }
+
+        private static string AddIcon(AssetRegistry registry, string iconId, string prefabName, string packName)
+        {
+            var sprite = FindIconSprite(prefabName, packName);
             if (sprite != null)
             {
                 Set(registry, iconId, SaveIcon(iconId, SmallCopy(iconId, sprite, false)));
                 return null;
             }
 
-            var model = LocalWeaponSetup.FindSource(entry);
+            var model = LocalAssetRegistrySetup.FindByName<GameObject>(prefabName, "t:Prefab", ".prefab", packName);
             if (model == null)
             {
-                return $"The model {entry.PrefabName} is not on this computer.";
+                return $"The model {prefabName} is not on this computer.";
             }
 
             var png = RenderIcon(model);

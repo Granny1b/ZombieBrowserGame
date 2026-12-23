@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Game.Core;
 using Game.Net;
 using Game.Net.Combat;
@@ -12,6 +13,9 @@ namespace Game.Player
     {
         /// <summary>Catalog index of the weapon in the hands (-1 = none).</summary>
         public int WeaponIndex;
+
+        /// <summary>The parts on it (ADR 034), packed like <see cref="Game.Net.Combat.FittedParts"/>; 0 = as it comes.</summary>
+        public ulong Parts;
 
         public WeaponAnimInput Anim;
 
@@ -59,6 +63,7 @@ namespace Game.Player
             public Renderer[] Renderers; // its parts
             public Renderer Whole; // the same in one piece, only with the local art
             public Renderer[] Fitted; // attachments (ADR 031): on it in both cases
+            public float LongerBy; // metres a part on the muzzle adds
             public Bounds Box; // its parts together, its own space
             public WeaponVisualDefinition.Entry Entry;
             public WeaponVisualDefinition.HoldProfile Hold;
@@ -88,7 +93,17 @@ namespace Game.Player
         private const float ReleaseSeconds = 0.3f;
 
         private readonly WeaponPoseModel _model = new WeaponPoseModel();
-        private Model[] _models;
+        /// <summary>A weapon with its parts: each has a model of its own, so two equal guns can look different.</summary>
+        private struct Look
+        {
+            public int Weapon; // catalog index, -1 = this place is free
+            public ulong Parts;
+        }
+
+        // Which weapon with which parts, by number: what is in the hands, carried or next is one of these numbers.
+        private readonly List<Look> _looks = new List<Look>();
+        private readonly List<Model> _models = new List<Model>(); // the same numbers; null = not built yet
+        private readonly Dictionary<string, HandRound> _rounds = new Dictionary<string, HandRound>(); // by model id: only the hands show one
         private Model _current;
         private int _index = -1;
         private bool _hidden;
@@ -118,7 +133,7 @@ namespace Game.Player
         private HandShape _rightShape = HandShape.Relaxed;
         private float _release; // 1..0: the right hand lets go of the last weapon
         private bool _rightFree = true; // it comes from the body's clip, not from another weapon
-        private readonly int[] _carried = { -1, -1, -1, -1 }; // catalog index per slot, shown on the body while not in the hands
+        private readonly int[] _carried = { -1, -1, -1, -1 }; // number of the look per slot, shown on the body while not in the hands
         private bool _hangCarried, _carryKnown;
         private Vector3 _sunk; // how far the weapon has slid down on the back without a hand on it, world
         private int _next = NoWeapon; // a remote player's next weapon, while the old one is put away
@@ -300,7 +315,10 @@ namespace Game.Player
         public ArmIk RightArm => _right;
 
         /// <summary>Catalog index of the weapon shown now (-1 = none).</summary>
-        public int WeaponIndex => _index;
+        public int WeaponIndex => _index < 0 ? -1 : _looks[_index].Weapon;
+
+        /// <summary>The parts on the weapon shown now.</summary>
+        public ulong Parts => _index < 0 ? 0UL : _looks[_index].Parts;
 
         /// <summary>
         /// The muzzle of the weapon in the hands; false without one (unarmed, melee). Read it after <see cref="Show"/> of the
@@ -314,7 +332,7 @@ namespace Game.Player
                 return false;
             }
 
-            var point = _current.Entry.MuzzlePosition;
+            var point = _current.Entry.MuzzlePosition + Vector3.forward * _current.LongerBy;
             muzzle = _model.Fired ? _muzzleFrame + _muzzleOrbit * _model.Level.Position + _muzzleLook * (Quaternion.Euler(_model.Level.Euler) * point)
                 : _current.Transform.TransformPoint(point);
             return true;
@@ -324,9 +342,15 @@ namespace Game.Player
         /// What the player carries, catalog indexes per slot (-1 = nothing): all of it hangs on the body while it is not in the
         /// hands. Call it when it changes, or every frame.
         /// </summary>
-        public void Carry(int primary, int secondary, int sidearm, int melee)
+        public void Carry(int primary, int secondary, int sidearm, int melee) =>
+            Carry(primary, 0UL, secondary, 0UL, sidearm, 0UL, melee, 0UL);
+
+        /// <summary>The same, with the parts on each.</summary>
+        public void Carry(int primary, ulong onPrimary, int secondary, ulong onSecondary, int sidearm, ulong onSidearm, int melee, ulong onMelee)
         {
             _carryKnown = true;
+            (primary, secondary, sidearm, melee) = (LookOf(primary, onPrimary), LookOf(secondary, onSecondary), LookOf(sidearm, onSidearm),
+                LookOf(melee, onMelee));
             if (_carried[0] == primary && _carried[1] == secondary && _carried[2] == sidearm && _carried[3] == melee)
             {
                 return;
@@ -345,9 +369,10 @@ namespace Game.Player
             }
 
             _hangCarried = false;
+            Forget();
             Mounts(weapons);
             var lane = _gear != null ? LaneGun(weapons) : -1;
-            foreach (var model in _models ?? System.Array.Empty<Model>())
+            foreach (var model in _models)
             {
                 if (model != null && model != _current)
                 {
@@ -394,7 +419,7 @@ namespace Game.Player
             _weaponOnTheBack = back;
             _gear.Carry(back, sidearm);
             _mounts = _gear.MountVersion;
-            foreach (var model in _models ?? System.Array.Empty<Model>())
+            foreach (var model in _models)
             {
                 if (model != null)
                 {
@@ -428,20 +453,68 @@ namespace Game.Player
                 : Find(weapons, _carried[0]) != null ? _carried[0] : _carried[1];
         }
 
-        /// <summary>The model of a catalog weapon, built when it is first needed; null for no weapon.</summary>
-        private Model Find(WeaponDefinition[] weapons, int index)
+        /// <summary>The number of a catalog weapon with these parts, -1 for no weapon.</summary>
+        private int LookOf(int weapon, ulong parts)
         {
+            if (weapon < 0)
+            {
+                return -1;
+            }
+
+            var free = -1;
+            for (var i = 0; i < _looks.Count; i++)
+            {
+                if (_looks[i].Weapon == weapon && _looks[i].Parts == parts)
+                {
+                    return i;
+                }
+
+                free = _looks[i].Weapon < 0 ? i : free;
+            }
+
+            var look = new Look { Weapon = weapon, Parts = parts };
+            if (free >= 0)
+            {
+                _looks[free] = look;
+                return free;
+            }
+
+            _looks.Add(look);
+            _models.Add(null);
+            return _looks.Count - 1;
+        }
+
+        /// <summary>Models with parts that are no longer carried go: there are too many combinations to keep them all.</summary>
+        private void Forget()
+        {
+            for (var i = 0; i < _looks.Count; i++)
+            {
+                if (_looks[i].Weapon < 0 || _looks[i].Parts == 0UL || i == _index || i == _next || System.Array.IndexOf(_carried, i) >= 0)
+                {
+                    continue;
+                }
+
+                if (_models[i] != null)
+                {
+                    Destroy(_models[i].Root);
+                    _models[i] = null;
+                }
+
+                _looks[i] = new Look { Weapon = -1 };
+                _lane = _lane == i ? -1 : _lane;
+            }
+        }
+
+        /// <summary>The model of a weapon with its parts, built when it is first needed; null for no weapon.</summary>
+        private Model Find(WeaponDefinition[] weapons, int look)
+        {
+            var index = look >= 0 ? _looks[look].Weapon : -1;
             if (index < 0 || index >= weapons.Length || weapons[index] == null)
             {
                 return null;
             }
 
-            if (_models == null || _models.Length != weapons.Length)
-            {
-                _models = new Model[weapons.Length];
-            }
-
-            return _models[index] ?? (_models[index] = Build(weapons[index]));
+            return _models[look] ?? (_models[look] = Build(weapons[index], _looks[look].Parts));
         }
 
         /// <summary>A shot was shown: kick.</summary>
@@ -807,7 +880,7 @@ namespace Game.Player
         /// <summary>Puts the weapon of <paramref name="input"/> in the hands; a remote player's old one is put away first.</summary>
         private void Change(in WeaponViewInput input, float dt)
         {
-            var wanted = input.WeaponIndex;
+            var wanted = LookOf(input.WeaponIndex, input.Parts);
             if (_next != NoWeapon)
             {
                 if (wanted == _index)
@@ -833,7 +906,14 @@ namespace Game.Player
             }
 
             var weapons = WeaponCatalog.Active != null ? WeaponCatalog.Active.Weapons : null;
-            var next = weapons != null && wanted >= 0 && wanted < weapons.Length ? weapons[wanted] : null;
+            if (weapons != null && wanted >= 0 && _current != null && _looks[wanted].Weapon == _looks[_index].Weapon &&
+                System.Array.IndexOf(_carried, _index) < 0 && Find(weapons, wanted) is Model same)
+            {
+                Refit(wanted, same);
+                return;
+            }
+
+            var next = weapons != null && input.WeaponIndex >= 0 && input.WeaponIndex < weapons.Length ? weapons[input.WeaponIndex] : null;
             if (input.Anim.StageSecondsLeft < 0f && _current != null && next != null)
             {
                 _next = wanted;
@@ -923,7 +1003,7 @@ namespace Game.Player
         /// <summary>A long shaft on the hip gives way to the leg: placed again every frame, the rest hangs on its bone.</summary>
         private void SwingWithTheLeg()
         {
-            if (_thigh == null || _models == null || _body == null || !_body.isVisible)
+            if (_thigh == null || _body == null || !_body.isVisible)
             {
                 return;
             }
@@ -1294,6 +1374,28 @@ namespace Game.Player
             }
         }
 
+        /// <summary>A part went on or came off the weapon in the hands: it stays there, only its model is another one.</summary>
+        private void Refit(int look, Model now)
+        {
+            var old = _current;
+            old.Transform.GetPositionAndRotation(out var position, out var rotation);
+            now.StowedOn = null;
+            now.Mount = old.Mount;
+            now.Transform.SetParent(transform, true);
+            now.Transform.SetPositionAndRotation(position, rotation);
+            now.Root.SetActive(true);
+            old.Root.SetActive(false);
+            old.StowedOn = null;
+            old.Round?.Show(false);
+            _lane = _lane == _index ? look : _lane;
+            _index = look;
+            _current = now;
+            _hangCarried = true; // the old model is no longer needed
+            Shadow(now, true);
+            Hide(_hidden, true);
+            _model.SetWeapon(now.Hold, now.Entry, now.Timings, false);
+        }
+
         private void Equip(int index, bool playDraw)
         {
             var first = _index < 0;
@@ -1369,14 +1471,14 @@ namespace Game.Player
             _model.SetWeapon(_current.Hold, _current.Entry, _current.Timings, playDraw && !first);
         }
 
-        private Model Build(WeaponDefinition weapon)
+        private Model Build(WeaponDefinition weapon, ulong parts)
         {
             var asset = AssetRegistry.Resolve(weapon.ModelId, _registry);
             var prefab = asset != null ? asset.Prefab : null;
             var model = new Model
             {
                 ModelId = weapon.ModelId, PrefabName = prefab != null ? prefab.name : string.Empty,
-                Timings = WeaponAnimTimings.Of(weapon),
+                Timings = AttachmentLooks.TimingsOf(weapon, parts),
             };
             if (!Refresh(model))
             {
@@ -1410,19 +1512,51 @@ namespace Game.Player
             var whole = model.Transform.Find(WholeChild);
             model.Whole = whole != null ? whole.GetComponent<Renderer>() : null;
             model.Renderers = System.Array.FindAll(model.Root.GetComponentsInChildren<Renderer>(true), r => r != model.Whole);
-            model.Fitted = prefab != null ? AttachmentLooks.FitStandards(model.Transform, weapon, _registry) : System.Array.Empty<Renderer>();
             model.Box = BoxOf(model.Transform, model.Renderers);
             model.Slide = Part(model, model.Entry.SlideChild, out model.SlideRest);
             model.Bolt = Part(model, model.Entry.BoltChild, out model.BoltRest);
             model.BoltRotation = model.Bolt != null ? model.Bolt.localRotation : Quaternion.identity;
             model.Magazine = Part(model, model.Entry.MagazineChild, out model.MagazineRest);
             model.MagazineRotation = model.Magazine != null ? model.Magazine.localRotation : Quaternion.identity;
-            if (_left != null && model.Entry.ReloadMotion != WeaponReloadMotion.Magazine)
+            model.Fitted = prefab != null ? AttachmentLooks.Fit(model.Transform, weapon, parts, _registry) : System.Array.Empty<Renderer>();
+            TakeOver(model, weapon, parts);
+            if (_left != null && model.Entry.ReloadMotion != WeaponReloadMotion.Magazine && !_rounds.TryGetValue(model.ModelId, out model.Round))
             {
                 model.Round = new HandRound(transform, model.Entry, _placeholderMaterial, gameObject.layer);
+                _rounds.Add(model.ModelId, model.Round);
             }
 
             return model;
+        }
+
+        /// <summary>
+        /// A part on the muzzle makes the weapon longer. A fitted magazine takes the place of the weapon's own and moves with
+        /// it in a reload; the model in one piece shows the old one, so it is not used.
+        /// </summary>
+        private static void TakeOver(Model model, WeaponDefinition weapon, ulong parts)
+        {
+            if (AttachmentLooks.Find(model.Transform, weapon, parts, AttachmentSlotFlags.Muzzle) is Transform muzzle)
+            {
+                var box = BoxOf(model.Transform, muzzle.GetComponentsInChildren<Renderer>(true));
+                model.LongerBy = Mathf.Max(0f, box.max.z - model.Entry.MuzzlePosition.z);
+            }
+
+            if (model.Magazine != null && AttachmentLooks.Find(model.Transform, weapon, parts, AttachmentSlotFlags.Magazine) is Transform magazine)
+            {
+                var own = model.Magazine.GetComponentsInChildren<Renderer>(true);
+                magazine.SetParent(model.Magazine, true);
+                model.Renderers = System.Array.FindAll(model.Renderers, r => System.Array.IndexOf(own, r) < 0);
+                foreach (var r in own)
+                {
+                    r.enabled = false;
+                }
+
+                if (model.Whole != null)
+                {
+                    model.Whole.gameObject.SetActive(false);
+                    model.Whole = null;
+                }
+            }
         }
 
         private bool Refresh(Model model)
@@ -1518,11 +1652,6 @@ namespace Game.Player
 
             _hidden = hidden;
             _gear?.Show(hidden, _detail);
-            if (_models == null)
-            {
-                return;
-            }
-
             foreach (var model in _models)
             {
                 if (model == null || model != _current && model.StowedOn == null)

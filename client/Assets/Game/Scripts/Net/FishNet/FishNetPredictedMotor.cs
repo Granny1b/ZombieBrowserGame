@@ -951,7 +951,7 @@ namespace Game.Net.FishNet
         /// </summary>
         private void ShowShotFx(Vector3 feet, float yaw, float pitch, Posture posture)
         {
-            var hasWeapon = FishNetBootstrap.TryGetWeaponSettings(_combat != null ? _combat.EquippedIndex : -1, out var weapon);
+            var hasWeapon = FishNetBootstrap.TryGetWeaponSettings(_combat != null ? _combat.EquippedIndex : -1, PartsAt(-1), out var weapon);
             var camera = CameraSettings();
             var eye = HitboxLayout.Eye(feet, posture);
             var look = AimMath.Forward(yaw, pitch);
@@ -1219,6 +1219,8 @@ namespace Game.Net.FishNet
                 };
             }
 
+            input.Parts = input.WeaponIndex >= 0 ? PartsAt(-1) : 0UL;
+            HearSilencer(input.WeaponIndex, input.Parts);
             if (IsDeadView)
             {
                 // The weapon step stopped with the player: the body just holds the weapon, and no longer follows the mouse.
@@ -1231,10 +1233,33 @@ namespace Game.Net.FishNet
 
             if (!IsDeadView) // the body keeps what it carried when it died, like its helmet (ADR 028 H1)
             {
-                _weaponView.Carry(CarriedAt(0), CarriedAt(1), CarriedAt(2), CarriedAt(3));
+                _weaponView.Carry(CarriedAt(0), PartsAt(0), CarriedAt(1), PartsAt(1), CarriedAt(2), PartsAt(2), CarriedAt(3), PartsAt(3));
             }
 
             _weaponView.Show(input, Time.deltaTime);
+        }
+
+        private (int Weapon, ulong Parts) _heardOf = (-1, 0UL);
+
+        /// <summary>Shots of a silenced weapon are quiet and without a flash, for whoever sees or hears them.</summary>
+        private void HearSilencer(int weapon, ulong parts)
+        {
+            if (_heardOf == (weapon, parts))
+            {
+                return;
+            }
+
+            _heardOf = (weapon, parts);
+            var silenced = FishNetBootstrap.TryGetWeaponSettings(weapon, parts, out var settings) && settings.Silenced;
+            if (_shotFx != null)
+            {
+                _shotFx.Silenced = silenced;
+            }
+
+            if (_audio != null)
+            {
+                _audio.Silenced = silenced;
+            }
         }
 
         private void SetDrawn(bool drawn)
@@ -1622,6 +1647,7 @@ namespace Game.Net.FishNet
             if (IsServerStarted && _combat != null)
             {
                 _combat.ServerSetEquipped(_state.Armed ? _loadout.WeaponIndexAt(_state.Weapon.Slot) : -1);
+                SendCarriedParts();
             }
         }
 

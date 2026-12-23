@@ -238,6 +238,16 @@ namespace Game.DevTools.Editor
             };
         }
 
+        /// <summary>Where parts go on a starter weapon (ADR 034): the places its model has (<c>StarterAttachmentsGenerator</c>).</summary>
+        public static AttachmentSlotFlags PlacesOf(string id) => id switch
+        {
+            "weapon.pistol_light" or "weapon.pistol_heavy" or "weapon.sniper_bolt" => AttachmentSlotFlags.Optic | AttachmentSlotFlags.Muzzle,
+            "weapon.shotgun_pump" => AttachmentSlotFlags.Optic | AttachmentSlotFlags.Stock,
+            "weapon.ar_carbine" or "weapon.ar_battle" =>
+                AttachmentSlotFlags.Optic | AttachmentSlotFlags.Muzzle | AttachmentSlotFlags.Grip | AttachmentSlotFlags.Magazine,
+            _ => AttachmentSlotFlags.None,
+        };
+
         /// <summary>The ADR 005 starting values of <paramref name="id"/> (public for the definition pin tests).</summary>
         public static void FillWeapon(WeaponDefinition w, string id)
         {
@@ -270,7 +280,7 @@ namespace Game.DevTools.Editor
             w.RecoveryMs = 0;
             w.ReachCm = 0;
             w.SweepRadiusCm = 0;
-            w.AttachmentSlots = AttachmentSlotFlags.None;
+            w.AttachmentSlots = PlacesOf(id);
             w.RecoilLoopStart = 0;
             w.BloomPerShotMillideg = 0;
             w.BloomMaxMillideg = 0;
