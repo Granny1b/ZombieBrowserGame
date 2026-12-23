@@ -13,8 +13,9 @@ namespace Game.Inventory.Match
     public sealed partial class InventoryServer
     {
         /// <summary>
-        /// Like trading: only while the server saves normally, or saves nothing at all, and only if its API knows both reasons.
-        /// An older one would refuse the journal, and that stops the server.
+        /// Like trading: only while the server saves normally, or saves nothing at all, and only if its API lists both reasons.
+        /// That is not a way to run with an API from before the parts: it refuses every item entry, because of the field
+        /// <c>attachments</c>. <see cref="SaveLink"/> stops at the start of the run then, before anybody joins.
         /// </summary>
         internal bool MayFit =>
             _link == null || _link.State == SaveState.Ready && _link.Knows(ItemReasons.Fit) && _link.Knows(ItemReasons.Unfit);

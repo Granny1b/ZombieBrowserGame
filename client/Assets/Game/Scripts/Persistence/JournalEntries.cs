@@ -122,16 +122,38 @@ namespace Game.Persistence
                 return false;
             }
 
+            var ids = PartsOf(dto);
+            if (ids.Length > WeaponParts.Places || ids.Length > 0 && dto.quantity > 1)
+            {
+                return false; // more than there are places, or a stack of weapons
+            }
+
+            // The content may have moved a part to a place that another one has. It waits in a free place, where it does not
+            // belong, and InventoryWorld.Repair takes it off: no reason to keep a player out.
             var parts = default(WeaponParts);
-            foreach (var part in PartsOf(dto))
+            var clashing = new List<int>();
+            foreach (var part in ids)
             {
                 var settings = catalog[catalog.IndexOf(part)];
-                if (parts[settings.PartPlace] != 0 || dto.quantity > 1)
+                if (parts[settings.PartPlace] != 0)
                 {
-                    return false; // two parts in one place, or a stack of weapons
+                    clashing.Add(settings.PartNumber);
+                }
+                else
+                {
+                    parts = parts.With(settings.PartPlace, settings.PartNumber);
+                }
+            }
+
+            foreach (var number in clashing)
+            {
+                var place = 0;
+                while (parts[place] != 0)
+                {
+                    place++;
                 }
 
-                parts = parts.With(settings.PartPlace, settings.PartNumber);
+                parts = parts.With(place, number);
             }
 
             item = new ItemInstance(id, catalog.IndexOf(dto.definitionId), dto.quantity, dto.durability,
