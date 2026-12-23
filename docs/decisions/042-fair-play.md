@@ -71,7 +71,16 @@ The difference (0.04 of the 33 ms a step may take) is smaller than that between 
 
 A third bot heard both all the time. The server asks every two seconds.
 
-@@LINES@@
+**Ordinary bots and the limits.** 20 bots, 200 zombies, four minutes on each connection; on the poor one also a bot that plays at double speed. Most in one ordinary bot:
+
+| Connection | Not where it looked | Its gun did not fire | Too much movement |
+|---|---|---|---|
+| Good | 1 | 0 | 24 s |
+| Poor (120 ms, 2 % lost, three bots freeze now and then) | 1 | 5 | 31 s |
+| Very poor (300 ms, 5 % lost, the same) | 0 | 0 | 32 s |
+| The bot at double speed, poor connection | 0 | 110 | 175 s |
+
+In eleven minutes on the poor connection the fast bot was named, with 179 shots its gun did not fire and 493 seconds. Seven ordinary bots were named too, all for shots at where the others were too long ago: the limit then was 30 shots and a fifth of all, and the server's cap of 250 ms decided what was too long. That is why the rule above asks for the whole measured delay, and for 60 shots and 60 %. **Ten minutes with this last rule are not measured yet.**
 
 ## Not in this round
 
