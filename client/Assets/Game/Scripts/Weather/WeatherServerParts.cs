@@ -18,11 +18,14 @@ namespace Game.Weather
     }
 
     /// <summary>
-    /// Server: <c>-weather off | auto | &lt;kind&gt;</c>, e.g. <c>-weather mist</c>; off by default. <c>-weatherSeed N</c> makes the
+    /// Server: <c>-weather off | auto | &lt;kind&gt;</c>, e.g. <c>-weather mist</c>; off by default. Without the option the
+    /// environment's <c>GAMESERVER_WEATHER</c> counts. <c>-weatherSeed N</c> makes the
     /// same choices again and <c>-weatherFast N</c> lets time run N times faster for them (both for tests). The last one wins.
     /// </summary>
     public struct WeatherLaunchOptions
     {
+        public const string Variable = "GAMESERVER_WEATHER";
+
         public WeatherMode Mode;
         public string Kind;
         public ulong? Seed;
@@ -30,9 +33,10 @@ namespace Game.Weather
         /// <summary>1 = as the plan says.</summary>
         public float Fast;
 
-        public static WeatherLaunchOptions Parse(IReadOnlyList<string> args, List<string> warnings = null)
+        public static WeatherLaunchOptions Parse(IReadOnlyList<string> args, List<string> warnings = null, Func<string, string> env = null)
         {
             var options = new WeatherLaunchOptions { Fast = 1f };
+            options.Choose(env?.Invoke(Variable)?.Trim());
             for (var i = 0; i < args.Count; i++)
             {
                 var next = i + 1 < args.Count ? args[i + 1] : string.Empty;
@@ -44,8 +48,7 @@ namespace Game.Weather
                         continue;
                     }
 
-                    options.Mode = Is(next, "off") ? WeatherMode.Off : Is(next, "auto") ? WeatherMode.Auto : WeatherMode.Fixed;
-                    options.Kind = options.Mode == WeatherMode.Fixed ? next : null;
+                    options.Choose(next);
                 }
                 else if (Is(args[i], "-weatherSeed"))
                 {
@@ -67,6 +70,12 @@ namespace Game.Weather
             }
 
             return options;
+        }
+
+        private void Choose(string weather)
+        {
+            Mode = string.IsNullOrEmpty(weather) || Is(weather, "off") ? WeatherMode.Off : Is(weather, "auto") ? WeatherMode.Auto : WeatherMode.Fixed;
+            Kind = Mode == WeatherMode.Fixed ? weather : null;
         }
 
         private static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

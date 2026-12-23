@@ -125,7 +125,7 @@ namespace Game.Net.FishNet.Weather
         private void StartServer()
         {
             var warnings = new List<string>();
-            var options = WeatherLaunchOptions.Parse(Environment.GetCommandLineArgs(), warnings);
+            var options = WeatherLaunchOptions.Parse(Environment.GetCommandLineArgs(), warnings, Environment.GetEnvironmentVariable);
             foreach (var warning in warnings)
             {
                 Debug.LogWarning($"{LogTag} {warning}");

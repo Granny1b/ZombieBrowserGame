@@ -233,6 +233,10 @@ namespace Game.Tests.Weather
             Assert.That(WeatherLaunchOptions.Parse(new[] { "-WEATHER", "Auto" }, warnings).Mode, Is.EqualTo(WeatherMode.Auto));
             Assert.That(WeatherLaunchOptions.Parse(new[] { "-weather", "mist", "-weather", "off" }, warnings).Mode, Is.EqualTo(WeatherMode.Off));
             Assert.That(warnings, Is.Empty);
+            string Env(string name) => name == "GAMESERVER_WEATHER" ? " mist " : null;
+            Assert.That(WeatherLaunchOptions.Parse(new[] { "game" }, warnings, Env).Kind, Is.EqualTo("mist"), "from the environment");
+            Assert.That(WeatherLaunchOptions.Parse(new[] { "-weather", "off" }, warnings, Env).Mode, Is.EqualTo(WeatherMode.Off), "the option counts more");
+            Assert.That(WeatherLaunchOptions.Parse(new[] { "game" }, warnings, _ => string.Empty).Mode, Is.EqualTo(WeatherMode.Off), "empty = off");
             var wrong = WeatherLaunchOptions.Parse(new[] { "-weather", "-port", "1", "-weatherSeed", "x", "-weatherFast", "0" }, warnings);
             Assert.That((wrong.Mode, wrong.Seed, wrong.Fast), Is.EqualTo((WeatherMode.Off, (ulong?)null, 1f)));
             Assert.That(warnings.Count, Is.EqualTo(3));
