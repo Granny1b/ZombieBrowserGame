@@ -387,7 +387,7 @@ namespace Game.MapUI.Tests
             Assert.That(seen, Is.EqualTo(4 * MapScreen.MissionRows + 1));
         }
 
-        /// <summary>Nothing the owner wrote is cut off in a row, in the wide panel and in the narrow one.</summary>
+        /// <summary>No step is cut off and no title runs into the distance beside it, in the wide panel and in the narrow one.</summary>
         [TestCase(1920f)]
         [TestCase(1620f)]
         [TestCase(1080f)]
@@ -429,7 +429,22 @@ namespace Game.MapUI.Tests
 
                 foreach (var label in _world.Find("Panel").GetComponentsInChildren<Text>())
                 {
-                    if (label.transform.parent.name == "MissionRow" && label.name is "Title" or "Step")
+                    if (label.transform.parent.name != "MissionRow")
+                    {
+                        continue;
+                    }
+
+                    if (label.name == "Title") // it is never cut off: only its width tells
+                    {
+                        var room = label.rectTransform.rect.width - DistanceRoom(label);
+                        if (label.preferredWidth > room)
+                        {
+                            cut.Add($"{label.text} ({label.preferredWidth:0} in {room:0})");
+                        }
+
+                        seen.Add(label.text);
+                    }
+                    else if (label.name == "Step")
                     {
                         var made = new TextGenerator();
                         made.Populate(label.text, label.GetGenerationSettings(label.rectTransform.rect.size));
@@ -447,6 +462,13 @@ namespace Game.MapUI.Tests
 
             Assert.That(seen, Has.Count.EqualTo(catalog.Missions.Length + catalog.Missions.Sum(m => m.Steps.Length)));
             Assert.That(cut, Is.Empty, string.Join("\n", cut));
+
+            // The longest distance on the island, with some air.
+            float DistanceRoom(Text title)
+            {
+                var distance = title.transform.parent.Find("Distance").GetComponent<Text>();
+                return distance.cachedTextGeneratorForLayout.GetPreferredWidth("1888 m", distance.GetGenerationSettings(Vector2.zero)) / distance.pixelsPerUnit + 20f;
+            }
         }
 
         [Test]
