@@ -17,10 +17,7 @@ namespace Game.Net
         /// <summary>Of those: its own gun could not fire then, or had fired that shot already.</summary>
         public int NotFired;
 
-        /// <summary>
-        /// Aimed at where the others were longer ago than its connection explains; refused or not. No <see cref="OddSigns"/>: a
-        /// connection that loses packets does this to a third of all shots, a very poor one to nearly all.
-        /// </summary>
+        /// <summary>Of those: aimed at where the others were longer ago than its measured connection explains.</summary>
         public int LateView;
 
         /// <summary>Ticks in which it had sent more movement than there was time for. A bad connection does that too.</summary>
@@ -72,8 +69,9 @@ namespace Game.Net
         None = 0,
         WrongDirection = 1,
         NotFired = 2,
-        Throttled = 4,
-        Headshots = 8,
+        LateView = 4,
+        Throttled = 8,
+        Headshots = 16,
     }
 
     /// <summary>

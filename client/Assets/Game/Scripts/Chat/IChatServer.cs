@@ -21,7 +21,7 @@ namespace Game.Chat
 
         bool AreTogether(int clientId, int otherClientId);
 
-        /// <summary>One of them has blocked the other (ADR 042).</summary>
+        /// <summary>One of them has blocked the other, and neither is an admin (ADR 042).</summary>
         bool AreApart(int clientId, int otherClientId);
 
         /// <summary>False without a living body.</summary>

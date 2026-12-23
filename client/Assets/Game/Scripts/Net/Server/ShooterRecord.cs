@@ -14,10 +14,11 @@ namespace Game.Net.Server
         public const uint WindowTicks = 600 * NetworkTimings.ServerTickRate;
 
         // The limits (ADR 042 has the measurements). Far above what a player on a bad connection or an ordinary bot reaches in
-        // ten minutes: a line that comes too often is not read. Late views have none: on a poor line nearly every honest shot is
-        // late, so they are only a number to read.
+        // ten minutes: a line that comes too often is not read. Two of them also need a share, because they grow with the shots.
         public const int MaxWrongDirection = 8;
         public const int MaxNotFired = 30;
+        public const int MaxLateView = 60;
+        public const int LateViewPercent = 60; // a line that loses packets makes a third of all shots late
         public const int MaxThrottled = 200 * NetworkTimings.ServerTickRate;
         public const int MinHeadshotHits = 30;
         public const int HeadshotPercent = 70;
@@ -30,22 +31,26 @@ namespace Game.Net.Server
         private uint _quietUntil;
         private bool _isJudged;
 
-        /// <summary>Counts one request to fire. Adds up numbers only: it runs for every shot.</summary>
-        public void Count(in FireResult result)
+        /// <summary>
+        /// Counts one request to fire. Adds up numbers only: it runs for every shot. A shot that is too old is late only when
+        /// the whole measured round trip does not explain it: the hit rules cover no more than 250 ms of it, so they refuse
+        /// nearly every shot of an honest player with a steady 400 ms.
+        /// </summary>
+        /// <param name="roundTripTicks">As measured, not capped; NaN while it is unknown, and then nothing is late.</param>
+        public void Count(in FireResult result, double roundTripTicks)
         {
             Numbers.Shots++;
             switch (result.Verdict)
             {
                 case FireVerdict.Evaluated:
-                    Numbers.LateView += result.ViewTimeSuspect ? 1 : 0;
-                    return;
                 case FireVerdict.RejectedDead:
                     return;
                 case FireVerdict.RejectedDirection:
                     Numbers.WrongDirection++;
                     break;
                 case FireVerdict.RejectedTooOld:
-                    Numbers.LateView++;
+                    const int always = NetworkTimings.InterpolationDelayTicks + HitValidationService.AlignmentTicks;
+                    Numbers.LateView += result.AgeTicks > Math.Max(0d, roundTripTicks) + always ? 1 : 0;
                     break;
                 case FireVerdict.RejectedNotFired:
                 case FireVerdict.RejectedDuplicate:
@@ -88,6 +93,7 @@ namespace Game.Net.Server
         public static OddSigns Signs(in ShooterNumbers n) =>
             (n.WrongDirection >= MaxWrongDirection ? OddSigns.WrongDirection : 0) |
             (n.NotFired >= MaxNotFired ? OddSigns.NotFired : 0) |
+            (n.LateView >= MaxLateView && n.LateView * 100L >= n.Shots * (long)LateViewPercent ? OddSigns.LateView : 0) |
             (n.Throttled >= MaxThrottled ? OddSigns.Throttled : 0) |
             (n.PlayerHits >= MinHeadshotHits && n.Headshots * 100L >= n.PlayerHits * (long)HeadshotPercent ? OddSigns.Headshots : 0);
     }

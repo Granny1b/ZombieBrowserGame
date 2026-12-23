@@ -39,6 +39,7 @@ namespace Game.Admin.Server
             var why = new System.Collections.Generic.List<string>();
             if ((signs & OddSigns.WrongDirection) != 0) why.Add($"{n.WrongDirection} shots would have hit where it was not looking");
             if ((signs & OddSigns.NotFired) != 0) why.Add($"{n.NotFired} shots that its gun did not fire");
+            if ((signs & OddSigns.LateView) != 0) why.Add($"{n.LateView} shots at where others were too long ago");
             if ((signs & OddSigns.Throttled) != 0) why.Add($"more movement than there was time for, during {n.Throttled / NetworkTimings.ServerTickRate} s");
             if ((signs & OddSigns.Headshots) != 0) why.Add($"{n.Headshots} of {n.PlayerHits} hits on players in the head");
             return $"{string.Join("; ", why)}. In the last 10 minutes at most: {n.Shots} shots, {n.Refused} refused, " +

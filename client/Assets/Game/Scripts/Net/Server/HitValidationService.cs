@@ -982,7 +982,7 @@ namespace Game.Net.Server
         {
             var index = _stats.Shots;
             Count(result, submission.Claim, submission.HasClaim);
-            _records.Of(submission.ShooterId)?.Count(result);
+            _records.Of(submission.ShooterId)?.Count(result, submission.RoundTripTicks);
             if (LogPolicy.ShouldLog(result.Verdict != FireVerdict.Evaluated, index))
             {
                 Log(submission, result);

@@ -36,7 +36,7 @@ namespace Game.Tests.EditMode
         public void EveryVerdict_IsCountedAsWhatItIs([Values] FireVerdict verdict)
         {
             var record = new ShooterRecord();
-            record.Count(new FireResult { Verdict = verdict });
+            record.Count(new FireResult { Verdict = verdict, AgeTicks = 20d }, RoundTrip);
             var n = record.Numbers;
             Assert.That(n.Shots, Is.EqualTo(1));
             Assert.That(n.Refused, Is.EqualTo(verdict == FireVerdict.Evaluated || verdict == FireVerdict.RejectedDead ? 0 : 1));
@@ -44,9 +44,27 @@ namespace Game.Tests.EditMode
             Assert.That(n.LateView, Is.EqualTo(verdict == FireVerdict.RejectedTooOld ? 1 : 0));
             Assert.That(n.NotFired, Is.EqualTo(verdict == FireVerdict.RejectedNotFired || verdict == FireVerdict.RejectedDuplicate ? 1 : 0));
 
-            record.Count(new FireResult { Verdict = FireVerdict.Evaluated, ViewTimeSuspect = true });
-            Assert.That(record.Numbers.LateView, Is.EqualTo(n.LateView + 1), "late, and allowed all the same");
-            Assert.That(record.Numbers.Refused, Is.EqualTo(n.Refused));
+        }
+
+        [TestCase(12d, 5u, 0, TestName = "AShotIsLate_OnlyWhenTheConnectionDoesNotExplainIt(steady 400 ms)")]
+        [TestCase(double.NaN, 4u, 0, TestName = "AShotIsLate_OnlyWhenTheConnectionDoesNotExplainIt(not measured yet)")]
+        [TestCase(3d, 6u, 100, TestName = "AShotIsLate_OnlyWhenTheConnectionDoesNotExplainIt(100 ms, 14 ticks old)")]
+        [TestCase(3d, 4u, 100, TestName = "AShotIsLate_OnlyWhenTheConnectionDoesNotExplainIt(100 ms, 16 ticks old)")]
+        public void AShotIsLate_OnlyWhenTheConnectionDoesNotExplainIt(double roundTrip, uint view, int late)
+        {
+            var service = NewService(new Vector3(0f, 0f, 20f), out _);
+            ComeIn(Asa, 1, Shooter);
+            for (uint i = 0; i < 100; i++)
+            {
+                var shot = Submit(30 + i, 30 + i, 20, view);
+                shot.RoundTripTicks = roundTrip;
+                service.SubmitFire(shot, out var result);
+                Assert.That(result.Verdict, Is.EqualTo(FireVerdict.RejectedTooOld), "the hit rules stay as they are");
+            }
+
+            var n = NumbersOf(service, Asa);
+            Assert.That((n.Shots, n.Refused, n.LateView), Is.EqualTo((100, 100, late)));
+            Assert.That(ShooterRecord.Signs(n), Is.EqualTo(late > 0 ? OddSigns.LateView : OddSigns.None));
         }
 
         [Test]
@@ -156,9 +174,10 @@ namespace Game.Tests.EditMode
             At(new ShooterNumbers { WrongDirection = ShooterRecord.MaxWrongDirection - 1 }, new ShooterNumbers { WrongDirection = ShooterRecord.MaxWrongDirection }, OddSigns.WrongDirection);
             At(new ShooterNumbers { NotFired = ShooterRecord.MaxNotFired - 1 }, new ShooterNumbers { NotFired = ShooterRecord.MaxNotFired }, OddSigns.NotFired);
             At(new ShooterNumbers { Throttled = ShooterRecord.MaxThrottled - 1 }, new ShooterNumbers { Throttled = ShooterRecord.MaxThrottled }, OddSigns.Throttled);
+            At(new ShooterNumbers { Shots = 1000, LateView = 599 }, new ShooterNumbers { Shots = 1000, LateView = 600 }, OddSigns.LateView);
+            At(new ShooterNumbers { Shots = 59, LateView = 59 }, new ShooterNumbers { Shots = 60, LateView = 60 }, OddSigns.LateView);
             At(new ShooterNumbers { PlayerHits = 29, Headshots = 29 }, new ShooterNumbers { PlayerHits = 30, Headshots = 21 }, OddSigns.Headshots);
             Assert.That(ShooterRecord.Signs(new ShooterNumbers { PlayerHits = 100, Headshots = 69 }), Is.EqualTo(OddSigns.None));
-            Assert.That(ShooterRecord.Signs(new ShooterNumbers { Shots = 400, Refused = 398, LateView = 398 }), Is.EqualTo(OddSigns.None), "an honest player on a very poor line");
         }
 
         [Test]
@@ -172,7 +191,7 @@ namespace Game.Tests.EditMode
             {
                 for (var i = 0; i < shots; i++)
                 {
-                    record.Count(new FireResult { Verdict = FireVerdict.RejectedDirection });
+                    record.Count(new FireResult { Verdict = FireVerdict.RejectedDirection }, RoundTrip);
                 }
             }
 
