@@ -24,6 +24,8 @@ namespace Game.MapUI
         private const float NotchSeconds = 0.05f;
         private const float TurnDegrees = 0.2f;
         private const float MissionNamesFrom = 2f;
+        private const float MissionBesidePin = 40f, OtherMissions = 0.8f;
+        private static readonly Vector2 MissionCorner = new Vector2(20f, 16f);
 
         private static readonly float[] RoundMetres = { 5f, 10f, 20f, 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f };
 
@@ -431,7 +433,8 @@ namespace Game.MapUI
             for (var i = 0; i < _pins.Length; i++)
             {
                 var at = _view.ToView(_pins[i].Uv);
-                _pins[i].Root.anchoredPosition = at + _pins[i].Shift;
+                _pins[i].At = at + _pins[i].Shift;
+                _pins[i].Root.anchoredPosition = _pins[i].At;
                 _pins[i].Name.rectTransform.anchoredPosition = at + _pins[i].Shift + new Vector2(0f, _pins[i].NameAt);
                 if (_pins[i].Ring != null)
                 {
@@ -483,6 +486,7 @@ namespace Game.MapUI
         private void DrawMarkers()
         {
             var shown = 0;
+            Array.Clear(_hasMission, 0, _hasMission.Length);
             var pointed = MissionAt(_pointed);
             var pointedPlace = pointed >= 0 ? _missions.CurrentPlace(pointed) : default;
             for (var i = 0; i < _markers.Count && shown < _signs.Length; i++)
@@ -495,7 +499,15 @@ namespace Game.MapUI
 
                 var sign = _signs[shown++];
                 Show(sign.Root.gameObject, true);
-                Move(sign.Root, _view.ToView(_area.ToUv(marker.Place)));
+                var isMission = marker.Shape == HudMarkerShape.Diamond;
+                var at = _view.ToView(_area.ToUv(marker.Place));
+                Move(sign.Root, isMission ? BesidePin(at) : at);
+                var size = isMission && !marker.OnCompass ? OtherMissions : 1f;
+                if (sign.Image.rectTransform.localScale.x != size)
+                {
+                    sign.Image.rectTransform.localScale = new Vector3(size, size, 1f);
+                }
+
                 var picture = _skin.Find(MapSkin.SignOf(marker.Shape));
                 if (!ReferenceEquals(sign.Image.sprite, picture))
                 {
@@ -504,10 +516,10 @@ namespace Game.MapUI
 
                 sign.Image.color = sign.Text.color = marker.Colour;
 
-                // A dozen names of missions would cover the names of the places: the followed one, the one pointed at in the
-                // list, and all of them from close by.
-                var isNamed = marker.Shape != HudMarkerShape.Diamond || marker.OnCompass || _view.Zoom >= MissionNamesFrom ||
-                              pointed >= 0 && marker.Place == pointedPlace;
+                // Thirty names of missions would cover the names of the places: the followed one, the one pointed at in the
+                // list, and all of them from close by. The quest giver's covers a place too, and the legend tells who it is.
+                var isNamed = marker.Shape == HudMarkerShape.Person || marker.OnCompass || _view.Zoom >= MissionNamesFrom ||
+                              isMission && pointed >= 0 && marker.Place == pointedPlace;
                 var label = isNamed ? marker.Label ?? string.Empty : string.Empty;
                 if (sign.Text.text != label)
                 {
@@ -520,6 +532,32 @@ namespace Game.MapUI
             {
                 Show(_signs[i].Root.gameObject, false);
             }
+        }
+
+        /// <summary>
+        /// Nearly every place has a mission, and its sign would hide the place's own: close to a pin it sits at the pin's right
+        /// corner, away from the name of the place. One for each pin; a second one stays where it is.
+        /// </summary>
+        private Vector2 BesidePin(Vector2 at)
+        {
+            var nearest = -1;
+            var best = MissionBesidePin * MissionBesidePin;
+            for (var i = 0; i < _pins.Length; i++)
+            {
+                var distance = (_pins[i].At - at).sqrMagnitude;
+                if (distance < best)
+                {
+                    (nearest, best) = (i, distance);
+                }
+            }
+
+            if (nearest < 0 || _hasMission[nearest])
+            {
+                return at;
+            }
+
+            _hasMission[nearest] = true;
+            return _pins[nearest].At + new Vector2(MissionCorner.x, _pins[nearest].NameAt > 0f ? -MissionCorner.y : MissionCorner.y);
         }
 
         /// <summary>Nothing is drawn again for less than a tenth of a unit.</summary>

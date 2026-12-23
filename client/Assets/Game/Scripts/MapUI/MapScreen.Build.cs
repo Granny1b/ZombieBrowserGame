@@ -52,7 +52,7 @@ namespace Game.MapUI
         {
             public MapZone Zone;
             public string Title;
-            public Vector2 Uv, Shift;
+            public Vector2 Uv, Shift, At;
             public RectTransform Root, Ring;
             public Text Name;
             public float NameAt;
@@ -80,6 +80,7 @@ namespace Game.MapUI
         private int _pointed = -1;
         private Pin[] _pins = Array.Empty<Pin>();
         private Vector2[] _exact, _spread, _nameSizes;
+        private bool[] _hasMission = Array.Empty<bool>();
         private float[] _nameAt;
         private int[] _order;
         private Vector2 _window;
@@ -141,6 +142,7 @@ namespace Game.MapUI
             var zones = _builtFor != null ? _builtFor.Zones : Array.Empty<MapZone>();
             var count = zones.Length;
             _pins = new Pin[count];
+            _hasMission = new bool[count];
             (_exact, _spread, _nameSizes) = (new Vector2[count], new Vector2[count], new Vector2[count]);
             (_nameAt, _order) = (new float[count], new int[count]);
             var rings = Layer("Rings");

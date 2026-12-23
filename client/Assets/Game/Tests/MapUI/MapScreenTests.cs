@@ -289,7 +289,7 @@ namespace Game.MapUI.Tests
         // ---- the list of missions (ADR 029) ----
 
         /// <summary>One mission every 60 m from west to east; the first two lie in the fort (risk 5) and the town (risk 3).</summary>
-        private void BeginMissions(int count)
+        private void BeginMissions(int count, bool twins = false)
         {
             var catalog = ScriptableObject.CreateInstance<MissionCatalog>();
             catalog.Missions = new MissionDefinition[count];
@@ -299,7 +299,7 @@ namespace Game.MapUI.Tests
                 var mission = catalog.Missions[i] = ScriptableObject.CreateInstance<MissionDefinition>();
                 (mission.Id, mission.Title, mission.Place) = ("mission." + i, "Mission " + i, "Place " + i);
                 mission.Steps = new[] { new MissionStep { StationId = i + "a", Text = "Find it" }, new MissionStep { StationId = i + "b", Text = "Bring it" } };
-                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i == 1 ? new Vector3(-300f, 0f, 200f) : new Vector3(-470f + i % 16 * 60f, 0f, -300f - i / 16 * 60f);
+                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i == 1 ? new Vector3(-300f, 0f, 200f) : i == 2 && twins ? new Vector3(-290f, 0f, 205f) : new Vector3(-470f + i % 16 * 60f, 0f, -300f - i / 16 * 60f);
                 places[i + "b"] = places[i + "a"] + new Vector3(0f, 0f, 20f);
             }
 
@@ -589,7 +589,7 @@ namespace Game.MapUI.Tests
             Open();
             Step();
             Assert.That(Signs(), Is.EqualTo(count + 4));
-            Assert.That(Names(), Is.EqualTo("Mission 5|here|here|here|here"));
+            Assert.That(Names(), Is.EqualTo("Mission 5|here|here|here"));
             Step(Mouse(Row("Mission 3")));
             Step(Mouse(Row("Mission 3")));
             Assert.That(Names(), Does.Contain("Mission 3").And.Contain("Mission 5"), "where is it?");
@@ -599,6 +599,7 @@ namespace Game.MapUI.Tests
             }
 
             Assert.That(Names(), Does.Contain("Mission 7"), "from close by");
+            Assert.That(Names().Split('|'), Has.Exactly(4).EqualTo("here"), "the quest giver too");
 
             int Signs()
             {
@@ -625,6 +626,41 @@ namespace Game.MapUI.Tests
                 names.Sort(StringComparer.Ordinal);
                 return string.Join("|", names);
             }
+        }
+
+        [Test]
+        public void AMissionAtAPlace_SitsAtTheCornerOfItsSign_AndHidesNeitherSignNorName()
+        {
+            BeginMissions(4, twins: true);
+            var source = new MissionMarkers(_world.Missions);
+            source.Build(_world.Context);
+            _world.Missions.Track(3);
+            source.Update(_world.Frame());
+            Open();
+            Step();
+            var signs = new List<Vector2>();
+            foreach (Transform sign in _world.Find("Signs"))
+            {
+                if (sign.name == "Sign" && sign.gameObject.activeSelf)
+                {
+                    signs.Add(((RectTransform)sign).anchoredPosition);
+                }
+            }
+
+            Assert.That(signs, Has.Count.EqualTo(4));
+            var names = _world.Find("Names");
+            var pins = _world.Find("Pins");
+            foreach (var (mission, zone) in new[] { (0, 2), (1, 0) })
+            {
+                var pin = ((RectTransform)pins.GetChild(zone)).anchoredPosition;
+                var name = ((RectTransform)names.GetChild(zone)).anchoredPosition;
+                Assert.That((signs[mission] - pin).magnitude, Is.InRange(24f, 30f));
+                Assert.That((signs[mission].y - pin.y) * (name.y - pin.y), Is.Negative, "on the other side than the name");
+            }
+
+            Assert.That((signs[2] - signs[1]).magnitude, Is.GreaterThan(5f), "two at one place are two signs");
+            var far = At(-470f + 3 * 60f, -300f) - Centre;
+            Assert.That((signs[3] - far).magnitude, Is.LessThan(0.5f), "away from every place it is where it is");
         }
 
         // ---- the menu ----
