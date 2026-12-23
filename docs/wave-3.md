@@ -288,6 +288,7 @@ All threads are joined (2026-12-23). Everything below was checked by tests, bots
 | Speed in the browser, this morning's version against this one, 5 places, 3 turns each | The same: the differences are smaller than those between two turns. Same draw calls |
 | Download | 92.9 MB, before 89.4 MB, limit 100 MB |
 | An evening with 20 bots and 500 zombies (ADR 043) | 16 of 16 checks, no item lost or doubled, longest tick 7.7 ms in ordinary play |
+| A look in Chrome by script: the menus, map, two missions to the end, weapon parts, reports, published numbers, weather | Works. The faults it found are fixed and were looked at again |
 | Weather (ADR 044) | No measurable cost while it is steady, about 0.04 ms per picture while it changes |
 
 ## To try by hand

@@ -92,7 +92,7 @@ In evening 5 the server refused the version, rightly: it was made from the API's
 - They connect directly: not through Caddy, not with TLS, not from a browser, and all from one address that counts as private. So the limit of 10 connections per address plays no part.
 - One bad line for all, not twenty different ones.
 - They stand together in one town and die often. Quests, trade, the stash and parties are not played.
-- The guard of mission 25 was never called: its bot did not get to the last step in 7 minutes, twice.
+- The guard of mission 25 was never called: its bot did not get to the last step in 7 minutes, twice. Played by a script in Chrome afterwards: all four steps work and the guard comes.
 - That no zombie appears where a scope looks cannot be read from a log. ADR 038 has the tests for it.
 - Published numbers together with a server restart or without the API: ADR 040 has that with two bots, not with 20.
 
