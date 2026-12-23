@@ -53,6 +53,8 @@ namespace Game.UI
         private bool _isOpen;
         private bool _wants; // clicks come early in the frame, and the menu must still see its Escape
         private int _closedFrame = -1;
+        private bool _fullScreen; // what was asked for: the window changes only at the end of the frame, or not at all
+        private bool _seenFullScreen;
 
         public static bool IsOpen => _screen != null && _screen._isOpen;
 
@@ -103,6 +105,7 @@ namespace Game.UI
         {
             var keyboard = Keyboard.current;
             Step(keyboard != null && keyboard.escapeKey.wasPressedThisFrame);
+            Window(Screen.fullScreen);
         }
 
         private void Step(bool escape)
@@ -122,7 +125,27 @@ namespace Game.UI
             {
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
+                _fullScreen = _seenFullScreen = Screen.fullScreen;
                 Draw();
+            }
+        }
+
+        /// <summary>The window has changed, by this page or by Alt+Enter: the page says what is true.</summary>
+        internal void Window(bool isFull)
+        {
+            if (isFull == _seenFullScreen)
+            {
+                return;
+            }
+
+            _seenFullScreen = isFull;
+            if (isFull != _fullScreen)
+            {
+                _fullScreen = isFull;
+                if (_isOpen)
+                {
+                    Draw();
+                }
             }
         }
 
@@ -175,7 +198,7 @@ namespace Game.UI
             Switch("Show the frame rate", settings.showFrameRate, on => GameSettings.Change(s => s.showFrameRate = on));
             if (isDesktop)
             {
-                Switch("Full screen", Screen.fullScreen, on => Screen.fullScreen = on);
+                Switch("Full screen", _fullScreen, on => Screen.fullScreen = _fullScreen = on);
                 Switch("Wait for the screen (vsync)", settings.vsync, on => GameSettings.Change(s => s.vsync = on));
             }
 

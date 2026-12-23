@@ -47,8 +47,10 @@ namespace Game.UI
         private Text _status;
         private Text _tip;
         private Text _server;
+        private Text _body; // about the character that is still in the world
         private Button _change;
         private string _focused = string.Empty;
+        private string _focusNext = string.Empty; // goes before the field the player is in
         private float _stashScroll = 1f;
 
         private void Build()
@@ -61,6 +63,9 @@ namespace Game.UI
             _sidePlace = Rect("Side", _canvasRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             _canvasRoot.SetActive(false);
         }
+
+        /// <summary>The field that has the cursor, for the tests.</summary>
+        internal string Focused => _focused;
 
         private void SetOpen(bool open)
         {
@@ -90,10 +95,15 @@ namespace Game.UI
                 _focused = string.Empty; // the player types beside this page
             }
 
+            if (_focusNext.Length > 0)
+            {
+                (_focused, _focusNext) = (_focusNext, string.Empty);
+            }
+
             _sidePlace.gameObject.SetActive(_page == Page.Characters);
 
             _fields.Clear();
-            _status = _tip = _server = null;
+            _status = _tip = _server = _body = null;
             _change = null;
             if (_content != null)
             {
@@ -239,11 +249,21 @@ namespace Game.UI
 
             _server = At(Label("Server", _content, 20, TextAnchor.MiddleLeft, Quiet, _font), -95f, -265f, 730f, 40f);
             _change = Push("Other servers", 360f, -265f, 200f, Plain, OpenServers);
+            var says = Line(_busy ? "One moment..." : _message, -325f, 40f, 20, _busy ? Quiet : Amber);
+            _body = !_busy && _message.Length == 0 && inWorld != null ? says : null;
             SetServer();
+        }
 
-            Line(_busy ? "One moment..." : _message.Length > 0 ? _message
-                : inWorld != null ? $"{inWorld.name} leaves the world after a few seconds. Play takes you back at once." : string.Empty,
-                -325f, 40f, 20, _busy ? Quiet : Amber);
+        /// <summary>Only the server where the body stands takes it back.</summary>
+        private string AboutBody(string name, string stands)
+        {
+            var leaves = $"{name} leaves the world after a few seconds.";
+            if (stands.Length > 0 ? stands == _account.ServerId : !_servers.HasOthers)
+            {
+                return leaves + " Play takes you back at once.";
+            }
+
+            return stands.Length > 0 ? $"{leaves} It is on {_servers.NameOf(stands)}." : leaves;
         }
 
         /// <summary>Where Play leads. Nothing at all while the API does not say.</summary>
@@ -252,6 +272,11 @@ namespace Game.UI
             if (_server == null)
             {
                 return;
+            }
+
+            if (_body != null && _account.InWorld != null)
+            {
+                _body.text = AboutBody(_account.InWorld.name, _last.ServerOf(_account.InWorld.id));
             }
 
             var current = _servers.Current;

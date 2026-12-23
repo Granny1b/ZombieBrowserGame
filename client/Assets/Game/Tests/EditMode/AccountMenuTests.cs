@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Game.Account;
 using Game.Contracts.Accounts;
 using Game.Contracts.Api;
@@ -33,6 +34,7 @@ namespace Game.Tests.EditMode
         private RectTransform _place;
         private int _shown, _hidden;
         private string _token = string.Empty;
+        private string _lastWorld = string.Empty;
 
         void IApiHttp.Get(string route, string bearer, Action<int, string> answer) => _open.Add((route, null, answer));
 
@@ -57,7 +59,8 @@ namespace Game.Tests.EditMode
             _account.LogIn("Sam", "a long password", _ => { });
             Answer(ApiRoutes.AuthLogin, new AuthResponse { accountId = "a1", name = "Sam", accessToken = "x", refreshToken = "y" });
             _menu = new GameObject("Menu").AddComponent<AccountMenu>();
-            _menu.Use(_account, _join);
+            _lastWorld = string.Empty;
+            _menu.Use(_account, _join, new LastWorld(() => _lastWorld, text => _lastWorld = text));
             _join.Play(default); // the page's own first try: nobody has chosen a character
             _menu.Step();
         }
@@ -289,7 +292,9 @@ namespace Game.Tests.EditMode
             Field("Password").text = "a long password";
             Assert.That(_menu.GetComponentsInChildren<InputField>().Any(f => f.name == "Invite"), Is.False);
             Click("New account");
+            Type(Field("Password")); // the player's cursor is still there
             Refuse(ApiRoutes.Accounts, 403, JsonUtility.ToJson(new ApiErrorResponse { code = ApiErrorCodes.InviteNeeded, error = "x" }));
+            Assert.That(_menu.Focused, Is.EqualTo("Invite"));
             Assert.That(Says("needs an invite code"), Is.True);
             Assert.That(Field("Name").text, Is.EqualTo("Kim"));
             Field("Invite").text = " first ";
@@ -302,6 +307,65 @@ namespace Game.Tests.EditMode
             _account.LogOut();
             _menu.Step();
             Assert.That(_menu.GetComponentsInChildren<InputField>().Any(f => f.name == "Invite"), Is.False);
+        }
+
+        /// <summary>As if the cursor were in it: outside play mode a field never gets that far by itself.</summary>
+        private static void Type(InputField field)
+        {
+            typeof(InputField).GetField("m_AllowInput", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(field, true);
+            Assert.That(field.isFocused, Is.True);
+        }
+
+        [Test]
+        public void AfterALoadedPage_PlayLeadsWhereTheBodyStands()
+        {
+            _lastWorld = "c1 2";
+            OnAPageWithAProxy();
+            Characters("c1", "c1", "c1");
+            Servers(Server("1", "First", 1, 24), Server("2", "Second", 1, 24));
+            Assert.That(_account.ServerId, Is.EqualTo("2"));
+            Assert.That(Says("Play takes you back at once."), Is.True);
+            Click("Other servers");
+            Click("Choose"); // the first one
+            Characters("c1", "c1", "c1");
+            Assert.That(_account.ServerId, Is.EqualTo("1"), "what the player chose stays");
+            Assert.That(Says("takes you back"), Is.False);
+            Assert.That(Says("It is on Second."), Is.True);
+        }
+
+        [Test]
+        public void ABodyFromAnotherComputer_PromisesNothing_WhenThereAreMoreServers()
+        {
+            _lastWorld = "c9 2";
+            OnAPageWithAProxy();
+            Characters("c1", "c1", "c1");
+            Assert.That(_account.ServerId, Is.EqualTo("1"));
+            Assert.That(Says("Play takes you back at once."), Is.True, "there is only one server");
+            Servers(Server("1", "First", 1, 24), Server("2", "Second", 1, 24));
+            Assert.That(Says("leaves the world after a few seconds."), Is.True);
+            Assert.That(Says("takes you back"), Is.False);
+        }
+
+        [Test]
+        public void WhereACharacterPlays_IsRemembered_ButACharacterThatHasLeftStartsOnThePagesServer()
+        {
+            OnAPageWithAProxy();
+            Characters("c1", null, "c1");
+            _account.UseServer("2");
+            Click("Play");
+            Answer(ApiRoutes.WithId(ApiRoutes.CharacterJoin, "c1"), new JoinTicketResponse { ticket = "t", serverId = "2" });
+            _join.OnAccepted();
+            Assert.That(_lastWorld, Is.EqualTo("c1 2"));
+
+            var next = new AccountClient(this, this, "1");
+            Assert.That(next.ServerIsChosen, Is.False);
+            Assert.That(new LastWorld(() => _lastWorld, _ => { }).ServerOf("c1"), Is.EqualTo("2"));
+            foreach (var broken in new[] { null, "", "c1", "c1 ", "c1 ../x", "c1 2 3" })
+            {
+                Assert.That(new LastWorld(() => broken, _ => { }).ServerOf("c1"), Is.Empty);
+            }
+
+            Assert.That(new LastWorld(() => " 2", _ => { }).ServerOf(string.Empty), Is.Empty);
         }
 
         private InputField Field(string name) => _menu.GetComponentsInChildren<InputField>().Single(f => f.name == name);

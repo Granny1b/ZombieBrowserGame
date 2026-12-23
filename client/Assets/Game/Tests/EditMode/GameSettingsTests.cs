@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Reflection;
 using Game.Core;
 using Game.Player;
 using Game.UI;
@@ -184,6 +185,42 @@ namespace Game.Tests.EditMode
             Page<Button>("Back").onClick.Invoke();
             Assert.That(SettingsScreen.IsOpen || PlayerInputSampler.ScreenOpen, Is.False);
             Assert.That(SettingsScreen.HasEscape, Is.True, "still in this frame: the pause menu must not take it too");
+        }
+
+        [Test]
+        public void TheFullScreenButton_SaysWhatWasAsked_ThenWhatIsTrue()
+        {
+            SettingsScreen.Open();
+            var page = Resources.FindObjectsOfTypeAll<SettingsScreen>().Single();
+            var words = new System.Func<string>(() => Page<Button>("Full screen").GetComponentInChildren<Text>().text);
+            var before = words();
+            var after = before == "On" ? "Off" : "On";
+            page.Window(before != "On"); // Alt+Enter
+            Assert.That(words(), Is.EqualTo(after));
+            page.Window(before == "On");
+            Assert.That(words(), Is.EqualTo(before));
+        }
+
+        [Test]
+        public void TheVolume_DoesNotDecideWhichSoundIsHeard()
+        {
+            var type = typeof(GameAudio).Assembly.GetType("Game.Core.GameAudioHost");
+            var host = new GameObject("Audio").AddComponent(type);
+            try
+            {
+                const BindingFlags any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+                if (host.transform.childCount == 0) type.GetMethod("Awake", any).Invoke(host, null);
+                var begin = type.GetMethod("Begin", any);
+                object Play(float volume) => begin.Invoke(host, new object[] { null, null, Vector3.zero, null, true, volume, 1f, 1f, 50f, 0, 0f });
+                GameSettings.Change(s => s.volume = 0.1f);
+                for (var i = 0; i < GameAudio.VoiceCount; i++) Play(0.8f);
+                Assert.That(Play(0.3f), Is.EqualTo(default(GameAudio.Voice)), "all voices are louder than this one");
+                Assert.That(Play(1f), Is.Not.EqualTo(default(GameAudio.Voice)));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host.gameObject);
+            }
         }
 
         private static T Page<T>(string name)

@@ -85,6 +85,7 @@ namespace Game.UI
         private string _invite = string.Empty;
         private bool _needsInvite; // the API has asked for a code
         private ServerChoice _servers;
+        private LastWorld _last;
         private int _serversShown;
         private bool _choosesServer;
         private bool _hasAccount; // the player came in through it; the login may end while the game goes on
@@ -126,8 +127,10 @@ namespace Game.UI
             Use(AccountHost.Active, NetServices.Join);
         }
 
-        internal void Use(AccountClient account, ClientJoin join)
+        /// <param name="last">Null: the one of this browser.</param>
+        internal void Use(AccountClient account, ClientJoin join, LastWorld last = null)
         {
+            _last = last ?? LastWorld.Stored();
             _account = account;
             _join = join;
             _servers = new ServerChoice(account, () => Time.unscaledTime);
@@ -181,6 +184,10 @@ namespace Game.UI
             _why = JoinRefusal.None;
             _message = string.Empty;
             _watch = default;
+            if (_hasAccount && _account.Playing.Length > 0)
+            {
+                _last.Remember(_account.Playing, _account.ServerId);
+            }
         }
 
         private void OnChanged()
@@ -417,6 +424,12 @@ namespace Game.UI
                 _loaded = true;
                 if (_account.InWorld != null)
                 {
+                    var stands = _last.ServerOf(_account.InWorld.id);
+                    if (stands.Length > 0 && !_account.ServerIsChosen)
+                    {
+                        _account.UseServer(stands); // the page was loaded again while the character played there
+                    }
+
                     _nextLoad = Time.unscaledTime + PollSeconds;
                 }
                 else if (_why == JoinRefusal.InWorld)
@@ -460,7 +473,7 @@ namespace Game.UI
                 else if (code == ApiErrorCodes.InviteNeeded || code == ApiErrorCodes.InviteWrong)
                 {
                     _needsInvite = true;
-                    _focused = InviteField;
+                    _focusNext = InviteField;
                 }
 
                 Say(code);

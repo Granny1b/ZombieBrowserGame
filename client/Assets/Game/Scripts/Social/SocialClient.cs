@@ -293,16 +293,29 @@ namespace Game.Social
         }
 
         /// <summary>
-        /// The party plays where its leader started it, so that is where this player goes too, now or later with "Go with
-        /// them". Once for each start: after that the player may choose another server.
+        /// The leader's start takes everybody to its server. Once for each start: after that the player may choose another one.
+        /// An older start moves nobody: its server is still in the answer, but the members may play elsewhere by now.
         /// </summary>
         private void FollowServer(PartyDto party)
         {
             var start = party.id + "#" + party.startNo;
-            if (_join.Step == JoinStep.Idle && !string.IsNullOrEmpty(party.startServerId) && start != _followed && (party.called || IsPartyPlaying))
+            if (_join.Step == JoinStep.Idle && party.called && !string.IsNullOrEmpty(party.startServerId) && start != _followed)
             {
                 _followed = start;
                 _account.UseServer(party.startServerId);
+            }
+        }
+
+        /// <summary>
+        /// "Go with them" was pressed: to the server of the party's last start, if it still runs. The API does not say where
+        /// a member really plays, so somebody who has changed the server since then is not found.
+        /// </summary>
+        public void GoToParty()
+        {
+            var server = Now?.party.startServerId;
+            if (IsPartyPlaying && _join.Step == JoinStep.Idle && _account.Servers != null && Array.Exists(_account.Servers, s => s.id == server))
+            {
+                _account.UseServer(server);
             }
         }
 

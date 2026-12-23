@@ -27,7 +27,11 @@ namespace Game.Account
         public ServerChoice(AccountClient account, Func<float> now) => (_account, _now) = (account, now);
 
         /// <summary>Null = not known: the API is older, or has not answered.</summary>
-        public ServerDto[] Servers { get; private set; }
+        public ServerDto[] Servers
+        {
+            get => _account.Servers;
+            private set => _account.Servers = value;
+        }
 
         /// <summary>Counts every change of what is shown.</summary>
         public int Version { get; private set; }
@@ -37,6 +41,13 @@ namespace Game.Account
 
         /// <summary>There is another one to go to.</summary>
         public bool HasOthers => Servers != null && Array.Exists(Servers, s => s.id != _account.ServerId);
+
+        /// <summary>What the server is called, also when it is not in the list.</summary>
+        public string NameOf(string id)
+        {
+            var server = Servers != null ? Array.Find(Servers, s => s.id == id) : null;
+            return server != null && !string.IsNullOrWhiteSpace(server.name) ? server.name.Trim() : "server " + id;
+        }
 
         /// <summary>Every frame while the page is open.</summary>
         public void Tick()

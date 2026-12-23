@@ -4,6 +4,7 @@ using Game.Contracts.Accounts;
 using Game.Contracts.Api;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
+using Game.Contracts.Servers;
 using Game.Contracts.Stash;
 using Game.Core;
 using Game.Net;
@@ -49,6 +50,12 @@ namespace Game.Account
         /// <summary>The game server that the tickets are for.</summary>
         public string ServerId { get; private set; }
 
+        /// <summary>The game servers that run, as the menu last heard (<see cref="ServerChoice"/>); null = not known.</summary>
+        public ServerDto[] Servers { get; internal set; }
+
+        /// <summary>The player or the party has said which one; before that it is the page's.</summary>
+        public bool ServerIsChosen { get; private set; }
+
         /// <summary>
         /// Another game server from now on; the caller connects to it (<see cref="ApiAddress.To"/>). Not while a character is
         /// playing: it has to come back to where it is.
@@ -56,10 +63,14 @@ namespace Game.Account
         /// <returns>The tickets are for this server now.</returns>
         public bool UseServer(string serverId)
         {
-            if (serverId != ServerId && Playing.Length == 0 && ApiAddress.IsServerId(serverId))
+            if (Playing.Length == 0 && ApiAddress.IsServerId(serverId))
             {
-                ServerId = serverId;
-                Changed?.Invoke();
+                ServerIsChosen = true;
+                if (serverId != ServerId)
+                {
+                    ServerId = serverId;
+                    Changed?.Invoke();
+                }
             }
 
             return serverId == ServerId;

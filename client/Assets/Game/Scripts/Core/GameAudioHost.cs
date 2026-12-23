@@ -19,6 +19,7 @@ namespace Game.Core
             public Vector3 At;
             public bool Active, Own, Started, Following;
             public float Volume, Near, Far, StartAt, StopAt, Wall;
+            public float Loudness; // as it is now, without the player's own volume
             public int Priority, Serial;
         }
 
@@ -154,7 +155,7 @@ namespace Game.Core
                     }
                 }
 
-                var score = c.Priority + c.Source.volume;
+                var score = c.Priority + c.Loudness; // the new sound's loudness knows nothing of the player's volume either
                 if (score < weakestScore)
                 {
                     weakestScore = score;
@@ -187,7 +188,7 @@ namespace Game.Core
 
         private void Place(ref Channel c)
         {
-            var volume = c.Volume * Master * GameSettings.Active.LoudnessOf(SoundGroup.Effects);
+            var volume = c.Volume * Master;
             if (!c.Own && _ears != null)
             {
                 var way = PlaceOf(c) - _ears.position;
@@ -206,7 +207,8 @@ namespace Game.Core
                 volume *= Mathf.Clamp01((c.StopAt - Time.unscaledTime) / StopSeconds);
             }
 
-            c.Source.volume = Mathf.Clamp01(volume);
+            c.Loudness = Mathf.Clamp01(volume);
+            c.Source.volume = c.Loudness * GameSettings.Active.LoudnessOf(SoundGroup.Effects);
         }
 
         private void LateUpdate()

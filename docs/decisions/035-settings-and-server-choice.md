@@ -26,7 +26,7 @@
 | Mouse speed | 0.1 to 4, 1 = as before | The camera rig multiplies it into the look |
 | Mouse speed in a scope | 0.1 to 4 | On top of the other, faded in with the scope's picture |
 | Mouse up looks down | off | Only the mouse is turned round (`PlayerInputSampler.PitchFrom`), not the recoil |
-| Volume | 0 to 100 % | Squared, so that half way sounds like half |
+| Volume | 0 to 100 % | Squared, so that half way sounds like half. Which sounds get a voice when there are too many does not depend on it |
 | Picture | Low, Medium, High | See below |
 | Sharpness | 60 to 100 % of the window's points | Choosing a picture level sets it back to that level's own |
 | Screen effects | on | Off: no split colours, red edge or fading colours (as `?post=off`). The map's own colours stay |
@@ -59,9 +59,10 @@ MEASURED
 `Account/ServerChoice.cs` asks `GET /api/servers` every 10 seconds, only while the page with the characters or the list is open. An older API answers 404: then the line stays empty, and the page asks once a minute.
 
 - **Choosing** changes the server of the tickets (`AccountClient.UseServer`) and the path of the connection (`/play/<id>`, `ApiAddress.To`) together, never while a character plays. Only ids that the API itself would take become part of an address.
-- **A party** plays where its leader started it. A start takes the waiting members there; who comes later goes there with "Go with them". That happens once for each start, so afterwards one may choose another server.
+- **A party's start** takes the waiting members to the leader's server, once for each start. An older start moves nobody by itself: the API still names its server, but the members may play elsewhere by now.
+- **"Go with them"** goes to the server of the last start, if that one is in the list of running servers; otherwise the chosen one stays. **Known limit:** the API does not tell on which server a member stands. Who changed the server after the start is not found this way.
 - **When the chosen server is gone** the menu says so and offers the others. It never changes by itself: that could be a restart of ten seconds.
-- The choice lasts until the page is loaded again.
+- The choice lasts until the page is loaded again, with one exception: **a character that still stands in the world.** Only its own server takes it back. The browser therefore remembers which character played last and where (`Account/LastWorld.cs`, `zgz.world`; `PlayerPrefs` on a desktop), and the menu starts with that server while the character is still there. The words "Play takes you back at once" appear only when the chosen server is that one, or when there is only one. The API could tell the server's id later (a new field beside `inWorld`); then a character that played on another computer is found too.
 - A full server can be chosen all the same: who still stands in it gets in. For the others the page says "The server is full" and tries again by itself.
 
 ## 5. The invite code

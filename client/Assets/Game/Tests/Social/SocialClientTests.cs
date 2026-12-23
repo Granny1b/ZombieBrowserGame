@@ -1,10 +1,13 @@
+using System;
 using Game.Account;
 using Game.Contracts.Api;
 using Game.Contracts.Common;
+using Game.Contracts.Servers;
 using Game.Contracts.Social;
 using Game.Net;
 using Game.Social;
 using NUnit.Framework;
+using UnityEngine;
 using static Game.Tests.Social.SocialWorld;
 
 namespace Game.Tests.Social
@@ -301,17 +304,48 @@ namespace Game.Tests.Social
         }
 
         [Test]
-        public void WhoComesLater_GoesWhereThePartyPlays_ButMayChooseAnother()
+        public void AnOldStart_WithAMemberInTheWorld_MovesNobody_UntilTheyPressGoWithThem()
         {
             var answer = Party(Member(Kalle, inWorld: true), Member(Me));
             (answer.party.startNo, answer.party.startServerId) = (4, "2");
+            _world.Account.UseServer("3");
+            _world.Poll(answer, 0f);
+            Assert.That(_world.Account.ServerId, Is.EqualTo("3"), "the player's own choice stays");
+            Assert.That(Social.IsCalled, Is.False);
+            Social.GoToParty();
+            Assert.That(_world.Account.ServerId, Is.EqualTo("3"), "nobody knows which servers run");
+            Running("1", "3");
+            Social.GoToParty();
+            Assert.That(_world.Account.ServerId, Is.EqualTo("3"), "that one is gone");
+            Running("1", "2", "3");
+            Social.GoToParty();
+            Assert.That(_world.Account.ServerId, Is.EqualTo("2"));
+            _world.Account.UseServer("3");
+            _world.Poll(answer);
+            Assert.That(_world.Account.ServerId, Is.EqualTo("3"));
+        }
+
+        /// <summary>The menu has asked, and these answered.</summary>
+        private void Running(params string[] ids)
+        {
+            new ServerChoice(_world.Account, () => 0f).Tick();
+            var list = new ServerListResponse { servers = Array.ConvertAll(ids, id => new ServerDto { id = id }) };
+            _world.Take(ApiRoutes.Servers).Answer(200, JsonUtility.ToJson(list));
+        }
+
+        [Test]
+        public void ACall_TakesThePlayerThereOnce()
+        {
+            _world.Account.UseServer("3");
+            var answer = Called(1, Member(Kalle), Member(Me));
+            answer.party.startServerId = "2";
             _world.Poll(answer, 0f);
             Assert.That(_world.Account.ServerId, Is.EqualTo("2"));
-            Assert.That(Social.IsCalled, Is.False);
             _world.Account.UseServer("3");
             _world.Poll(answer);
             Assert.That(_world.Account.ServerId, Is.EqualTo("3"), "once for each start");
-            answer.party.startNo = 5;
+            answer = Called(2, Member(Kalle), Member(Me));
+            answer.party.startServerId = "2";
             _world.Poll(answer);
             Assert.That(_world.Account.ServerId, Is.EqualTo("2"));
         }
@@ -322,6 +356,7 @@ namespace Game.Tests.Social
             var answer = Party(Member(Kalle), Member(Me));
             (answer.party.startNo, answer.party.startServerId) = (4, "2");
             _world.Poll(answer, 0f);
+            Social.GoToParty();
             Assert.That(_world.Account.ServerId, Is.EqualTo("1"));
         }
 
