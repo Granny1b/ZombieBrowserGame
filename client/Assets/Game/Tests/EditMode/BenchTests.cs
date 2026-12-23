@@ -73,12 +73,11 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void Releases_AreMadeToRunFast_AndNothingButThePlainFolderIsForTheServer()
+        public void TheCompilerSetting_IsCheckedAndOnlyThePlainFolderIsForTheServer()
         {
-            Assert.That(BuildTools.CodeFor(null, development: false), Is.EqualTo("RuntimeSpeed"));
-            Assert.That(BuildTools.CodeFor(null, development: true), Is.EqualTo("BuildTimes"));
-            Assert.That(BuildTools.CodeFor("RuntimeSpeedLTO", false), Is.EqualTo("RuntimeSpeedLTO"));
-            Assert.That(() => BuildTools.CodeFor("fast", false), Throws.ArgumentException);
+            Assert.That(BuildTools.CodeFor(null), Is.EqualTo("BuildTimes"));
+            Assert.That(BuildTools.CodeFor("RuntimeSpeedLTO"), Is.EqualTo("RuntimeSpeedLTO"));
+            Assert.That(() => BuildTools.CodeFor("fast"), Throws.ArgumentException);
             Assert.That(new[] { BuildTools.WebGLOutput(true, false), BuildTools.WebGLOutput(false, true), BuildTools.WebGLOutput(true, true) },
                 Is.Unique.And.None.EqualTo(BuildTools.WebGLFolder));
             Assert.That(BuildTools.WebGLOutput(false, false), Is.EqualTo(BuildTools.WebGLFolder));

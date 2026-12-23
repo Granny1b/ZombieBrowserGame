@@ -77,15 +77,17 @@ namespace Game.DevTools.Editor
 
         /// <summary>
         /// WebGL only: <c>-code BuildTimes</c> (or RuntimeSpeed, RuntimeSpeedLTO, DiskSize, DiskSizeLTO) sets Unity's "Code
-        /// Optimization" for this build. Without it: <see cref="ReleaseCode"/>, and BuildTimes for a Development build.
+        /// Optimization" for this build. Without it: <see cref="DefaultCode"/>.
         /// </summary>
         public const string CodeFlag = "-code";
 
-        /// <summary>Players get code made to run fast. Unity keeps this setting in Library, so the build must set it itself.</summary>
-        public const string ReleaseCode = "RuntimeSpeed";
-        public const string DevelopmentCode = "BuildTimes";
+        /// <summary>
+        /// RuntimeSpeed was measured on Alder Vale (ADR 027): not faster, a longer build and 0.5 MB more to download.
+        /// Unity keeps this setting in Library, so the build must set it itself.
+        /// </summary>
+        public const string DefaultCode = "BuildTimes";
         private const string CodeSetting = "CodeOptimization";
-        private static readonly string[] CodeChoices = { DevelopmentCode, ReleaseCode, "RuntimeSpeedLTO", "DiskSize", "DiskSizeLTO" };
+        private static readonly string[] CodeChoices = { DefaultCode, "RuntimeSpeed", "RuntimeSpeedLTO", "DiskSize", "DiskSizeLTO" };
 
         /// <summary>
         /// <c>-map aldervale</c>: builds that generated local map (<see cref="LocalMapGenerator"/>, ADR 008) instead of the
@@ -144,7 +146,7 @@ namespace Game.DevTools.Editor
             var bench = EditorTaskRunner.HasCommandLineFlag(BenchFlag);
             EditorTaskRunner.Run("Build WebGL", () =>
             {
-                var code = CodeFor(EditorTaskRunner.CommandLineValue(CodeFlag), EditorTaskRunner.HasCommandLineFlag(DevBuildFlag));
+                var code = CodeFor(EditorTaskRunner.CommandLineValue(CodeFlag));
                 // Changed for this build only: restored even when the build fails, so ProjectSettings.asset keeps
                 // the project default (off) on disk.
                 var previousWasm2023 = PlayerSettings.WebGL.wasm2023;
@@ -216,11 +218,11 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>Unity's name of the code setting for a build. Throws on a name it does not know: it would build with another one.</summary>
-        public static string CodeFor(string asked, bool development)
+        public static string CodeFor(string asked)
         {
             if (string.IsNullOrEmpty(asked))
             {
-                return development ? DevelopmentCode : ReleaseCode;
+                return DefaultCode;
             }
 
             return CodeChoices.Contains(asked)
