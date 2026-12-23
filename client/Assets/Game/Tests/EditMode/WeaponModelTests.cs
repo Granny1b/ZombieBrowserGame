@@ -306,6 +306,12 @@ namespace Game.Tests.EditMode
             var wide = shotgun;
             wide.SpreadAdsMillideg = 6000;
             Assert.That(PelletModel.HitPermille(wide, 1000), Is.LessThan(PelletModel.HitPermille(shotgun, 1000)));
+            var narrow = shotgun;
+            narrow.PelletPattern = new PelletOffset[9]; // every pellet in the middle
+            narrow.PelletJitterPermille = 0;
+            Assert.That(PelletModel.HitPermille(narrow, 5000), Is.EqualTo(1000), "what is remembered is told apart by the pattern");
+            narrow.PelletJitterPermille = 1000;
+            Assert.That(PelletModel.HitPermille(narrow, 5000), Is.LessThan(1000), "and by the jitter");
             wide.SpreadAdsMillideg = 0;
             Assert.That(PelletModel.HitPermille(wide, 5000), Is.EqualTo(1000), "no spread");
         }

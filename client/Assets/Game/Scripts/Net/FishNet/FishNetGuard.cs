@@ -186,7 +186,9 @@ namespace Game.Net.FishNet
                           $"({_addressRefusals} times so far)");
             }
 
-            _server.Broadcast(connection, new JoinRefusedBroadcast { Reason = (byte)JoinRefusal.ServerFull }, requireAuthenticated: false,
+            // Not ServerFull, after which a client waits long: connections that were lost still count until they time out, and a
+            // player whose body stands in the world may be the one that is refused. There is often room again in a second.
+            _server.Broadcast(connection, new JoinRefusedBroadcast { Reason = (byte)JoinRefusal.NotReady }, requireAuthenticated: false,
                 Channel.Reliable);
             connection.Disconnect(false);
         }

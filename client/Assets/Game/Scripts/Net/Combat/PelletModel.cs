@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Game.Net.Combat
@@ -14,6 +15,12 @@ namespace Game.Net.Combat
         /// <summary>Nearer than this the eye is almost inside the target.</summary>
         private const int NearestCm = 100;
 
+        /// <summary>An inspector asks for the same distances on every event; a chart asks for 160 of them.</summary>
+        private const int MostRemembered = 4096;
+
+        private static readonly Dictionary<(uint Weapon, uint Body, int DistanceCm), int> Known =
+            new Dictionary<(uint Weapon, uint Body, int DistanceCm), int>();
+
         /// <summary>
         /// The share of the pellets that hit a standing player <paramref name="distanceCm"/> away, permille: a steady,
         /// aimed first shot at the middle of the body. 1000 for a single bullet.
@@ -25,11 +32,44 @@ namespace Game.Net.Combat
                 return 1000;
             }
 
+            var cone = SpreadModel.ConeMillideg(settings, 0, aiming: true, crouched: false, 0);
+            var key = (SpreadHash(settings, cone), HitboxLayout.Active.ComputeHash(), distanceCm);
+            if (!Known.TryGetValue(key, out var permille))
+            {
+                if (Known.Count >= MostRemembered)
+                {
+                    Known.Clear();
+                }
+
+                permille = Shoot(settings, cone, distanceCm);
+                Known.Add(key, permille);
+            }
+
+            return permille;
+        }
+
+        /// <summary>Everything of the weapon that <see cref="Shoot"/> reads.</summary>
+        private static uint SpreadHash(in WeaponSettings settings, int cone)
+        {
+            var hash = StableHash.Add(StableHash.Add(StableHash.Begin(), settings.PelletCount), cone);
+            hash = StableHash.Add(hash, settings.PelletJitterPermille);
+            if (settings.PelletPattern != null)
+            {
+                foreach (var pellet in settings.PelletPattern)
+                {
+                    hash = StableHash.Add(StableHash.Add(hash, pellet.XPermille), pellet.YPermille);
+                }
+            }
+
+            return hash;
+        }
+
+        private static int Shoot(in WeaponSettings settings, int cone, int distanceCm)
+        {
             var target = new HitboxPose { Feet = new Vector3(0f, 0f, Mathf.Max(NearestCm, distanceCm) / 100f), Posture = Posture.Stand };
             var eye = HitboxLayout.Eye(Vector3.zero, Posture.Stand);
             var aim = (HitboxLayout.TorsoCentre(target) - eye).normalized;
             var farthest = target.Feet.z * 2f + 10f;
-            var cone = SpreadModel.ConeMillideg(settings, 0, aiming: true, crouched: false, 0);
             var hits = 0;
             for (var shot = 0; shot < Shots; shot++)
             {
