@@ -61,6 +61,9 @@ public sealed class GameRulesWithoutDatabaseTests
 internal sealed record Seen(
     string Definition, string Owner, string OwnerId, string Container, int Slot, int Quantity, int Durability, string Ammo, int Rounds, string Parts = "")
 {
+    /// <summary>In one order: the text follows the places, and the content may move a part to another one.</summary>
+    public string Parts { get; init; } = string.Join(',', Parts.Split(',').Order(StringComparer.Ordinal));
+
     public static Seen Of(string definition, ItemStateDto s) => new(
         definition, s.owner, s.ownerId ?? "", s.container ?? "", s.slot, s.quantity, s.durability, s.loadedAmmoId ?? "", s.loadedRounds,
         s.attachments ?? "");
@@ -306,7 +309,7 @@ internal sealed class RandomGame(IStore store, Random random)
     }
 
     /// <summary>Not operations, but a game without them proves less.</summary>
-    private static readonly string[] Rare = ["repair", "a part no longer fits", "held back: " + HeldBackReason.UnknownItem, "held back: " + HeldBackReason.NoRoomToRepair];
+    private static readonly string[] Rare = ["repair", "a part no longer fits", "two parts in one place", "parts in another order", "held back: " + HeldBackReason.UnknownItem, "held back: " + HeldBackReason.NoRoomToRepair];
 
     /// <summary>The ones that are there more often are picked more often.</summary>
     public static readonly string[] Operations =
@@ -321,7 +324,16 @@ internal sealed class RandomGame(IStore store, Random random)
     /// <summary>The same items after a designer was busy: what is stored breaks half of these limits.</summary>
     private static readonly ItemCatalog Stricter = Content(25, 20, 60, "weapon.axe", Ammo);
 
-    private static ItemCatalog Content(int ammoStack, int magazine, int vest, string silencerFits, params string[] ammo) => new(
+    /// <summary>The silencer has another place: behind the magazine, so the parts are told in another order.</summary>
+    private static readonly ItemCatalog Moved = Content(60, 30, 100, Rifle, 4, Ammo, "ammo.556_ap");
+
+    /// <summary>And here the very place of the magazine.</summary>
+    private static readonly ItemCatalog Clashing = Content(60, 30, 100, Rifle, 3, Ammo, "ammo.556_ap");
+
+    private static ItemCatalog Content(int ammoStack, int magazine, int vest, string silencerFits, params string[] ammo) =>
+        Content(ammoStack, magazine, vest, silencerFits, 1, ammo);
+
+    private static ItemCatalog Content(int ammoStack, int magazine, int vest, string silencerFits, int silencerPlace, params string[] ammo) => new(
     [
         new ItemSettings { Id = Ammo, Category = ItemCategory.Ammo, MaxStack = ammoStack },
         new ItemSettings { Id = "ammo.556_ap", Category = ItemCategory.Ammo, MaxStack = ammoStack },
@@ -333,9 +345,14 @@ internal sealed class RandomGame(IStore store, Random random)
         new ItemSettings { Id = Vest, Category = ItemCategory.Armor, EquipSlots = EquipSlotFlags.Armor, MaxDurability = vest, ArmorPermille = 250 },
         new ItemSettings { Id = "backpack.small", Category = ItemCategory.Backpack, EquipSlots = EquipSlotFlags.Backpack, ExtraSlots = 4 },
         new ItemSettings { Id = "med.bandage", Category = ItemCategory.Medical, MaxStack = 5, Usable = true },
-        new ItemSettings { Id = Silencer, Category = ItemCategory.Attachment, PartNumber = 1, PartPlace = 1, PartWeaponIds = [silencerFits] },
+        new ItemSettings { Id = Silencer, Category = ItemCategory.Attachment, PartNumber = 1, PartPlace = silencerPlace, PartWeaponIds = [silencerFits] },
         new ItemSettings { Id = LongMagazine, Category = ItemCategory.Attachment, PartNumber = 2, PartPlace = 3, PartRounds = 10, PartWeaponIds = [Rifle] },
     ]);
+
+    /// <summary>One after the other with every start, so that a few games are enough to see each of them.</summary>
+    private static readonly ItemCatalog[] Contents = [Catalog, Moved, Catalog, Clashing, Stricter];
+
+    private int _starts;
 
     /// <summary>The limits the items were stored with.</summary>
     private static readonly CarrySettings Roomy = new(8, ItemCatalog.MaxWeightGrams);
@@ -698,7 +715,7 @@ internal sealed class RandomGame(IStore store, Random random)
     private async Task RestartAsync()
     {
         await store.StartServerAsync();
-        _world = new InventoryWorld(random.Next(2) == 0 ? Stricter : Catalog, Roomy, _recorder);
+        _world = new InventoryWorld(Contents[_starts++ % Contents.Length], Roomy, _recorder);
 
         // A designer lowered it since the last start: some have more in their backpack or stash than may be in it now.
         _world.Carry = random.Next(2) == 0 ? Roomy : new CarrySettings(5, Roomy.BaseCarryGrams);
@@ -731,6 +748,15 @@ internal sealed class RandomGame(IStore store, Random random)
         var items = new List<StoredItem>();
         Assert.True(JournalEntries.TryRead(loaded.items, _world.Catalog, items, out var problem), problem);
         _world.LoadCharacter(id, items);
+        if (loaded.items.Any(i => i.attachments.Contains(',')) && _world.Catalog == Moved)
+        {
+            Count("parts in another order");
+        }
+
+        if (items.Any(i => _world.Catalog == Clashing && i.Item.Parts[3] != 0 && _world.Catalog.FirstWrongPart(i.Item.Item, i.Item.Parts) >= 0))
+        {
+            Count("two parts in one place");
+        }
 
         // Some of it is unknown to this build.
         var heldBack = new List<HeldBackItem>();

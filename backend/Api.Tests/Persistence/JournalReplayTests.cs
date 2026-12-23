@@ -350,6 +350,23 @@ public sealed class JournalReplayTests
     }
 
     [Fact]
+    public void TheOrderOfTheParts_MeansNothing_AndTheStoredTextStays()
+    {
+        var magazine = NewId();
+        const string stored = Silencer + "," + LongMagazine, other = LongMagazine + "," + Silencer;
+        var replay = NewReplay();
+        Assert.Null(Play(replay, [.. Silenced(NewId()), Found(magazine, LongMagazine, Ann, 2),
+            Item(magazine, LongMagazine, ItemReasons.Fit, Pack(Ann, 2), None),
+            Item(Gun, Rifle, ItemReasons.Fit, Pack(Ann, 1).With(Silencer), Pack(Ann, 1).With(stored)),
+            Item(Gun, Rifle, Move, Pack(Ann, 1).With(other), Pack(Ann, 3).With(other))])); // the places were changed since
+        Assert.Equal(stored, replay.Items[Guid.Parse(Gun)].Now!.Attachments);
+        Assert.Null(Play(replay, [Item(NewId(), Silencer, ItemReasons.Unfit, None, Pack(Ann, 1)),
+            Item(Gun, Rifle, ItemReasons.Unfit, Pack(Ann, 3).With(other), Pack(Ann, 3).With(LongMagazine))]));
+        Assert.Equal(LongMagazine, replay.Items[Guid.Parse(Gun)].Now!.Attachments);
+        Bad("it was", [.. Silenced(NewId()), Item(Gun, Rifle, Move, Pack(Ann, 1).With("attachment.silences"), Pack(Ann, 3).With("attachment.silences"))]);
+    }
+
+    [Fact]
     public void PartsFromNowhere_AndPartsThatVanish_AreRefused()
     {
         Bad("units from nowhere", Item(Gun, Rifle, ItemReasons.Fit, Pack(Ann, 1).With(""), Pack(Ann, 1).With(Silencer)));

@@ -17,9 +17,14 @@ internal sealed partial class RunService(
 {
     /// <summary>
     /// What this API accepts beyond the reasons every game server knows (ADR 021 T6), sent when a run starts and with every
-    /// journal answer. The game server only uses a reason listed in the last answer it had, so a rolled-back API turns trading
-    /// and fitting parts (ADR 034) off at the next stored batch. Those already waiting in the queue would still be refused: stop the game servers before
-    /// rolling the API back. A new journal reason goes here.
+    /// journal answer. The game server only uses a reason listed in the last answer it had, so a rolled-back API that knows
+    /// fewer reasons turns those off at the next stored batch. Those already waiting in the queue would still be refused: stop
+    /// the game servers before rolling the API back. A new journal reason goes here.
+    /// <para>
+    /// This covers reasons, not fields. An API from before the parts on weapons (ADR 034) refuses every item entry of a newer
+    /// game server, because it does not know <c>attachments</c>: going back behind that means API and game server together. The
+    /// game server looks for fit and unfit here when its run starts, and stops when neither is listed.
+    /// </para>
     /// </summary>
     public static readonly string[] ExtraReasons = [ItemReasons.Trade, ItemReasons.Fit, ItemReasons.Unfit];
 

@@ -1,4 +1,5 @@
 #if GAME_RULES
+using Game.Api.GameServers;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Contracts.Items;
@@ -308,7 +309,7 @@ public sealed class StashRulesTests
         };
 
         public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer) =>
-            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString() }));
+            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString(), reasons = RunService.ExtraReasons }));
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer) =>
             answer(new ApiAnswer<JournalResponse>(200, new JournalResponse { lastSeq = request.firstSeq + request.entries.Length - 1, code = "" }));

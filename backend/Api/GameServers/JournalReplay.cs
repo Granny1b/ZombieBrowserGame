@@ -273,13 +273,23 @@ internal sealed class JournalReplay
 
     /// <summary>
     /// A game server from before the parts (ADR 034) does not mention them: they stay as they are stored, so it loses none.
+    /// Their order means nothing: it follows the places, which the content may change. The same parts are written as they are
+    /// stored, so that everything after this can compare the text.
     /// </summary>
     private static ItemEntry WithKnownParts(ItemEntry entry, ItemValue? stored)
     {
-        var before = entry.Before is { Attachments: null } ? entry.Before with { Attachments = stored?.Attachments ?? "" } : entry.Before;
-        var after = entry.After is { Attachments: null } ? entry.After with { Attachments = before?.Attachments ?? "" } : entry.After;
-        return entry with { Before = before, After = after };
+        var before = WithTextOf(entry.Before, stored?.Attachments);
+        return entry with { Before = before, After = WithTextOf(entry.After, before?.Attachments) };
     }
+
+    private static ItemValue? WithTextOf(ItemValue? value, string? known) =>
+        value is not null && (value.Attachments is null || SameParts(value.Attachments, known ?? ""))
+            ? value with { Attachments = known ?? "" }
+            : value;
+
+    /// <summary>No part is there twice (<see cref="JournalEntry.Parse"/>).</summary>
+    private static bool SameParts(string one, string other) =>
+        one == other || (one.Length == other.Length && one.Split(',').ToHashSet().SetEquals(other.Split(',')));
 
     /// <summary>Is the item now what the entry says it was before?</summary>
     private string? CheckAgainstStored(ItemEntry entry, Tracked? known)

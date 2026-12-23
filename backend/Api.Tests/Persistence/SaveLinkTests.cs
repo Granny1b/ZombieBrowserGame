@@ -321,7 +321,7 @@ public sealed class SaveLinkWithoutDatabaseTests
             new ApiAnswer<JournalResponse>(200, new JournalResponse { lastSeq = batch.Request.firstSeq + batch.Request.entries.Length - 1, code = "" }));
 
         public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer) =>
-            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString() }));
+            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString(), reasons = RunService.ExtraReasons }));
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer) => Batches.Add((request, answer));
 
