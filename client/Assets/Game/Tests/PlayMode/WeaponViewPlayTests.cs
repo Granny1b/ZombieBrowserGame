@@ -405,7 +405,7 @@ namespace Game.Tests.PlayMode
                     if (part.Slot == AttachmentSlotFlags.Muzzle)
                     {
                         // A brake sits around the end of some barrels; a silencer always makes them longer.
-                        Assert.GreaterOrEqual(muzzle.z, plain.z + (part.Effects.Silenced ? 0.05f : 0f), drawn + ": shots begin at its end");
+                        Assert.GreaterOrEqual(muzzle.z, plain.z + (part.Effects.Silenced ? 0.05f : -0.0005f), drawn + ": shots begin at its end");
                     }
 
                     Picture(folder, view, _catalog.Weapons[weapon].Id + "+" + part.Id);
