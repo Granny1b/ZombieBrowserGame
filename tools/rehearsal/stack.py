@@ -68,6 +68,25 @@ def wsl_text(*command):
     return subprocess.run(["wsl", "-u", "root", "-e", *command], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
 
 
+class CannotStart(RuntimeError):
+    """The evening never began: nothing is said about the game."""
+
+
+def check_the_way(host, port):
+    """Asks the API once from inside WSL, the way the bots' calls go. That it answers on this side of the wall says nothing."""
+    ask = "import sys, urllib.request as u; u.build_opener(u.ProxyHandler({})).open(sys.argv[1], timeout=5)"
+    try:
+        done = subprocess.run(["wsl", "-u", "root", "-e", "python3", "-c", ask, f"http://{host}:{port}/api/health/live"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=30)
+        why = "" if done.returncode == 0 else (done.stderr.strip().splitlines() or ["no answer"])[-1]
+    except subprocess.TimeoutExpired:
+        why = "no answer"
+    if why:
+        raise CannotStart(f"the API runs, but from inside WSL it does not answer, so no bot could get in ({why}).\n"
+                          f"  The program: {os.path.join(API, 'Api.exe')}\n"
+                          "  Windows Firewall may block incoming connections for exactly this file. This script changes nothing there.")
+
+
 class Stack:
     def __init__(self, o, out, host):
         self.o, self.out, self.host = o, out, host
@@ -209,6 +228,7 @@ def main():
     try:
         stack.open_database()
         stack.start_api()
+        check_the_way(host, o.api_port)
         env = {**os.environ, "GAMESERVER_SERVICE_TOKEN": stack.token, "ZGZ_PASSWORD": stack.password, "WSLENV": "GAMESERVER_SERVICE_TOKEN:ZGZ_PASSWORD"}
         evening = subprocess.Popen(
             ["wsl", "-u", "root", "-e", "python3", "-u", wsl_path(os.path.join(os.path.dirname(__file__), "evening.py")), "--build", wsl_path(o.build), "--out", wsl_path(out),
@@ -232,6 +252,9 @@ def main():
         print("\n" + "\n".join(report), flush=True)
         with open(f"{out}/result.txt", "w", encoding="utf-8") as f:
             f.write("\n".join(report) + "\n")
+    except CannotStart as e:
+        print(f"\ncannot start: {e}", flush=True)
+        return 2
     except RuntimeError as e:
         print(f"\nVERDICT: the rehearsal did not run: {e}", flush=True)
     finally:

@@ -7,13 +7,16 @@ in which things were doubled and lost on purpose.
 """
 import copy
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checks  # noqa: E402
+import stack  # noqa: E402
 
 NAMES = [f"Evening{i:02d}" for i in range(1, 21)]
 
@@ -120,7 +123,6 @@ class Books(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        import stack
         cls.temp = tempfile.TemporaryDirectory()
         o = types.SimpleNamespace(postgres=os.environ["ZGZ_REHEARSAL_PG"], db_port=55610, api_port=5310)
         cls.stack = stack.Stack(o, cls.temp.name, "127.0.0.1")
@@ -181,6 +183,40 @@ class Books(unittest.TestCase):
         for spoil, what in zip(spoils, checks.BOOKS):
             with self.subTest(what):
                 self.assertIn(what, self.ask(spoil))
+
+
+@unittest.skipUnless(os.name == "nt", "needs Windows with WSL")
+class TheWay(unittest.TestCase):
+    """Programs that answer, refuse and keep silent, inside WSL: from there it looks the same as an API behind the firewall."""
+
+    def ask(self, answer):
+        serve = f"""
+import socket, time
+s = socket.create_server(("127.0.0.1", 0)); print(s.getsockname()[1], flush=True)
+c, _ = s.accept(); c.recv(9999); {answer}"""
+        program = subprocess.Popen(["wsl", "-u", "root", "-e", "timeout", "20", "python3", "-u", "-c", serve], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        try:
+            stack.check_the_way("127.0.0.1", int(program.stdout.readline()))
+        finally:
+            program.kill()
+            program.wait()
+            program.stdout.close()
+
+    def test_an_api_that_answers_is_enough(self):
+        self.ask('c.sendall(b"HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\nok"); c.close()')
+
+    def test_no_answer_names_the_program_and_the_firewall(self):
+        for answer in ("time.sleep(15)", "c.close()", 'c.sendall(b"HTTP/1.1 503 No\\r\\nContent-Length: 0\\r\\n\\r\\n"); c.close()'):
+            with self.subTest(answer), self.assertRaises(stack.CannotStart) as told:
+                begun = time.monotonic()
+                self.ask(answer)
+            self.assertLess(time.monotonic() - begun, 15)
+            self.assertIn(os.path.join(stack.API, "Api.exe"), str(told.exception))
+            self.assertIn("Windows Firewall", str(told.exception))
+
+    def test_nobody_listens(self):
+        with self.assertRaises(stack.CannotStart):
+            stack.check_the_way("127.0.0.1", 9)
 
 
 if __name__ == "__main__":
