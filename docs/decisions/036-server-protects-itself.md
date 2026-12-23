@@ -75,7 +75,7 @@ The code is one for everybody and does not say who invited whom. To stop people 
 - The API keeps 24 hours in memory, a point for two minutes. A point holds the **worst** of its two minutes, so a short trouble stays visible; traffic is the mean. After a restart of the API the curves begin again: that costs no migration and no disk.
 - **How long answers take**, per route as it is written in the code, never the address or the method as it was asked for (an address has ids in it, and strangers could fill the memory with new ones). Middle, 99 % and slowest, for the last hour and the last day, and how many failed.
 - The dashboard shows both on the page "Server", also while the database is away. A game server from before this ADR sends no status: its stats line is shown as before. An API from before it answers 404: the game server says so once and plays on.
-- **Cost per tick:** not measured yet.
+- **Cost per tick: none that can be measured.** 20 bots with accounts, 200 zombies, saving to a local API, three runs each, alternating, with the PC to itself: mean 2.06 ms before (1.95 to 2.25) and 2.01 ms after (1.94 to 2.09), 99 % 3.4 and 3.3 ms, 30 ticks per second in every run. Both builds differ more from run to run than from each other.
 
 ## What was left out
 
