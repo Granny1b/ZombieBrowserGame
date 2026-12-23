@@ -40,6 +40,19 @@ namespace Game.Tests.EditMode
             Assert.That(plan.Cases.Single().Name, Is.EqualTo("field"));
         }
 
+        [TestCase("seconds=400")]
+        [TestCase("settle=90")]
+        [TestCase("shadow=far")]
+        [TestCase("lod=0")]
+        public void AWrongNumber_IsNamed_AndNotReplacedInSilence(string asked)
+        {
+            BenchPlan.Parse("http://localhost/?bench=town&" + asked, out var problem);
+            Assert.That(problem, Does.StartWith(asked + " "));
+        }
+
+        [Test]
+        public void ThePlaces_AreOnTheGeneratedMap() => Assert.That(BenchPlan.Map, Is.EqualTo(LocalMapGenerator.AlderVale));
+
         [Test]
         public void TheCrowd_IsAlwaysTheSame_AndASmallerOneIsPartOfABiggerOne()
         {

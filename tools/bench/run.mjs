@@ -26,6 +26,7 @@ if (has('help') || strange.length || !builds.length) {
   if (strange.length) console.error(`unknown: ${strange.join(' ')}`);
   process.exit(has('help') ? 0 : 2);
 }
+if (new Set(builds.map((b) => b.name)).size < builds.length) { console.error('two builds have the same name: use --build <name>=<folder>'); process.exit(2); }
 for (const b of builds) if (!existsSync(join(b.folder, 'index.html'))) { console.error(`no index.html in ${b.folder}`); process.exit(2); }
 
 const port = Number(one('port', '7920'));
@@ -46,11 +47,14 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'applic
 function host(lan) {
   const server = createServer((request, response) => {
     // /<number of the build>/<file>
-    const [, which, ...rest] = decodeURIComponent(new URL(request.url, 'http://x').pathname).split('/');
+    let url, path;
+    try { url = new URL(request.url, 'http://x'); path = decodeURIComponent(url.pathname); } catch { response.writeHead(400); response.end(); return; }
+    // The page asks for its files relative to its own address, so that has to end with a slash.
+    if (path === '/' || /^\/\d+$/.test(path)) { response.writeHead(302, { Location: `${path === '/' ? '/0' : path}/${url.search}` }); response.end(); return; }
+    const [, which, ...rest] = path.split('/');
     const root = builds[Number(which)]?.folder;
     const file = root && normalize(join(root, rest.join('/') || 'index.html'));
     if (!root || !file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) {
-      if (which === '' && builds.length === 1) { response.writeHead(302, { Location: '/0/' + new URL(request.url, 'http://x').search }); response.end(); return; }
       response.writeHead(404); response.end(); return;
     }
     if (basename(file) === 'index.html') {
@@ -92,15 +96,36 @@ function findChrome() {
   return places.find((p) => p && existsSync(p)) ?? (() => { throw new Error('Chrome not found: use --chrome <path>'); })();
 }
 
+const clean = (profile) => {
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { console.error(`left behind: ${profile}`); }
+};
+
+/**
+ * Stopped from outside, this script gets no word of it on Windows. So a second small process waits for its end, then stops the
+ * browser (it must not go on drawing the benchmark into somebody else's measurement) and removes the profile.
+ */
+const guard = `const { existsSync, rmSync } = require('fs'); const [me, chrome, profile] = process.argv.slice(1); let tries = 0;
+const timer = setInterval(() => {
+  if (!existsSync(profile) || tries > 20) { clearInterval(timer); return; }
+  try { process.kill(Number(me), 0); return; } catch { tries++; }
+  try { if (tries === 1) process.kill(Number(chrome)); } catch { /* gone already */ }
+  try { rmSync(profile, { recursive: true, force: true }); } catch { /* its helpers still hold the files */ }
+}, 1000);`;
+
 async function openChrome() {
   const profile = mkdtempSync(join(tmpdir(), 'zgz-bench-'));
   const chrome = spawn(findChrome(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--use-angle=d3d11', '--ignore-gpu-blocklist',
     '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
     '--disable-component-update', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', 'about:blank'], { stdio: 'ignore' });
+  spawn(process.execPath, ['-e', guard, String(process.pid), String(chrome.pid), profile], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  try { return await connect(chrome, profile); } catch (e) { chrome.kill(); await sleep(500); clean(profile); throw e; }
+}
+
+async function connect(chrome, profile) {
   const portFile = join(profile, 'DevToolsActivePort');
   for (let i = 0; !existsSync(portFile) || !readFileSync(portFile, 'utf8').includes('\n'); i++) {
-    if (i > 100) { chrome.kill(); throw new Error('Chrome does not start'); }
+    if (i > 100) throw new Error('Chrome does not start');
     await sleep(100);
   }
   const debug = readFileSync(portFile, 'utf8').split('\n')[0];
@@ -124,7 +149,7 @@ async function openChrome() {
       await Promise.race([gone, sleep(5000)]);
       if (chrome.exitCode === null) chrome.kill();
       await sleep(300);
-      try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { console.error(`left behind: ${profile}`); }
+      clean(profile);
     },
   };
 }
@@ -145,6 +170,7 @@ async function load(build, index, cpu, turn) {
   const results = [];
   const trouble = new Map();
   const log = [];
+  let timer;
   try {
     let measuring = '';
     let settled, broken;
@@ -193,13 +219,12 @@ async function load(build, index, cpu, turn) {
     await chrome.send('Page.navigate', { url: `http://localhost:${port}/${index}/?bench=${cases}&seconds=${seconds}&settle=${settle}${switches ? '&' + switches : ''}` });
     const count = cases === 'all' ? 5 : cases.split(',').length;
     const limit = 240 + count * (seconds + settle + 5) * 1.5;
-    let timer;
     await Promise.race([finished, new Promise((_, no) => { timer = setTimeout(() => no(new Error(`nothing more after ${limit.toFixed(0)} s`)), limit * 1000); })]);
-    clearTimeout(timer);
   } catch (e) {
     console.error(`  FAILED: ${e.message}\n  last lines of the console:\n    ${log.slice(-15).join('\n    ')}`);
     process.exitCode = 1;
   } finally {
+    clearTimeout(timer); // else it keeps this script, and the quiet PC, for minutes after a failure
     await chrome.close();
     if (one('log')) writeFileSync(one('log'), log.join('\n'));
   }
@@ -221,13 +246,15 @@ function rows(results) {
   return [...groups.values()].map((g) => {
     const of = (field) => median(g.map((r) => r[field]));
     const means = g.map((r) => r.busyMean);
+    // Nobody counted: the build's zombie code does not fill CrowdDrawStats.
+    const seen = (field, digits) => (of('bodies') || !Number(g[0].name.split(':')[1]) ? of(field).toFixed(digits) : '-');
     return {
       case: g[0].name, cpu: g[0].cpu === 1 ? 'full' : `1/${g[0].cpu}`, build: g[0].build,
       'mean ms': of('busyMean').toFixed(2), '95%': of('busyP95').toFixed(2), '99%': of('busyP99').toFixed(2),
       'spread': g.length > 1 ? `${((Math.max(...means) - Math.min(...means)) / of('busyMean') * 100).toFixed(0)}%` : '-',
       'outside': of('outside').toFixed(2), 'pictures/s': of('fps').toFixed(0), 'slow': of('slowFrames').toFixed(0),
       'draws': of('draws').toFixed(0), 'k tris': (of('triangles') / 1000).toFixed(0), 'MB': of('memoryMb').toFixed(0), 'garbage kB': of('garbageKb') ? of('garbageKb').toFixed(1) : '-',
-      'seen': of('drawn').toFixed(0), 'moving': of('fullMotion').toFixed(0), 'frozen': of('frozen').toFixed(0), 'bakes': of('bakes').toFixed(1), 'animators': of('animatorSteps').toFixed(1),
+      'seen': seen('drawn', 0), 'moving': seen('fullMotion', 0), 'frozen': seen('frozen', 0), 'bakes': seen('bakes', 1), 'animators': seen('animatorSteps', 1),
     };
   });
 }

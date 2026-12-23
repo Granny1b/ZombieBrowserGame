@@ -61,7 +61,7 @@ namespace Game.DevTools
         private IEnumerator Start()
         {
             _camera = Camera.main;
-            if (_camera == null || MapInfo.Active == null || ZombieCatalog.Active == null)
+            if (_camera == null || MapInfo.Active == null || MapInfo.Active.MapId != BenchPlan.Map || ZombieCatalog.Active == null)
             {
                 Debug.LogError("[Bench] this build has no map with places for the benchmark; build it with -map aldervale");
                 yield break;
@@ -77,6 +77,13 @@ namespace Game.DevTools
             foreach (var which in Requested.Cases)
             {
                 Place(which);
+                if (_crowd.Zombies != which.Zombies)
+                {
+                    // The map has changed there. Fewer zombies would look like a faster game.
+                    Debug.LogError($"[Bench] {which.Name}: there is room for {_crowd.Zombies} zombies only; no number from this case");
+                    continue;
+                }
+
                 yield return new WaitForSecondsRealtime(Requested.SettleSeconds);
                 FrameLog.Take(which.Name); // forget what settling cost
                 Debug.Log($"[Bench] measuring {which.Name}: {_crowd.Zombies} zombies");
