@@ -30,6 +30,11 @@ namespace Game.Reports
 
         internal const string Thanks = "Thank you. Your report has arrived.";
 
+        internal const string TryWithout = "No answer. It may work without the picture.";
+
+        /// <summary>A picture is up to 400 KB on the way: on a slow line that takes longer than any other call may.</summary>
+        internal const float UploadSeconds = 60f;
+
         private const float FrameRateSeconds = 1f;
 
         /// <summary>Takes a picture of the screen: says when it is taken, and later what it is.</summary>
@@ -294,10 +299,12 @@ namespace Game.Reports
                 }
                 else
                 {
-                    Say(code == ApiErrorCodes.TooManyRequests ? "You have sent several reports already. Try again later." : MenuText.Of(code));
+                    Say(code == ApiErrorCodes.TooManyRequests ? "You have sent several reports already. Try again later."
+                        : code == AccountClient.NoAnswer && request.picture.Length > 0 ? TryWithout
+                        : MenuText.Of(code));
                     Refresh();
                 }
-            });
+            }, UploadSeconds);
         }
 
         private void Say(string text)

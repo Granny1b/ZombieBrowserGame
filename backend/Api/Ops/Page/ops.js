@@ -571,7 +571,7 @@ async function reports(no, params) {
   if (no !== routeNo) return;
   show(
     h("h1", {}, "Bug reports"),
-    h("p", { class: "muted" }, "Sent by players with F8, newest first. Pictures and logs go after 30 days, the text after a year."),
+    h("p", { class: "muted" }, "Sent by players with F8, newest first. Pictures and logs go after 30 days, and up to 14 more in the backups; earlier when there are too many newer ones. The text goes after a year."),
     table(["When", "Text", "Player", "Map", "Pictures/s ", "Build", ""], list.reports.map(r => [
       h("span", { class: "nowrap" }, link("#/report/" + r.id, time(r.at))),
       h("span", { class: "words" }, r.text),
@@ -588,7 +588,7 @@ async function report(no, params, id) {
   const d = await api("/reports/" + encodeURIComponent(id));
   if (no !== routeNo) return;
   const r = d.report;
-  const place = h("div", {}, r.hasPicture ? h("p", { class: "muted" }, "Loading…") : h("p", { class: "muted" }, "None: left out by the player, or older than 30 days."));
+  const place = h("div", {}, r.hasPicture ? h("p", { class: "muted" }, "Loading…") : h("p", { class: "muted" }, "None: left out by the player, older than 30 days, or let go because there were too many newer ones."));
   show(
     h("h1", {}, "Bug report"),
     h("p", { class: "muted" }, time(r.at) + " (" + ago(r.at) + ") · ", link("#/account/" + r.accountId, r.accountName),

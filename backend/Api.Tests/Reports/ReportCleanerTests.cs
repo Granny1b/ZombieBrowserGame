@@ -40,6 +40,15 @@ public sealed class ReportCleanerTests
     [InlineData("Password: \"hunter2\" x", "Password: \"[secret]\" x")]
     [InlineData("Authorization: Bearer abc", "Authorization: Bearer [secret]")]
     [InlineData("ticket:abc", "ticket:[secret]")]
+    [InlineData("{\"password\":\"hunter2\"}", "{\"password\":\"[secret]\"}")]
+    [InlineData("{\"name\": \"Kim\", \"password\": \"hunter2, with (more)\", \"x\": 1}", "{\"name\": \"Kim\", \"password\": \"[secret]\", \"x\": 1}")]
+    [InlineData("{\\\"password\\\":\\\"hunter2\\\"}", "{\\\"password\\\":\\\"[secret]\"}")]
+    [InlineData("{\"refreshToken\":\"abc\"}", "{\"refreshToken\":\"[secret]\"}")]
+    [InlineData("password = hunter2", "password = [secret]")]
+    [InlineData("'password' : 'hunter2' x", "'password' : '[secret]' x")]
+    [InlineData("password := hunter2 x", "password := [secret] x")]
+    [InlineData("my Password =hunter2", "my Password =[secret]")]
+    [InlineData("password: \"hunter2 without an end", "password: \"[secret] without an end")]
     [InlineData("bearer bearer Bearer abc def", "bearer bearer Bearer [secret] def")]
     // the name in a folder
     [InlineData("C:\\Users\\Some Body\\AppData\\x.log", "C:\\Users\\[name]\\AppData\\x.log")]
@@ -61,6 +70,8 @@ public sealed class ReportCleanerTests
     [InlineData("Dörren är låst på övervåningen, 店のドアが開かない。助けて")]
     [InlineData("SM_Chr_Hunter_Male_01_LOD0_2 weapon.pistol_light attachment.sight_red_dot ui.hud.field_kit")]
     [InlineData("the password field is too small, and the ticket was refused")]
+    [InlineData("it says 'password' (again), but \"the ticket\" is fine = good")]
+    [InlineData("{\"password\":\"\",\"name\":\"Kim\"}")]
     [InlineData("2026-12-23T14:05:06 frame 16.7 ms p99 33.4 ms")]
     [InlineData("")]
     public void WhatHelps_Stays(string text) => Assert.Equal(text, ReportCleaner.Clean(text));
@@ -77,7 +88,7 @@ public sealed class ReportCleanerTests
     {
         string[] pieces =
         [
-            "a", "1.", "1-", ":", "a:", "://", "x://", "x:// ", "@", "a@", "users/", "/home/", "users\\ ", "password=", "password= ", "bearer ", "token:bearer ",
+            "a", "1.", "1-", ":", "a:", "://", "x://", "x:// ", "@", "a@", "users/", "/home/", "users\\ ", "password=", "password= ", "password ", "password\"", "password \\", "\"password\":\"", "pwd ='", "bearer ", "token:bearer ",
             "bearer \"", "a.", "/", "=", "-", "_", "a.b:1", "1:", "a/", "A1", "ab+/", "1.1.1.1", "1.1.1.1 ", "::", "a.com/", "a.com", "[", "\n", "ä", "ä1.1.1.1",
         ];
         var slowest = TimeSpan.Zero;

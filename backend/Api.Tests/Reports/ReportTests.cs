@@ -32,6 +32,7 @@ public sealed class ReportTests(PostgresFixture postgres)
     {
         var all = settings.ToDictionary(s => s.Key, s => (string?)s.Value);
         all.TryAdd("RateLimits:ReportTriesPerTenMinutes", "100000");
+        all.TryAdd("RateLimits:ReportsPerAddressPerDay", "100000"); // all tests come from one
         return TestApi.CreateAsync(postgres, all);
     }
 
@@ -266,6 +267,55 @@ public sealed class ReportTests(PostgresFixture postgres)
         await api.RefusedAsync(HttpStatusCode.TooManyRequests, ApiErrorCodes.TooManyRequests, HttpMethod.Post, ApiRoutes.Reports, "no json", player.Access);
     }
 
+    /// <summary>One address can make many accounts. Also counted before the body is read.</summary>
+    [Fact]
+    public async Task ManyAccountsOfOneAddress_ShareALimit()
+    {
+        await using var api = await ApiAsync(postgres, ("RateLimits:ReportsPerAddressPerDay", "4"));
+        var first = await api.RegisterAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            await StoredAsync(api, first, Report(picture: null));
+        }
+
+        await StoredAsync(api, await api.RegisterAsync(), Report(picture: null));
+        await api.RefusedAsync(
+            HttpStatusCode.TooManyRequests, ApiErrorCodes.TooManyRequests, HttpMethod.Post, ApiRoutes.Reports, "no json", (await api.RegisterAsync()).Access);
+        Assert.Equal(4, await api.DbAsync(db => db.BugReports.CountAsync(Ct)));
+    }
+
+    /// <summary>The answer got lost and the player presses Send again: one report, also when its account may send no more.</summary>
+    [Fact]
+    public async Task TheSameReportTwice_IsStoredOnce()
+    {
+        await using var api = await ApiAsync(postgres);
+        var (player, other) = (await api.RegisterAsync(), await api.RegisterAsync());
+        var report = Report();
+        report.id = Guid.NewGuid().ToString();
+        var id = Guid.Parse(report.id);
+        var many = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => StoredAsync(api, player, report)));
+        Assert.All(many, stored => Assert.Equal(id, stored));
+        await StoredAsync(api, player, Report());
+        await StoredAsync(api, player, Report());
+        report.picture = null;
+        Assert.Equal(id, await StoredAsync(api, player, report));
+        Assert.Equal(3, await api.DbAsync(db => db.BugReports.CountAsync(Ct)));
+
+        // Somebody else's id: a report of its own, and the first one is untouched.
+        report.text = "Mine";
+        var mine = await StoredAsync(api, other, report);
+        Assert.NotEqual(id, mine);
+        Assert.Equal("The door is shut", (await SeenAsync<OpsReportDetail>(api, With(ApiRoutes.OpsReport, id))).Text);
+        Assert.Equal("Mine", (await SeenAsync<OpsReportDetail>(api, With(ApiRoutes.OpsReport, mine))).Text);
+
+        foreach (var none in new[] { "", "door", Guid.Empty.ToString() })
+        {
+            var from = await api.RegisterAsync();
+            report.id = none;
+            Assert.NotEqual(await StoredAsync(api, from, report), await StoredAsync(api, from, report));
+        }
+    }
+
     [Fact]
     public async Task OldPicturesAndLogsGo_TheTextStaysAYear()
     {
@@ -319,6 +369,62 @@ public sealed class ReportTests(PostgresFixture postgres)
         Assert.Equal(ids, stored.Select(r => r.Id));
         Assert.Equal([true, true, false, false, false], stored.Select(r => r.HasPicture));
         Assert.Equal([true, true, true, false, false], stored.Select(r => r.HasLog));
+    }
+
+    /// <summary>Who sends many loses its own pictures first, and only when there are too many of all.</summary>
+    [Fact]
+    public async Task OneAccount_DoesNotPushOutThePicturesOfOthers()
+    {
+        await using var api = await ApiAsync(
+            postgres, ("Reports:MaxPictures", "7"), ("Reports:MaxLogs", "14"), ("Reports:PerTenMinutes", "1000"), ("Reports:PerDay", "1000"));
+        var (one, many) = (await api.RegisterAsync(), await api.RegisterAsync());
+        async Task<Guid> NextAsync(Player player)
+        {
+            api.Clock.Advance(1);
+            return await StoredAsync(api, player, Report());
+        }
+
+        var others = new List<Guid> { await NextAsync(one), await NextAsync(one) };
+        var own = new List<Guid>();
+        async Task<(int Pictures, int Logs)> OwnAsync()
+        {
+            var stored = (await SeenAsync<OpsReportList>(api, ApiRoutes.OpsReports)).Reports.ToDictionary(r => r.Id);
+            Assert.All(others, id => Assert.True(stored[id].HasPicture && stored[id].HasLog));
+            var (pictures, logs) = (own.Count(id => stored[id].HasPicture), own.Count(id => stored[id].HasLog));
+            Assert.All(own.TakeLast(pictures), id => Assert.True(stored[id].HasPicture)); // its newest
+            Assert.All(own.TakeLast(logs), id => Assert.True(stored[id].HasLog));
+            return (pictures, logs);
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            own.Add(await NextAsync(many));
+        }
+
+        Assert.Equal((5, 5), await OwnAsync()); // room for all
+        for (var i = 0; i < 9; i++)
+        {
+            own.Add(await NextAsync(many));
+        }
+
+        Assert.Equal((5, 12), await OwnAsync());
+        others.Add(await NextAsync(await api.RegisterAsync()));
+        others.Add(await NextAsync(await api.RegisterAsync()));
+        Assert.Equal((3, 10), await OwnAsync());
+    }
+
+    [Fact]
+    public async Task OnlyTheNewestReportsAreKept()
+    {
+        await using var api = await ApiAsync(postgres, ("Reports:MaxReports", "2"));
+        var ids = new List<Guid>();
+        for (var i = 0; i < 4; i++)
+        {
+            ids.Add(await StoredAsync(api, await api.RegisterAsync(), Report(picture: null)));
+            api.Clock.Advance(1);
+        }
+
+        Assert.Equal([ids[3], ids[2]], (await SeenAsync<OpsReportList>(api, ApiRoutes.OpsReports)).Reports.Select(r => r.Id));
     }
 
     [Fact]

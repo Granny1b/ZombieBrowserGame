@@ -109,9 +109,9 @@ namespace Game.UI
             Window(Screen.fullScreen);
         }
 
-        private void Step(bool escape)
+        internal void Step(bool escape)
         {
-            _wants &= !escape;
+            _wants &= !escape || AccountMenu.Report is { IsOpen: true }; // then it is for the report on top
             if (_wants == _isOpen)
             {
                 return;

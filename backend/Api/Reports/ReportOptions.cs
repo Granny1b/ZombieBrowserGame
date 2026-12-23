@@ -30,4 +30,8 @@ internal sealed class ReportOptions
     /// <summary>Only the newest logs are kept: at most 40 KB each. Holds the disk when many accounts send at once.</summary>
     [Range(0, 100000)]
     public int MaxLogs { get; set; } = 2000;
+
+    /// <summary>Only the newest reports are kept at all.</summary>
+    [Range(1, 10000000)]
+    public int MaxReports { get; set; } = 20000;
 }

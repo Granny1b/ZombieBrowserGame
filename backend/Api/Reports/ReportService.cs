@@ -19,6 +19,11 @@ internal sealed class ReportService(AppDbContext db, TimeProvider time, IOptions
 
     private const float FarthestPlace = 100_000f;
 
+    /// <summary>So many of an account's own are only let go by the rule for all; what it has above that goes first.</summary>
+    internal const int PicturesPerAccount = 3;
+
+    internal const int LogsPerAccount = 10;
+
     public async Task<ReportOutcome> StoreAsync(Guid accountId, ReportRequest request, CancellationToken ct)
     {
         if (Problem(request) is { } problem)
@@ -43,6 +48,8 @@ internal sealed class ReportService(AppDbContext db, TimeProvider time, IOptions
             }
         }
 
+        // The game makes the id, so a report whose answer got lost and that is sent again is still one report.
+        var sentId = Guid.TryParse(request.id, out var given) && given != Guid.Empty ? given : Guid.NewGuid();
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
@@ -51,6 +58,13 @@ internal sealed class ReportService(AppDbContext db, TimeProvider time, IOptions
             // One report of an account at a time: two at once would both count the reports before them.
             await db.Database.ExecuteSqlAsync(
                 $"SELECT pg_advisory_xact_lock(hashtextextended({"reports of " + accountId}, 0))", ct);
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"report " + sentId}, 0))", ct);
+            var writer = await db.BugReports.Where(r => r.Id == sentId).Select(r => (Guid?)r.AccountId).FirstOrDefaultAsync(ct);
+            if (writer == accountId)
+            {
+                return new ReportOutcome(sentId, null, null);
+            }
+
             var now = time.GetUtcNow();
             if (await WaitAsync(accountId, now, ct) is { } wait)
             {
@@ -59,7 +73,7 @@ internal sealed class ReportService(AppDbContext db, TimeProvider time, IOptions
 
             var report = new BugReport
             {
-                Id = Guid.NewGuid(),
+                Id = writer is null ? sentId : Guid.NewGuid(), // somebody else's id says nothing
                 AccountId = accountId,
                 CharacterId = await OwnCharacterAsync(accountId, request.characterId, ct),
                 RunId = await RunAsync(accountId, request.serverId, ct),
@@ -97,19 +111,44 @@ internal sealed class ReportService(AppDbContext db, TimeProvider time, IOptions
         return changed + await KeepNewestAsync(ct);
     }
 
-    /// <summary>Only so many pictures and logs, however many accounts send. Also after every new report.</summary>
+    /// <summary>Only so many reports, pictures and logs, however many accounts send. Also after every new report.</summary>
     private async Task<int> KeepNewestAsync(CancellationToken ct)
     {
         var limits = options.CurrentValue;
-        var pictures = db.BugReports.Where(r => r.Picture != null)
-            .OrderByDescending(r => r.At).ThenByDescending(r => r.Id).Skip(limits.MaxPictures).Select(r => r.Id);
-        var changed = await db.BugReports.Where(r => pictures.Contains(r.Id))
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Picture, (byte[]?)null), ct);
-        var logs = db.BugReports.Where(r => r.Log != null)
-            .OrderByDescending(r => r.At).ThenByDescending(r => r.Id).Skip(limits.MaxLogs).Select(r => r.Id);
-        changed += await db.BugReports.Where(r => logs.Contains(r.Id))
-            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Log, (string?)null), ct);
-        return changed;
+        var old = db.BugReports.OrderByDescending(r => r.At).ThenByDescending(r => r.Id).Skip(limits.MaxReports).Select(r => r.Id);
+        var changed = await db.BugReports.Where(r => old.Contains(r.Id)).ExecuteDeleteAsync(ct);
+        changed += await LetGoAsync(
+            db.BugReports.Where(r => r.Picture != null), limits.MaxPictures, PicturesPerAccount,
+            some => some.ExecuteUpdateAsync(set => set.SetProperty(r => r.Picture, (byte[]?)null), ct), ct);
+        return changed + await LetGoAsync(
+            db.BugReports.Where(r => r.Log != null), limits.MaxLogs, LogsPerAccount,
+            some => some.ExecuteUpdateAsync(set => set.SetProperty(r => r.Log, (string?)null), ct), ct);
+    }
+
+    /// <summary>
+    /// When there are more than <paramref name="most"/>: first the oldest of those that an account has beyond its newest
+    /// <paramref name="perAccount"/>, so one who sends many pushes out only its own; then the oldest of all.
+    /// </summary>
+    private async Task<int> LetGoAsync(
+        IQueryable<BugReport> having, int most, int perAccount, Func<IQueryable<BugReport>, Task<int>> letGo, CancellationToken ct)
+    {
+        var tooMany = await having.CountAsync(ct) - most;
+        if (tooMany <= 0)
+        {
+            return 0;
+        }
+
+        var beyond = having
+            .Where(r => having.Count(o => o.AccountId == r.AccountId && (o.At > r.At || (o.At == r.At && o.Id > r.Id))) >= perAccount)
+            .OrderBy(r => r.At).ThenBy(r => r.Id).Take(tooMany).Select(r => r.Id);
+        var changed = await letGo(db.BugReports.Where(r => beyond.Contains(r.Id)));
+        if (changed == tooMany)
+        {
+            return changed;
+        }
+
+        var oldest = having.OrderByDescending(r => r.At).ThenByDescending(r => r.Id).Skip(most).Select(r => r.Id);
+        return changed + await letGo(db.BugReports.Where(r => oldest.Contains(r.Id)));
     }
 
     private static string? Problem(ReportRequest request)

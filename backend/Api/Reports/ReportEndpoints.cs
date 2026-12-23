@@ -25,7 +25,9 @@ internal static class ReportEndpoints
     {
         var accountId = PlayerFilter.PlayerOf(http).AccountId;
         // Before the body: half a megabyte is read for every try, also for one that is refused afterwards.
-        if (RateLimits.Check(limits.ReportTry, accountId.ToString(), http) is { } tooMany)
+        // The account first: one that is stopped there does not use up what others at its address may send.
+        if ((RateLimits.Check(limits.ReportTry, accountId.ToString(), http)
+            ?? RateLimits.Check(limits.ReportAddress, ClientAddress.KeyOf(http), http)) is { } tooMany)
         {
             return tooMany;
         }

@@ -37,7 +37,11 @@ namespace Game.Tests.Reports
 
         void IApiHttp.Get(string route, string bearer, Action<int, string> answer) => _sent.Add((route, null, answer));
 
-        void IApiHttp.Post(string route, string bearer, object body, Action<int, string> answer) => _sent.Add((route, body, answer));
+        void IApiHttp.Post(string route, string bearer, object body, Action<int, string> answer, float seconds)
+        {
+            Assert.That(seconds, Is.EqualTo(route == ApiRoutes.Reports ? ReportScreen.UploadSeconds : ApiHttp.TimeoutSeconds), route);
+            _sent.Add((route, body, answer));
+        }
 
         string ILoginStore.Read() => _token;
 
@@ -212,14 +216,25 @@ namespace Game.Tests.Reports
             Answer(429, new ApiErrorResponse { code = ApiErrorCodes.TooManyRequests });
             Assert.That(Says("Try again later."), Is.True);
             Find("Send").onClick.Invoke();
+            var id = ((ReportRequest)_sent[0].Body).id;
+            Assert.That(Guid.Parse(id), Is.Not.EqualTo(Guid.Empty));
             _sent[0].Answer(0, string.Empty);
             _sent.Clear();
-            Assert.That(Says("No answer."), Is.True);
+            Assert.That(Says(ReportScreen.TryWithout), Is.True);
             Assert.That(Find("Send").interactable, Is.True);
+            Find("Picture").onClick.Invoke();
+            Find("Send").onClick.Invoke();
+            Assert.That((((ReportRequest)_sent[0].Body).id, ((ReportRequest)_sent[0].Body).picture), Is.EqualTo((id, string.Empty)), "still the same report");
+            _sent[0].Answer(0, string.Empty);
+            _sent.Clear();
+            Assert.That(Says(ReportScreen.TryWithout), Is.False, "there was none");
+            Assert.That(Says("No answer"), Is.True);
             _screen.Step(false, true);
             Assert.That(PlayerInputSampler.ScreenOpen, Is.False);
             Open();
             Assert.That(_screen.GetComponentInChildren<UiTextField>().text, Is.EqualTo("The map is black"));
+            Find("Send").onClick.Invoke();
+            Assert.That(((ReportRequest)_sent[0].Body).id, Is.Not.EqualTo(id), "another picture: another report");
         }
 
         [Test]
@@ -263,6 +278,27 @@ namespace Game.Tests.Reports
             {
                 Object.DestroyImmediate(hud.gameObject);
                 Object.DestroyImmediate(page);
+            }
+        }
+
+        [Test]
+        public void EscapeInTheReport_LeavesTheSettingsUnderItOpen()
+        {
+            LogIn();
+            SettingsScreen.Open();
+            var settings = Resources.FindObjectsOfTypeAll<SettingsScreen>().Single();
+            try
+            {
+                Open();
+                settings.Step(true);
+                _screen.Step(false, true);
+                Assert.That((_screen.IsOpen, SettingsScreen.IsOpen), Is.EqualTo((false, true)));
+                settings.Step(true);
+                Assert.That(SettingsScreen.IsOpen, Is.False);
+            }
+            finally
+            {
+                Object.DestroyImmediate(settings.gameObject);
             }
         }
 

@@ -18,6 +18,7 @@ namespace Game.Reports
             var at = isIn && NetServices.LocalPlayer != null ? NetServices.LocalPlayer.position : Vector3.zero;
             return new ReportRequest
             {
+                id = Guid.NewGuid().ToString(), // sent again after a lost answer, it is still one report
                 characterId = isIn ? account.Playing : string.Empty,
                 serverId = isIn ? account.ServerId : string.Empty,
                 mapId = map,

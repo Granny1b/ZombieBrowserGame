@@ -40,6 +40,9 @@ public sealed class RateLimitOptions
     /// database (<c>Reports:PerTenMinutes</c>, <c>Reports:PerDay</c>); this keeps large bodies away before they are read.
     /// </summary>
     public int ReportTriesPerTenMinutes { get; set; } = 10;
+
+    /// <summary>Bug reports sent per address per day, from all its accounts together, also refused ones (ADR 041).</summary>
+    public int ReportsPerAddressPerDay { get; set; } = 20;
 }
 
 /// <summary>The counters, in memory: one API process, and they start at zero with it (ADR 010 P2).</summary>
@@ -57,6 +60,7 @@ internal sealed class RateLimits : IDisposable
         Player = PerKey(limits.PlayerPerMinute, TimeSpan.FromMinutes(1));
         FriendRequest = PerKey(limits.FriendRequestPerMinute, TimeSpan.FromMinutes(1));
         ReportTry = PerKey(limits.ReportTriesPerTenMinutes, TimeSpan.FromMinutes(10));
+        ReportAddress = PerKey(limits.ReportsPerAddressPerDay, TimeSpan.FromDays(1));
     }
 
     public PartitionedRateLimiter<string> Register { get; }
@@ -76,6 +80,8 @@ internal sealed class RateLimits : IDisposable
     public PartitionedRateLimiter<string> FriendRequest { get; }
 
     public PartitionedRateLimiter<string> ReportTry { get; }
+
+    public PartitionedRateLimiter<string> ReportAddress { get; }
 
     /// <summary>Counts one request. Null = go on, else the 429 to answer with.</summary>
     public static IResult? Check(PartitionedRateLimiter<string> limiter, string key, HttpContext http)
@@ -100,6 +106,7 @@ internal sealed class RateLimits : IDisposable
         Player.Dispose();
         FriendRequest.Dispose();
         ReportTry.Dispose();
+        ReportAddress.Dispose();
     }
 
     private static PartitionedRateLimiter<string> PerKey(int permits, TimeSpan window) =>

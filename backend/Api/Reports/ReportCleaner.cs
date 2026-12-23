@@ -5,10 +5,10 @@ namespace Game.Api.Reports
 {
     /// <summary>
     /// Takes out of a bug report what nobody should send (ADR 041): addresses, web addresses, e-mails, long random strings
-    /// (tokens, tickets, ids), what stands behind "password=" and the user's name in a folder. The game cleans before it
-    /// sends and the API cleans again, with this same file: backend/Api/Reports and client/Assets/Game/Scripts/Reports may
-    /// differ only in the namespace (a test compares them). No regular expressions and no method that calls itself: what a
-    /// player writes must not be able to make it slow or stop the API.
+    /// (tokens, tickets, ids), what stands behind "password=" or "password": and the user's name in a folder. The game
+    /// cleans before it sends and the API cleans again, with this same file: backend/Api/Reports and
+    /// client/Assets/Game/Scripts/Reports may differ only in the namespace (a test compares them). No regular expressions and
+    /// no method that calls itself: what a player writes must not be able to make it slow or stop the API.
     /// </summary>
     public static class ReportCleaner
     {
@@ -125,15 +125,24 @@ namespace Game.Api.Reports
                 return end;
             }
 
-            // password=..., token: ..., Bearer ...
+            // password=..., token: ..., "password": "...", Bearer ...
             var mark = EndOfSecretWord(text, start, end);
             if (mark > 0)
             {
                 clean.Append(text, start, mark - start);
                 var value = mark;
-                while (value < text.Length && (text[value] == ' ' || text[value] == '"' || text[value] == '\''))
+                var quotes = 0;
+                while (value < text.Length && IsBeforeValue(text[value]))
                 {
+                    quotes += IsQuote(text[value]) ? 1 : 0;
                     clean.Append(text[value++]);
+                }
+
+                // In quotes it may have spaces and brackets. Two quotes are an empty value, or belong to something else.
+                if (quotes == 1 && IsQuote(text[value - 1]) && EndOfQuote(text, value) is var close && close > value)
+                {
+                    clean.Append(Secret);
+                    return close;
                 }
 
                 var stop = value;
@@ -181,6 +190,49 @@ namespace Game.Api.Reports
                     {
                         return i + 1;
                     }
+                }
+            }
+
+            // "password":"..." and password = ...: the sign stands behind a quote or a space.
+            var last = end;
+            while (last > start && text[last - 1] == '\\')
+            {
+                last--; // \"password\": \"...\"
+            }
+
+            foreach (var word in SecretWords)
+            {
+                if (last - word.Length < start || !Same(text, last - word.Length, last, word))
+                {
+                    continue;
+                }
+
+                var sign = last;
+                while (sign < text.Length && (text[sign] == ' ' || text[sign] == '\t' || text[sign] == '\\' || IsQuote(text[sign])))
+                {
+                    sign++;
+                }
+
+                return sign < text.Length && (text[sign] == '=' || text[sign] == ':') ? sign + 1 : 0;
+            }
+
+            return 0;
+        }
+
+        private static bool IsQuote(char c) => c == '"' || c == '\'' || c == '`';
+
+        /// <summary>What may stand between "password=" and the value, as in ":=" and "=>" too.</summary>
+        private static bool IsBeforeValue(char c) => c == ' ' || c == '\t' || c == '\\' || c == '=' || c == ':' || c == '>' || IsQuote(c);
+
+        /// <summary>The quote that ends what begins at <paramref name="from"/>, on the same line and not far away; else 0.</summary>
+        private static int EndOfQuote(string text, int from)
+        {
+            var quote = text[from - 1];
+            for (var i = from; i < text.Length && i - from <= LongestWord && text[i] != '\n'; i++)
+            {
+                if (text[i] == quote)
+                {
+                    return i;
                 }
             }
 
