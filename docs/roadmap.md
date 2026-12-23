@@ -224,7 +224,7 @@ Status: in progress, plan in [ADR 005](decisions/005-weapons-and-combat.md) (Pro
 - [x] Hitscan for pistol / shotgun (pellets) / AR; simulated projectiles with drop for sniper
 - [x] Damage model: health, hitboxes (head / torso / limbs), death, kill feed
 - [x] Starter set: 2 pistols, 1 shotgun, 2 assault rifles, 1 sniper, 1 melee
-- [ ] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned). The window exists ([ADR 012](decisions/012-content-editors.md), `Tools > Weapon Creator`; second round with a checklist, starting numbers, comparison and own ammunition, and the Model Manager to switch any model: [ADR 030](decisions/030-model-manager-and-weapon-creator-2.md); not yet used by the owner); open: publishing to the API, TTK vs. armor
+- [x] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned). The window exists ([ADR 012](decisions/012-content-editors.md), `Tools > Weapon Creator`; second round with a checklist, starting numbers, comparison and own ammunition, and the Model Manager to switch any model: [ADR 030](decisions/030-model-manager-and-weapon-creator-2.md); not yet used by the owner); open: publishing to the API, TTK vs. armor Publish and pull: `Tools > Publish Weapon Numbers` ([ADR 040](decisions/040-weapon-numbers-without-a-build.md)); not online.
 - [x] **Firing range scene:** targets at set distances, DPS/TTK readout, recoil trace overlay. In the Weapon Creator, beside "Try it" ([ADR 037](decisions/037-firing-range.md))
 - **Milestone:** a 1v1 firefight in the browser, with a weapon tuned entirely through the Weapon Creator.
 
@@ -273,7 +273,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] The player's look: helmet, vest and backpack are seen by everybody, weapons on back and thigh, new draw, holster, aim, fire, reload and slow side steps ([ADR 028](decisions/028-the-hunters-look.md)). Not online yet; server and web page go live together
 - [x] Map on M with zones, missions and markers; markers on the compass ([ADR 018](decisions/018-map-and-compass.md)). Not online yet
 - [x] Chat: everybody, nearby (60 m) and party; the server decides who reads a line ([ADR 016](decisions/016-chat.md)). Not online yet
-- [x] Friends, party (up to 4) and lobby: start together, no harm between members, their places and health, shared missions ([ADR 019, game half](decisions/019-party-in-the-game.md)). The API for friends, blocks, parties of four, the common start, roles, mute and ban: built and tested, not online yet ([ADR 019, API half](decisions/019-friends-party-lobby.md)); the game half is package P7, the admin panel P3. A block set in the menu has no effect in the game yet (owner to decide, see the master plan's "Inspection 2026-12-18")
+- [x] Friends, party (up to 4) and lobby: start together, no harm between members, their places and health, shared missions ([ADR 019, game half](decisions/019-party-in-the-game.md)). The API for friends, blocks, parties of four, the common start, roles, mute and ban: built and tested, not online yet ([ADR 019, API half](decisions/019-friends-party-lobby.md)); the game half is package P7, the admin panel P3. A block set in the menu counts in the All and Near chat and for trade questions, both ways, not in the chat with admins ([ADR 042](decisions/042-fair-play.md)); not online
 - [x] Trade between players inside a safe zone ([ADR 021](decisions/021-trade.md)). Not online yet; the API goes live before the game servers
 - [ ] Main menu, server browser, character select, settings, death screen. Settings and the choice of a server are done ([ADR 035](decisions/035-settings-and-server-choice.md)), not online. Keys cannot be chosen yet; there is no music and so no volume for it
 - **Milestone:** a complete core loop — spawn → loot → survive → extract to the safe zone → stash.
@@ -300,7 +300,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] Admin accounts and the in-game admin panel (F10, role admin only; [ADR 017](decisions/017-admin.md)). Not online yet. Open: Firefox, and "Go to" / "Teleport here" on the real map
 - [ ] **In-game admin console:** spawn item / zombie, teleport, god mode, kick / ban, inspect a player's inventory, server time scale. All but inspecting an inventory and the time scale are in the admin panel (ADR 017)
 - [ ] **Web admin panel** (API-backed): players, bans, item audit search, edit content versions, server status. Phase 1 of the developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) reads players, items with their audit, runs and the moderation log; bans stay commands, content is edited in the Unity tools
-- [ ] Anti-cheat sanity: speed / teleport checks, fire-rate checks, LOS checks on hits, rate limiting on inventory requests
+- [ ] Anti-cheat sanity: speed / teleport checks, fire-rate checks, LOS checks on hits, rate limiting on inventory requests. Since [ADR 042](decisions/042-fair-play.md) the server counts refused and odd shots, hits, kills and too much movement per account, asks in its log to look at a player (at most once in ten minutes) and shows the numbers in the admin panel; nothing is punished by itself. Not online
 - [ ] Bug reporter (in-game F-key → screenshot + logs to the API)
 - [ ] Closed alpha with a 20-player session; collect metrics; balance pass via the Weapon Creator
 - **Milestone:** closed alpha.
@@ -317,13 +317,13 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 | Bot clients / load tester | CLI + headless Unity | 1 |
 | Character definition inspectors (movement, hitboxes: validation, settings hash, Scene-view capsule/hitbox/eye gizmos) | Unity inspector | 2 (done, ADR 003 S3) |
 | **Character Tuning window** (ticket): edits movement, hitbox, camera and animation definitions live in Play Mode, shows the settings hash, warns that shared values need a server restart | Unity editor window | 2 |
-| **Weapon Creator** | Unity editor window → API | 3 (window done, ADR 012; publishing to the API open) |
+| **Weapon Creator** | Unity editor window → API | 3 (done, ADR 012, 040) |
 | Firing range + TTK/recoil readouts | Scene | 3 (done, ADR 037) |
 | Item Editor | Unity editor window → API | 4 (window done, ADR 030; publishing to the API open) |
 | Model Manager (switch the model behind any id) | Unity editor window | 3 (done, ADR 030) |
 | Loot Editor (loot lists, odds, loot spots on the map) | Unity editor window | 4 (done, ADR 012; publishing to the API open) |
 | Mission Editor (texts, steps, rewards, waiting time) | Unity editor window | 7 (done, ADR 013) |
-| Content publish/version tool | Editor + API | 5 |
+| Content publish/version tool | Editor + API | 5 (weapon numbers done, ADR 040; items and loot open: a new contract, a migration and a route only game servers can read) |
 | Zombie Spawn Editor + heat map | Unity scene tool | 6 |
 | AI debug gizmos (state, perception, path) | Editor + in-game | 6 |
 | Asset Registry validator (missing IDs, missing overrides) | Editor | 8 |

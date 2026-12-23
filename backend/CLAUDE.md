@@ -4,7 +4,7 @@ The API is the **only** component that talks to PostgreSQL.
 
 Implemented now:
 - **Health (Phase 0):** `GET /api/health` (readiness: probes PostgreSQL, returns `HealthResponse` with 200 or 503) and `GET /api/health/live` (liveness: plain `ok`, used by the Docker healthcheck).
-- **Versioned weapon content (Phase 3, ADR 005 W15):** anonymous `GET /api/content/versions` (list, newest first), `/versions/latest` and `/versions/{id}/weapons` (full snapshots); `POST /api/admin/content/weapons` publishes the whole catalog as a new version. Code in `backend/Api/Content`, tables `content_versions` and `item_definitions` (one `jsonb` row per weapon, ammo type and the combat rules; insert only).
+- **Versioned weapon content (Phase 3, ADR 005 W15):** anonymous `GET /api/content/versions` (list, newest first), `/versions/latest` and `/versions/{id}/weapons` (full snapshots); `POST /api/admin/content/weapons` publishes the whole catalog as a new version. Code in `backend/Api/Content`, tables `content_versions` and `item_definitions` (one `jsonb` row per weapon, ammo type and the combat rules; insert only). The game reads them since ADR 040: a game server its pinned version, a client the one its ticket names.
   - Publish answers: 201 new version; 200 with the existing version when the latest one has exactly this content (checked before the base, so a retry is safe); 409 when `baseVersionId` is not the latest version; 400 with every problem. Errors carry `ContentErrorResponse`.
   - The content hash is opaque here: stored and compared, never computed. It leaves out names, asset ids and the catalog order, so two versions can have the same hash: never use it alone to decide that nothing changed. `WeaponContentValidator` repeats the client's ranges (`client/Assets/Game/Scripts/Weapons/*Definition.cs`, `Validate`), not the balance rules: change both together.
   - `jsonb` keeps values, not key order: compare snapshots by value.
@@ -24,6 +24,7 @@ Implemented now:
   - A role changes only with the command on the machine. No route, no token.
   - `Presence` (who is online) and `PartyCalls` (who is to go in now) are in memory: the API is one process.
   - New characters cannot have the names in `Names.IsReserved`.
+  - `StandingService` also tells which characters of the same run are apart by a block (`apartFrom`, both ways, one query for the whole run; ADR 042).
 - **Developer dashboard (ADR 022, read it before changing any of this):** `Ops/`. A page embedded in `Api.dll` (`Ops/Page`, served with a strict Content-Security-Policy) and GET routes under `/api/admin/ops/data`, behind a fourth static secret `Auth:OpsToken` (`OPS_TOKEN`; `OpsTokenFilter`, same rules as the others and different from all of them). Both groups answer 404 to the public site.
   - Read only: every answer goes through `OpsReader.ReadAsync` (a `READ ONLY` transaction with a 3 s statement timeout; a timeout is a 503). Never add a route that writes: bans, mutes and roles stay commands.
   - Sort and cap in the query before projecting into the answer records (EF cannot sort on a record it built). Select the columns: no hash may reach an answer (the tests check every answer).

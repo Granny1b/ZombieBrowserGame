@@ -44,14 +44,16 @@ An ADR records one significant architecture decision: its context, the options w
 | [035](035-settings-and-server-choice.md) | Settings, three picture levels, the choice of a server and the invite field | Accepted | 2026-12-23 |
 | [036](036-server-protects-itself.md) | The server protects itself, has a number of places, and says how it is | Accepted | 2026-12-23 |
 | [037](037-firing-range.md) | The firing range: targets as a crowd on the editor's host, measured beside `TtkModel` | Accepted | 2026-12-23 |
+| [040](040-weapon-numbers-without-a-build.md) | Weapon numbers without a build: published versions, one set of numbers on server and client | Accepted | 2026-12-23 |
+| [042](042-fair-play.md) | Who plays oddly, and blocks that count in the game | Accepted | 2026-12-23 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 
-025 to 037 were accepted by the lead on 2026-12-23, after the owner left the general design to them; not online yet.
+025 to 037, 040 and 042 were accepted by the lead on 2026-12-23, after the owner left the general design to them; not online yet.
 
 013 to 021 are merged to `main` and live since 2026-12-18. They stay `Proposed` until the owner says otherwise.
 
-The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. 038 to 043 belong to the second round of [wave 3](../wave-3.md); the next free number is 044.
+The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. 038 to 043 belong to the second round of [wave 3](../wave-3.md), 044 to the weather; the next free number is 045.
 
 ## Rules
 
