@@ -34,6 +34,9 @@ namespace Game.Zombies.Editor
         public Color BrushColour { get; set; }
         public bool ShowPlaces { get; set; }
 
+        /// <summary>The chosen zone, -1 = none. Its places are seen from any height, the others from near.</summary>
+        public int Selected { get; set; } = -1;
+
         /// <summary>The mouse went over the ground with the button down. True = the first point of a stroke, then whether Ctrl rubs out.</summary>
         public Action<Vector3, bool, bool> Stroke { get; set; }
         public Action StrokeEnded { get; set; }
@@ -144,7 +147,7 @@ namespace Game.Zombies.Editor
             {
                 _material.SetPass(0);
                 Graphics.DrawMeshNow(_mesh, Matrix4x4.identity);
-                if (ShowPlaces) DrawPlaces(view, layout);
+                if (ShowPlaces) DrawPlaces(view, layout, Selected);
             }
 
             if (BrushM > 0f)
@@ -153,17 +156,17 @@ namespace Game.Zombies.Editor
             }
         }
 
-        private static void DrawPlaces(SceneView view, ZombieZoneLayout layout)
+        private static void DrawPlaces(SceneView view, ZombieZoneLayout layout, int selected)
         {
             var camera = view.camera.transform;
             foreach (var place in layout.Places)
             {
                 var way = place - camera.position;
-                if (way.sqrMagnitude > 350f * 350f || Vector3.Dot(way, camera.forward) <= 0f) continue;
+                if (Vector3.Dot(way, camera.forward) <= 0f) continue;
                 var zone = layout.ZoneAt(place);
-                if (zone < 0) continue;
+                if (zone < 0 || zone != selected && way.sqrMagnitude > 350f * 350f) continue;
                 Handles.color = Color.white;
-                Handles.DrawWireDisc(place + Vector3.up * 0.05f, Vector3.up, 0.5f, 2f);
+                Handles.DrawWireDisc(place + Vector3.up * 0.05f, Vector3.up, 0.6f, 2f);
             }
         }
 

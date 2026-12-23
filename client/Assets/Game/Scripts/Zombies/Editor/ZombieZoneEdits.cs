@@ -66,7 +66,7 @@ namespace Game.Zombies.Editor
             var mapId = LocalMapGenerator.AlderVale;
             if (Load(mapId) != null) throw new InvalidOperationException($"{PathOf(mapId)} is there already.");
             var scene = EditorSceneManager.OpenScene(LocalMapGenerator.ScenePath(mapId), OpenSceneMode.Single);
-            using var map = ZombieZoneMap.Open(scene);
+            var map = ZombieZoneMap.Open(scene);
             var layout = LoadOrCreate(mapId);
             StartFromMap(layout, map, UsualTotal);
             EditorUtility.SetDirty(layout);
@@ -121,6 +121,7 @@ namespace Game.Zombies.Editor
         /// <summary>After painting: takes the places out of the cells that were rubbed out and finds one for each new cell.</summary>
         public static void FindPlaces(ZombieZoneLayout layout, ZombieZoneMap map, ICollection<int> cells)
         {
+            using var paths = map.LoadPaths();
             var changed = new HashSet<int>(cells);
             var has = new HashSet<int>(layout.Places.Select(p => layout.CellAt(p.x, p.z)));
             var places = layout.Places.Where(p => layout.ZoneAt(p) >= 0).ToList();
@@ -140,6 +141,7 @@ namespace Game.Zombies.Editor
         /// <returns>How many were not good, by reason.</returns>
         public static Dictionary<string, int> CheckPlaces(ZombieZoneLayout layout, ZombieZoneMap map)
         {
+            using var paths = map.LoadPaths();
             var bad = new Dictionary<string, int>();
             var good = new List<Vector3>();
             foreach (var place in layout.Places)
@@ -219,6 +221,7 @@ namespace Game.Zombies.Editor
         /// <param name="progress">0 to 1.</param>
         public static void StartFromMap(ZombieZoneLayout layout, ZombieZoneMap map, int total, Action<float> progress = null)
         {
+            using var paths = map.LoadPaths();
             FitGrid(layout, map.Walkable);
             layout.MapId = map.Info.MapId;
             layout.Zones = Array.Empty<ZombieZoneLayout.Zone>();

@@ -65,3 +65,26 @@ namespace Game.Zombies.Editor
         }
     }
 }
+
+namespace Game.Zombies.Editor
+{
+    /// <summary>The last look (ADR 032): a client build that holds a layout, whatever brought it in, fails.</summary>
+    public sealed class ZombieZoneBuildCheck : IPostprocessBuildWithReport
+    {
+        public int callbackOrder => 0;
+
+        public void OnPostprocessBuild(BuildReport report)
+        {
+            var found = report.packedAssets.SelectMany(p => p.contents).Select(c => c.sourceAssetPath)
+                .Where(p => p.StartsWith(ZombieZoneLayout.Folder + "/", System.StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
+            var server = BuildPipeline.GetBuildTargetGroup(report.summary.platform) == BuildTargetGroup.Standalone &&
+                         EditorUserBuildSettings.standaloneBuildSubtarget == StandaloneBuildSubtarget.Server;
+            Debug.Log($"[Zombies] painted zones in this {(server ? "server" : "client")} build: {(found.Count > 0 ? string.Join(", ", found) : "none")}, " +
+                      $"of {report.packedAssets.Length} packed files");
+            if (!server && found.Count > 0)
+            {
+                throw new BuildFailedException($"A client build must not know where zombies live, and this one has {string.Join(", ", found)}.");
+            }
+        }
+    }
+}

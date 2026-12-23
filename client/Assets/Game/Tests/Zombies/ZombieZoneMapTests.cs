@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,6 +10,7 @@ using Game.Zombies.Server;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace Game.Tests.Zombies
 {
@@ -20,6 +22,7 @@ namespace Game.Tests.Zombies
 
         private ZombieZoneMap _map;
         private ZombieZoneLayout _layout;
+        private IDisposable _paths;
 
         [OneTimeSetUp]
         public void OpenTheMap()
@@ -32,12 +35,13 @@ namespace Game.Tests.Zombies
 
             _map = ZombieZoneMap.Open(EditorSceneManager.OpenScene(path, OpenSceneMode.Single));
             _layout = ZombieZoneEdits.Load(LocalMapGenerator.AlderVale);
+            _paths = _map.LoadPaths();
         }
 
         [OneTimeTearDown]
         public void CloseTheMap()
         {
-            _map?.Dispose();
+            _paths?.Dispose();
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
         }
 
@@ -107,16 +111,12 @@ namespace Game.Tests.Zombies
         [Test]
         public void TheMapsFingerprint_ChangesWithAWall_AndOnlyThen()
         {
-            using (var again = ZombieZoneMap.Open(_map.Info.gameObject.scene))
-            {
-                Assert.That(again.Fingerprint(), Is.EqualTo(_map.Fingerprint()));
-            }
-
+            Assert.That(ZombieZoneMap.Open(_map.Info.gameObject.scene).Fingerprint(), Is.EqualTo(_map.Fingerprint()));
             var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
             wall.layer = GameLayers.Level;
             try
             {
-                using var changed = ZombieZoneMap.Open(_map.Info.gameObject.scene);
+                var changed = ZombieZoneMap.Open(_map.Info.gameObject.scene);
                 Assert.That(changed.Fingerprint(), Is.Not.EqualTo(_map.Fingerprint()));
             }
             finally
@@ -139,7 +139,8 @@ namespace Game.Tests.Zombies
             Physics.SyncTransforms();
             try
             {
-                using var map = ZombieZoneMap.Open(_map.Info.gameObject.scene);
+                var map = ZombieZoneMap.Open(_map.Info.gameObject.scene);
+                using var paths = map.LoadPaths();
                 Assert.That(map.WhyNot(blocked), Is.EqualTo("no room to stand"));
                 var bad = ZombieZoneEdits.CheckPlaces(layout, map);
                 Assert.That(bad.Values.Sum(), Is.EqualTo(1));

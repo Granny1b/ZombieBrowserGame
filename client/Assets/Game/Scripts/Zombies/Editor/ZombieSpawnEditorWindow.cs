@@ -28,6 +28,8 @@ namespace Game.Zombies.Editor
         [SerializeField] private bool _showPlaces;
         [SerializeField] private int _total = ZombieZoneEdits.UsualTotal;
 
+        /// <summary>Scene views whose fog this window took away: from above the island's own would hide it.</summary>
+        private readonly HashSet<SceneView> _clear = new HashSet<SceneView>();
         private readonly HashSet<int> _changed = new HashSet<int>();
         private ZombieZoneMap _map;
         private ZombieZoneLayout _layout;
@@ -57,24 +59,18 @@ namespace Game.Zombies.Editor
             EditorApplication.playModeStateChanged -= OnPlayMode;
             EditorSceneManager.activeSceneChangedInEditMode -= OnSceneChanged;
             OnStrokeEnded();
-            CloseMap();
             _overlay.Dispose();
+            foreach (var view in _clear.Where(v => v != null)) view.sceneViewState.showFog = true;
+            _clear.Clear();
             SceneView.RepaintAll();
-        }
-
-        private void CloseMap()
-        {
-            _map?.Dispose();
-            _map = null;
         }
 
         /// <summary>Looks at the open scene anew.</summary>
         private void OpenMap()
         {
-            CloseMap();
             _overlay.Forget();
             // While the game runs the paths are the server's.
-            if (!EditorApplication.isPlayingOrWillChangePlaymode) _map = ZombieZoneMap.Open(SceneManager.GetActiveScene());
+            _map = EditorApplication.isPlayingOrWillChangePlaymode ? null : ZombieZoneMap.Open(SceneManager.GetActiveScene());
             _layout = _map != null ? ZombieZoneEdits.Load(_map.Info.MapId) : null;
             if (_layout == null || _selected >= _layout.Zones.Length) _selected = -1;
         }
@@ -321,8 +317,9 @@ namespace Game.Zombies.Editor
                     SetBrushOnOverlay();
                 });
             });
-            remove.style.marginTop = 8;
-            box.Add(ToolUi.Row(ToolUi.Button("Show it", () => LookAt(index)), remove));
+            var buttons = ToolUi.Row(ToolUi.Button("Show it", () => LookAt(index)), remove);
+            buttons.style.marginTop = 8;
+            box.Add(buttons);
             _fields.Add(box);
         }
 
@@ -519,6 +516,7 @@ namespace Game.Zombies.Editor
             _overlay.BrushM = _painting ? _brushM : 0f;
             _overlay.BrushColour = _rubbingOut || !known ? ToolUi.Bad : (Color)_layout.Zones[_selected].Colour;
             _overlay.ShowPlaces = _showPlaces;
+            _overlay.Selected = known ? _selected : -1;
             SceneView.RepaintAll();
         }
 
@@ -607,7 +605,7 @@ namespace Game.Zombies.Editor
             {
                 _painting = false;
                 OnStrokeEnded();
-                CloseMap(); // the server loads its own paths
+                _map = null;
             }
             else if (change == PlayModeStateChange.EnteredEditMode)
             {
@@ -629,7 +627,13 @@ namespace Game.Zombies.Editor
 
         private void OnSceneGui(SceneView view)
         {
-            if (_map != null) _overlay.OnSceneGui(view, _layout);
+            if (_map == null)
+            {
+                return;
+            }
+
+            if (view.sceneViewState.showFog && _clear.Add(view)) view.sceneViewState.showFog = false; // once: it can be switched on again
+            _overlay.OnSceneGui(view, _layout);
         }
     }
 }

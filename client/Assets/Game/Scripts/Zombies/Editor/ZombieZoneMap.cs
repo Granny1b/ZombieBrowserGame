@@ -11,10 +11,10 @@ using Object = UnityEngine.Object;
 namespace Game.Zombies.Editor
 {
     /// <summary>
-    /// The open map as the Zombie Spawn Editor needs it: its ground, its paths and the check of a place (ADR 032). Loads the map's
-    /// paths into the editor, so dispose it.
+    /// The open map as the Zombie Spawn Editor needs it: its ground, its paths and the check of a place (ADR 032). What asks
+    /// about a place needs the map's paths: <see cref="LoadPaths"/>.
     /// </summary>
-    public sealed class ZombieZoneMap : IDisposable
+    public sealed class ZombieZoneMap
     {
         /// <summary>No zombie lives nearer to a player start, as the map generator has it.</summary>
         public const float FromPlayerStarts = 45f;
@@ -33,16 +33,18 @@ namespace Game.Zombies.Editor
         private readonly RaycastHit[] _hits = new RaycastHit[64];
         private readonly float _top;
         private readonly float _bottom;
-        private readonly IZombiePaths _paths;
+        private IZombiePaths _paths; // while they are loaded
+        private int _loads;
         private readonly ZombieServer _walker = new ZombieServer(new PhysicsZombieLevel());
         private readonly ZombieDefinition[] _kinds = new ZombieDefinition[1];
         private readonly List<ZombiePrey> _nobody = new List<ZombiePrey>();
         private string _fingerprint;
 
-        private ZombieZoneMap(MapInfo info, IZombiePaths paths)
+        private ZombieZoneMap(MapInfo info)
         {
             Info = info;
-            _paths = paths;
+            using var loaded = LoadPaths();
+            HasPaths = _paths != null;
             var root = info.gameObject.scene.GetRootGameObjects().FirstOrDefault(r => r.name == StartsName);
             _starts = root != null ? root.transform.Cast<Transform>().Select(t => t.position).ToArray() : Array.Empty<Vector3>();
             var corners = NavMesh.CalculateTriangulation().vertices;
@@ -55,7 +57,7 @@ namespace Game.Zombies.Editor
         public MapInfo Info { get; }
 
         /// <summary>False when nothing says where zombies can walk: then no place can be checked.</summary>
-        public bool HasPaths => _paths != null;
+        public bool HasPaths { get; }
 
         /// <summary>Around everything zombies can walk on.</summary>
         public Bounds Walkable { get; }
@@ -72,10 +74,35 @@ namespace Game.Zombies.Editor
             }
 
             Physics.SyncTransforms();
-            return new ZombieZoneMap(info, NavMeshZombiePaths.ForLevel(info));
+            return new ZombieZoneMap(info);
         }
 
-        public void Dispose() => NavMeshZombiePaths.Unload();
+        /// <summary>
+        /// The paths until it is disposed. Not for longer than needed: Unity draws loaded paths over the whole Scene view.
+        /// </summary>
+        public IDisposable LoadPaths()
+        {
+            if (_loads++ == 0) _paths = NavMeshZombiePaths.ForLevel(Info);
+            return new Loaded(this);
+        }
+
+        private sealed class Loaded : IDisposable
+        {
+            private ZombieZoneMap _map;
+
+            public Loaded(ZombieZoneMap map) => _map = map;
+
+            public void Dispose()
+            {
+                if (_map != null && --_map._loads == 0)
+                {
+                    NavMeshZombiePaths.Unload();
+                    _map._paths = null;
+                }
+
+                _map = null;
+            }
+        }
 
         /// <summary>
         /// Another text when the ground, something solid, a zone of the map or a player start is not where it was. The same for a
