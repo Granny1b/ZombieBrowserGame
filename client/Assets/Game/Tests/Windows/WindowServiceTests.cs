@@ -183,6 +183,17 @@ namespace Game.Tests.Windows
         }
 
         [Test]
+        public void TheClient_AtShutdown_SkipsPanesThatAreGone()
+        {
+            var windows = new[] { Window(0, 0f), Window(1, 3f) };
+            var client = new WindowClient(windows, null);
+            client.Apply(2, 0b11UL, 0UL);
+            Object.DestroyImmediate(windows[0].Pane);
+            Assert.That(() => client.Reset(), Throws.Nothing);
+            Assert.That(windows[1].Pane.enabled, Is.True);
+        }
+
+        [Test]
         public void TheClient_FollowsTheServersWord_ButNotWhileAServerRunsHere()
         {
             var windows = new[] { Window(0, 0f), Window(1, 3f) };

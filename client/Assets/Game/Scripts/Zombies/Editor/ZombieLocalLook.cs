@@ -1,3 +1,4 @@
+using System.Linq;
 using Game.Core;
 using Game.DevTools.Editor;
 using UnityEditor;
@@ -7,11 +8,15 @@ namespace Game.Zombies.Editor
 {
     /// <summary>
     /// Maps the zombie types to the licensed prefabs of this PC in the git-ignored local registry override. Nothing
-    /// committed refers to them; a type without its prefab is a grey box.
+    /// committed refers to them; a type without its prefab is a grey box. Also builds each type's lighter meshes for far away
+    /// (<see cref="ZombieMeshBank"/>, ADR 026) from the artist's HordeLOD and CinderLOD folders, where this PC has them.
     /// Batch: <c>-executeMethod Game.Zombies.Editor.ZombieLocalLook.CreateFromCommandLine</c>.
     /// </summary>
     public sealed class ZombieLocalLook : ILocalLook
     {
+        /// <summary>The ordinary type wears any of these four, each a style of the same prefab.</summary>
+        private static readonly string[] Outfits = { "Infected_Breakwater", "Infected_Cinder", "Infected_Triage", "Infected_Static" };
+
         private static readonly (string Id, string Prefab)[] Looks =
         {
             ("zombie.infected", "Infected_Cinder"),
@@ -36,12 +41,22 @@ namespace Game.Zombies.Editor
                     continue;
                 }
 
-                registry.Set(new AssetRegistry.Entry { Id = id, Prefab = prefab, Scale = 1f });
+                registry.Set(new AssetRegistry.Entry { Id = id, Prefab = prefab, Scale = 1f, Data = BuildLighterMeshes(id, prefab) });
                 Debug.Log($"[Zombies] {id} -> {AssetDatabase.GetAssetPath(prefab)} (local only)");
             }
         }
 
-        private static GameObject Find(string name)
+        /// <summary>
+        /// Builds the lighter meshes of <paramref name="prefab"/> for the entry's <c>Data</c>, replacing the local asset of that
+        /// id. Null when the artist made none for it: then the original is drawn at every distance.
+        /// </summary>
+        public static ZombieMeshBank BuildLighterMeshes(string id, GameObject prefab)
+        {
+            var outfits = Outfits.Contains(prefab.name) ? Outfits.Select(Find).Where(p => p != null).ToArray() : new[] { prefab };
+            return ZombieMeshBankBuilder.Build(id, prefab, outfits);
+        }
+
+        internal static GameObject Find(string name)
         {
             foreach (var guid in AssetDatabase.FindAssets(name + " t:Prefab"))
             {

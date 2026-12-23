@@ -184,7 +184,7 @@ Each phase ends with a **playable or testable milestone**. Dev tools are built *
 - [ ] VM: sparse clone (`backend infra shared docs .github .config`), Docker, .NET SDK, Claude Code, SSH key access from the PC. Done on the one.com VM (Ubuntu 26.04.1; the script targets 24.04 and only warns) with `bash infra/scripts/setup-vm.sh --skip-docker`, because Docker CE was already installed there for RustDesk; only Claude Code on the VM is left
 - [x] `shared/Contracts` referenced by both the API (ProjectReference) and Unity (local package)
 - [x] `Tools → Build → Linux Server` editor menu + `deploy-gameserver` script (PC → VM). First real deploys on 2026-12-13 (Phase 1), with rollback kept
-- [x] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured (Unity 6000.3.13f1). WebGL uses the PC quality level (`PC_RPAsset`), because `Mobile_RPAsset` with main-light shadows renders nothing in WebGL; a WebGL-specific URP asset is a Phase 8 task (see `client/CLAUDE.md`)
+- [x] Unity 6 project, URP, WebGL + Linux Dedicated Server build targets configured (Unity 6000.3.13f1). WebGL has its own quality level "Web" since 2026-12-23 ([ADR 027](decisions/027-web-speed.md))
 - [x] Claude Code via MCP can open scenes, create prefabs, and run play mode
 - [ ] Netcode spike: FishNet vs NGO with WebSocket transport → write ADR, pick one. [ADR 001](decisions/001-netcode-library.md) (FishNet + Bayou): the spike ran on 2026-12-13 and M1-M10 pass (results in its section 11). Waiting for the owner to set it to Accepted
 - [x] Docker Compose: PostgreSQL + empty ASP.NET API + health endpoint ([ADR 002](decisions/002-backend-stack.md))
@@ -224,7 +224,7 @@ Status: in progress, plan in [ADR 005](decisions/005-weapons-and-combat.md) (Pro
 - [x] Hitscan for pistol / shotgun (pellets) / AR; simulated projectiles with drop for sniper
 - [x] Damage model: health, hitboxes (head / torso / limbs), death, kill feed
 - [x] Starter set: 2 pistols, 1 shotgun, 2 assault rifles, 1 sniper, 1 melee
-- [ ] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned). The window exists ([ADR 012](decisions/012-content-editors.md), `Tools > Weapon Creator`; not yet used by the owner); open: publishing to the API, TTK vs. armor
+- [ ] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned). The window exists ([ADR 012](decisions/012-content-editors.md), `Tools > Weapon Creator`; second round with a checklist, starting numbers, comparison and own ammunition, and the Model Manager to switch any model: [ADR 030](decisions/030-model-manager-and-weapon-creator-2.md); not yet used by the owner); open: publishing to the API, TTK vs. armor
 - [ ] **Firing range scene:** targets at set distances, DPS/TTK readout, recoil trace overlay
 - **Milestone:** a 1v1 firefight in the browser, with a weapon tuned entirely through the Weapon Creator.
 
@@ -237,7 +237,7 @@ Status: design in [ADR 007](decisions/007-inventory-and-loot.md) (Proposed). Rou
 - [x] Pickup / drop / move / split / use, **all as server-validated requests** (what using an item does comes in Phase 7)
 - [x] Death → lootable body with backpack + equipment
 - [x] **Loot Table Editor** (`Tools > Loot Editor`, [ADR 012](decisions/012-content-editors.md): percentages, calculated chance per visit instead of simulated rolls, loot spots placed in the scene)
-- [ ] **Item Editor** (weapons are covered by the Weapon Creator)
+- [x] **Item Editor** (`Tools > Item Editor`, [ADR 030](decisions/030-model-manager-and-weapon-creator-2.md); weapons are covered by the Weapon Creator). Open: publishing to the API
 - **Milestone:** players loot, fight, and loot each other's bodies.
 
 ### Phase 5 — Persistence (PostgreSQL)
@@ -258,8 +258,8 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] Perception: sight cone, hearing (gunshots, sprinting use the weapon noise radius), memory. Gunshots and memory done (ADR 009); sprinting heard since 2026-12-18: a zombie hears a sprinting player within its `SprintHeardCm` (12 m in the four zombie assets, through walls, like a shot) and goes to look
 - [x] Variants via data: ordinary zombie and three soldiers with helmet and vest (`ZombieDefinition`, [ADR 015](decisions/015-limbs-helmets-armor.md)), chosen by the risk of the zone. Not online yet. Runner and tank: still open
 - [ ] Spawning: zone-based density, player-proximity activation, despawn when unobserved
-- [ ] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players
-- [ ] Network: compressed zombie state, relevancy-filtered
+- [x] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players. 500 alive with 20 bots: tick p99 2.9 to 3.6 ms on the PC ([ADR 025](decisions/025-more-zombies.md)); in the browser: resting zombies, limits per frame, lighter meshes far away ([ADR 026](decisions/026-zombie-crowd-cost.md)). Not online yet
+- [x] Network: compressed zombie state, relevancy-filtered (ADR 025, wire version 3). Not online yet
 - [ ] **Zombie Spawn Editor:** paint spawn zones on the map, set density / types / respawn, plus a heat-map preview
 - **Milestone:** gunfire draws hordes; zombies make PvP fights risky.
 
@@ -269,7 +269,8 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] Safe zone rules: no weapons fire, nobody is hurt inside, stash access, a quest giver ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md)). A life does not start there (owner's default, Q2). Not online yet
 - [ ] Day/night (optional), basic weather (optional)
 - [x] Breakable shop windows at Pacific Mall: every gun and the axe break them, the bullet goes on, zombies hear it, whole glass hides you from zombies and loot, repaired after 15 min with nobody near ([ADR 024](decisions/024-breakable-windows.md)). Not online yet
-- [ ] Missions at the stations of the map ([ADR 013](decisions/013-missions.md)). First two done (St Brigid, Fort Kestrel), with crates as rewards and the Mission Editor; not yet played by hand. Open: the other 29, a big map with a mission list, special zombies, progress that survives a server restart. Parties share steps ([ADR 019, game half](decisions/019-party-in-the-game.md) G7)
+- [ ] Missions at the stations of the map ([ADR 013](decisions/013-missions.md), [ADR 029](decisions/029-more-missions-and-a-mission-list.md)). Twelve of 31 done, with crates as rewards, the Mission Editor and a mission list on the map (M) and at the quest giver; not yet played by hand. Open: the other 19, special zombies, progress that survives a server restart (how: ADR 029). Parties share steps ([ADR 019, game half](decisions/019-party-in-the-game.md) G7)
+- [x] The player's look: helmet, vest and backpack are seen by everybody, weapons on back and thigh, new draw, holster, aim, fire, reload and slow side steps ([ADR 028](decisions/028-the-hunters-look.md)). Not online yet; server and web page go live together
 - [x] Map on M with zones, missions and markers; markers on the compass ([ADR 018](decisions/018-map-and-compass.md)). Not online yet
 - [x] Chat: everybody, nearby (60 m) and party; the server decides who reads a line ([ADR 016](decisions/016-chat.md)). Not online yet
 - [x] Friends, party (up to 4) and lobby: start together, no harm between members, their places and health, shared missions ([ADR 019, game half](decisions/019-party-in-the-game.md)). The API for friends, blocks, parties of four, the common start, roles, mute and ban: built and tested, not online yet ([ADR 019, API half](decisions/019-friends-party-lobby.md)); the game half is package P7, the admin panel P3. A block set in the menu has no effect in the game yet (owner to decide, see the master plan's "Inspection 2026-12-18")
@@ -280,7 +281,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 ### Phase 8 — Synty integration
 - [ ] Local override registry for all IDs (characters, weapons, zombies, props, buildings)
 - [ ] Animation retargeting for Synty characters and zombies; weapon hold poses / IK
-- [x] Map art pass with Synty modular buildings; occlusion culling; LODs (Alder Vale Island, [ADR 008](decisions/008-playable-maps.md))
+- [x] Map art pass with Synty modular buildings; LODs (Alder Vale Island, [ADR 008](decisions/008-playable-maps.md)). No occlusion culling: a trial was 7 to 9 % slower and 4 MB bigger (ADR 027)
 - [ ] WebGL performance pass: draw calls, texture compression, Addressables, memory under ~1.5 GB
 - [ ] Audio pass. First set for weapons, zombies, hits, steps and loot done (ADR 009); ambience and music open
 - **Milestone:** the game looks like the real thing and holds a stable 60 fps on desktop and a playable 30+ fps in the browser on mid-range hardware.
@@ -310,14 +311,15 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 | Tool | Where | Phase |
 |---|---|---|
 | Frame stats overlay (fps / ms; editor and Development builds only) | In-game (F3) | 0 (done) |
-| **Frame-time recorder** (ticket, ADR 005 W24): in `FrameStatsOverlay`, Development builds only, a key starts a 60 s capture and logs median, p95 and max frame time to the browser console; needed for the W24 1/5/10/19-player WebGL baseline before Phase 3 round 4 | In-game | 3 (open from round 1) |
+| **Frame-time recorder** (ticket, ADR 005 W24): in `FrameStatsOverlay`, Development builds only, a key starts a 60 s capture and logs median, p95 and max frame time to the browser console; done in another form (ADR 027): `FrameLog` writes mean, 95 %, 99 % and max every 10 s, and `tools/bench` compares builds | In-game | 3 (done) |
 | Net debug overlay | In-game (F3) | 1 |
 | Bot clients / load tester | CLI + headless Unity | 1 |
 | Character definition inspectors (movement, hitboxes: validation, settings hash, Scene-view capsule/hitbox/eye gizmos) | Unity inspector | 2 (done, ADR 003 S3) |
 | **Character Tuning window** (ticket): edits movement, hitbox, camera and animation definitions live in Play Mode, shows the settings hash, warns that shared values need a server restart | Unity editor window | 2 |
 | **Weapon Creator** | Unity editor window → API | 3 (window done, ADR 012; publishing to the API open) |
 | Firing range + TTK/recoil readouts | Scene | 3 |
-| Item Editor | Unity editor window → API | 4 |
+| Item Editor | Unity editor window → API | 4 (window done, ADR 030; publishing to the API open) |
+| Model Manager (switch the model behind any id) | Unity editor window | 3 (done, ADR 030) |
 | Loot Editor (loot lists, odds, loot spots on the map) | Unity editor window | 4 (done, ADR 012; publishing to the API open) |
 | Mission Editor (texts, steps, rewards, waiting time) | Unity editor window | 7 (done, ADR 013) |
 | Content publish/version tool | Editor + API | 5 |
@@ -375,7 +377,7 @@ Item ownership changes happen **only** in API transactions; `item_audit` makes d
 - Vehicles
 - Crafting / base building
 - Clans / groups, voice chat
-- Weapon attachments with visual changes
+- Weapon attachments with visual changes: brought forward by the owner on 2026-12-22, [ADR 031](decisions/031-weapon-customization.md). Scope, data, rules and models first; finding, fitting and saving after the running wave
 - Multiple maps / server instances with matchmaking
 - Seasons / wipes, leaderboards
 - UDP transport for the desktop client

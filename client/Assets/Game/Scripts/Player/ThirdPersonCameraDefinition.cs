@@ -45,6 +45,9 @@ namespace Game.Player
         [Tooltip("Time of the aim blend in either direction (eased), seconds.")]
         public float AimBlendTime;
 
+        [Tooltip("With a scope: how long its picture takes to open once the weapon is up, seconds.")]
+        public float ScopeOpenTime;
+
         [Header("Look")]
         [Tooltip("Mouse look at the normal field of view, degrees per pixel. (The pitch limits are shared with the server " +
                  "and live in the movement definition, per posture.)")]
@@ -104,6 +107,7 @@ namespace Game.Player
             AimDistance = 1.6f,
             AimFieldOfView = 45f,
             AimBlendTime = 0.15f,
+            ScopeOpenTime = 0.12f,
             MouseDegreesPerPixel = 0.12f,
             CollisionRadius = 0.2f,
             MinDistance = 0.3f,
@@ -148,7 +152,7 @@ namespace Game.Player
             if (!ValidFov(s.FieldOfView)) problems.Add($"Field of view {s.FieldOfView} must be between 1 and 179 degrees.");
             if (!ValidFov(s.AimFieldOfView)) problems.Add($"Aim field of view {s.AimFieldOfView} must be between 1 and 179 degrees.");
             if (s.AimFieldOfView > s.FieldOfView) problems.Add("Aim field of view is wider than the normal one: aiming would zoom out.");
-            if (s.EyeHeightSmoothTime < 0f || s.ShoulderSwapTime < 0f || s.AimBlendTime < 0f || s.CollisionRecoveryTime < 0f)
+            if (s.EyeHeightSmoothTime < 0f || s.ShoulderSwapTime < 0f || s.AimBlendTime < 0f || s.ScopeOpenTime < 0f || s.CollisionRecoveryTime < 0f)
                 problems.Add("Smoothing and blend times must not be negative.");
             if (s.MouseDegreesPerPixel <= 0f) problems.Add("Mouse degrees per pixel must be positive.");
             if (s.HideCharacterDistance < 0f) problems.Add("Hide character distance must not be negative.");

@@ -13,7 +13,8 @@ namespace Game.MapUI
         private const float FrameSize = 980f, ChartSize = 946f, PinSize = 32f, Gap = 14f;
         private const float PanelLeast = 560f, PanelMost = 680f;
         private const float MenuWidth = 300f, MenuRow = 46f;
-        private const int FirstRow = 5, MenuRows = 6, MostSigns = 32;
+        private const int ListButton = 5, MoreButton = 6, FirstMission = 7, FirstRow = FirstMission + MissionRows, MenuRows = 6; // the menu last: it lies on top
+        internal const int MostSigns = 32;
 
         private static readonly Color Shade = new Color(0.02f, 0.03f, 0.035f, 0.82f);
         private static readonly Color RimTint = new Color32(0x9C, 0x95, 0x88, 0xFF);
@@ -31,6 +32,9 @@ namespace Game.MapUI
             Farther,
             ToMe,
             Names,
+            List,
+            More,
+            Mission,
             Action,
         }
 
@@ -39,6 +43,7 @@ namespace Game.MapUI
             public RectTransform Rect;
             public Image Back;
             public Text Text;
+            public Color Idle;
             public Does Does;
             public int Number;
         }
@@ -267,6 +272,7 @@ namespace Game.MapUI
             Add(2, _chart, "-", Does.Farther, y - 122f);
             Add(3, _chart, "To me", Does.ToMe, y - 174f);
             Add(4, _chart, "Names", Does.Names, y - 226f);
+            Add(ListButton, _chart, "Missions", Does.List, y - 296f); // only where the panel has no room beside the map
 
             var menu = Box("Menu", _frame, MapWords.Gold);
             _menu = menu.gameObject;
@@ -287,10 +293,10 @@ namespace Game.MapUI
             {
                 var image = Box("Button", parent, Plain);
                 UiKit.Place(image.rectTransform, x, height, 72f, 46f);
-                var label = Label("Text", image.transform, text.Length == 1 ? 30 : 22, TextAnchor.MiddleCenter, MapWords.Bone, _bold);
+                var label = Label("Text", image.transform, text.Length == 1 ? 30 : text.Length > 6 ? 18 : 22, TextAnchor.MiddleCenter, MapWords.Bone, _bold);
                 Stretch(label.rectTransform, 0f);
                 label.text = text;
-                _buttons[at] = new Clickable { Rect = image.rectTransform, Back = image, Text = label, Does = does, Number = number };
+                _buttons[at] = new Clickable { Rect = image.rectTransform, Back = image, Text = label, Idle = Plain, Does = does, Number = number };
             }
         }
 
@@ -316,7 +322,8 @@ namespace Game.MapUI
             var last = IsOnMenu(screen) ? FirstRow : 0; // the menu lies on top: nothing under it is hit
             for (var i = _buttons.Length - 1; i >= last; i--)
             {
-                if (_buttons[i].Rect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(_buttons[i].Rect, screen, null))
+                var isDone = _buttons[i].Does == Does.Mission && !_missionRows[_buttons[i].Number].CanFollow;
+                if (!isDone && _buttons[i].Rect.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(_buttons[i].Rect, screen, null))
                 {
                     return i;
                 }
@@ -334,7 +341,7 @@ namespace Game.MapUI
 
             if (_pointed >= 0)
             {
-                _buttons[_pointed].Back.color = Plain;
+                _buttons[_pointed].Back.color = _buttons[_pointed].Idle;
             }
 
             _pointed = button;
@@ -344,7 +351,10 @@ namespace Game.MapUI
             }
         }
 
-        /// <summary>The panel needs room beside the map; without it the map keeps the whole height.</summary>
+        /// <summary>
+        /// The panel needs room beside the map; without it the map keeps the whole height, and the button "Missions" lays the
+        /// panel over the map's western half.
+        /// </summary>
         private void FitToWindow()
         {
             var window = _context.Over.rect.size;
@@ -356,12 +366,18 @@ namespace Game.MapUI
             _window = window;
             var beside = Mathf.Min(window.x - FrameSize - Gap - 40f, PanelMost);
             var hasPanel = beside >= PanelLeast;
-            Show(_panel.gameObject, hasPanel);
+            Show(_buttons[ListButton].Rect.gameObject, !hasPanel);
+            Show(_panel.gameObject, hasPanel || _listIsOpen);
             _frame.anchoredPosition = new Vector2(hasPanel ? -(beside + Gap) * 0.5f : 0f, 0f);
             if (hasPanel)
             {
                 _panel.sizeDelta = new Vector2(beside, FrameSize);
                 _panel.anchoredPosition = new Vector2((FrameSize + Gap) * 0.5f, 0f);
+            }
+            else
+            {
+                _panel.sizeDelta = new Vector2(PanelLeast, FrameSize);
+                _panel.anchoredPosition = new Vector2((PanelLeast - FrameSize) * 0.5f, 0f);
             }
 
             _board.localScale = Vector3.one * Mathf.Min(1f, (window.x - 20f) / FrameSize, (window.y - 20f) / FrameSize);

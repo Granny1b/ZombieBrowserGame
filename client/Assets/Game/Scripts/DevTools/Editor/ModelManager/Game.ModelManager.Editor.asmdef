@@ -1,0 +1,28 @@
+{
+    "name": "Game.ModelManager.Editor",
+    "rootNamespace": "Game.DevTools.ModelManager",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.Weapons",
+        "Game.Zombies",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Inventory.Editor",
+        "Game.UI",
+        "Game.DevTools.Editor",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

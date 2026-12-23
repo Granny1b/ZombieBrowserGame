@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Game.Zombies
 {
-    /// <summary>Local presentation. Samples the destination state during blends and never infers damage.</summary>
+    /// <summary>Local presentation. Follows the clock of the clip that plays, so a body whose Animator rests is heard too. Never infers damage.</summary>
     [RequireComponent(typeof(ModularZombie)), DisallowMultipleComponent]
     public sealed class ZombieAudio : MonoBehaviour
     {
@@ -16,9 +16,8 @@ namespace Game.Zombies
         public event Action<ZombieSound> Played;
 
         private ModularZombie body;
-        private Animator animator;
         private ZombieSoundBank.Track track;
-        private int state, waitingFor, nextBody;
+        private int nextBody;
         private float cursor, nextBreath, voicePitch;
         private System.Random random;
         private int[] previous;
@@ -28,7 +27,6 @@ namespace Game.Zombies
         {
             if (GameInfo.IsDedicatedServer) { enabled = false; return; }
             body = GetComponent<ModularZombie>();
-            animator = GetComponent<Animator>();
             random = new System.Random(GetInstanceID());
             voicePitch = Range(.91f, 1.07f);
         }
@@ -57,15 +55,13 @@ namespace Game.Zombies
         {
             foreach (var voice in channels) voice.Stop();
             track = null;
-            state = waitingFor = 0;
             nextBreath = Time.time + Range(.3f, 2.7f);
         }
 
         private void Begin(string clip, float normalized)
         {
             if (!bank) return;
-            state = waitingFor = Animator.StringToHash(clip);
-            track = bank.Find(state);
+            track = bank.Find(Animator.StringToHash(clip));
             // Snapshots may begin partway through an action or on a settled corpse.
             cursor = normalized > 0 ? normalized : -.001f;
             if (body.IsDead) channels[0].Stop();
@@ -73,20 +69,11 @@ namespace Game.Zombies
 
         private void LateUpdate()
         {
-            if (!bank || !animator.isActiveAndEnabled || !animator.isInitialized || !animator.runtimeAnimatorController) return;
-            var info = animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
-            if (waitingFor != 0 && info.shortNameHash != waitingFor) return;
-            waitingFor = 0;
-            if (state != info.shortNameHash)
-            {
-                state = info.shortNameHash;
-                track = bank.Find(state);
-                cursor = -.001f;
-            }
-            if (track == null) return;
-            float now = track.loop ? info.normalizedTime : Mathf.Min(1, info.normalizedTime);
+            if (!bank || track == null) return;
+            float time = body.ClipTime;
+            float now = track.loop ? time : Mathf.Min(1, time);
             if (now <= cursor) return;
-            // Do not dump a backlog of old contacts when animation resumes after culling.
+            // Do not dump a backlog of old contacts after a long frame.
             float from = Mathf.Max(cursor, now - .24f / Mathf.Max(.01f, track.seconds));
             int cycle = track.loop ? Mathf.Max(0, Mathf.FloorToInt(from)) : 0;
             for (; cycle <= Mathf.FloorToInt(now); ++cycle)

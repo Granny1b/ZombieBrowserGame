@@ -67,12 +67,15 @@ namespace Game.Zombies
     {
         public int Index;
         public Vector3Int Step;
+
+        /// <summary>It faces as before: <see cref="Yaw"/> is not sent (and is 0).</summary>
+        public bool KeepsYaw;
         public byte Yaw;
         public ZombieKeyFlags Flags;
 
         public ZombieKey Apply(in ZombieKey last, uint messageTick) => new ZombieKey
         {
-            Tick = messageTick + (uint)ZombieKey.Interval(Flags), Feet = last.Feet + Step, Yaw = Yaw, Flags = Flags,
+            Tick = messageTick + (uint)ZombieKey.Interval(Flags), Feet = last.Feet + Step, Yaw = KeepsYaw ? last.Yaw : Yaw, Flags = Flags,
         };
     }
 
@@ -97,6 +100,8 @@ namespace Game.Zombies
         public uint Tick;
         public readonly List<int> Leaves = new List<int>(16);
         public readonly List<ZombieEnter> Enters = new List<ZombieEnter>(16);
+
+        /// <summary>In the order of their index, each at most once: the wire has only the gaps.</summary>
         public readonly List<ZombieMove> Moves = new List<ZombieMove>(64);
         public readonly List<ZombieEvent> Events = new List<ZombieEvent>(32);
         public readonly List<ZombieConfirm> Confirms = new List<ZombieConfirm>(8);
@@ -131,6 +136,9 @@ namespace Game.Zombies
     public struct ZombieServerStats
     {
         public int Alive;
+
+        /// <summary>Of the living: not asleep (ADR 025).</summary>
+        public int Awake;
         public int Corpses;
         public int Spawned;
         public int Deaths;
@@ -148,6 +156,36 @@ namespace Game.Zombies
         public long Moves;
         public long Events;
         public long DamageCentiHp;
+
+        /// <summary>Decisions made, ways asked for, and decisions that wanted a way when the tick's were used up.</summary>
+        public long Decisions;
+        public long PathSearches;
+        public long PathsWaited;
+
+        /// <summary>Times it was looked up whether one can walk straight on (the answer is kept for a while).</summary>
+        public long StraightChecks;
+
+        /// <summary>Times a client's set was worked out, and how many of those had more zombies in reach than it may have.</summary>
+        public long SetUpdates;
+        public long SetsCapped;
+
+        /// <summary>Zombies in reach that the limit left out, summed over <see cref="SetsCapped"/>.</summary>
+        public long BeyondCap;
+
+        /// <summary>Times one more was to enter than <see cref="ZombieCrowdRules.MaxEntersPerUpdate"/> allows.</summary>
+        public long EntersWaited;
+    }
+
+    /// <summary>One client's part of the crowd, since the last time it was asked for.</summary>
+    public struct ZombieClientStats
+    {
+        /// <summary>Zombies it has now.</summary>
+        public int Set;
+
+        /// <summary>Zombies in reach at the last update, the ones beyond the limit included.</summary>
+        public int InReach;
+        public int Updates;
+        public int Capped;
     }
 
     /// <summary>
@@ -158,8 +196,14 @@ namespace Game.Zombies
     {
         ZombieServerStats Stats { get; }
 
+        /// <summary>Living zombies, now.</summary>
+        int Alive { get; }
+
+        /// <summary>What the parts of the tick cost. The adapter adds its own phases and ends the tick.</summary>
+        ZombieTimings Timings { get; }
+
         /// <summary>Forgets everything and starts a crowd of at most <paramref name="capacity"/> bodies.</summary>
-        void Begin(ZombieDefinition[] definitions, int capacity, uint seed);
+        void Begin(ZombieDefinition[] definitions, int capacity, uint seed, in ZombieCrowdRules rules);
 
         bool TrySpawn(int definition, Vector3 feet, float yaw, uint tick, out int index);
 
@@ -170,6 +214,9 @@ namespace Game.Zombies
         bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message);
 
         void ForgetClient(int clientId);
+
+        /// <summary>False when the client never got a message. The counts start over.</summary>
+        bool TakeClientStats(int clientId, out ZombieClientStats stats);
 
         /// <summary>Something loud at a place on the ground, which everybody within <paramref name="metres"/> hears.</summary>
         void MakeNoise(int entityId, Vector3 place, float metres);

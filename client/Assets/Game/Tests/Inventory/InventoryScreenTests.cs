@@ -628,12 +628,10 @@ namespace Game.Inventory.Tests
                 .Select(i => i.IconId).ToArray();
             Assert.That(ids, Is.Unique);
             var items = Enumerable.Range(0, Content.Catalog.Count).Select(i => Content.Definition(i)).ToArray();
-            // The icons of the owner's weapons are made from their models on the owner's PC; a copy may share one.
-            bool IsOwn(string id) => id.StartsWith("weapon.", System.StringComparison.Ordinal) && !Game.DevTools.Editor.WeaponVisualsGenerator.IsStarter(id);
-            var made = items.Where(d => IsOwn(d.Id)).Select(d => "icon." + d.Id).ToArray();
             foreach (var item in items)
             {
-                Assert.That(IsOwn(item.Id) ? ids.Concat(made) : ids, Does.Contain(item.IconId), item.Id);
+                // What the owner made in the tools shares the icon of its source, or has one of its own on the owner's PC.
+                Assert.That(ids.Append("icon." + item.Id), Does.Contain(item.IconId), item.Id);
             }
         }
 

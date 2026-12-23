@@ -23,6 +23,7 @@ namespace Game.MapUI
         private const float PickUnits = 24f;
         private const float NotchSeconds = 0.05f;
         private const float TurnDegrees = 0.2f;
+        private const float MissionNamesFrom = 2f;
 
         private static readonly float[] RoundMetres = { 5f, 10f, 20f, 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f };
 
@@ -80,7 +81,8 @@ namespace Game.MapUI
         private float _shownZoom = -1f;
         private Vector2 _pressedAt, _lastAt;
         private bool _pressed, _dragging;
-        private int _pressedButton = -1;
+        private int _pressedButton = -1, _pressedMission = -1;
+        private bool _listIsOpen; // the panel lies over the map, in a narrow window
         private int _hover = -1, _chosen = -1;
         private Vector2 _menuPlace;
         private float _wheelFrom;
@@ -157,7 +159,11 @@ namespace Game.MapUI
             GameScreens.Open(this);
             _root.gameObject.SetActive(true);
             _follows = true;
+            _listIsOpen = false;
+            _window = Vector2.zero;
             _chosen = _hover = -1;
+            _firstShown = 0;
+            _list.Begin(_missions.Places, _builtFor);
             _shownVersion = -1;
             _shownZoom = -1f;
             _wheelFrom = 0f;
@@ -179,7 +185,8 @@ namespace Game.MapUI
         private bool Pointer(in Input input, float now)
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(_chart, input.At, null, out var at);
-            var isOver = _chart.rect.Contains(at);
+            var isOnPanel = _panel.gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(_panel, input.At, null);
+            var isOver = _chart.rect.Contains(at) && !isOnPanel;
             var button = _pressed && _pressedButton < 0 ? -1 : ButtonAt(input.At);
             var onMenu = button < 0 && IsOnMenu(input.At);
             PointAt(button);
@@ -192,6 +199,7 @@ namespace Game.MapUI
             if (input.Down && !onMenu) // beside its rows the menu takes the click, and nothing happens
             {
                 _pressedButton = button;
+                _pressedMission = MissionAt(button);
                 _pressed = isOver || button >= 0;
                 (_pressedAt, _lastAt, _dragging) = (input.At, at, false);
                 if (button < 0)
@@ -216,7 +224,7 @@ namespace Game.MapUI
             {
                 if (_pressedButton >= 0)
                 {
-                    if (_pressedButton == button)
+                    if (_pressedButton == button && _pressedMission == MissionAt(button)) // the list may have changed meanwhile
                     {
                         Click(button);
                     }
@@ -236,6 +244,12 @@ namespace Game.MapUI
                 var before = _view.Version;
                 Zoom(at, input.Wheel);
                 _follows &= before == _view.Version;
+            }
+
+            if (isOnPanel && input.Wheel != 0f && now >= _wheelFrom)
+            {
+                _wheelFrom = now + NotchSeconds * Mathf.Abs(input.Wheel);
+                _firstShown -= Math.Sign(input.Wheel);
             }
 
             if (input.Right && !_pressed)
@@ -289,6 +303,19 @@ namespace Game.MapUI
                 case Does.Names:
                     _names = !_names;
                     _shownZoom = -1f;
+                    break;
+                case Does.List:
+                    CloseMenu(); // the panel would cover it
+                    _listIsOpen = !_listIsOpen;
+                    _window = Vector2.zero;
+                    FitToWindow();
+                    break;
+                case Does.More:
+                    _firstShown = _firstShown + MissionRows < _list.Count ? _firstShown + MissionRows : 0;
+                    break;
+                case Does.Mission:
+                    var mission = MissionAt(button);
+                    _missions.Track(_missions.Tracked == mission ? -1 : mission);
                     break;
                 case Does.Action:
                     Run(_offered[_buttons[button].Number]);
@@ -456,6 +483,8 @@ namespace Game.MapUI
         private void DrawMarkers()
         {
             var shown = 0;
+            var pointed = MissionAt(_pointed);
+            var pointedPlace = pointed >= 0 ? _missions.CurrentPlace(pointed) : default;
             for (var i = 0; i < _markers.Count && shown < _signs.Length; i++)
             {
                 var marker = _markers[i];
@@ -474,7 +503,12 @@ namespace Game.MapUI
                 }
 
                 sign.Image.color = sign.Text.color = marker.Colour;
-                var label = marker.Label ?? string.Empty;
+
+                // A dozen names of missions would cover the names of the places: the followed one, the one pointed at in the
+                // list, and all of them from close by.
+                var isNamed = marker.Shape != HudMarkerShape.Diamond || marker.OnCompass || _view.Zoom >= MissionNamesFrom ||
+                              pointed >= 0 && marker.Place == pointedPlace;
+                var label = isNamed ? marker.Label ?? string.Empty : string.Empty;
                 if (sign.Text.text != label)
                 {
                     sign.Text.text = label;

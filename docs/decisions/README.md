@@ -31,8 +31,17 @@ An ADR records one significant architecture decision: its context, the options w
 | [022](022-developer-dashboard.md) | The developer dashboard: read-only pages inside the API, behind its own key, through the SSH tunnel; the server's facts, alerts and a weekly restore test (phase 2) | Proposed | 2026-12-18 |
 | [023](023-survival-layer.md) | The survival layer: bleeding, bandages and medkits, food and water, timed use | Proposed | 2026-12-18 |
 | [024](024-breakable-windows.md) | Breakable windows: a glass layer movement never sees, attacks pass and break panes, server-owned state with repair | Proposed | 2026-12-18 |
+| [025](025-more-zombies.md) | More zombies on the server and the wire: refill, sleep, wire version 3, limits as launch options | Accepted | 2026-12-22 |
+| [026](026-zombie-crowd-cost.md) | What a crowd of zombies may cost in the browser: who is skinned, baked, shadowed, and lighter meshes far away | Accepted | 2026-12-22 |
+| [027](027-web-speed.md) | Speed in the browser: one benchmark, compiler settings and the browser's own render settings | Accepted | 2026-12-23 |
+| [028](028-the-hunters-look.md) | The Hunter's look: worn gear is seen, weapons hang on fitted mounts, the artist's draw, aim, fire, reload and steps | Accepted | 2026-12-23 |
+| [029](029-more-missions-and-a-mission-list.md) | Ten more missions, the risk from the map's zones, a mission list on the map and at the quest giver | Accepted | 2026-12-22 |
+| [030](030-model-manager-and-weapon-creator-2.md) | The Model Manager, and the Weapon Creator's second round | Accepted | 2026-12-22 |
+| [031](031-weapon-customization.md) | Weapon customization and scopes: looking through a scope, attachments as data with added-up effects, mounted parts belong to the weapon | Accepted | 2026-12-22 |
 
 Keep this table up to date whenever an ADR is added or changes status.
+
+025 to 031 were accepted by the lead on 2026-12-23, after the owner left the general design to them; not online yet.
 
 013 to 021 are merged to `main` and live since 2026-12-18. They stay `Proposed` until the owner says otherwise.
 

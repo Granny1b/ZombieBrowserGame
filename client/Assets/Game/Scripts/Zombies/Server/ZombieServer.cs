@@ -15,6 +15,15 @@ namespace Game.Zombies.Server
         /// <summary>Longer than any shot can still be rewound (the hitbox history keeps 48 ticks).</summary>
         internal const uint ReuseAfterTicks = 50;
 
+        /// <summary>
+        /// Nearer than this to a player or a client's place it stays awake or wakes up, metres: more than the farthest a client is
+        /// sent (<see cref="ZombieInterest"/>: 84 m along each axis) and what a player runs in <see cref="WakeEveryTicks"/>.
+        /// </summary>
+        internal const float WakeMetres = 130f;
+        private const uint WakeEveryTicks = 30;
+        private const uint AwakeTicks = 150;
+
+        private readonly ZombieTimings _timings = new ZombieTimings();
         private readonly ZombieBrain _brain;
         private readonly IZombieLevel _level;
         private readonly ZombieDamage _damage = new ZombieDamage();
@@ -24,6 +33,11 @@ namespace Game.Zombies.Server
         private ZombieDefinition[] _definitions = Array.Empty<ZombieDefinition>();
         private ZombieInstance[] _zombies = Array.Empty<ZombieInstance>();
         private int _used; // indexes below this were used at least once
+
+        // The ones that take part in this tick, corpses too, in ascending order; and where they are.
+        private int[] _awake = Array.Empty<int>();
+        private int _awakeCount;
+        private readonly ZombieGrid _grid = new ZombieGrid();
         private uint _random = 1u;
         private ZombieServerStats _stats;
 
@@ -43,7 +57,7 @@ namespace Game.Zombies.Server
         public ZombieServer(IZombieLevel level)
         {
             _level = level;
-            _brain = new ZombieBrain(level);
+            _brain = new ZombieBrain(level, _timings, _grid);
         }
 
         public ZombieServerStats Stats
@@ -53,7 +67,11 @@ namespace Game.Zombies.Server
                 var stats = _stats;
                 for (var i = 0; i < _used; i++)
                 {
-                    if (_zombies[i].Alive) stats.Alive++;
+                    if (_zombies[i].Alive)
+                    {
+                        stats.Alive++;
+                        if (!_zombies[i].Asleep) stats.Awake++;
+                    }
                     else if (_zombies[i].Active) stats.Corpses++;
                 }
 
@@ -61,11 +79,30 @@ namespace Game.Zombies.Server
             }
         }
 
+        public int Alive
+        {
+            get
+            {
+                var alive = 0;
+                for (var i = 0; i < _used; i++)
+                {
+                    if (_zombies[i].Alive) alive++;
+                }
+
+                return alive;
+            }
+        }
+
+        public ZombieTimings Timings => _timings;
+
         internal ZombieInstance[] Zombies => _zombies;
 
         internal List<ZombieEvent> Events => _events;
 
-        public void Begin(ZombieDefinition[] definitions, int capacity, uint seed)
+        public void Begin(ZombieDefinition[] definitions, int capacity, uint seed) =>
+            Begin(definitions, capacity, seed, ZombieCrowdRules.Default);
+
+        public void Begin(ZombieDefinition[] definitions, int capacity, uint seed, in ZombieCrowdRules rules)
         {
             _definitions = definitions ?? Array.Empty<ZombieDefinition>();
             capacity = Mathf.Clamp(capacity, 0, ushort.MaxValue);
@@ -76,13 +113,20 @@ namespace Game.Zombies.Server
             }
 
             _used = 0;
+            _awake = new int[capacity];
+            _awakeCount = 0;
+            _grid.Begin(capacity);
+            _brain.Begin(capacity);
             _random = seed == 0u ? 1u : seed;
             _stats = default;
             _events.Clear();
             _results.Clear();
             _damage.Clear();
-            _interest.Begin(capacity);
+            _interest.Begin(capacity, rules);
+            _brain.FastRateM = rules.FastRateM;
+            _brain.RareRateM = rules.RareRateM;
             _noises.Clear();
+            _timings.Clear();
             if (_findsPaths)
             {
                 _brain.Paths = NavMeshZombiePaths.ForLevel(MapInfo.Active);
@@ -136,6 +180,7 @@ namespace Game.Zombies.Server
             z.From = z.To;
             z.Moved = false;
             z.Step = Vector3Int.zero;
+            z.KeepsYaw = false;
             z.Home = feet;
             z.Random = _random ^ unchecked((uint)(index + 1) * 2654435761u);
             z.Target = -1;
@@ -144,6 +189,9 @@ namespace Game.Zombies.Server
             z.CornerCount = 0;
             z.NextPath = 0u;
             z.PathCut = false;
+            z.StraightKnown = false;
+            z.Asleep = false;
+            z.AwakeUntil = tick + AwakeTicks; // time to step away from one that appeared at the same place
             z.Stuck = 0;
             z.PauseUntil = tick + (uint)(z.Next01() * CombatUnits.MsToTicks(settings.WanderPauseMaxMs));
             z.BusyUntil = z.NextAttack = z.AttackImpact = z.DeathTick = 0u;
@@ -185,6 +233,7 @@ namespace Game.Zombies.Server
                     var radius = noise.RadiusM * z.Settings.HearingPermille * 0.001f;
                     if ((z.To.Position - noise.Place).sqrMagnitude <= radius * radius)
                     {
+                        z.Asleep = false;
                         // The origin is the shooter's eye; zombies walk to feet.
                         ZombieBrain.Hear(z, noise.EntityId, noise.Place + Vector3.down * 1.5f, tick, false);
                     }
@@ -201,33 +250,91 @@ namespace Game.Zombies.Server
         /// before: a sound would end the tracking at the place it was heard. Not for players the zombies ignore (safe zone,
         /// god mode).
         /// </summary>
-        private void HearSprinting(List<ZombiePrey> players, uint tick)
+        private void HearSprinting(ZombieInstance z, List<ZombiePrey> players, uint tick)
         {
+            var reach = z.Settings.SprintHeardCm * 0.01f;
             for (var p = 0; p < players.Count; p++)
             {
                 var prey = players[p];
-                if (!prey.Sprinting || prey.Ignored)
+                if (!prey.Sprinting || prey.Ignored || reach <= 0f || (z.To.Position - prey.Feet).sqrMagnitude > reach * reach ||
+                    z.Target == prey.EntityId && tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(z.Settings.TrackMs))
                 {
                     continue;
                 }
 
-                for (var i = 0; i < _used; i++)
+                var wasHearing = z.Heard;
+                ZombieBrain.Hear(z, prey.EntityId, prey.Feet, tick, false);
+                if (!wasHearing)
                 {
-                    var z = _zombies[i];
-                    var reach = z.Settings.SprintHeardCm * 0.01f;
-                    if (!z.Alive || reach <= 0f || (z.To.Position - prey.Feet).sqrMagnitude > reach * reach ||
-                        z.Target == prey.EntityId && tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(z.Settings.TrackMs))
+                    _stats.SprintHeard++;
+                }
+            }
+        }
+
+        internal static void Wake(ZombieInstance z, uint tick)
+        {
+            z.Asleep = false;
+            z.AwakeUntil = tick + AwakeTicks;
+            // Not all that wake together walk off together.
+            z.PauseUntil = tick + (uint)(z.Next01() * CombatUnits.MsToTicks(z.Settings.WanderPauseMaxMs));
+        }
+
+        private bool AnyoneNear(Vector3 at, List<ZombiePrey> players)
+        {
+            for (var p = 0; p < players.Count; p++)
+            {
+                var way = players[p].Feet - at;
+                if (way.x * way.x + way.z * way.z <= WakeMetres * WakeMetres)
+                {
+                    return true;
+                }
+            }
+
+            return _interest.AnyViewerNear(at, WakeMetres);
+        }
+
+        /// <summary>It has nothing to do, nobody has it and nobody is near, for a while.</summary>
+        private bool MaySleep(ZombieInstance z, List<ZombiePrey> players, uint tick)
+        {
+            if (z.Target >= 0 || z.Heard || z.HasGoal || z.Attacking || tick < z.BusyUntil || tick < z.To.Tick || tick < z.AwakeUntil)
+            {
+                return false;
+            }
+
+            if (_interest.IsHeld(z.Index) || AnyoneNear(z.To.Position, players))
+            {
+                z.AwakeUntil = tick + AwakeTicks;
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>Who takes part in this tick. A sleeping one looks up now and then whether somebody came near.</summary>
+        private void Muster(List<ZombiePrey> players, uint tick)
+        {
+            _awakeCount = 0;
+            _grid.Clear();
+            for (var i = 0; i < _used; i++)
+            {
+                var z = _zombies[i];
+                if (!z.Active)
+                {
+                    continue;
+                }
+
+                if (z.Asleep)
+                {
+                    if ((tick + (uint)i) % WakeEveryTicks != 0u || !AnyoneNear(z.To.Position, players))
                     {
                         continue;
                     }
 
-                    var wasHearing = z.Heard;
-                    ZombieBrain.Hear(z, prey.EntityId, prey.Feet, tick, false);
-                    if (!wasHearing)
-                    {
-                        _stats.SprintHeard++;
-                    }
+                    Wake(z, tick);
                 }
+
+                _awake[_awakeCount++] = i;
+                if (z.Alive) _grid.Add(i, z.To.Position);
             }
         }
 
@@ -235,28 +342,36 @@ namespace Game.Zombies.Server
         {
             var index = CrowdIds.ToIndex(hit.VictimId);
             var vest = (uint)index < (uint)_zombies.Length && _zombies[index].Active ? _zombies[index].Settings.BodyArmorPermille : 0;
+            if ((uint)index < (uint)_zombies.Length)
+            {
+                _zombies[index].Asleep = false;
+            }
+
             _damage.Add(hit, weapon, vest);
         }
 
         public void Step(uint tick, List<ZombiePrey> players, IHitValidationService history, IShotResultSink playerDamage)
         {
+            var clock = ZombieTimings.Now;
+            _timings.BeginTick(tick);
             _events.Clear();
             _results.Clear();
             _damage.Apply(_zombies, tick, _events, _results, ref _stats);
+            clock = _timings.Add(ZombiePhase.Damage, clock);
             HearNoises(tick);
-            HearSprinting(players, tick);
-            _brain.BeginTick();
-            var used = _used;
-            for (var n = 0; n < used; n++)
+            Muster(players, tick);
+            for (var n = 0; n < _awakeCount; n++)
             {
-                var i = (int)((n + tick * 7u) % (uint)used); // another one first in each tick: the paths of a tick are few
+                if (_zombies[_awake[n]].Alive) HearSprinting(_zombies[_awake[n]], players, tick);
+            }
+
+            clock = _timings.Add(ZombiePhase.Senses, clock);
+            _brain.BeginTick();
+            for (var n = 0; n < _awakeCount; n++)
+            {
+                var i = _awake[(int)((n + tick * 7u) % (uint)_awakeCount)]; // another one first in each tick: the paths of a tick are few
                 var z = _zombies[i];
                 z.Moved = false;
-                if (!z.Active)
-                {
-                    continue;
-                }
-
                 if (!z.Alive)
                 {
                     if (tick - z.DeathTick >= (uint)CombatUnits.MsToTicks(z.Settings.CorpseMs))
@@ -274,27 +389,40 @@ namespace Game.Zombies.Server
                 }
 
                 // A third of the crowd decides in each tick, so the work and the messages are even.
-                if (tick % ZombieKey.NearTicks == (uint)(i % ZombieKey.NearTicks) && tick >= z.To.Tick)
+                if (tick % ZombieKey.NearTicks == (uint)(i % ZombieKey.NearTicks))
                 {
-                    _brain.Decide(z, tick, _zombies, _used, players, _events, ref _stats);
+                    if (MaySleep(z, players, tick))
+                    {
+                        z.Asleep = true;
+                    }
+                    else if (tick >= z.To.Tick)
+                    {
+                        _brain.Decide(z, tick, _zombies, players, _events, ref _stats);
+                    }
                 }
             }
 
-            // In the same order in every tick: the rewind finds a body in two ticks by its place.
-            for (var i = 0; history != null && i < used; i++)
+            clock = _timings.Add(ZombiePhase.Decide, clock);
+            // In the order of their ids: the rewind finds a body in two ticks by its place.
+            for (var n = 0; history != null && n < _awakeCount; n++)
             {
+                var i = _awake[n];
                 var z = _zombies[i];
                 if (z.Alive)
                 {
                     history.RecordPose(new NetTick(tick), ZombieKey.Pose(i, z.DefinitionIndex, z.From, z.To, z.Loss, tick));
                 }
             }
+
+            _timings.Add(ZombiePhase.Record, clock);
         }
 
         public bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message) =>
-            _interest.Compose(clientId, position, tick, _zombies, _used, _events, _results, message, ref _stats);
+            _interest.Compose(clientId, position, tick, _zombies, _used, _awake, _awakeCount, _events, _results, message, ref _stats);
 
         public void ForgetClient(int clientId) => _interest.Forget(clientId);
+
+        public bool TakeClientStats(int clientId, out ZombieClientStats stats) => _interest.TakeStats(clientId, out stats);
 
         public bool AnyNear(Vector3 place, float metres)
         {

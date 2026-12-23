@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Game.Core;
+using Game.DevTools.AnimationReview;
 using Game.DevTools.Editor;
+using Game.DevTools.ModelManager;
 using Game.Inventory.Editor;
 using Game.Net.Combat;
 using Game.Weapons;
@@ -27,6 +29,7 @@ namespace Game.DevTools.WeaponCreator
             Model,
             Sounds,
             WhereToFindIt,
+            Compare,
             AllValues,
         }
 
@@ -38,7 +41,7 @@ namespace Game.DevTools.WeaponCreator
 
         private static readonly string[] TabNames =
         {
-            "Basics", "Damage and fire", "Handling", "Model", "Sounds", "Where to find it", "All values",
+            "Basics", "Damage and fire", "Handling", "Model", "Sounds", "Where to find it", "Compare", "All values",
         };
 
         [SerializeField] private string _weaponId = string.Empty;
@@ -47,13 +50,24 @@ namespace Game.DevTools.WeaponCreator
         [SerializeField] private bool _isNew;
         [SerializeField] private string _newName = string.Empty;
         [SerializeField] private string _sourceId = string.Empty;
+        [SerializeField] private string _secondId = string.Empty;
+        [SerializeField] private WeaponClass _newType = WeaponClass.AssaultRifle;
+        [SerializeField] private string _startName = string.Empty;
+        [SerializeField] private GameObject _newModel;
+        [SerializeField] private bool _fitHands = true;
+        [SerializeField] private string _search = string.Empty;
+        [SerializeField] private WeaponList.Order _order;
 
         private WeaponTab[] _tabs = Array.Empty<WeaponTab>();
         private List<WeaponCreation.Problem> _problems = new List<WeaponCreation.Problem>();
         private IVisualElementScheduledItem _check;
 
+        private List<WeaponChecklist.Step> _steps = new List<WeaponChecklist.Step>();
+        private ModelPictures _pictures;
+        private VisualElement _stepHost;
         private VisualElement _body, _list, _otherProblems, _right, _summary, _problemHost;
-        private Label _playing, _kind, _id;
+        private VisualElement _playing;
+        private Label _kind, _id;
         private TextField _name;
         private Image _icon;
         private Button _save;
@@ -66,11 +80,32 @@ namespace Game.DevTools.WeaponCreator
         /// <summary>What the summary and the charts compare with, or null.</summary>
         internal WeaponDefinition Comparison { get; private set; }
 
+        /// <summary>One more to compare with, on the page Compare only.</summary>
+        internal WeaponDefinition Second { get; private set; }
+
         /// <summary>Every weapon, sorted by type and then as in the catalog.</summary>
         internal List<WeaponDefinition> Weapons { get; private set; } = new List<WeaponDefinition>();
 
         [MenuItem("Tools/Weapon Creator", priority = 1)]
         private static void OpenFromMenu() => Open();
+
+        /// <summary>The Model Manager's button "Hands and parts..." leads here; it does not know this window.</summary>
+        [InitializeOnLoadMethod]
+        private static void JoinModelManager() => ModelManagerWindow.OpenWeapon = id =>
+        {
+            var window = Open(id);
+            window.Focus();
+            window.ShowTab(Tab.Model);
+        };
+
+        /// <summary>Another tool or Undo changed the weapons or the ammo.</summary>
+        internal static void ReloadAll()
+        {
+            foreach (var window in Resources.FindObjectsOfTypeAll<WeaponCreatorWindow>())
+            {
+                window.Reload();
+            }
+        }
 
         /// <summary>Opens the window, on a weapon when one is named.</summary>
         public static WeaponCreatorWindow Open(string weaponId = null)
@@ -103,8 +138,9 @@ namespace Game.DevTools.WeaponCreator
         public void OpenNewForm()
         {
             _isNew = true;
-            _newName = string.Empty;
-            _sourceId = _weaponId;
+            _newName = _startName = _sourceId = string.Empty;
+            _newModel = null;
+            _newType = Weapon != null ? Weapon.Class : WeaponClass.AssaultRifle;
             Reload();
         }
 
@@ -123,6 +159,9 @@ namespace Game.DevTools.WeaponCreator
             {
                 tab.Leave();
             }
+
+            _pictures?.Dispose();
+            _pictures = null;
         }
 
         private void OnDestroy()
@@ -176,8 +215,10 @@ namespace Game.DevTools.WeaponCreator
             root.Clear();
             root.style.paddingLeft = root.style.paddingRight = root.style.paddingTop = 8;
 
-            _playing = new Label("The game is running. Stop it to change weapons.");
-            _playing.style.color = ToolUi.Bad;
+            var running = new Label("The game is running. Stop it to change weapons.");
+            running.style.color = ToolUi.Bad;
+            running.style.marginRight = 8;
+            _playing = ToolUi.Row(running, ToolUi.Button("Stop the game", EditorApplication.ExitPlaymode));
             _playing.style.marginBottom = 8;
             root.Add(_playing);
 
@@ -188,12 +229,30 @@ namespace Game.DevTools.WeaponCreator
             scroll.Add(_list);
             scroll.Add(_otherProblems);
             var left = new VisualElement();
-            left.style.width = 230;
+            left.style.width = 250;
             left.style.flexShrink = 0;
             left.style.marginRight = 8;
             var add = ToolUi.Button("New weapon...", OpenNewForm, "Makes a weapon from a copy of another one.", primary: true);
             add.style.marginBottom = 8;
             left.Add(add);
+            var search = new TextField { value = _search, tooltip = "Parts of the name, the type or the ammo." };
+            search.style.flexGrow = 1;
+            search.RegisterValueChangedCallback(e =>
+            {
+                _search = e.newValue;
+                BuildList();
+            });
+            left.Add(ToolUi.Row(new Label("Search"), search));
+            var order = WeaponTab.Dropdown(WeaponList.Orders, WeaponList.Say, o =>
+            {
+                _order = o;
+                BuildList();
+            });
+            order.SetValueWithoutNotify(WeaponList.Say(_order));
+            order.style.flexGrow = 1;
+            var sorting = ToolUi.Row(new Label("Sorted"), order);
+            sorting.style.marginBottom = 6;
+            left.Add(sorting);
             left.Add(scroll);
 
             _right = Filling();
@@ -215,7 +274,7 @@ namespace Game.DevTools.WeaponCreator
             _tabs = new WeaponTab[]
             {
                 new BasicsTab(this), new DamageTab(this), new HandlingTab(this), new ModelTab(this), new SoundsTab(this), new LootTab(this),
-                new AllValuesTab(this),
+                new CompareTab(this), new AllValuesTab(this),
             };
             _check = root.schedule.Execute(Check);
             Reload();
@@ -247,7 +306,7 @@ namespace Game.DevTools.WeaponCreator
             _playing.style.display = playing ? DisplayStyle.Flex : DisplayStyle.None;
             _body.SetEnabled(!playing);
             _right.Clear();
-            _problemHost = null;
+            _problemHost = _stepHost = null;
             Catalog = ItemContentGenerator.LoadItems().Weapons;
             Weapons = Catalog == null
                 ? new List<WeaponDefinition>()
@@ -309,6 +368,11 @@ namespace Game.DevTools.WeaponCreator
             _right.Add(_problemHost);
             ShowProblems();
 
+            _stepHost = new VisualElement();
+            _stepHost.style.flexShrink = 0;
+            _right.Add(_stepHost);
+            ShowSteps();
+
             _summary = new VisualElement();
             _summary.style.flexShrink = 0;
             _right.Add(_summary);
@@ -342,11 +406,22 @@ namespace Game.DevTools.WeaponCreator
         private void BuildList()
         {
             _list.Clear();
-            foreach (var weapon in Weapons)
+            if (Catalog == null)
+            {
+                return;
+            }
+
+            var shown = WeaponList.Show(Catalog, _search, _order);
+            if (shown.Count == 0)
+            {
+                _list.Add(ToolUi.Note("No weapon has this name."));
+            }
+
+            foreach (var weapon in shown)
             {
                 var icon = new Image { sprite = Icon(weapon.IconId), scaleMode = ScaleMode.ScaleToFit };
-                icon.style.width = 48;
-                icon.style.height = 26;
+                icon.style.width = 72;
+                icon.style.height = 40;
                 icon.style.marginRight = 6;
                 var name = new Label(WeaponWords.Name(weapon));
                 var type = new Label(WeaponWords.Type(weapon.Class));
@@ -355,6 +430,7 @@ namespace Game.DevTools.WeaponCreator
                 var names = new VisualElement();
                 names.style.flexGrow = 1;
                 names.style.flexShrink = 1;
+                name.style.whiteSpace = WhiteSpace.Normal;
                 names.Add(name);
                 names.Add(type);
                 var row = ToolUi.Row(icon, names);
@@ -368,7 +444,7 @@ namespace Game.DevTools.WeaponCreator
 
                 var open = weapon == Weapon && !_isNew;
                 name.style.unityFontStyleAndWeight = open ? FontStyle.Bold : FontStyle.Normal;
-                row.style.height = 36;
+                row.style.minHeight = 46;
                 row.style.paddingLeft = row.style.paddingRight = 6;
                 ToolUi.Round(row, 3);
                 ToolUi.Border(row, open ? ToolUi.Accent : Color.clear);
@@ -381,61 +457,227 @@ namespace Game.DevTools.WeaponCreator
 
         private void BuildNewForm()
         {
-            var source = Weapons.Find(w => w.Id == _sourceId) ?? Weapon;
-            _sourceId = source.Id;
-            var box = ToolUi.Section("New weapon", "A new weapon starts as a copy of one that works. Then change what you like.");
-            var copied = ToolUi.Note(string.Empty);
+            var page = new ScrollView(ScrollViewMode.Vertical);
+            page.style.flexGrow = 1;
+            _right.Add(page);
+            var items = ItemContentGenerator.LoadItems().Items;
+            var taken = items != null ? WeaponCreation.TakenIds(Catalog, items) : new HashSet<string>();
+
+            var kinds = ToolUi.Section("1. What kind of weapon?", "A gun can become another kind of gun later. A melee weapon stays one.");
+            var kindRow = ToolUi.Row();
+            kindRow.style.flexWrap = Wrap.Wrap;
+            foreach (var type in WeaponWords.Types)
+            {
+                var example = WeaponStarts.For(type).Select(s => WeaponStarts.Source(Catalog, s)).FirstOrDefault(w => w != null) ?? Weapons.Find(w => w.Class == type);
+                if (example != null)
+                {
+                    kindRow.Add(Card(130f, Icon(example.IconId), WeaponWords.Type(type), null, type == _newType, () =>
+                    {
+                        (_newType, _startName, _sourceId, _newModel) = (type, string.Empty, string.Empty, null);
+                        Reload();
+                    }));
+                }
+            }
+
+            kinds.Add(kindRow);
+            page.Add(kinds);
+
+            var starts = WeaponStarts.For(_newType).Where(s => WeaponStarts.Source(Catalog, s) != null).ToList();
+            var same = Weapons.Where(w => w.Class == _newType).ToList();
+            var start = starts.Find(s => s.Name == _startName);
+            var copied = start == null ? same.Find(w => w.Id == _sourceId) : null;
+            if (start == null && copied == null)
+            {
+                start = starts.FirstOrDefault();
+                copied = start == null ? same.FirstOrDefault() : null;
+            }
+
+            (_startName, _sourceId) = (start?.Name ?? string.Empty, (start != null ? WeaponStarts.Source(Catalog, start) : copied)?.Id ?? string.Empty);
+            var numbers = ToolUi.Section("2. Which numbers to begin with?", "You can change every number later.");
+            var startRow = ToolUi.Row();
+            startRow.style.flexWrap = Wrap.Wrap;
+            startRow.style.alignItems = Align.Stretch;
+            foreach (var option in starts)
+            {
+                startRow.Add(Card(230f, null, option.Name, option.Help + "\n" + WeaponStarts.Summary(Catalog, option), option == start, () =>
+                {
+                    _startName = option.Name;
+                    Reload();
+                }));
+            }
+
+            numbers.Add(startRow);
+            var choices = new List<WeaponDefinition> { null };
+            choices.AddRange(same);
+            var from = WeaponTab.Dropdown(choices, w => w == null ? "-" : WeaponWords.Name(w), w =>
+            {
+                (_startName, _sourceId) = (string.Empty, w != null ? w.Id : string.Empty);
+                Reload();
+            });
+            from.SetValueWithoutNotify(from.choices[Mathf.Max(0, choices.IndexOf(copied))]);
+            numbers.Add(ToolUi.Field("Or a copy of", from, copied != null ? WeaponStarts.Summary(Catalog, copied) : "One of your weapons, as it is now."));
+            page.Add(numbers);
+
+            var source = Weapons.Find(w => w.Id == _sourceId);
+            page.Add(NewModel(source));
+
+            var end = ToolUi.Section("4. What is it called?");
             var problem = new Label();
             problem.style.color = ToolUi.Bad;
             problem.style.whiteSpace = WhiteSpace.Normal;
-            var create = ToolUi.Button("Create", Create, primary: true);
-            var items = ItemContentGenerator.LoadItems().Items;
-            var taken = items != null ? WeaponCreation.TakenIds(Catalog, items) : new HashSet<string>();
+            var create = ToolUi.Button("Make the weapon", Create, primary: true);
             var name = new TextField { value = _newName };
             name.RegisterValueChangedCallback(e =>
             {
                 _newName = e.newValue;
-                UpdateForm();
+                CheckName();
             });
-            var from = WeaponTab.Dropdown(Weapons, w => $"{WeaponWords.Type(w.Class)}: {WeaponWords.Name(w)}", w =>
-            {
-                _sourceId = w.Id;
-                UpdateForm();
-            });
-            from.SetValueWithoutNotify(from.choices[Weapons.IndexOf(source)]);
-
-            box.Add(ToolUi.Field("Name", name, "You can change the name later."));
-            box.Add(ToolUi.Field("Start from", from));
-            box.Add(copied);
-            box.Add(problem);
+            end.Add(ToolUi.Field("Name", name, "What players read. You can change it later."));
+            end.Add(problem);
             var buttons = ToolUi.Row(create, ToolUi.Button("Cancel", () => Select(_weaponId)));
             buttons.style.marginTop = 6;
-            box.Add(buttons);
-            _right.Add(box);
-            UpdateForm();
-            name.schedule.Execute(() => name.Focus());
+            end.Add(buttons);
+            end.Add(ToolUi.Note("Then a list shows what it still needs. Ctrl+Z takes the weapon back until it was in a build or in git."));
+            page.Add(end);
+            CheckName();
 
-            void UpdateForm()
+            void CheckName()
             {
-                var chosen = Weapons.Find(w => w.Id == _sourceId);
-                copied.text = $"Copies from {WeaponWords.Name(chosen)}: damage, speed, {(chosen.IsMelee ? "reach" : "magazine, recoil, ammo")}, " +
-                              "the look and the sounds. It is in no loot list yet. " +
-                              (chosen.IsMelee ? "A melee weapon cannot become a gun later." : "A gun cannot become a melee weapon later.");
                 var why = WeaponCreation.NameProblem(_newName, taken);
-                problem.text = _newName.Trim().Length == 0 ? string.Empty : why;
-                create.SetEnabled(why == null);
+                problem.text = _newName.Trim().Length == 0 ? "Type a name to go on." : why;
+                problem.style.color = _newName.Trim().Length == 0 ? ToolUi.Muted : ToolUi.Bad;
+                create.SetEnabled(why == null && source != null);
             }
+        }
+
+        private VisualElement NewModel(WeaponDefinition source)
+        {
+            var box = ToolUi.Section("3. What does it look like?");
+            if (source == null)
+            {
+                return box;
+            }
+
+            var picture = new Image { scaleMode = ScaleMode.ScaleToFit };
+            picture.style.width = 150;
+            picture.style.height = 90;
+            picture.style.marginRight = 10;
+            var column = new VisualElement();
+            column.style.flexShrink = 1;
+            var choose = ToolUi.Button(_newModel == null ? "Choose a model..." : "Choose another one...", () =>
+                ModelPickerWindow.Open("Choose a model for the new weapon", ModelNeed.Weapon, ModelSearch.CategoryOf(ModelTab.KindOf(_newType)), model =>
+                {
+                    _newModel = model;
+                    Reload();
+                }), "Shows the weapons of your packs.");
+            var row = ToolUi.Row(choose);
+            if (_newModel == null)
+            {
+                picture.sprite = Icon(source.IconId);
+                column.Add(new Label($"It looks like {WeaponWords.Name(source)} until you choose a model. You can also do that later."));
+            }
+            else
+            {
+                _pictures ??= new ModelPictures();
+                picture.image = _pictures.TryGet(_newModel, ModelNeed.Weapon);
+                if (picture.image == null)
+                {
+                    picture.schedule.Execute(() => picture.image = _pictures?.Take(_newModel, ModelNeed.Weapon));
+                }
+
+                column.Add(new Label(ModelSearch.Nice(_newModel.name)));
+                row.Add(ToolUi.Button("Decide later", () =>
+                {
+                    _newModel = null;
+                    Reload();
+                }));
+                var fit = new Toggle { text = "Put the hands on it right away (takes a while, you see how far it is)", value = _fitHands };
+                fit.RegisterValueChangedCallback(e => _fitHands = e.newValue);
+                column.Add(fit);
+            }
+
+            row.style.marginTop = 6;
+            column.Add(row);
+            box.Add(ToolUi.Row(picture, column));
+            return box;
+        }
+
+        /// <summary>One of some things to choose from.</summary>
+        private static VisualElement Card(float width, Sprite picture, string name, string text, bool isChosen, Action click)
+        {
+            var card = new VisualElement();
+            card.style.width = width;
+            card.style.marginRight = card.style.marginBottom = 6;
+            card.style.paddingLeft = card.style.paddingRight = 8;
+            card.style.paddingTop = card.style.paddingBottom = 6;
+            ToolUi.Round(card, 4);
+            ToolUi.Border(card, isChosen ? ToolUi.Accent : ToolUi.Line, 2);
+            if (picture != null)
+            {
+                var image = new Image { sprite = picture, scaleMode = ScaleMode.ScaleToFit };
+                image.style.height = 50;
+                card.Add(image);
+            }
+
+            var title = new Label(name);
+            title.style.unityFontStyleAndWeight = isChosen ? FontStyle.Bold : FontStyle.Normal;
+            title.style.unityTextAlign = text == null ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
+            card.Add(title);
+            if (text != null)
+            {
+                card.Add(ToolUi.Note(text));
+            }
+
+            card.RegisterCallback<ClickEvent>(_ => click());
+            return card;
         }
 
         private void Create()
         {
             var source = Weapons.Find(w => w.Id == _sourceId);
+            var start = WeaponStarts.For(_newType).FirstOrDefault(s => s.Name == _startName);
+            var problems = new List<string>();
             Try(() =>
             {
-                var weapon = WeaponCreation.Create(_newName, source);
-                _tab = Tab.Basics;
+                var weapon = MakeNew(_newName, source, start, _newModel, _fitHands, problems);
+                (_tab, _newModel) = (Tab.Basics, null);
                 Select(weapon.Id);
             });
+            if (problems.Count > 0)
+            {
+                EditorUtility.DisplayDialog(Title, "The weapon is there, but not everything worked:\n\n" + string.Join("\n", problems), "OK");
+            }
+        }
+
+        /// <summary>The weapon, its model and its hands as one step of Undo.</summary>
+        internal static WeaponDefinition MakeNew(string name, WeaponDefinition source, WeaponStart start, GameObject model, bool fitHands, List<string> problems)
+        {
+            var weapon = WeaponCreation.Create(name, source, start);
+            Undo.IncrementCurrentGroup();
+            var group = Undo.GetCurrentGroup();
+            MadeWeapons.instance.Add(weapon.Id, weapon.DisplayName, source.Id, start?.Name);
+            if (model != null)
+            {
+                WeaponModelSetup.Result result = null;
+                Busy("The model and its picture are being made ready...", () => result = WeaponModelSetup.Choose(weapon, source, model));
+                problems.AddRange(result?.Problems ?? new List<string>());
+                if (fitHands && result != null && result.Done && WeaponModelSetup.TryFindOwn(weapon, out var entry))
+                {
+                    var why = HandFitter.FitAndStore(WeaponVisualsGenerator.Ensure(), weapon.ModelId, entry.PrefabName);
+                    if (why != null)
+                    {
+                        problems.Add(why);
+                    }
+                }
+
+                WeaponItemSync.Sync(weapon);
+                AssetDatabase.SaveAssets();
+            }
+
+            Undo.SetCurrentGroupName("Make " + weapon.DisplayName);
+            Undo.CollapseUndoOperations(group);
+            Undo.IncrementCurrentGroup();
+            return weapon;
         }
 
         // ------------------------------------------------------------------ changing
@@ -493,8 +735,10 @@ namespace Game.DevTools.WeaponCreator
             }
 
             _problems = WeaponCreation.AllProblems();
+            _steps = WeaponChecklist.Steps(WeaponChecklist.Look(Catalog, Weapon, _problems.Count(p => p.Weapon == Weapon)));
             BuildList();
             ShowProblems();
+            ShowSteps();
             _otherProblems.Clear();
             var others = _problems.Where(p => p.Weapon == null).Select(p => p.Text).ToList();
             if (others.Count > 0)
@@ -516,6 +760,81 @@ namespace Game.DevTools.WeaponCreator
                 ToolUi.ShowProblems(_problemHost, _problems.Where(p => p.Weapon == Weapon).Select(p => p.Text).ToList(), "This weapon works.");
             }
         }
+
+        /// <summary>What the weapon still needs: one line on every page, the whole list on the first page.</summary>
+        private void ShowSteps()
+        {
+            if (_stepHost == null)
+            {
+                return;
+            }
+
+            _stepHost.Clear();
+            var missing = _steps.Where(s => s.State == WeaponChecklist.State.Missing).ToList();
+            if (_steps.Count == 0 || WeaponVisualsGenerator.IsStarter(Weapon.Id) && missing.All(s => s.Page == null))
+            {
+                return; // the game's own weapons were finished long ago
+            }
+
+            if (_tab != Tab.Basics)
+            {
+                if (missing.Count > 0)
+                {
+                    var next = missing[0];
+                    var line = ToolUi.Row(new Label($"Still missing: {string.Join(", ", missing.Select(s => s.Name.ToLowerInvariant()))}.  "), StepButton(next, "Next: " + next.Name.ToLowerInvariant()));
+                    line.style.marginBottom = 6;
+                    _stepHost.Add(line);
+                }
+
+                return;
+            }
+
+            var box = ToolUi.Section(missing.Count == 0 ? "Ready. Players get it with the next build." : "What is still missing");
+            foreach (var step in _steps)
+            {
+                var mark = new Label(step.State switch
+                {
+                    WeaponChecklist.State.Done => "✓",
+                    WeaponChecklist.State.Missing => "✗",
+                    _ => "○",
+                });
+                mark.style.width = 18;
+                mark.style.color = step.State switch
+                {
+                    WeaponChecklist.State.Done => ToolUi.Good,
+                    WeaponChecklist.State.Missing => ToolUi.Bad,
+                    _ => ToolUi.Muted,
+                };
+                var name = new Label(step.Name);
+                name.style.width = 100;
+                var text = ToolUi.Note(step.Text);
+                text.style.flexGrow = 1;
+                text.style.flexShrink = 1;
+                text.style.marginBottom = 0;
+                var row = ToolUi.Row(mark, name, text);
+                if (step.State != WeaponChecklist.State.Done)
+                {
+                    row.Add(StepButton(step, step.Page == null ? "Try it" : "Go there"));
+                }
+
+                row.style.minHeight = 24;
+                box.Add(row);
+            }
+
+            _stepHost.Add(box);
+        }
+
+        private Button StepButton(WeaponChecklist.Step step, string text) => ToolUi.Button(text, () =>
+        {
+            if (step.Page == null)
+            {
+                TryIt();
+            }
+            else
+            {
+                ShowTab(step.Page.Value);
+            }
+        });
 
         private void Save()
         {
@@ -554,6 +873,21 @@ namespace Game.DevTools.WeaponCreator
             };
             var id = _compareId.Length > 0 ? _compareId : starter;
             Comparison = Weapons.Find(w => w.Id == id && w != Weapon && w.IsMelee == Weapon.IsMelee);
+            Second = Weapons.Find(w => w.Id == _secondId && w != Weapon && w != Comparison && w.IsMelee == Weapon.IsMelee);
+        }
+
+        internal void CompareWith(WeaponDefinition weapon)
+        {
+            _compareId = weapon == null ? NoComparison : weapon.Id;
+            FindComparison();
+            Refresh();
+        }
+
+        internal void CompareAlso(WeaponDefinition weapon)
+        {
+            _secondId = weapon == null ? string.Empty : weapon.Id;
+            FindComparison();
+            Refresh();
         }
 
         private void BuildSummary()
@@ -579,12 +913,7 @@ namespace Game.DevTools.WeaponCreator
 
             var options = new List<WeaponDefinition> { null };
             options.AddRange(Weapons.Where(w => w != Weapon && w.IsMelee == Weapon.IsMelee));
-            var compare = WeaponTab.Dropdown(options, w => w == null ? "nothing" : WeaponWords.Name(w), w =>
-            {
-                _compareId = w == null ? NoComparison : w.Id;
-                FindComparison();
-                Refresh();
-            });
+            var compare = WeaponTab.Dropdown(options, w => w == null ? "nothing" : WeaponWords.Name(w), CompareWith);
             compare.SetValueWithoutNotify(compare.choices[Mathf.Max(0, options.IndexOf(Comparison))]);
             compare.style.width = 150;
             var chooser = new VisualElement();
@@ -637,6 +966,10 @@ namespace Game.DevTools.WeaponCreator
             {
                 EditorUtility.DisplayDialog(Title, why, "OK");
             }
+            else
+            {
+                ShowNotification(new GUIContent("The game is starting. This can take a minute."), 60);
+            }
         }
 
         private void AskDelete()
@@ -686,6 +1019,20 @@ namespace Game.DevTools.WeaponCreator
                 Debug.LogException(e);
                 EditorUtility.DisplayDialog(Title, e.Message, "OK");
                 return false;
+            }
+        }
+
+        /// <summary>The same for something slow, with a line that says what Unity is doing.</summary>
+        internal static bool Busy(string what, Action task)
+        {
+            EditorUtility.DisplayProgressBar(Title, what, 0.5f);
+            try
+            {
+                return Try(task);
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
             }
         }
 

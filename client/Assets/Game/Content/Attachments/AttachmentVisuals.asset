@@ -1,0 +1,120 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f98030fa965716e4a8bd8d23b76d90cd, type: 3}
+  m_Name: AttachmentVisuals
+  m_EditorClassIdentifier: Game.Weapons::Game.Weapons.AttachmentVisualDefinition
+  Models:
+  - ModelId: attachment.scope_long
+    PrefabName: SM_Wep_Mod_Attach_Scope_05
+    PackName: PolygonApocalypse
+    Euler: {x: 0, y: 0, z: 0}
+    Scale: 0
+  - ModelId: attachment.scope_medium
+    PrefabName: SM_Wep_Mod_Scope_02
+    PackName: PolygonMilitary
+    Euler: {x: 0, y: 0, z: 0}
+    Scale: 0
+  - ModelId: attachment.sight_red_dot
+    PrefabName: SM_Wep_Mod_Reddot_03
+    PackName: PolygonMilitary
+    Euler: {x: 0, y: 0, z: 0}
+    Scale: 0
+  - ModelId: attachment.silencer
+    PrefabName: SM_Wep_Mod_Attach_Silencer_03
+    PackName: PolygonApocalypse
+    Euler: {x: 0, y: 0, z: 0}
+    Scale: 0
+  - ModelId: attachment.brake
+    PrefabName: SM_Wep_Mod_MuzzleBrake_01
+    PackName: PolygonMilitary
+    Euler: {x: 0, y: 0, z: 0}
+    Scale: 0
+  - ModelId: attachment.grip_vertical
+    PrefabName: SM_Wep_Mod_Attach_Handle_07
+    PackName: PolygonApocalypse
+    Euler: {x: 0, y: 0, z: 0}
+    Scale: 0
+  - ModelId: attachment.magazine_large
+    PrefabName: SM_Wep_Mod_A_Mag_02
+    PackName: PolygonMilitary
+    Euler: {x: 0, y: 0, z: 0}
+    Scale: 0
+  - ModelId: attachment.stock_metal
+    PrefabName: SM_Wep_Mod_Stock_04
+    PackName: PolygonApocalypse
+    Euler: {x: 0, y: 0, z: 0}
+    Scale: 0
+  Mounts:
+  - WeaponModelId: weapon.pistol_light
+    Slot: 1
+    Position: {x: 0, y: 0.077, z: -0.03}
+    Scale: 0.7
+  - WeaponModelId: weapon.pistol_light
+    Slot: 2
+    Position: {x: 0, y: 0.055, z: 0.2}
+    Scale: 0.75
+  - WeaponModelId: weapon.pistol_heavy
+    Slot: 1
+    Position: {x: 0, y: 0.092, z: 0.14}
+    Scale: 0.7
+  - WeaponModelId: weapon.pistol_heavy
+    Slot: 2
+    Position: {x: 0, y: 0.075, z: 0.315}
+    Scale: 0.8
+  - WeaponModelId: weapon.shotgun_pump
+    Slot: 1
+    Position: {x: 0, y: 0.082, z: 0.17}
+    Scale: 0
+  - WeaponModelId: weapon.shotgun_pump
+    Slot: 16
+    Position: {x: 0, y: -0.012, z: 0}
+    Scale: 0
+  - WeaponModelId: weapon.ar_carbine
+    Slot: 1
+    Position: {x: 0, y: 0.147, z: 0.08}
+    Scale: 0
+  - WeaponModelId: weapon.ar_carbine
+    Slot: 2
+    Position: {x: 0, y: 0.102, z: 0.62}
+    Scale: 0
+  - WeaponModelId: weapon.ar_carbine
+    Slot: 4
+    Position: {x: 0, y: 0.073, z: 0.42}
+    Scale: 0
+  - WeaponModelId: weapon.ar_carbine
+    Slot: 8
+    Position: {x: 0, y: 0.05, z: 0.165}
+    Scale: 0
+  - WeaponModelId: weapon.ar_battle
+    Slot: 1
+    Position: {x: 0, y: 0.138, z: 0.08}
+    Scale: 0
+  - WeaponModelId: weapon.ar_battle
+    Slot: 2
+    Position: {x: 0, y: 0.088, z: 0.705}
+    Scale: 0
+  - WeaponModelId: weapon.ar_battle
+    Slot: 4
+    Position: {x: 0, y: 0.021, z: 0.38}
+    Scale: 0
+  - WeaponModelId: weapon.ar_battle
+    Slot: 8
+    Position: {x: 0, y: 0.03, z: 0.19}
+    Scale: 0
+  - WeaponModelId: weapon.sniper_bolt
+    Slot: 1
+    Position: {x: 0, y: 0.044, z: 0.145}
+    Scale: 0
+  - WeaponModelId: weapon.sniper_bolt
+    Slot: 2
+    Position: {x: 0, y: 0.045, z: 0.95}
+    Scale: 0

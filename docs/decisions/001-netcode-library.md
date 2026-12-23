@@ -246,7 +246,7 @@ Details:
 - **Bayou maintenance risk.** No release since 2025-09 and only 32 stars. A known WebGL break with WebAssembly 2023 has been open since 2025-08, and its fix PR is unmerged. Nothing shows Bayou working with FishNet 4.7.x.
   - We take ownership of a small vendored fork: the path, `makeDynCall`, and maybe `X-Forwarded-For` so bans and rate limits see real client IPs instead of Caddy's.
   - Mitigation: patch Bayou ourselves first. Keep the transport choice behind our session interface. NGO 2.x + UTP is the real fallback; FishyUnityTransport is weak, see section 5, point 6.
-- **WebGL build settings are limited.** "Target WebAssembly 2023", WebAssembly.Table and BigInt stay off until our `makeDynCall` patch is verified (spike M7). Verified in M7 (section 11): a `-wasm2023` build connects. The project default is still off; turning it on is a separate decision (browser support).
+- **WebGL build settings are limited.** "Target WebAssembly 2023", WebAssembly.Table and BigInt stay off until our `makeDynCall` patch is verified (spike M7). Verified in M7 (section 11): a `-wasm2023` build connects. Browser builds have it on since [ADR 027](027-web-speed.md).
 - **Licence pin.** We pin a commit (`9de55ee`), not a release tag, to get Apache-2.0. We move to a tag once FishNet releases one. The `NOTICE` attribution must ship with builds.
 - **Bus factor.** FishNet is driven by a small core team. Mitigation: the pinned commit is Apache-2.0, so we can fork it. Abstraction (section 10) limits how far FishNet spreads.
 - **AI-assistance noise.** Older FishNet snippets on the web (v1 to v3, the old prediction API) are wrong for v4. Mitigation: `client/CLAUDE.md` should tell Claude to use the pinned version's docs (`llms.txt`) and the in-repo Demos.

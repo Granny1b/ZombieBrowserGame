@@ -105,6 +105,8 @@ So fixed shapes fit the head well almost always, and the legs of a zombie that c
 **Decision: A first, with B as a planned upgrade** if limb shots feel unfair in the playtest (Z-Q3). The shapes sit behind one lookup, so B replaces data, not the pipeline.
 
 ### Z5. Movement and the minimal AI
+> Changed by [ADR 025](025-more-zombies.md): byte layout (wire version 3), channel for browsers, a third rate beyond 80 m, refill at a rate.
+
 
 **Decision.** A pure, server-only motor steps each zombie with level casts on `GameLayers.LevelMask`: move, slide along walls, snap to the ground, small steps only. It has no collider.
 
@@ -117,6 +119,8 @@ States: idle, wander, chase the nearest visible living player, attack, dead. Sig
 **Zombies and players do not block each other.** Clients predict their own movement and draw zombies in the past, so a solid zombie would cause corrections (the problem ADR 004 solved for players). The zombie keeps its distance on its own side; zombies also keep apart from each other.
 
 ### Z6. Replication
+> Changed by [ADR 025](025-more-zombies.md): byte layout (wire version 3), channel for browsers, a third rate beyond 80 m, refill at a rate.
+
 
 | Message | Channel | When | Content |
 |---|---|---|---|

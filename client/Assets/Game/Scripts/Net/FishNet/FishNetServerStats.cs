@@ -41,6 +41,9 @@ namespace Game.Net.FishNet
     /// and the weapon timer block (ADR 005 round 1).</item>
     /// <item><c>weapons</c>: shots the server's own weapon steps produced and WeaponInventory messages sent since start
     /// (ADR 005 round 1; no per-shot log lines).</item>
+    /// <item><c>fire.rewindUs</c>, <c>arrivalUs</c>, <c>chordUs</c>: the cost of a shot, of a shot that has to wait for its input
+    /// and of one tick of a projectile, microseconds in the interval (<see cref="ShotTimes"/>).</item>
+    /// <item><c>zombies</c> and <c>perClient[].zombies</c>: the crowd (<c>FishNetZombies</c>, ADR 025).</item>
     /// <item>Sections of features that install themselves, last (<see cref="AddPart"/>): <c>survival</c> (ADR 023).</item>
     /// </list>
     /// </summary>
@@ -370,6 +373,8 @@ namespace Game.Net.FishNet
                     AppendRates(j.Append(",\"net\":"), TrafficTotals.Rate(previous, totals, seconds));
                 }
 
+                CrowdServices.Server?.AppendClientJson(client.ClientId, j);
+
                 j.Append('}');
             }
 
@@ -423,7 +428,11 @@ namespace Game.Net.FishNet
                     .Append(",\"bufferedTicksMax\":").Append(fire.BufferedTicksMax)
                     .Append(",\"rewindUsMean\":").Append(F((float)fire.RewindMicrosecondsMean, "0.0"))
                     .Append(",\"rewindUsMax\":").Append(F((float)fire.RewindMicrosecondsMax, "0.0"))
-                    .Append(",\"viewTimeSuspect\":").Append(fire.ViewTimeSuspect)
+                    .Append(",\"viewTimeSuspect\":").Append(fire.ViewTimeSuspect);
+                ShotTimes.Rewind.TakeJson(j.Append(",\"rewindUs\":"), "0.0");
+                ShotTimes.Arrival.TakeJson(j.Append(",\"arrivalUs\":"), "0.0");
+                ShotTimes.Chord.TakeJson(j.Append(",\"chordUs\":"), "0.0");
+                j
                     .Append(",\"outOfRange\":").Append(fire.OutOfRange)
                     .Append(",\"pellets\":").Append(fire.Pellets)
                     .Append(",\"pelletHits\":").Append(fire.PelletHits)

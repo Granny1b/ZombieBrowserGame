@@ -79,6 +79,7 @@ namespace Game.Tests.Missions
         public readonly HashSet<Guid> Party = new HashSet<Guid>();
 
         private readonly MissionMessage _message = new MissionMessage();
+        private readonly bool _isLent;
 
         public MissionWorld(float waitSeconds = -1f)
         {
@@ -96,6 +97,24 @@ namespace Game.Tests.Missions
                 ["F4"] = new Vector3(120f, 0f, 560f),
             });
             Server.Begin(Places, this, waitSeconds);
+        }
+
+        /// <summary>Somebody else's missions, each place 1000 m from the next one. They stay when this goes.</summary>
+        public MissionWorld(MissionCatalog catalog)
+        {
+            Catalog = catalog;
+            _isLent = true;
+            var stations = new Dictionary<string, Vector3>();
+            foreach (var mission in catalog.Missions)
+            {
+                foreach (var step in mission.Steps)
+                {
+                    stations.Add(step.StationId, new Vector3(1000f * (stations.Count + 1), 0f, 0f));
+                }
+            }
+
+            Places = new MissionPlaces(catalog, stations);
+            Server.Begin(Places, this);
         }
 
         public uint Now { get; private set; }
@@ -209,6 +228,11 @@ namespace Game.Tests.Missions
 
         public void Dispose()
         {
+            if (_isLent)
+            {
+                return;
+            }
+
             foreach (var mission in Catalog.Missions) UnityEngine.Object.DestroyImmediate(mission);
             UnityEngine.Object.DestroyImmediate(Catalog);
         }

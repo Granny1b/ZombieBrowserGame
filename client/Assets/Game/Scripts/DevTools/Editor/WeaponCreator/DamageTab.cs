@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Game.DevTools.Editor;
 using Game.Net.Combat;
 using Game.Weapons;
@@ -51,7 +52,7 @@ namespace Game.DevTools.WeaponCreator
 
             if (rules.HeadshotsKill)
             {
-                var head = new Label("A hit on a bare head always kills, whatever the damage is. This is a rule of the game for all weapons. " +
+                var head = new Label("A hit on a player's head always kills, whatever the damage is, also through a helmet. This is a rule of the game for all weapons. " +
                                      "Only a zombie with a helmet survives it: the first shot takes the helmet, the next one kills.");
                 head.style.whiteSpace = WhiteSpace.Normal;
                 head.style.marginTop = 4;
@@ -79,14 +80,8 @@ namespace Game.DevTools.WeaponCreator
                 }));
             }
 
-            // All three are listed; one the weapon cannot do is not taken.
-            box.Add(Choice("It starts with", new[] { FireMode.Semi, FireMode.Burst, FireMode.Auto }, WeaponWords.Mode, () => Weapon.DefaultFireMode, mode =>
-            {
-                if (Weapon.FireModes.Has(mode))
-                {
-                    Weapon.DefaultFireMode = mode;
-                }
-            }));
+            box.Add(Choice("It starts with", new[] { FireMode.Semi, FireMode.Burst, FireMode.Auto }, WeaponWords.Mode, () => Weapon.DefaultFireMode,
+                mode => WeaponEdits.StartWith(Weapon, mode), "The way it fires when somebody takes it in the hands. The key B changes it in the game."));
             box.Add(Whole("Shots per minute", string.Empty, 1, FireTiming.MaxRpm, () => Weapon.Rpm, n => Weapon.Rpm = n,
                 "600 = 10 shots per second."));
 
@@ -177,11 +172,9 @@ namespace Game.DevTools.WeaponCreator
 
         private VisualElement Charts()
         {
-            var box = ToolUi.Section("What it does at a distance", "Hits on the body of a healthy player without armor, from the game's own rules." +
+            var box = ToolUi.Section("What it does at a distance", "Hits on the body of a healthy player without a vest, from the game's own rules. More weapons, vests and the head are on the tab Compare." +
                 (Weapon.PelletCount > 1 ? " A shotgun counts with the pellets that usually hit." : string.Empty));
-            _damage = new DistanceChart("Damage of one shot", v => $"{v:0.#} health points", "too far", 10f);
-            _shots = new DistanceChart(Weapon.IsMelee ? "Swings to kill" : "Shots to kill", v => $"{v:0}", "too far", 4f);
-            _time = new DistanceChart("Time to kill (seconds)", v => $"{v:0.##} s", "not with one magazine", 0.5f);
+            (_damage, _shots, _time) = CompareTab.Charts();
             if (!Weapon.IsMelee)
             {
                 var charts = new VisualElement();
@@ -203,24 +196,19 @@ namespace Game.DevTools.WeaponCreator
         {
             var mine = new WeaponNumbers(Window.Catalog, Weapon);
             var comparison = Window.Comparison;
-            var other = comparison != null ? new WeaponNumbers(Window.Catalog, comparison) : null;
             if (!Weapon.IsMelee)
             {
-                var range = WeaponNumbers.ChartRangeCm(Weapon);
-                var name = WeaponWords.Name(Weapon);
-                var otherName = WeaponWords.Name(comparison);
-                var mark = Weapon.EffectiveRangeCm;
-                _damage.Show(range, name, mine.Damage, otherName, other != null ? other.Damage : (System.Func<int, float>)null, mark);
-                _shots.Show(range, name, cm => Value(mine.ShotsToKill(cm)), otherName,
-                    other != null ? cm => Value(other.ShotsToKill(cm)) : (System.Func<int, float>)null, mark);
-                _time.Show(range, name, cm => Value(mine.TimeToKillMs(cm)) / 1000f, otherName,
-                    other != null ? cm => Value(other.TimeToKillMs(cm)) / 1000f : (System.Func<int, float>)null, mark);
+                var shown = new List<(string Name, WeaponNumbers Numbers)> { (WeaponWords.Name(Weapon), mine) };
+                if (comparison != null)
+                {
+                    shown.Add((WeaponWords.Name(comparison), new WeaponNumbers(Window.Catalog, comparison)));
+                }
+
+                CompareTab.ShowCharts(shown, WeaponNumbers.ChartRangeCm(Weapon), Weapon.EffectiveRangeCm, _damage, _shots, _time);
             }
 
             ShowTable(mine);
         }
-
-        private static float Value(int number) => number == WeaponNumbers.Never ? float.NaN : number;
 
         private void ShowTable(WeaponNumbers numbers)
         {

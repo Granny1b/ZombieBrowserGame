@@ -32,7 +32,7 @@ namespace Game.DevTools
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Create()
         {
-            if (!Debug.isDebugBuild || GameInfo.IsDedicatedServer || Application.isBatchMode)
+            if (!Debug.isDebugBuild || GameInfo.IsDedicatedServer || Application.isBatchMode || Bench.Requested != null)
             {
                 return;
             }

@@ -62,14 +62,15 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>A name on the left, a control, and what it means in grey on the right.</summary>
-        public static VisualElement Field(string name, VisualElement control, string hint = null, string tooltip = null)
+        public static VisualElement Field(string name, VisualElement control, string hint = null, string tooltip = null, float width = 320f)
         {
             var label = new Label(name) { tooltip = tooltip };
             label.style.width = 170;
             label.style.flexShrink = 0;
             control.tooltip = tooltip;
             control.style.flexGrow = 1;
-            control.style.maxWidth = 320;
+            control.style.maxWidth = width;
+            control.style.flexBasis = width;
             var row = Row(label, control);
             row.style.marginBottom = 2;
             if (!string.IsNullOrEmpty(hint))
@@ -77,7 +78,10 @@ namespace Game.DevTools.Editor
                 var note = Note(hint);
                 note.style.marginLeft = 8;
                 note.style.marginBottom = 0;
-                note.style.flexShrink = 1;
+                // From nothing up to what is left: so the hints below each other start at one line and never push the control.
+                note.style.flexGrow = 1;
+                note.style.flexBasis = 0;
+                note.style.minWidth = 90;
                 row.Add(note);
             }
 

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Game.DevTools.AnimationReview;
 using Game.DevTools.Editor;
+using Game.DevTools.ModelManager;
 using Game.Inventory.Editor;
 using Game.Net.Combat;
 using Game.Weapons;
@@ -52,7 +53,7 @@ namespace Game.DevTools.WeaponCreator
         private bool IsStarter => WeaponVisualsGenerator.IsStarter(Weapon.Id);
 
         /// <summary>It has a model that the owner chose for it.</summary>
-        private bool HasOwnModel => !IsStarter && Weapon.ModelId == Weapon.Id;
+        private bool HasOwnModel => WeaponModelSetup.HasOwnModel(Weapon);
 
         public override void Leave()
         {
@@ -100,23 +101,27 @@ namespace Game.DevTools.WeaponCreator
         private VisualElement Look()
         {
             var box = ToolUi.Section("What it looks like");
+            var others = Window.Weapons.Where(w => w != Weapon && w.IsMelee == Weapon.IsMelee).ToList();
             if (IsStarter)
             {
-                box.Add(ToolUi.Note($"{WeaponWords.Name(Weapon)} is one of the game's first weapons and keeps its look. " +
-                                    "To get another look, use \"New weapon...\", start from it, and choose a model for the copy."));
-                return box;
+                box.Add(ToolUi.Note(HasOwnModel ? "You chose another model for this weapon." : "This is the model it came with."));
+                if (HasOwnModel)
+                {
+                    box.Add(ToolUi.Row(ToolUi.Button("Back to the game's own", UseFirstLook, "The model it came with. How yours was held is remembered.")));
+                }
             }
-
-            var others = Window.Weapons.Where(w => w != Weapon && w.IsMelee == Weapon.IsMelee).ToList();
-            var looks = new List<WeaponDefinition>(others);
-            if (HasOwnModel)
+            else
             {
-                looks.Insert(0, null);
-            }
+                var looks = new List<WeaponDefinition>(others);
+                if (HasOwnModel)
+                {
+                    looks.Insert(0, null);
+                }
 
-            var like = ChoiceField(looks, w => w == null ? "its own model" : WeaponWords.Name(w),
-                () => HasOwnModel ? null : Window.Weapons.Find(w => w != Weapon && w.ModelId == Weapon.ModelId), UseLookOf);
-            box.Add(ToolUi.Field("Looks like", like));
+                var like = ChoiceField(looks, w => w == null ? "its own model" : WeaponWords.Name(w),
+                    () => HasOwnModel ? null : Window.Weapons.Find(w => w != Weapon && w.ModelId == Weapon.ModelId), UseLookOf);
+                box.Add(ToolUi.Field("Looks like", like));
+            }
 
             var example = Window.Weapons.Find(w => w.Id == _exampleId) ??
                           others.Find(w => w.ModelId == Weapon.ModelId) ?? others.Find(w => w.Class == Weapon.Class) ?? others.FirstOrDefault();
@@ -138,7 +143,8 @@ namespace Game.DevTools.WeaponCreator
                     ChooseModel(prefab);
                 }
             });
-            box.Add(ToolUi.Row(choose));
+            box.Add(ToolUi.Row(choose, ToolUi.Button("Compare and favourites...", () => ModelManagerWindow.Open(Weapon.Id),
+                "Opens the Model Manager: old and new side by side.")));
             box.Add(Explained("Or another model", other, "Drag a prefab from the Project window here."));
             foreach (var note in _notes)
             {
@@ -165,15 +171,7 @@ namespace Game.DevTools.WeaponCreator
         private void PickModel()
         {
             var weapon = Weapon;
-            WeaponModelSetup.Kind? kind = weapon.Class switch
-            {
-                WeaponClass.Pistol => WeaponModelSetup.Kind.Pistol,
-                WeaponClass.Shotgun => WeaponModelSetup.Kind.Shotgun,
-                WeaponClass.AssaultRifle => WeaponModelSetup.Kind.Rifle,
-                WeaponClass.Sniper => WeaponModelSetup.Kind.Sniper,
-                _ => WeaponModelSetup.Kind.Melee,
-            };
-            ModelPickerWindow.Open(WeaponWords.Name(weapon), kind, prefab =>
+            ModelPickerWindow.Open("Choose a model for " + WeaponWords.Name(weapon), ModelNeed.Weapon, ModelSearch.CategoryOf(KindOf(weapon.Class)), prefab =>
             {
                 if (Weapon == weapon) // else the owner went on to another weapon meanwhile
                 {
@@ -182,16 +180,38 @@ namespace Game.DevTools.WeaponCreator
             });
         }
 
+        internal static WeaponModelSetup.Kind KindOf(WeaponClass type) => type switch
+        {
+            WeaponClass.Pistol => WeaponModelSetup.Kind.Pistol,
+            WeaponClass.Shotgun => WeaponModelSetup.Kind.Shotgun,
+            WeaponClass.AssaultRifle => WeaponModelSetup.Kind.Rifle,
+            WeaponClass.Sniper => WeaponModelSetup.Kind.Sniper,
+            _ => WeaponModelSetup.Kind.Melee,
+        };
+
+        private void UseFirstLook()
+        {
+            _notes.Clear();
+            string problem = null;
+            WeaponCreatorWindow.Try(() => problem = ModelSwitch.Reset(new ModelSlot { Id = Weapon.Id, Need = ModelNeed.Weapon, Weapon = Weapon }));
+            Finish(problem);
+        }
+
         private void ChooseModel(GameObject prefab)
         {
             var example = Window.Weapons.Find(w => w.Id == _exampleId);
             WeaponModelSetup.Result result = null;
-            if (!WeaponCreatorWindow.Try(() => result = WeaponModelSetup.Choose(Weapon, example, prefab)))
+            if (!WeaponCreatorWindow.Busy("The model and its picture are being made ready...", () => result = WeaponModelSetup.Choose(Weapon, example, prefab)))
             {
                 return;
             }
 
             _notes = result.Done ? result.Notes : new List<string>();
+            if (result.Done)
+            {
+                _notes.Add("Next: \"Fit the hands\" below. They are still where the other weapon has them.");
+            }
+
             Finish(result.Done ? null : string.Join("\n", result.Problems));
         }
 
@@ -253,6 +273,11 @@ namespace Game.DevTools.WeaponCreator
             string problem = null;
             if (WeaponCreatorWindow.Try(() => problem = HandFitter.FitAndStore(WeaponVisualsGenerator.Ensure(), Weapon.ModelId, Mine().PrefabName)))
             {
+                if (problem == null)
+                {
+                    _notes.Clear();
+                }
+
                 Finish(problem);
             }
         }
@@ -320,7 +345,7 @@ namespace Game.DevTools.WeaponCreator
         // ------------------------------------------------------------------ the numbers of the model
 
         private int IndexOfEntry(WeaponVisualDefinition visuals) =>
-            Array.FindIndex(visuals.Entries, e => e.ModelId == Weapon.Id && !string.IsNullOrEmpty(e.PrefabName));
+            Array.FindIndex(visuals.Entries, e => e.ModelId == WeaponModelSetup.OwnModelId(Weapon) && !string.IsNullOrEmpty(e.PrefabName));
 
         private bool TryFindEntry(out Entry entry)
         {
@@ -422,9 +447,9 @@ namespace Game.DevTools.WeaponCreator
             icon.style.marginBottom = 6;
             OnShow(() => icon.sprite = WeaponCreatorWindow.Icon(Weapon.IconId));
             box.Add(icon);
-            if (IsStarter)
+            if (IsStarter && !HasOwnModel)
             {
-                box.Add(ToolUi.Note("The game's first weapons keep their icon."));
+                box.Add(ToolUi.Note("The icon it came with. In the Model Manager, under Icons, you can choose another picture for it."));
                 return box;
             }
 
@@ -479,7 +504,7 @@ namespace Game.DevTools.WeaponCreator
             column.style.marginLeft = 8;
 
             _isDrawingAsked = false; // what was asked of the old picture never happens
-            _preview = new WeaponHoldPreview(Weapon.ModelId);
+            _preview = new WeaponHoldPreview(Weapon.ModelId) { Weapon = Weapon };
             _picture = new Image { scaleMode = ScaleMode.StretchToFill };
             _picture.style.flexGrow = 1;
             _picture.style.flexBasis = 0; // the size of the drawing must not change the size of the picture
@@ -616,7 +641,7 @@ namespace Game.DevTools.WeaponCreator
 
             try
             {
-                _preview.ModelId = Weapon.ModelId;
+                (_preview.ModelId, _preview.Weapon) = (Weapon.ModelId, Weapon);
                 _preview.ShowMarkers = _showMarks;
                 var scale = EditorGUIUtility.pixelsPerPoint;
                 _picture.image = _preview.Render(Mathf.RoundToInt(size.x * scale), Mathf.RoundToInt(size.y * scale), _yaw, _pitch, _zoom, _pose);

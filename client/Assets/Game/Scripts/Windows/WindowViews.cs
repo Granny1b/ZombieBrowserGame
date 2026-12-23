@@ -352,7 +352,11 @@ namespace Game.Windows
             {
                 for (var i = 0; i < _windows.Length; i++)
                 {
-                    _windows[i].Pane.enabled = (broken & (1UL << i)) == 0;
+                    // Gone already when the game shuts down and the map went first.
+                    if (_windows[i] != null && _windows[i].Pane != null)
+                    {
+                        _windows[i].Pane.enabled = (broken & (1UL << i)) == 0;
+                    }
                 }
             }
 

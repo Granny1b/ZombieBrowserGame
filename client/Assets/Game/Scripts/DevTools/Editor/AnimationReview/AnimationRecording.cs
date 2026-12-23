@@ -75,6 +75,8 @@ namespace Game.DevTools.AnimationReview
             public bool LeftFree; // the left arm is the body clip's: motion capture, its reversals are not snaps
             public float LeftArm; // how much of the left arm is ours, 0..1
             public Vector3 LeftClip; // the left palm where the body's clip alone put it
+            public float InBody; // how deep the weapon is in the body, mm
+            public string InBodyAt;
             public float Cycle; // normalized time of the body's clip
             public Vector3 LeftToe, RightToe; // world
         }
@@ -156,14 +158,16 @@ namespace Game.DevTools.AnimationReview
             var rightHolds = pose.RightGrip >= 1f && (pose.Right.To == HandAnchor.Hold || pose.Right.Blend <= 0f);
             var leftHolds = entry.HasSupportHand && pose.LeftArm >= 0.999f && pose.Settled >= 1f && pose.Left.From == HandAnchor.Hold &&
                             (pose.Left.To == HandAnchor.Hold || pose.Left.Blend <= 0f);
+            rightHolds &= view.Holds(false, out var rightAt, out var rightTurn);
+            leftHolds &= view.Holds(true, out var leftAt, out var leftTurn);
             if (rightHolds)
             {
-                Attach(_right, view.RightArm, view.Weapon, entry.GripPosition, entry.GripEuler);
+                Attach(_right, view.RightArm, view.Weapon, rightAt, rightTurn);
             }
 
             if (leftHolds)
             {
-                Attach(_left, view.LeftArm, view.Weapon, entry.SupportHandPosition, entry.SupportHandEuler);
+                Attach(_left, view.LeftArm, view.Weapon, leftAt, leftTurn);
             }
 
             Joints(false, view.RightArm, t, ref _rightSwivel, ref _rightReach);
@@ -193,6 +197,9 @@ namespace Game.DevTools.AnimationReview
                 depth = _body.WeaponInBody(out where) * _mm;
             }
 
+            s.InBody = depth;
+            s.InBodyAt = where;
+            _samples[_samples.Count - 1] = s;
             if (depth > _result.BodyPenetrationMm)
             {
                 _result.BodyPenetrationMm = depth;
@@ -221,12 +228,12 @@ namespace Game.DevTools.AnimationReview
             _visibleCount++;
         }
 
-        private void Attach(Hand hand, ArmIk arm, Transform weapon, Vector3 position, Vector3 euler)
+        private void Attach(Hand hand, ArmIk arm, Transform weapon, Vector3 position, Quaternion rotation)
         {
             hand.Contact++;
             hand.Error = Mathf.Max(hand.Error, Vector3.Distance(arm.PalmPosition, weapon.TransformPoint(position)) * _mm);
-            hand.Angle = Mathf.Max(hand.Angle, Quaternion.Angle(arm.PalmRotation, weapon.rotation * Quaternion.Euler(euler)));
-            hand.InWeapon.Add(weapon.InverseTransformPoint(arm.PalmPosition));
+            hand.Angle = Mathf.Max(hand.Angle, Quaternion.Angle(arm.PalmRotation, weapon.rotation * rotation));
+            hand.InWeapon.Add(weapon.InverseTransformPoint(arm.PalmPosition) - position); // off where it is meant to be, which may slide
         }
 
         private void Finger(Hand hand, int part, float mm, float t)
@@ -329,6 +336,8 @@ namespace Game.DevTools.AnimationReview
                 text.Append($",{bone}_x,{bone}_y,{bone}_z,{bone}_rx,{bone}_ry,{bone}_rz");
             }
 
+            text.Append(",weapon_in_body_mm,where");
+
             void Add(Vector3 v) => text.Append(FormattableString.Invariant($",{v.x:0.#####},{v.y:0.#####},{v.z:0.#####}"));
             foreach (var s in _samples)
             {
@@ -346,6 +355,8 @@ namespace Game.DevTools.AnimationReview
                     Add(s.P[i]);
                     Add(s.R[i].eulerAngles);
                 }
+
+                text.Append(FormattableString.Invariant($",{s.InBody:0.#},{s.InBodyAt}"));
             }
 
             System.IO.File.WriteAllText(path, text.ToString());

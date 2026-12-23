@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using Game.Core;
+using Game.MapUI;
 using Game.Missions;
+using Game.Net;
 using Game.Player;
 using Game.UI;
 using UnityEngine;
@@ -35,6 +37,7 @@ namespace Game.SafeZone.UI
             public GameObject Root;
             public Text Title;
             public Text State;
+            public Text Risk;
             public Text Button;
             public Image Edge;
             public int Mission = -1;
@@ -42,12 +45,12 @@ namespace Game.SafeZone.UI
         }
 
         private readonly ClientMissions _missions;
-        private readonly List<int> _here = new List<int>(); // the missions that this map has
+        private readonly MissionList _list = new MissionList(); // the order of the map screen
         private readonly Row[] _rows = new Row[RowsPerPage];
         private Canvas _canvas;
         private Text _name;
         private Text _says;
-        private GameObject _more;
+        private Text _more;
         private QuestGiver _near;
         private QuestGiver _prompted;
         private string _prompt = string.Empty;
@@ -101,7 +104,7 @@ namespace Game.SafeZone.UI
         {
             if (_near != null)
             {
-                Open(_near, frame.Now);
+                Open(_near, Time.time, frame.Now);
             }
         }
 
@@ -126,12 +129,15 @@ namespace Game.SafeZone.UI
 
         // ------------------------------------------------------------------ the screen
 
-        internal void Open(QuestGiver giver, float now)
+        /// <param name="now"><see cref="Time.time"/>: the missions' waiting times run on that clock, as on the map.</param>
+        /// <param name="openedAt"><see cref="HudFrame.Now"/>, the other clock, for the keys.</param>
+        internal void Open(QuestGiver giver, float now, float openedAt)
         {
             GameScreens.Open(this);
-            _openedAt = now;
+            _openedAt = openedAt;
             _page = 0;
             _shownSecond = -1;
+            _list.Begin(_missions.Places, MapInfo.Active);
             _name.text = string.IsNullOrWhiteSpace(giver.Name) ? "Stranger" : giver.Name;
             _canvas.gameObject.SetActive(true);
             UiEvents.Need(this, true);
@@ -158,33 +164,26 @@ namespace Game.SafeZone.UI
                 return;
             }
 
-            if (_shownSecond != (int)frame.Now)
+            if (_shownSecond != (int)Time.time)
             {
-                Refresh(frame.Now); // the waiting times run, and a step may be done by now
+                Refresh(Time.time); // the waiting times run, and a step may be done by now
             }
         }
 
         internal void Refresh(float now)
         {
             _shownSecond = (int)now;
-            _here.Clear();
-            for (var i = 0; _missions.Places != null && i < _missions.Places.Count; i++)
-            {
-                if (_missions.Places.Has(i))
-                {
-                    _here.Add(i);
-                }
-            }
-
-            var pages = Mathf.Max(1, (_here.Count + RowsPerPage - 1) / RowsPerPage);
+            _list.Sort(_missions, now);
+            var pages = Mathf.Max(1, (_list.Count + RowsPerPage - 1) / RowsPerPage);
             _page %= pages;
-            _more.SetActive(pages > 1);
-            _says.text = _here.Count > 0 ? QuestWords.Hello : QuestWords.Nothing;
+            _more.transform.parent.gameObject.SetActive(pages > 1);
+            _more.text = QuestWords.More(_page, pages);
+            _says.text = _list.Count > 0 ? QuestWords.Hello : QuestWords.Nothing;
             for (var i = 0; i < _rows.Length; i++)
             {
                 var row = _rows[i];
                 var at = _page * RowsPerPage + i;
-                row.Mission = at < _here.Count ? _here[at] : -1;
+                row.Mission = at < _list.Count ? _list[at] : -1;
                 row.Root.SetActive(row.Mission >= 0);
                 if (row.Mission < 0)
                 {
@@ -195,6 +194,9 @@ namespace Game.SafeZone.UI
                 row.Title.text = QuestWords.Title(mission);
                 var wait = _missions.WaitSeconds(row.Mission, now);
                 row.State.text = QuestWords.State(mission, _missions.StepOf(row.Mission), wait);
+                var risk = _list.RiskOf(row.Mission);
+                row.Risk.text = risk > 0 ? MapWords.Risk(risk, false) : string.Empty;
+                row.Risk.color = MapWords.ColourOf(risk, false);
                 row.CanFollow = wait == 0;
                 row.Button.transform.parent.gameObject.SetActive(row.CanFollow);
                 row.Button.text = _missions.Tracked == row.Mission ? QuestWords.StopFollowing : QuestWords.Follow;
@@ -238,7 +240,7 @@ namespace Game.SafeZone.UI
             hint.text = QuestWords.BackToTheGame;
             var more = UiKit.Button("More", panel, UiKit.Plain, context.Font, NextPage);
             UiKit.Place((RectTransform)more.transform, -Width * 0.5f + 145f, -height * 0.5f + 46f, 230f, 50f);
-            _more = more.gameObject;
+            _more = more.GetComponentInChildren<Text>(true);
             _canvas.gameObject.SetActive(false);
             Interactions.Register(this);
             HudMarkers.Add(this);
@@ -258,6 +260,8 @@ namespace Game.SafeZone.UI
             edge.sizeDelta = new Vector2(5f, 0f);
             edge.anchoredPosition = Vector2.zero;
             row.Title = Line("Title", back, 22, Color.white, 12f, 20f, Width - 300f, font);
+            row.Risk = Line("Risk", back, 18, Color.white, 14f, 20f, Width - 300f, font);
+            row.Risk.alignment = TextAnchor.UpperRight;
             row.State = Line("State", back, 18, UiKit.Quiet, 46f, 20f, Width - 300f, font);
             var button = UiKit.Button(QuestWords.Follow, back, UiKit.Raised, font, () => Choose(index));
             UiKit.Place((RectTransform)button.transform, (Width - 60f) * 0.5f - 105f, 0f, 180f, 50f);

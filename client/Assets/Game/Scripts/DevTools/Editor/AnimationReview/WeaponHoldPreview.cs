@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Game.Core;
 using Game.DevTools.Editor;
 using Game.Net;
+using Game.Net.Combat;
 using Game.Player;
 using Game.Weapons;
 using UnityEditor;
@@ -53,11 +54,15 @@ namespace Game.DevTools.AnimationReview
         private GameObject _weapon;
         private GameObject _weaponSource;
         private string _weaponId;
+        private WeaponClass? _weaponClass;
         private WeaponHold _weaponHold;
         private int _weaponChange = -1;
 
         /// <summary>The weapon to show: <see cref="WeaponDefinition.ModelId"/>.</summary>
         public string ModelId { get; set; }
+
+        /// <summary>When known, the parts it comes with are shown too, such as the sniper's scope (ADR 031).</summary>
+        public WeaponDefinition Weapon { get; set; }
 
         /// <summary>Small dots where the right palm, the left palm and the muzzle are, seen through everything.</summary>
         public bool ShowMarkers { get; set; }
@@ -322,12 +327,17 @@ namespace Game.DevTools.AnimationReview
                 Message = "The model of this weapon is not on this computer. A simple shape stands in for it.";
             }
 
-            if (_weapon == null || _weaponId != ModelId || _weaponSource != prefab || _weaponHold != entry.Hold || _weaponChange != LocalWeaponSetup.Changes)
+            if (_weapon == null || _weaponId != ModelId || _weaponSource != prefab || _weaponHold != entry.Hold || _weaponChange != LocalWeaponSetup.Changes ||
+                _weaponClass != Weapon?.Class)
             {
                 DropWeapon();
                 if (prefab != null)
                 {
                     _weapon = _preview.InstantiatePrefabInScene(prefab);
+                    if (Weapon != null)
+                    {
+                        AttachmentLooks.FitStandards(_weapon.transform, Weapon, _registry);
+                    }
                 }
                 else
                 {
@@ -336,6 +346,7 @@ namespace Game.DevTools.AnimationReview
                 }
 
                 (_weaponId, _weaponSource, _weaponHold, _weaponChange) = (ModelId, prefab, entry.Hold, LocalWeaponSetup.Changes);
+                _weaponClass = Weapon?.Class;
             }
 
             return true;

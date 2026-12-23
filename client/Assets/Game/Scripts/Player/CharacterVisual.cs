@@ -23,6 +23,8 @@ namespace Game.Player
         [Tooltip("Asset ID of this character's visual.")]
         [SerializeField] private string _assetId = AssetRegistry.PlayerCharacterId;
 
+        public string CharacterId => _assetId;
+
         [Tooltip("Placeholder objects hidden when the ID resolves to a prefab (the capsule's Body and Visor).")]
         [SerializeField] private GameObject[] _placeholder = new GameObject[0];
 
@@ -39,6 +41,9 @@ namespace Game.Player
 
         /// <summary>The instance's Animator, or null.</summary>
         public Animator Animator { get; private set; }
+
+        /// <summary>What it wears; null without a model or without the art for it.</summary>
+        public WornGear Gear { get; private set; }
 
         public string AssetId => _assetId;
 
@@ -119,6 +124,7 @@ namespace Game.Player
 
             Instance = instance;
             Animator = animator;
+            Gear = WornGear.Create(_assetId, _registry, instance, animator);
             if (_driver == null)
             {
                 _driver = GetComponent<PlayerAnimationDriver>();

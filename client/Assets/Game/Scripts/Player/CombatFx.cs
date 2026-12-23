@@ -18,6 +18,9 @@ namespace Game.Player
         private static bool _tried;
 
         private GameFeel _feel;
+        /// <summary>From this magnification on (<see cref="CameraZoom"/>) the player looks through a scope.</summary>
+        private const float ScopeZoom = 2f;
+
         private ParticleSystem _flash, _glow, _smoke, _sparks, _cases;
         private Material _tracer;
         private Light _light;
@@ -163,11 +166,16 @@ namespace Game.Player
                 position = muzzle + forward * (size * 0.22f), startColor = _feel.FlashColour,
                 startSize = size * Random.Range(0.85f, 1.2f), startLifetime = _feel.FlashSeconds, rotation = Random.Range(0f, 360f),
             };
-            _flash.Emit(particle, 1);
-            particle.startSize = size * 2.6f;
-            particle.startLifetime = _feel.FlashSeconds * 1.5f;
-            particle.startColor = new Color(_feel.FlashColour.r, _feel.FlashColour.g * 0.75f, _feel.FlashColour.b * 0.5f, 0.4f);
-            _glow.Emit(particle, 1);
+            var scoped = own && CameraZoom.Factor >= ScopeZoom;
+            if (!scoped)
+            {
+                _flash.Emit(particle, 1);
+                particle.startSize = size * 2.6f;
+                particle.startLifetime = _feel.FlashSeconds * 1.5f;
+                particle.startColor = new Color(_feel.FlashColour.r, _feel.FlashColour.g * 0.75f, _feel.FlashColour.b * 0.5f, 0.4f);
+                _glow.Emit(particle, 1);
+            }
+
             if (own)
             {
                 _light.transform.position = muzzle + forward * 0.4f + Vector3.up * 0.15f;
@@ -179,7 +187,8 @@ namespace Game.Player
                 _light.enabled = _lightPower > 0f;
             }
 
-            if (Distance(muzzle) > DetailDistance)
+            // Through the scope the own smoke fills the whole lens, just when the player wants to see the hit.
+            if (scoped || Distance(muzzle) > DetailDistance)
             {
                 return;
             }
@@ -200,7 +209,7 @@ namespace Game.Player
         /// <summary>A shot met the level.</summary>
         public void Impact(Vector3 point, Vector3 normal, float strength)
         {
-            if (Distance(point) > DetailDistance * 1.6f)
+            if (CameraZoom.Apparent(Distance(point)) > DetailDistance * 1.6f) // through a scope one sees where a miss went
             {
                 return;
             }

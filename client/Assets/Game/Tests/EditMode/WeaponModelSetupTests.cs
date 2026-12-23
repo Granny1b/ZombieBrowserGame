@@ -393,11 +393,25 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void AStarterWeapon_KeepsItsModel()
+        public void AFirstWeapon_CanGetAnotherModel_UnderAnIdOfItsOwn()
         {
-            var starter = AssetDatabase.LoadAssetAtPath<WeaponDefinition>(StarterWeaponsGenerator.WeaponPath("weapon.ar_carbine"));
+            var starter = Track(ScriptableObject.CreateInstance<WeaponDefinition>());
+            StarterWeaponsGenerator.FillWeapon(starter, "weapon.ar_carbine");
+            Assert.IsFalse(WeaponModelSetup.HasOwnModel(starter), "it starts with the look the generator writes");
+            var own = WeaponModelSetup.OwnModelId(starter);
+            Assert.AreNotEqual(starter.Id, own, "the generator would write over the entries of its own id");
+            Assert.IsFalse(WeaponVisualsGenerator.IsStarter(own));
+            starter.ModelId = own;
+            Assert.IsTrue(WeaponModelSetup.HasOwnModel(starter));
+        }
+
+        [Test]
+        public void AModelThatIsRefused_ChangesNothing()
+        {
+            var starter = Track(ScriptableObject.CreateInstance<WeaponDefinition>());
+            StarterWeaponsGenerator.FillWeapon(starter, "weapon.ar_carbine");
             var (model, icon) = (starter.ModelId, starter.IconId);
-            var result = WeaponModelSetup.Choose(starter, starter, Gun());
+            var result = WeaponModelSetup.Choose(starter, starter, null);
             Assert.IsFalse(result.Done);
             Assert.IsNotEmpty(result.Problems);
             Assert.IsNotNull(WeaponModelSetup.UseLookOf(starter, null));

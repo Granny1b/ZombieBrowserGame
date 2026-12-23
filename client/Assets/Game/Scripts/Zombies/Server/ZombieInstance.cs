@@ -25,6 +25,7 @@ namespace Game.Zombies.Server
         /// <summary>Set in the tick that gave it a new keyframe.</summary>
         public bool Moved;
         public Vector3Int Step;
+        public bool KeepsYaw;
 
         /// <summary>Facing with more precision than the wire has, degrees.</summary>
         public float Yaw;
@@ -55,6 +56,12 @@ namespace Game.Zombies.Server
         public uint NextPath;
         public bool PathCut;
 
+        // Whether it can walk straight to a place, as last looked up (ZombieBrain.Straight).
+        public bool StraightKnown;
+        public bool StraightFree;
+        public Vector3 StraightGoal;
+        public uint StraightTick;
+
         public bool HasGoal;
         public Vector3 Goal;
         public int Stuck;
@@ -68,6 +75,15 @@ namespace Game.Zombies.Server
         public byte AttackCount;
 
         public uint DeathTick;
+
+        /// <summary>
+        /// Nobody is anywhere near and it has nothing to do: it stands still, costs nothing and is not in the hitbox history
+        /// (ADR 025). It still hears shots and can be hit; both wake it.
+        /// </summary>
+        public bool Asleep;
+
+        /// <summary>It stays awake until then at least.</summary>
+        public uint AwakeUntil;
 
         /// <summary>When the index may be used again (no shot can be rewound to its last life any more).</summary>
         public uint ReusableAt;
