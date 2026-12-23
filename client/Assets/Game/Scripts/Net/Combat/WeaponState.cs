@@ -349,6 +349,9 @@ namespace Game.Net.Combat
         /// <summary>The weapon's catalog index (the wire's weapon index; -1 = unknown).</summary>
         public int WeaponIndex;
 
+        /// <summary>The parts on it (<see cref="FittedParts"/>); their effects are in <see cref="Settings"/> already (ADR 034).</summary>
+        public ulong Parts;
+
         public static WeaponSlotLoadout Of(in WeaponSettings settings, int magazine, int reserve, int ammoKey = -1,
             int weaponIndex = -1) => new WeaponSlotLoadout
         {

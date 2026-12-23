@@ -39,6 +39,9 @@ namespace Game.Inventory
         /// <summary>What everybody sees on the body: four weapon indexes, 255 = none, primary in the low byte.</summary>
         void SetCarried(uint weapons);
 
+        /// <summary>The parts on those four weapons (<see cref="FittedParts"/>), for everybody. The array is used again.</summary>
+        void SetCarriedParts(ulong[] parts);
+
         /// <summary>What everybody sees worn: helmet, armour and backpack (<see cref="WornItems.Pack"/>).</summary>
         void SetWorn(uint worn);
     }

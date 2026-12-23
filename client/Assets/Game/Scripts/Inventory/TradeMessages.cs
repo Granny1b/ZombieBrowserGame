@@ -84,6 +84,13 @@ namespace Game.Inventory
         NoAnswer,
     }
 
+    public static class TradeRequests
+    {
+        /// <summary>The kinds of ADR 021, between other kinds on the wire.</summary>
+        public static bool IsTrade(this InventoryRequestKind kind) =>
+            kind >= InventoryRequestKind.TradeAsk && kind <= InventoryRequestKind.TradeCancel;
+    }
+
     /// <summary>One item on the other player's side, exactly as the server will hand it over.</summary>
     public struct TradeItem
     {
@@ -94,6 +101,9 @@ namespace Game.Inventory
 
         /// <summary>The kind of the rounds in it; -1 when it holds none.</summary>
         public int LoadedAmmo;
+
+        /// <summary>A weapon's parts (ADR 034).</summary>
+        public WeaponParts Parts;
     }
 
     /// <summary>The trade as one client sees it. Sent whole whenever it changed.</summary>

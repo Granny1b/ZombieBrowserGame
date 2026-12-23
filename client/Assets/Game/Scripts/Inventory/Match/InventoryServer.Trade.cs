@@ -116,8 +116,6 @@ namespace Game.Inventory.Match
 
         // ------------------------------------------------------------------ requests
 
-        private static bool IsTrade(InventoryRequestKind kind) => kind >= InventoryRequestKind.TradeAsk;
-
         /// <summary>Trade requests do not wait in the queue: none of them changes an item.</summary>
         private void ReceiveTrade(Client client, Character character, in InventoryRequest request)
         {
@@ -793,7 +791,7 @@ namespace Game.Inventory.Match
                 view.Theirs.Add(new TradeItem
                 {
                     Item = item.Item, Quantity = item.Quantity, Durability = item.Durability, LoadedRounds = item.LoadedRounds,
-                    LoadedAmmo = item.LoadedRounds > 0 ? item.LoadedAmmo : -1,
+                    LoadedAmmo = item.LoadedRounds > 0 ? item.LoadedAmmo : -1, Parts = item.Parts,
                 });
             }
         }
