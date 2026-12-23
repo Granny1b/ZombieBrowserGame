@@ -31,10 +31,15 @@ namespace Game.Tests.PlayMode
         /// <summary>The build's own numbers, which are kept on purpose: to make the next copy, and to go back to.</summary>
         private static readonly string[] Allowed = { "RunningWeapons._build", "FishNetBootstrap._weapons" };
 
+        private readonly HashSet<GameObject> _notMine = new HashSet<GameObject>();
+        private WeaponCatalog _catalogBefore;
+
         [UnityTest]
         [Timeout(180000)]
         public IEnumerator NothingKeepsTheNumbersFromBefore()
         {
+            _catalogBefore = WeaponCatalog.Active;
+            _notMine.UnionWith(Lasting());
             LogAssert.ignoreFailingMessages = true; // without a screen and bought art there are warnings that are not the subject
             EditorSceneManager.LoadSceneInPlayMode(Scene, new LoadSceneParameters(LoadSceneMode.Single));
             yield return null;
@@ -61,6 +66,29 @@ namespace Game.Tests.PlayMode
             NetServices.Session?.StopClient();
             NetServices.Session?.StopServer();
             yield return new WaitForSecondsRealtime(0.5f);
+
+            // The tests after this one need an empty world: with this scene's camera they would draw for the wrong one.
+            var old = SceneManager.GetActiveScene();
+            SceneManager.SetActiveScene(SceneManager.CreateScene("After " + nameof(OneSetOfNumbersTests)));
+            yield return SceneManager.UnloadSceneAsync(old);
+            foreach (var mine in Lasting().Where(o => !_notMine.Contains(o)))
+            {
+                UnityEngine.Object.Destroy(mine);
+            }
+
+            yield return null;
+            RunningWeapons.Begin(null);
+            WeaponCatalog.SetActive(_catalogBefore);
+        }
+
+        /// <summary>What stays when the scene goes.</summary>
+        private static GameObject[] Lasting()
+        {
+            var probe = new GameObject("probe");
+            UnityEngine.Object.DontDestroyOnLoad(probe);
+            var all = probe.scene.GetRootGameObjects().Where(o => o != probe).ToArray();
+            UnityEngine.Object.DestroyImmediate(probe);
+            return all;
         }
 
         /// <summary>Test runs start in an empty scene, so what installs itself after the first scene found no game there.</summary>

@@ -196,7 +196,7 @@ namespace Game.Net.FishNet
 
                     if (saving == null || saving.ContentVersion == 0)
                     {
-                        if (saving == null && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(SaveOptions.ContentVersionVariable)))
+                        if (saving == null && (Environment.GetEnvironmentVariable(SaveOptions.ContentVersionVariable)?.Trim() ?? string.Empty) is not ("" or "0"))
                         {
                             Debug.LogWarning($"[Content] {SaveOptions.ContentVersionVariable} is ignored: without {SaveOptions.UrlVariable} there is nowhere to get a version from");
                         }

@@ -119,6 +119,7 @@ namespace Game.Inventory.Tests
         {
             Assert.That(ItemFields.Kinds, Does.Contain(ItemCategory.Attachment));
             Assert.That(ItemFields.Kind(ItemCategory.Attachment), Is.EqualTo("Weapon parts"));
+            Assert.That(_items.Items.Where(i => i.Category == ItemCategory.Attachment).Select(i => i.Id), Is.Not.Empty.And.All.StartsWith(ItemFields.Prefix(ItemCategory.Attachment)));
             Assert.That(ItemCreation.NameProblem("Other silencer", ItemCategory.Attachment, new string[0]), Is.EqualTo(ItemCreation.NoNewParts));
             foreach (var item in _items.Items.Where(i => i.Category == ItemCategory.Attachment))
             {
