@@ -56,6 +56,11 @@ namespace Game.Net.FishNet.Zombies
         private uint _seed = 1u;
         private int _spawnsFailed;
 
+        /// <summary>The map's painted zones (ADR 032); null = zombies appear at the map's own places, in proportion to their number.</summary>
+        private ZombieZones _zones;
+        private ZombieZones.Spawner _spawnInZone;
+        private uint _zonesAtTick; // when the stats line may list them again
+
         /// <summary>Crowd bytes to one client.</summary>
         private sealed class Traffic
         {
@@ -210,13 +215,15 @@ namespace Game.Net.FishNet.Zombies
             _bytesPerSecond.Clear();
             _lineTick = 0u;
             _spawnsFailed = 0;
-            var spawned = 0;
-            for (var i = 0; i < _options.Count; i++)
+            _zonesAtTick = 0u;
+            _zones = LoadZones();
+            var spawned = _zones != null ? FillZones(_time.Tick) : 0;
+            for (var i = 0; _zones == null && i < _options.Count; i++)
             {
                 if (SpawnOne(_time.Tick)) spawned++;
             }
 
-            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(MapInfo.Active != null && MapInfo.Active.GroundPoints.Length > 0 ? "over the map" : $"within {_options.AreaM:0.#} m")}, {_options.RefillPerS:0.##} new ones per second at most, " +
+            Debug.Log($"{LogTag} server: {spawned} of {_options.Count} zombies {(_zones != null ? $"in {_zones.Count} painted zones" : MapInfo.Active != null && MapInfo.Active.GroundPoints.Length > 0 ? "over the map" : $"within {_options.AreaM:0.#} m")}, {_options.RefillPerS:0.##} new ones per second at most, " +
                       $"at most {_options.Rules.MaxPerClient} per player ({_options.Rules.MaxEntersPerUpdate} new at a time), " +
                       $"definitions {StableHash.Format(_catalog.ComputeHash())}");
         }
@@ -240,6 +247,7 @@ namespace Game.Net.FishNet.Zombies
             }
 
             _server = null;
+            _zones = null;
             _crowd.Clear(); // a host's
         }
 
@@ -282,21 +290,7 @@ namespace Game.Net.FishNet.Zombies
                     continue;
                 }
 
-                var close = false;
-                foreach (var player in _prey)
-                {
-                    close |= (player.Feet - at).sqrMagnitude < distance * distance;
-                }
-
-                if (points.Length > 0)
-                {
-                    foreach (var feet in _lastPositions.Values) // the dead too: they look on until they respawn
-                    {
-                        close = close || (feet - at).sqrMagnitude < distance * distance || ZombieSpawnRules.InView(feet, at, GameLayers.LevelMask);
-                    }
-                }
-
-                if (close)
+                if (NoticedAt(at, distance, points.Length > 0))
                 {
                     continue;
                 }
@@ -311,6 +305,122 @@ namespace Game.Net.FishNet.Zombies
             }
 
             return false;
+        }
+
+        /// <summary>Whether a player is too near to a place for a zombie to appear there, or would see it.</summary>
+        private bool NoticedAt(Vector3 at, float distance, bool onMap)
+        {
+            foreach (var player in _prey)
+            {
+                if ((player.Feet - at).sqrMagnitude < distance * distance) return true;
+            }
+
+            if (!onMap)
+            {
+                return false;
+            }
+
+            foreach (var feet in _lastPositions.Values) // the dead too: they look on until they respawn
+            {
+                if ((feet - at).sqrMagnitude < distance * distance) return true;
+            }
+
+            foreach (var feet in _lastPositions.Values)
+            {
+                if (ZombieSpawnRules.InView(feet, at, GameLayers.LevelMask)) return true;
+            }
+
+            return false;
+        }
+
+        // ------------------------------------------------------------------ painted zones (ADR 032)
+
+        private ZombieZones LoadZones()
+        {
+            var map = MapInfo.Active;
+            var content = _options.UseZones && map != null ? FindFirstObjectByType<ZombieZoneContent>() : null;
+            var layout = content != null ? content.Layout : null;
+            if (layout == null)
+            {
+                return null;
+            }
+
+            if (layout.MapId != map.MapId)
+            {
+                Debug.LogError($"{LogTag} the painted zones are for the map '{layout.MapId}', this is '{map.MapId}': they are not used.");
+                return null;
+            }
+
+            var zones = ZombieZones.Create(layout, _catalog.Definitions, _options.Count, _seed,
+                at => !map.IsSafeAt(at) && _server.CanStand(at), out var dropped);
+            if (zones == null)
+            {
+                Debug.LogError($"{LogTag} no painted zone has zombies and a place for them: they are not used.");
+            }
+
+            if (dropped > 0)
+            {
+                Debug.LogWarning($"{LogTag} {dropped} places of the painted zones are blocked or have no ground: the map changed after they were " +
+                                 "checked. Zombies do not appear there. Tools > Zombie Spawn Editor > Check the places.");
+            }
+
+            return zones;
+        }
+
+        private int FillZones(uint tick)
+        {
+            var spawned = 0;
+            for (var zone = 0; zone < _zones.Count; zone++)
+            {
+                for (var i = 0; i < _zones.Target(zone); i++)
+                {
+                    if (SpawnInZone(zone, tick, out _)) spawned++;
+                }
+            }
+
+            return spawned;
+        }
+
+        private bool SpawnInZone(int zone, uint tick, out bool noticed)
+        {
+            noticed = false;
+            for (var left = _zones.AttemptsIn(zone); left > 0; left--)
+            {
+                var at = _zones.NextPlace(zone);
+                if (NoticedAt(at, MinPlayerDistanceOnMap, true))
+                {
+                    noticed = true;
+                    continue;
+                }
+
+                var type = _onlyType >= 0 ? _onlyType : _zones.PickKind(zone);
+                if (type < 0) type = ZombieSpawnRules.Pick(_catalog.Definitions, MapInfo.Active.TierAt(at), Random01());
+                if (_server.TrySpawn(type, at, Random01() * 360f, tick, out var index))
+                {
+                    _server.SetZone(index, zone);
+                    noticed = false;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Once per tick: one more for the zone that <see cref="ZombieZones.Turn"/> chooses. The server's rate and total still count,
+        /// with the zombies that belong to no zone.
+        /// </summary>
+        private void RefillZones(uint tick)
+        {
+            _server.CountZones(_zones.Alive);
+            _zones.Pass();
+            if (!_refill.Due(_server.Alive, _options.Count, _options.RefillPerS))
+            {
+                return;
+            }
+
+            _zones.Turn(tick, _spawnInZone ??= SpawnInZone, out var failures);
+            _spawnsFailed += failures; // a zone that waits for players to leave is none
         }
 
         void ICrowdServer.Tick(uint tick)
@@ -344,7 +454,11 @@ namespace Game.Net.FishNet.Zombies
                 }
             }
 
-            if (_refill.Due(_server.Alive, _options.Count, _options.RefillPerS) && !SpawnOne(tick))
+            if (_zones != null)
+            {
+                RefillZones(tick);
+            }
+            else if (_refill.Due(_server.Alive, _options.Count, _options.RefillPerS) && !SpawnOne(tick))
             {
                 _spawnsFailed++;
             }
@@ -458,6 +572,24 @@ namespace Game.Net.FishNet.Zombies
                 .Append(",\"tickMsMean\":").Append(F(tick.Mean)).Append(",\"tickMsMax\":").Append(F(tick.Max));
             _bytesPerSecond.TakeJson(json.Append(",\"clientBps\":"), "0");
             _server.Timings.TakeJson(json.Append(",\"phaseMs\":"));
+            if (_zones != null)
+            {
+                int waiting = 0, missing = 0;
+                _server.CountZones(_zones.Alive);
+                for (var i = 0; i < _zones.Count; i++)
+                {
+                    waiting += _zones.IsWaiting(i) ? 1 : 0;
+                    missing += Math.Max(0, _zones.Target(i) - _zones.Alive[i]);
+                }
+
+                json.Append(",\"zonesMissing\":").Append(missing).Append(",\"zonesWaiting\":").Append(waiting);
+                if (_time.Tick >= _zonesAtTick)
+                {
+                    _zones.AppendJson(json.Append(",\"zones\":"));
+                    _zonesAtTick = _time.Tick + (uint)(_options.ZoneStatsS * NetworkTimings.ServerTickRate);
+                }
+            }
+
             json.Append('}');
             foreach (var traffic in _traffic.Values)
             {

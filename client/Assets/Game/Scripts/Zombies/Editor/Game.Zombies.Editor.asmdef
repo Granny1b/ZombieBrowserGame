@@ -2,7 +2,7 @@
     "name": "Game.Zombies.Editor",
     "rootNamespace": "Game.Zombies.Editor",
     "references": ["Game.Core", "Game.Net",
-        "Game.Weapons", "Game.Zombies", "Game.DevTools.Editor"],
+        "Game.Weapons", "Game.Zombies", "Game.Zombies.Server", "Game.DevTools.Editor"],
     "includePlatforms": ["Editor"],
     "autoReferenced": false
 }
