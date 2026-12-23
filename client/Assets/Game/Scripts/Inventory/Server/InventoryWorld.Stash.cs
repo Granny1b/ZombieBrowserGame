@@ -114,7 +114,7 @@ namespace Game.Inventory.Server
             {
                 container.Set(stored.Slot, stored.Item);
                 Index.Add(stored.Item.Id, new SlotAddress(container.Id, stored.Slot));
-                AddUnits(_created, stored.Item, 1);
+                AddUnits(Catalog, _created, stored.Item, 1);
             }
 
             return owner.Stash = new CharacterStash(account, container, usable);
@@ -169,7 +169,7 @@ namespace Game.Inventory.Server
                 var item = stored.Item;
                 var isWrong = stored.Equipped || stored.Slot < 0 || item.IsEmpty || !Catalog.IsItem(item.Item) || item.Quantity < 1 ||
                               item.Durability < 0 || item.LoadedRounds < 0 ||
-                              (item.LoadedRounds > 0 && !Catalog.IsItem(item.LoadedAmmo)) ||
+                              (item.LoadedRounds > 0 && !Catalog.IsItem(item.LoadedAmmo)) || HasUnknownPart(item) ||
                               inSlot[stored.Slot] > 1 || ids[item.Id] > 1 || Index.ContainsKey(item.Id);
                 var needed = isWrong ? 0 : SlotsToRepair(item);
                 if (isWrong || stored.Slot >= MaxStashSlots || needed > free)
@@ -199,13 +199,24 @@ namespace Game.Inventory.Server
         private int SurplusRounds(in ItemInstance item) =>
             item.LoadedRounds == 0 ? 0
             : !Catalog.Accepts(item.Item, item.LoadedAmmo) ? item.LoadedRounds
-            : Math.Max(0, item.LoadedRounds - Catalog[item.Item].MagazineSize);
+            : Math.Max(0, item.LoadedRounds - Catalog.MagazineSize(item));
 
         /// <summary>The free slots <see cref="RepairStash"/> fills for this item.</summary>
         private int SlotsToRepair(in ItemInstance item)
         {
             var surplus = SurplusRounds(item);
-            return Stacks(item.Quantity, item.Item) - 1 + (surplus > 0 ? Stacks(surplus, item.LoadedAmmo) : 0);
+            return Stacks(item.Quantity, item.Item) - 1 + (surplus > 0 ? Stacks(surplus, item.LoadedAmmo) : 0) + WrongParts(item);
+        }
+
+        private int WrongParts(ItemInstance item)
+        {
+            var count = 0;
+            for (int place; (place = Catalog.FirstWrongPart(item.Item, item.Parts)) >= 0; count++)
+            {
+                item = item.WithParts(item.Parts.With(place, 0));
+            }
+
+            return count;
         }
 
         private int Stacks(int units, int item) => (units - 1) / Catalog[item].MaxStack + 1;
@@ -226,6 +237,22 @@ namespace Game.Inventory.Server
                 }
 
                 // One thing at a time: the API checks each change against its reason.
+                for (int wrong; (wrong = Catalog.FirstWrongPart(item.Item, item.Parts)) >= 0; item = stash.Items[slot])
+                {
+                    var (gun, place) = (item, wrong);
+                    results.Add(Run(ItemChangeReason.Unfit, tx =>
+                    {
+                        tx.AllowInvalid = true; // the next steps look after the rest
+                        tx.Set(at, gun.WithParts(gun.Parts.With(place, 0)));
+                        return AddStacks(tx, stash, Catalog.PartItem(gun.Parts[place]), 1, gun.Id);
+                    }));
+                    if (!results[results.Count - 1].Ok)
+                    {
+                        break; // there was room for all of it (LoadStash); never go round for ever
+                    }
+                }
+
+                item = stash.Items[slot];
                 var surplus = SurplusRounds(item);
                 if (surplus > 0)
                 {

@@ -38,12 +38,28 @@ namespace Game.Inventory
         public static int LimitGrams(ItemCatalog catalog, in CarrySettings carry, in ItemInstance backpack) =>
             carry.BaseCarryGrams + (backpack.IsEmpty ? 0 : catalog[backpack.Item].ExtraCarryGrams);
 
-        /// <summary>Weight of an item or stack with the rounds in it, grams.</summary>
-        public static long WeightGrams(ItemCatalog catalog, in ItemInstance item) =>
-            item.IsEmpty
-                ? 0
-                : (long)catalog[item.Item].WeightGrams * item.Quantity +
-                  (item.LoadedRounds > 0 ? (long)catalog[item.LoadedAmmo].WeightGrams * item.LoadedRounds : 0);
+        /// <summary>Weight of an item or stack with the rounds in it and the parts on it, grams.</summary>
+        public static long WeightGrams(ItemCatalog catalog, in ItemInstance item)
+        {
+            if (item.IsEmpty)
+            {
+                return 0;
+            }
+
+            var grams = (long)catalog[item.Item].WeightGrams * item.Quantity;
+            if (item.LoadedRounds > 0)
+            {
+                grams += (long)catalog[item.LoadedAmmo].WeightGrams * item.LoadedRounds;
+            }
+
+            for (var place = 0; place < WeaponParts.Places && !item.Parts.IsEmpty; place++)
+            {
+                var part = catalog.PartItem(item.Parts[place]);
+                grams += part >= 0 ? catalog[part].WeightGrams : 0;
+            }
+
+            return grams;
+        }
 
         public static bool Fits(ItemSettings item, EquipSlot slot) => ((int)item.EquipSlots >> (int)slot & 1) != 0;
     }

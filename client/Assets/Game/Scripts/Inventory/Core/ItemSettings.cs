@@ -29,6 +29,20 @@ namespace Game.Inventory
         /// <summary>Weapons: the ammo it accepts, the usual one first.</summary>
         public string[] AmmoIds = Array.Empty<string>();
 
+        // ---- Attachments (ADR 034), from the AttachmentDefinition with the same id.
+
+        /// <summary>Its number on a weapon (<see cref="WeaponParts"/>), 1 and up; 0 = it is not a part.</summary>
+        public int PartNumber;
+
+        /// <summary>The one place it goes, below <see cref="WeaponParts.Places"/>.</summary>
+        public int PartPlace;
+
+        /// <summary>The weapons it fits.</summary>
+        public string[] PartWeaponIds = Array.Empty<string>();
+
+        /// <summary>Rounds it adds to the weapon's magazine.</summary>
+        public int PartRounds;
+
         /// <summary>0 = does not wear.</summary>
         public int MaxDurability;
 
@@ -67,6 +81,7 @@ namespace Game.Inventory
         {
             var copy = (ItemSettings)MemberwiseClone();
             copy.AmmoIds = AmmoIds != null ? (string[])AmmoIds.Clone() : Array.Empty<string>();
+            copy.PartWeaponIds = PartWeaponIds != null ? (string[])PartWeaponIds.Clone() : Array.Empty<string>();
             return copy;
         }
     }

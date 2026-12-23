@@ -111,6 +111,17 @@ namespace Game.Inventory.Tests
                 units.TryGetValue(item.LoadedAmmo, out sum);
                 units[item.LoadedAmmo] = sum + sign * item.LoadedRounds;
             }
+
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                if (item.Parts[place] != 0)
+                {
+                    var number = item.Parts[place];
+                    var part = Array.FindIndex(Fixture.Items(), i => i.PartNumber == number);
+                    units.TryGetValue(part, out sum);
+                    units[part] = sum + sign;
+                }
+            }
         }
     }
 
@@ -160,6 +171,16 @@ namespace Game.Inventory.Tests
             },
             new ItemSettings { Id = "med.bandage", Category = ItemCategory.Medical, MaxStack = 5, WeightGrams = 50, Usable = true },
             new ItemSettings { Id = "misc.anvil", WeightGrams = 9000 },
+            Part("attachment.scope", 1, 0, 0, "weapon.ar", "weapon.pistol"),
+            Part("attachment.red_dot", 2, 0, 0, "weapon.ar", "weapon.pistol"),
+            Part("attachment.silencer", 3, 1, 0, "weapon.pistol"),
+            Part("attachment.magazine_large", 4, 3, 10, "weapon.ar"),
+        };
+
+        private static ItemSettings Part(string id, int number, int place, int rounds, params string[] weapons) => new ItemSettings
+        {
+            Id = id, Category = ItemCategory.Attachment, WeightGrams = 300, PartNumber = number, PartPlace = place,
+            PartRounds = rounds, PartWeaponIds = weapons,
         };
 
         public static readonly ItemCatalog Catalog = new ItemCatalog(Items());
@@ -258,6 +279,14 @@ namespace Game.Inventory.Tests
                     if (item.LoadedRounds > 0)
                     {
                         units[item.LoadedAmmo] += item.LoadedRounds;
+                    }
+
+                    for (var place = 0; place < WeaponParts.Places; place++)
+                    {
+                        if (item.Parts[place] != 0)
+                        {
+                            units[world.Catalog.PartItem(item.Parts[place])]++;
+                        }
                     }
                 }
             }

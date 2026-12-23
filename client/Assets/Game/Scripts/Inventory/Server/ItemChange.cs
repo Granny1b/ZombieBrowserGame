@@ -22,6 +22,12 @@ namespace Game.Inventory.Server
 
         /// <summary>From one character's backpack to another's, both agreed (ADR 021). Only if the API knows it.</summary>
         Trade,
+
+        /// <summary>A part went on a weapon, and what was in its place came off (ADR 034). Only if the API knows it.</summary>
+        Fit,
+
+        /// <summary>A part came off a weapon. Only if the API knows it.</summary>
+        Unfit,
     }
 
     /// <summary>

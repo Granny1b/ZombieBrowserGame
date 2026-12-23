@@ -263,8 +263,8 @@ namespace Game.Inventory.Server
                     return InventoryError.Internal;
                 }
 
-                InventoryWorld.AddUnits(units, _slots[at], -1);
-                InventoryWorld.AddUnits(units, item, 1);
+                InventoryWorld.AddUnits(_world.Catalog, units, _slots[at], -1);
+                InventoryWorld.AddUnits(_world.Catalog, units, item, 1);
             }
 
             foreach (var touched in _items)

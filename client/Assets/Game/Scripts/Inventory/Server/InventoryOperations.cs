@@ -304,7 +304,7 @@ namespace Game.Inventory.Server
                 return Refuse(error);
             }
 
-            var magazine = Catalog[gun.Item].MagazineSize;
+            var magazine = Catalog.MagazineSize(gun);
             if (magazine == 0)
             {
                 return Refuse(InventoryError.NotAWeapon);
@@ -377,6 +377,62 @@ namespace Game.Inventory.Server
                 tx.ResultItem = gun.Id;
                 return PutUnits(tx, character, gun.LoadedAmmo, gun.LoadedRounds, gun.Id);
             });
+        }
+
+        /// <summary>
+        /// Fits a part to a weapon of the same character (ADR 034): the item is used up and the weapon has the part. What was in
+        /// its place, and rounds the magazine no longer holds, go to the backpack; if they do not fit nothing happens.
+        /// </summary>
+        public InventoryResult Fit(Guid actor, Guid part, Guid weapon)
+        {
+            var error = FindOwn(actor, part, out var character, out var partAt, out var item);
+            if (error != InventoryError.None)
+            {
+                return Refuse(error);
+            }
+
+            error = FindOwn(actor, weapon, out _, out var at, out var gun);
+            if (error != InventoryError.None)
+            {
+                return Refuse(error);
+            }
+
+            var settings = Catalog[item.Item];
+            if (settings.PartNumber == 0 || !Catalog.PartFits(gun.Item, item.Item))
+            {
+                return Refuse(InventoryError.DoesNotFit);
+            }
+
+            if (gun.Parts[settings.PartPlace] == settings.PartNumber)
+            {
+                return Refuse(InventoryError.NothingToDo);
+            }
+
+            return Run(ItemChangeReason.Fit, tx =>
+            {
+                tx.Set(partAt, default); // first: the old part can take its slot
+                tx.Relate(item.Id, gun.Id);
+                return ChangePart(tx, character, at, settings.PartPlace, settings.PartNumber);
+            });
+        }
+
+        /// <summary>Takes the part in one place off a weapon: it becomes a new item in the backpack, with the surplus rounds.</summary>
+        public InventoryResult Unfit(Guid actor, Guid weapon, int place)
+        {
+            var error = FindOwn(actor, weapon, out var character, out var at, out var gun);
+            if (error != InventoryError.None)
+            {
+                return Refuse(error);
+            }
+
+            if (place < 0 || place >= WeaponParts.Places)
+            {
+                return Refuse(InventoryError.InvalidSlot);
+            }
+
+            return gun.Parts[place] == 0
+                ? Refuse(InventoryError.NothingToDo)
+                : Run(ItemChangeReason.Unfit, tx => ChangePart(tx, character, at, place, 0));
         }
 
         /// <summary>
@@ -739,6 +795,23 @@ namespace Game.Inventory.Server
             return InventoryError.None;
         }
 
+        /// <summary>Another part, or none, in one place. The part that was there and the surplus rounds go to the backpack.</summary>
+        private InventoryError ChangePart(InventoryTransaction tx, CharacterInventory character, SlotAddress at, int place, int number)
+        {
+            var gun = tx[at];
+            var parts = gun.Parts.With(place, number);
+            var surplus = Math.Max(0, gun.LoadedRounds - Catalog.MagazineSize(gun.Item, parts));
+            tx.Set(at, gun.WithParts(parts).WithLoaded(gun.LoadedAmmo, gun.LoadedRounds - surplus));
+            tx.Amount = 1;
+            tx.ResultItem = gun.Id;
+            var error = gun.Parts[place] != 0
+                ? PutUnits(tx, character, Catalog.PartItem(gun.Parts[place]), 1, gun.Id)
+                : InventoryError.None;
+            return error == InventoryError.None && surplus > 0
+                ? PutUnits(tx, character, gun.LoadedAmmo, surplus, gun.Id)
+                : error;
+        }
+
         private bool IsValid(in ItemSpec spec) =>
             Catalog.IsItem(spec.Item) && spec.Quantity >= 1 && spec.LoadedRounds >= 0 &&
             spec.LoadedRounds <= Catalog[spec.Item].MagazineSize && spec.Durability <= Catalog[spec.Item].MaxDurability;
@@ -798,7 +871,7 @@ namespace Game.Inventory.Server
             return InventoryError.None;
         }
 
-        private static void Destroy(InventoryTransaction tx, SlotAddress at)
+        private void Destroy(InventoryTransaction tx, SlotAddress at)
         {
             var item = tx[at];
             if (item.IsEmpty)
@@ -810,6 +883,14 @@ namespace Game.Inventory.Server
             if (item.LoadedRounds > 0)
             {
                 tx.Use(item.LoadedAmmo, item.LoadedRounds);
+            }
+
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                if (item.Parts[place] != 0)
+                {
+                    tx.Use(Catalog.PartItem(item.Parts[place]), 1);
+                }
             }
 
             tx.Set(at, default);

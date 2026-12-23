@@ -16,6 +16,9 @@ namespace Game.Inventory
 
         /// <summary>Water and the like (ADR 023 D10). Ids <c>drink.*</c>.</summary>
         Drink = 8,
+
+        /// <summary>A part for a weapon (ADR 034). Ids <c>attachment.*</c>.</summary>
+        Attachment = 9,
     }
 
     /// <summary>
@@ -103,6 +106,11 @@ namespace Game.Inventory
 
         /// <summary>A bug: the operation would have duplicated or lost something. It was undone; log it.</summary>
         Internal,
+
+        // ---- Appended: the numbers are on the wire.
+
+        /// <summary>This part does not go on this weapon, or it is no part (ADR 034).</summary>
+        DoesNotFit,
     }
 
     /// <summary>The owner of a container and of everything in it.</summary>
