@@ -19,6 +19,13 @@ namespace Game.Net
         public bool IsProbe;
     }
 
+    /// <summary>Makes the client play with the numbers of the server before it connects (ADR 040).</summary>
+    public interface IJoinContent
+    {
+        /// <summary>Answers once: None = this version is in use now. Version 0 = the numbers of the build.</summary>
+        void Prepare(long version, Action<JoinRefusal> ready);
+    }
+
     /// <summary>Who gets the tickets (the menu, with the player's login). Null in a game without accounts.</summary>
     public interface IJoinTickets
     {

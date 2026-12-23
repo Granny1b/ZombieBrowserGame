@@ -262,11 +262,12 @@ namespace Game.DevTools.WeaponCreator
             _body.Add(_right);
             root.Add(_body);
 
-            var note = ToolUi.Note("Players get changes after a new build of the server and the game.");
+            var note = ToolUi.Note("Players get numbers when you publish them. New weapons, models and sounds need a new build of the server and the game.");
             note.style.flexGrow = 1;
             note.style.marginBottom = 0;
             _save = ToolUi.Button("Save", Save);
-            var footer = ToolUi.Row(note, _save);
+            var publish = ToolUi.Button("Publish...", () => PublishWindow.Open(), "Sends the numbers of all weapons to the game, or gets older ones back.");
+            var footer = ToolUi.Row(note, publish, _save);
             footer.style.flexShrink = 0;
             footer.style.marginTop = footer.style.marginBottom = 6;
             root.Add(footer);
