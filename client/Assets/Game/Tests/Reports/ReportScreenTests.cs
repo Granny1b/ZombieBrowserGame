@@ -302,5 +302,14 @@ namespace Game.Tests.Reports
             Assert.That(System.Text.Encoding.UTF8.GetByteCount(JsonUtility.ToJson(request)), Is.LessThan(ReportRules.MaxBodyBytes));
             Assert.That(ReportPicture.Fits(jpg), Is.True);
         }
+
+        [TestCase("Chrome 131.0.0.0", "Chrome 131")]
+        [TestCase("Firefox 133.0", "Firefox 133")]
+        [TestCase("Safari", "Safari")]
+        public void TheBrowsersNumber_IsNotTakenForAnAddress(string name, string sent)
+        {
+            Assert.That(ReportFacts.Browser(name), Is.EqualTo(sent));
+            Assert.That(ReportCleaner.Clean(sent), Is.EqualTo(sent));
+        }
     }
 }

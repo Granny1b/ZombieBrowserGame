@@ -37,9 +37,16 @@ namespace Game.Reports
         private static string Build =>
             Application.buildGUID.Length >= 8 ? $"{GameInfo.Describe()} {Application.buildGUID.Substring(0, 8)}" : GameInfo.Describe();
 
-        // In a browser "deviceModel" is its name and number.
+        // In a browser "deviceModel" is its name and number ("Chrome 131.0.0.0").
         private static string Device =>
-            $"{SystemInfo.graphicsDeviceName}; {SystemInfo.deviceModel}, {SystemInfo.operatingSystem}; {Screen.width} x {Screen.height}, picture {GameSettings.Active.Picture}";
+            $"{SystemInfo.graphicsDeviceName}; {(Application.platform == RuntimePlatform.WebGLPlayer ? Browser(SystemInfo.deviceModel) : SystemInfo.deviceModel)}, {SystemInfo.operatingSystem}; {Screen.width} x {Screen.height}, picture {GameSettings.Active.Picture}";
+
+        /// <summary>Only the first number: "131.0.0.0" looks like an address and would be cleaned away.</summary>
+        internal static string Browser(string name)
+        {
+            var dot = name.IndexOf('.');
+            return dot > 0 ? name.Substring(0, dot) : name;
+        }
 
         /// <summary>What is sent: the text cleaned, the picture only when the player lets it go.</summary>
         public static ReportRequest With(ReportRequest facts, string text, byte[] picture)
