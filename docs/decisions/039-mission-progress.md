@@ -47,11 +47,11 @@ The special zombies (`special-zombies`, the same round) need a way for a mission
 | The work is heard | at the first noise of this step. Only for a step that makes some |
 | Only the last step is left | to the place of the step they are set on |
 
-They come from 20 to 45 m away, where nobody sees them appear (`ICrowdServer.TrySpawnGuard`).
+They appear 20 to 60 m away, where nobody sees them, and walk to the place by themselves (`ICrowdServer.TrySpawnGuard`, ADR 038).
 
-**G11. Never in the way.** No step waits for a guard. When there is no spot, the server tries again once a second for half a minute and then lets it be.
+**G11. Never in the way.** No step waits for a guard. When there is no spot, the server tries again once a second, for half a minute at most and only while the step lasts. Who has not come by then stays away. A server without zombies has no guards.
 
-**G12. Once per run of the mission.** The server remembers per character which guards were called, over a lost connection and over leaving and coming back, until the mission ends. A party within 60 m counts as one. A step never has more than its number alive, so strangers who do the same mission only replace the dead ones. After a restart of the server they can come again: the zombies went with it.
+**G12. Once per run of the mission.** The server remembers per character which guards were called, over a lost connection and over leaving and coming back, until the mission ends. A party counts as one, wherever its members are and also while one of them is dead, or they could take turns. A mission cannot be given up, so there is no way to begin a run again without finishing it. A step never has more than its number alive, so strangers who do the same mission only replace the dead ones. After a restart of the server they can come again: the zombies went with it.
 
 **G13. No mission has guards yet.** The owner's missions are unchanged and keep their hash.
 
@@ -72,8 +72,20 @@ API first, then the game server and the web page together, as always. The table 
 - **An older API, for real:** the same new server with an API built from the commit before the hooks (`7a76fd2`, its contract does not mention missions). The bot did the whole mission, all 173 lines were stored, none refused, and no mission was written.
 - **An API that is rolled back under a running server:** tests on both sides (`AfterTheApiWasRolledBack_NoMissionIsSent_FromItsNextAnswerOn`, `AnApiThatWasRolledBack_GetsNoMission_AfterItsFirstAnswer`).
 - **Backend:** the whole suite against PostgreSQL 16: 536 passed, 0 failed, 1 skipped (it needs Docker), before and after the merge of round 1.
-- **Game:** all EditMode tests, after the merge of round 1 (`06f1422`): 2618 run, 2613 passed, 4 skipped, 1 failed. The one that failed (`TheMenu_NamesTheParts_AndNoticesAnUnknownOne`) came with that merge and fails on its own too: it needs `WeaponCatalog.Active`, which no EditMode test sets.
-- **Nobody can farm guards:** tests with a crowd that is made up: leaving and coming back, dying, walking away and back, a party that splits up, strangers.
+- **Game:** all EditMode tests, after the merges of round 1 (`06f1422`) and of the guards (`065e860`): 2627 run, 2622 passed, 4 skipped, 1 failed. The one that failed (`TheMenu_NamesTheParts_AndNoticesAnUnknownOne`) came with round 1 and fails on its own too: it needs `WeaponCatalog.Active`, which no EditMode test sets.
+- **Nobody can farm guards:** tests with a crowd that is made up: leaving and coming back, dying, walking away and back, a party that splits up or takes turns, strangers. And for real, with the API and a saved character: it called four guards, left the world before the step was done and came back four times. Still four guards had appeared, and it finished the mission.
+- **Guards on a server, 300 zombies, eight mission bots, 7 minutes each, the PC otherwise quiet.** Eight missions had 40 guards in all, in a local build only:
+
+| | Without guards | With guards |
+|---|---|---|
+| Guards that appeared | 0 | 32: the most the crowd takes on top of its number (ADR 038) |
+| Slowest tick | 8.2 ms | 8.7 ms |
+| Slowest tick of 5 s, median | 2.5 ms | 2.6 ms |
+| Tick on average | 1.29 ms | 1.29 ms |
+| Ticks per second, least | 29.9 | 29.9 |
+| Bots that finished their mission | 7 of 8 | 7 of 8 |
+| Bot deaths | 9 | 10 |
+
 - **Bots, no saving, 300 zombies:** 8 bots, 8 different missions, 8 of 8 finished within 446 s, no errors. A server tick took 0.8 to 0.9 ms on average at the end.
 
 | | Before | Now |
@@ -85,7 +97,9 @@ API first, then the game server and the web page together, as always. The table 
 
 ## Not checked
 
-- **Guards with real zombies.** `TrySpawnGuard` does nothing until `special-zombies` is merged. After that: one mission with guards on a real server.
+- How hard a mission with guards is: mission bots never shoot, so their deaths do not say.
+- A party with guards on a real server: only in tests.
+- The live runs with a killed server and with an older API were made before the merges of round 1 and of the guards.
 - The guard fields in the Mission Editor were not looked at on a screen; a test opens the window and checks its fields.
 - Nobody has played this by hand.
 
