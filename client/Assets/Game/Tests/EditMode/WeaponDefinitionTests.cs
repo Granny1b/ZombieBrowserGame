@@ -104,11 +104,12 @@ namespace Game.Tests.EditMode
 
         /// <summary>
         /// The W20 table's shots to kill at 10 / 30 / 80 m, and the TTK the 30 Hz simulation actually gives (the table's
-        /// (shots - 1) x 60 / RPM rounded up to ticks; -1 = not within a magazine).
+        /// (shots - 1) x 60 / RPM rounded up to ticks; -1 = not within a magazine). The shotgun is the exception: the table
+        /// assumed that 75 % of its pellets arrive at 10 m, its own spread gives 36 % (ADR 037), so it does not reach the 2 shots.
         /// </summary>
         [TestCase("weapon.pistol_light", new[] { 4, 5, 7 }, new[] { 467, 600, 900 })]
         [TestCase("weapon.pistol_heavy", new[] { 3, 3, 4 }, new[] { 600, 600, 900 })]
-        [TestCase("weapon.shotgun_pump", new[] { 2, 14, 154 }, new[] { 867, -1, -1 })]
+        [TestCase("weapon.shotgun_pump", new[] { 3, 24, 223 }, new[] { 1733, -1, -1 })]
         [TestCase("weapon.ar_carbine", new[] { 6, 6, 7 }, new[] { 433, 433, 533 })]
         [TestCase("weapon.ar_battle", new[] { 4, 4, 4 }, new[] { 367, 367, 367 })]
         [TestCase("weapon.sniper_bolt", new[] { 2, 2, 2 }, new[] { 1333, 1333, 1333 })]
@@ -119,7 +120,7 @@ namespace Game.Tests.EditMode
             var distances = new[] { 1000, 3000, 8000 };
             for (var i = 0; i < distances.Length; i++)
             {
-                var fraction = s.PelletCount > 1 ? rules.PelletHitPermille(distances[i]) : 1000;
+                var fraction = PelletModel.HitPermille(s, distances[i]);
                 Assert.That(TtkModel.ShotsToKill(s, rules.MaxHealthCentiHp, HitboxRegion.Torso, distances[i], fraction),
                     Is.EqualTo(shots[i]), $"{id} shots at {distances[i] / 100} m");
                 Assert.That(TtkModel.MinTtkMs(s, rules.MaxHealthCentiHp, HitboxRegion.Torso, distances[i], fraction),

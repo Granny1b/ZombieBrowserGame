@@ -239,7 +239,7 @@ namespace Game.Tests.FiringRange
             Assert.That(log.LastKill.Shots, Is.LessThanOrEqualTo(log.ShotsThatHit));
         }
 
-        /// <summary>Also a measurement: the log shows what the rules assume beside what steady shots at the chest do.</summary>
+        /// <summary>Also a measurement: the log shows what the rules and charts work out beside what steady shots at the chest do.</summary>
         [Test]
         public void ThePelletsThatArrive_GetFewerWithTheDistance()
         {
@@ -273,7 +273,12 @@ namespace Game.Tests.FiringRange
 
                         Assert.That(fired, Is.EqualTo(300 * weapon.PelletCount));
                         var share = arrived * 1000 / fired;
-                        TestContext.WriteLine($"{definition.Id} {(aiming ? "aiming" : "from the hip")} {metres} m: {share / 10} %, assumed {rules.PelletHitPermille((int)(metres * 100)) / 10} %");
+                        TestContext.WriteLine($"{definition.Id} {(aiming ? "aiming" : "from the hip")} {metres} m: {share / 10} %, aiming on paper {PelletModel.HitPermille(weapon, (int)(metres * 100)) / 10} %");
+                        if (aiming)
+                        {
+                            Assert.That(PelletModel.HitPermille(weapon, (int)(metres * 100)), Is.EqualTo(share).Within(40), $"{definition.Id} at {metres} m");
+                        }
+
                         Assert.That(share, Is.LessThanOrEqualTo(before + 20));
                         before = share;
                     }

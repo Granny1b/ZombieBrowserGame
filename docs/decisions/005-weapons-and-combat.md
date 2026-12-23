@@ -239,6 +239,8 @@ Starter table (original numbers from the research, no armor, 100 HP; TTK = (shot
 | `weapon.sniper_bolt` | semi (bolt) | 45 | 85 | 2.5 | 150 -> 1.0, 400 -> 0.85 | 5 | 1.33 (2) at all three; one-shot head |
 | `weapon.melee_fireaxe` | swing | 80 | 45 | 1.5 | none, reach 2 m | - | 1.50 (3) at reach |
 
+**Note, 2026-12-23 (`weapon.shotgun_pump`).** The row stays as decided. On 2026-12-15 the 2 shots at 10 m were decided with assumed shares of 75 %; measured on the firing range it is 36 %, so the gun does not reach the decided 2 shots at 10 m: it needs 3 (1733 ms). Whether it gets less spread is open with the owner. The rules, charts and tests use the shares worked out from the gun's spread since then (ADR 037).
+
 Ammo ids: `ammo.9mm`, `ammo.45acp`, `ammo.556`, `ammo.762`, `ammo.12g`. Damage stays on the weapon (one tuning surface); `AmmoDefinition` holds multipliers only (damage, penetration, pellet override, velocity). Noise radii (60-180 m, 8 m melee) are stored for Phase 6.
 
 ### W21. Weapon audio source (non-blocking)

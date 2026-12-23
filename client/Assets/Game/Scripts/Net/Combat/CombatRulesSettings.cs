@@ -34,8 +34,8 @@ namespace Game.Net.Combat
         public int[] ArmorPreviewTiersPermille;
 
         /// <summary>
-        /// Assumed fraction of a shotgun's pellets that hit a torso-sized target, by distance (permille), until the firing
-        /// range measures them (W16). Interpolated like falloff keys.
+        /// Not used any more (ADR 037): <see cref="PelletModel"/> works the share of the pellets out from the weapon's spread.
+        /// Kept because the content hash and the published content cover it.
         /// </summary>
         public FalloffKey[] PelletHitFractions;
 
@@ -65,12 +65,6 @@ namespace Game.Net.Combat
             RangeTargetsRespawnAtOnce = true,
             HeadshotsKill = true,
         };
-
-        /// <summary>The assumed pellet-hit fraction at <paramref name="distanceCm"/>, permille.</summary>
-        public int PelletHitPermille(int distanceCm) =>
-            PelletHitFractions == null || PelletHitFractions.Length == 0
-                ? 1000
-                : DamageModel.FalloffPermille(PelletHitFractions, distanceCm);
 
         /// <summary>A copy with its arrays copied (definitions hand out baked values; nobody may change the asset's arrays).</summary>
         public CombatRulesSettings Clone()

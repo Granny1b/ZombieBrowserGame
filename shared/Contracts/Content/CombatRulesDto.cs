@@ -45,7 +45,7 @@ namespace Game.Contracts.Content
         /// <summary>Placeholder armor tiers for the TTK graph, permille absorbed.</summary>
         public int[] armorPreviewTiersPermille;
 
-        /// <summary>Assumed fraction of shotgun pellets that hit a torso by distance (multiplier = permille of pellets).</summary>
+        /// <summary>Assumed fraction of shotgun pellets that hit a torso by distance (multiplier = permille of pellets). The game no longer reads it (ADR 037); it is part of the content hash.</summary>
         public FalloffKeyDto[] pelletHitFractions;
 
         /// <summary>Firing-range target bots respawn at once instead of after the death screen.</summary>

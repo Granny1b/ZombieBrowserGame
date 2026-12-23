@@ -277,7 +277,7 @@ namespace Game.DevTools
             words.Title = string.IsNullOrEmpty(weapon) ? words.Title : weapon;
             words.Shots = $"Shots {log.Shots}, hit {log.ShotsThatHit} ({Percent(log.ShotsThatHit, log.Shots)})";
             words.Parts = $"Head {log.HitsOn(HitboxRegion.Head)}   body {log.HitsOn(HitboxRegion.Torso)}   legs {log.HitsOn(HitboxRegion.Legs)}";
-            var assumed = rules.PelletHitPermille(log.LastDistanceCm);
+            var assumed = PelletModel.HitPermille(log.Settings, log.LastDistanceCm);
             words.Pellets = pellets
                 ? $"Pellets that hit {Percent(log.PelletHits, log.Pellets)}" + (log.LastTarget >= 0 ? $" (on paper {assumed / 10} %)" : string.Empty)
                 : string.Empty;
@@ -290,7 +290,7 @@ namespace Game.DevTools
             }
 
             var kill = log.LastKill;
-            kill.Model(rules.PelletHitPermille(kill.DistanceCm), out var shots, out var ms);
+            kill.Model(PelletModel.HitPermille(kill.Settings, kill.DistanceCm), out var shots, out var ms);
             words.HasKill = true;
             words.KillTitle = string.Format(CultureInfo.InvariantCulture, "Last kill, at {0:0.#} m", kill.DistanceCm / 100f);
             words.KillShots = kill.Shots.ToString(CultureInfo.InvariantCulture);

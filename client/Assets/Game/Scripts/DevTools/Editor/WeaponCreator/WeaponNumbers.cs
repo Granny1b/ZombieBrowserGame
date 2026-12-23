@@ -23,6 +23,8 @@ namespace Game.DevTools.WeaponCreator
         /// <summary>The time for a number of shots is simulated; the charts ask for the same few again and again.</summary>
         private readonly Dictionary<int, int> _timeOfShots = new Dictionary<int, int>();
 
+        private readonly Dictionary<int, int> _hitting = new Dictionary<int, int>();
+
         /// <summary>Against the body of a healthy player without a vest.</summary>
         public WeaponNumbers(WeaponCatalog catalog, WeaponDefinition weapon)
             : this(catalog, weapon, HitTarget.Body)
@@ -144,6 +146,15 @@ namespace Game.DevTools.WeaponCreator
             return points;
         }
 
-        private int Hitting(int distanceCm) => _settings.PelletCount > 1 ? _rules.PelletHitPermille(distanceCm) : 1000;
+        private int Hitting(int distanceCm)
+        {
+            if (!_hitting.TryGetValue(distanceCm, out var permille))
+            {
+                permille = PelletModel.HitPermille(_settings, distanceCm);
+                _hitting.Add(distanceCm, permille);
+            }
+
+            return permille;
+        }
     }
 }

@@ -45,15 +45,32 @@ This differs from W17, which chose bots on marks because server dummies would ha
 
 ## Finding: the shotgun is weaker than its tables say
 
-300 steady shots at the chest per distance, through the server's own spread and shot check (`ThePelletsThatArrive_GetFewerWithTheDistance` prints this for every weapon with pellets). "Assumed" is `CombatRulesSettings.PelletHitPermille`, which the Weapon Creator's charts and the rule checks use:
+300 steady shots at the chest per distance, through the server's own spread and shot check (`ThePelletsThatArrive_GetFewerWithTheDistance` prints this for every weapon with pellets). "Assumed" is what the Weapon Creator's charts and the rule checks used until this finding, "worked out" what they use now:
 
 | Pump shotgun | 5 m | 10 m | 15 m | 25 m | 50 m |
 |---|---|---|---|---|---|
 | aiming | 100 % | 36 % | 26 % | 15 % | 3 % |
 | from the hip | 79 % | 28 % | 21 % | 8 % | 2 % |
 | assumed | 100 % | 75 % | 61 % | 33 % | 13 % |
+| worked out, aiming | 100 % | 36 % | 27 % | 15 % | 4 % |
 
-Fights are not affected by the assumed numbers, only what the tools promise: from 10 m on the real shotgun needs more shots than its table says. Nothing was changed here, because the rules are game content: either the assumed shares come down to the measured ones, or the shotgun gets less spread. The owner decides.
+Fights were never affected by the assumed numbers, only what the tools promised.
+
+**R9. The share is worked out, not typed in** (2026-12-23). `PelletModel.HitPermille` fires 200 aimed shots with the weapon's own spread (`SpreadModel`) at the hitboxes of a standing player, always the same ones. The balance rules, the Weapon Creator, the weapon inspector and the range's "on paper" use it, so the next shotgun is right by itself; a test compares it with the shots of the range (within 4 points). The old shares stay in the combat rules, unused, because the content hash and the published content cover them. No weapon changed, and the hash is the same.
+
+What followed from it:
+
+- On 2026-12-15 the 2 shots at 10 m were decided with assumed shares of 75 %; measured on the firing range it is 36 %, so the gun does not reach the decided 2 shots at 10 m: it needs 3 (1733 ms). Whether it gets less spread is open with the owner. The row in ADR 005 stays as decided, with a note.
+- The Weapon Creator's start "Double barrel" kills with its 2 shells up to 9 m, not 12 m: its good range is 9 m now. No weapon in the game was made from it.
+
+On paper only, for the owner's choice (body, no armour; shots, and the time from the first to the last):
+
+| Aimed spread | 5 m | 7 m | 10 m | 15 m | 25 m |
+|---|---|---|---|---|---|
+| 3.0 degrees (now) | 1 | 2, 0.87 s | 3, 1.73 s | 5, 3.43 s | 12, more than a magazine |
+| 2.5 degrees | 1 | 1 | 2, 0.87 s | 4, 2.6 s | 10, more than a magazine |
+
+2.5 degrees is about the widest that gives 2 shots at 10 m (52 % arrive, 49.2 % are needed). It would also make one shot enough at 7 m.
 
 ## Not checked
 
