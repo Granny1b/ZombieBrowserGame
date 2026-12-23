@@ -66,6 +66,7 @@ namespace Game.Player
             public Quaternion BoltRotation, MagazineRotation;
             public Transform StowedOn; // the bone it hangs on, put away
             public Vector3 StowShift; // beside another long gun
+            public Transform Mount; // its place on the worn gear; null = the hold profile says where it hangs
             public HandRound Round;
             public BodyMotion Swing; // recorded, on the owner's PC only
         }
@@ -95,6 +96,8 @@ namespace Game.Player
         private Animator _animator;
         private Renderer _body; // the weapon is drawn exactly when the body is
         private WornGear _gear; // null without the art
+        private int _mounts = -1; // the gear's version the weapons hang on
+        private int _lane = -1; // the long gun that was in the hands last: the back has room for one
         private ArmIk _left, _right;
         private Transform _head;
         private Vector3 _headToShoulder; // rest pose, body space
@@ -195,6 +198,8 @@ namespace Game.Player
             }
 
             _hangCarried = false;
+            Mounts(weapons);
+            var lane = _gear != null ? LaneGun(weapons) : -1;
             foreach (var model in _models ?? System.Array.Empty<Model>())
             {
                 if (model != null && model != _current)
@@ -214,7 +219,7 @@ namespace Game.Player
 
                 model.StowShift = slot == 1 && Find(weapons, _carried[0]) is Model first && !first.Hold.StowOnHip && !model.Hold.StowOnHip
                     ? BesideTheOther : Vector3.zero;
-                if (model != _current)
+                if (model != _current && (model.Mount == null || !IsLong(model) || _carried[slot] == lane))
                 {
                     Hang(model);
                     model.Root.SetActive(true);
@@ -222,6 +227,57 @@ namespace Game.Player
             }
 
             Hide(_hidden, true);
+        }
+
+        /// <summary>The gear gets ready for what is carried, and each weapon learns its place on it.</summary>
+        private void Mounts(WeaponDefinition[] weapons)
+        {
+            if (_gear == null)
+            {
+                return;
+            }
+
+            bool back = false, sidearm = false;
+            for (var slot = 0; slot < _carried.Length; slot++)
+            {
+                Need(Find(weapons, _carried[slot]), ref back, ref sidearm);
+            }
+
+            Need(_current, ref back, ref sidearm);
+            _gear.Carry(back, sidearm);
+            _mounts = _gear.MountVersion;
+            foreach (var model in _models ?? System.Array.Empty<Model>())
+            {
+                if (model != null)
+                {
+                    model.Mount = _gear.Mount(model.ModelId, IsSidearm(model));
+                }
+            }
+        }
+
+        private static void Need(Model model, ref bool back, ref bool sidearm)
+        {
+            sidearm |= model != null && IsSidearm(model);
+            back |= model != null && !IsSidearm(model);
+        }
+
+        private static bool IsSidearm(Model model) => model.Hold.Hold == WeaponHold.Pistol;
+
+        private static bool IsLong(Model model) => !model.Hold.StowOnHip;
+
+        /// <summary>
+        /// The long gun that hangs on the worn gear, which has room for one: none while a long gun is in the hands, else the one
+        /// that was there last, else the first one carried.
+        /// </summary>
+        private int LaneGun(WeaponDefinition[] weapons)
+        {
+            if (_current != null && IsLong(_current))
+            {
+                return -1;
+            }
+
+            return _lane >= 0 && System.Array.IndexOf(_carried, _lane) >= 0 ? _lane
+                : Find(weapons, _carried[0]) != null ? _carried[0] : _carried[1];
         }
 
         /// <summary>The model of a catalog weapon, built when it is first needed; null for no weapon.</summary>
@@ -273,6 +329,7 @@ namespace Game.Player
 
             Bind();
             Change(input, dt);
+            _hangCarried |= _gear != null && _gear.MountVersion != _mounts;
             HangCarried();
             Detail();
             FollowBody();
@@ -438,6 +495,13 @@ namespace Game.Player
         /// </summary>
         private void StowPlace(Model model, Quaternion body, float grip, out Vector3 position, out Quaternion rotation)
         {
+            if (model.Mount != null)
+            {
+                position = model.Mount.position;
+                rotation = model.Mount.rotation;
+                return;
+            }
+
             var hold = model.Hold;
             var bone = StowBone(model);
             var offset = hold.StowPosition + model.Entry.StowOffset;
@@ -471,9 +535,9 @@ namespace Game.Player
             rotation = axes * across * Quaternion.Euler(hold.StowEuler);
         }
 
-        private Transform StowBone(Model model) => model.Hold.StowOnHip ? _spine : _upperChest;
+        private Transform StowBone(Model model) => model.Mount != null ? model.Mount : model.Hold.StowOnHip ? _spine : _upperChest;
 
-        private bool BesideTheLeg(Model model) => _thigh != null && model.Hold.StowOnHip && model.Hold.Hold == WeaponHold.TwoHandedMelee;
+        private bool BesideTheLeg(Model model) => _thigh != null && model.Mount == null && model.Hold.StowOnHip && model.Hold.Hold == WeaponHold.TwoHandedMelee;
 
         /// <summary>A long shaft on the hip gives way to the leg: placed again every frame, the rest hangs on its bone.</summary>
         private void SwingWithTheLeg()
@@ -493,7 +557,7 @@ namespace Game.Player
             }
         }
 
-        private static bool SamePlace(Model a, Model b) => a.Hold.StowOnHip == b.Hold.StowOnHip &&
+        private static bool SamePlace(Model a, Model b) => a.Mount != null || b.Mount != null ? IsLong(a) && IsLong(b) || a.Mount == b.Mount : a.Hold.StowOnHip == b.Hold.StowOnHip &&
             (a.Hold.StowOnHip ? a.Hold.Hold == b.Hold.Hold : a.StowShift == b.StowShift);
 
         /// <summary>The weapon leaves the hands: it stays on the body, and nothing moves it there but the bone it hangs on.</summary>
@@ -875,6 +939,12 @@ namespace Game.Player
                 return;
             }
 
+            if (IsLong(_current))
+            {
+                _lane = index;
+            }
+
+            _hangCarried |= _gear != null; // another weapon has the place on the back now, and it may need a holster
             _current.StowedOn = null;
             _current.Transform.SetParent(transform, true);
             _current.Root.SetActive(true);
