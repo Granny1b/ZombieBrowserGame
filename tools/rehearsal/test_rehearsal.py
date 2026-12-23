@@ -24,8 +24,8 @@ def good():
     stats = [{"at": t, "server": "server1", "seconds": 5, "clients": 20, "players": 20, "ticksPerS": 30.0, "p99": 4.0, "p50": 1.0, "max": 9.0,
               "items": {"problems": 0, "mismatches": 0, "internalErrors": 0}, "save": {}, "zombies": 500, "memMB": 500} for t in range(15, 400, 5)]
     facts = {"players": NAMES, "zombies": 500, "join": dict.fromkeys(NAMES, 9.0), "back": dict.fromkeys(NAMES, 12.0), "reload": {NAMES[-1]: 4.0}, "savedAgain": 9.0,
-             "kicked": [NAMES[0]], "banned": [NAMES[1]], "kickedBack": {NAMES[0]: 5.0}, "bannedBack": {NAMES[1]: 5.0}, "banHeld": True, "floodCut": 8.0,
-             "atTheEnd": [20, 20], "missing": [], "marks": marks, "stats": stats, "events": [(99, "stored", "server1"), (401, "stored", "server2")], "refused": [],
+             "kicked": [NAMES[0]], "banned": [NAMES[1]], "kickedBack": {NAMES[0]: 5.0}, "bannedBack": {NAMES[1]: 5.0}, "banHeld": True, "floodCut": 8.0, "flooderNumbers": ["38", "39"],
+             "atTheEnd": [20, 20], "missing": [], "marks": marks, "stats": stats, "events": [(99, "stored", "server1"), (350, "cut", "38"), (401, "stored", "server2")], "refused": [],
              "servers": 2, "problem": None}
     others = {"refusals": 0, "items": 900, "changes": 5000, "characters": [*NAMES, "Host", "Flooder"], "open": [], "ends": {"left": 60}, "held": {}}
     return facts, dict.fromkeys(checks.BOOKS, 0), others
@@ -69,6 +69,22 @@ class Verdicts(unittest.TestCase):
                 self.assertEqual(len(wrong), 1, wrong)
                 self.assertTrue(wrong[0].startswith(what), wrong)
         self.assertEqual(len(cases), len(checks.judge(*good())) + 1)  # none was forgotten
+
+    def test_a_cut_off_innocent_is_told(self):
+        for cut in ((355, "cut", "7"), (50, "cut", "38"), (380, "cut", "12")):  # another one, the same number on the first server, and later on
+            facts, books, others = good()
+            facts["events"].append(cut)
+            self.assertEqual(failed(facts, books, others), ["who floods is cut off, nobody else is, and the others play on"], cut)
+        facts, books, others = good()
+        facts["events"].append((365, "cut", "39"))  # it came back and flooded again
+        self.assertEqual(failed(facts, books, others), [])
+
+    def test_only_windows_that_touch_no_rush_are_judged(self):
+        for at, judged in ((25, False), (35, True), (95, True), (105, False), (130, False), (140, True), (395, True)):
+            facts, books, others = good()
+            next(s for s in facts["stats"] if s["at"] == at)["p99"] = 50.0
+            self.assertEqual(bool(failed(facts, books, others)), judged, at)
+            self.assertEqual("50.0" in checks.rush(facts), not judged, at)  # and what is not judged is told
 
     def test_other_ways_to_fail(self):
         for spoil in (lambda f, o: f.update(missing=[NAMES[2]]), lambda f, o: f.update(atTheEnd=[]), lambda f, o: o.update(open=[NAMES[2]])):
@@ -141,6 +157,14 @@ class Books(unittest.TestCase):
 
     def test_a_clean_story(self):
         self.assertEqual(self.ask(), set())
+
+    def test_a_part_of_a_stack_picked_up_into_a_new_one_is_no_fault(self):
+        take = """insert into item_instances values (6, 'ammo.a', 7, null, null, 'backpack', 3, 8, 0, 0, null, null);
+            update item_instances set quantity = 7 where id = 1;
+            insert into item_audit (item_id, definition_id, reason, from_owner, from_id, to_id, quantity_before, quantity_after, first, related_id) values
+            (6, 'ammo.a', 'pickup', 'none', null, 7, 0, 8, true, %s), (1, 'ammo.a', 'pickup', 'character', 7, 7, 15, 7, false, 6)"""
+        self.assertEqual(self.ask(take % 1), set())
+        self.assertEqual(len(self.ask(take % "null")), 1)  # out of nowhere
 
     def test_every_question_finds_its_fault(self):
         spoils = [

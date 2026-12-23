@@ -144,14 +144,26 @@ Is this user in the docker group (log out/in after setup-vm.sh)? Does infra/.env
     return 0
   fi
 
-  # A new container begins with an empty log, and the old one's goes with it. A failure here never stops a deploy.
-  if [[ " ${running[*]} " == *" gameserver-1 "* ]]; then
-    timeout 120 bash "$INFRA/scripts/keep-logs.sh" --service gameserver-1 </dev/null || warn "the game server's log could not be kept completely"
-  fi
-
+  # A new container begins with an empty log, and the old one's goes with it. So: stop, pack the log with its last lines
+  # ("everything is stored"), recreate. Each step before the last has a time limit, and its failure never stops a deploy.
+  # From the stop on nothing is written and a hang-up is ignored: with the connection to the PC gone, writing would end this
+  # script and leave the server stopped.
+  local server notes="" servers=()
+  mapfile -t servers < <(printf '%s\n' "${running[@]}" | grep '^gameserver' || true)
   log "Recreating game-server services: ${running[*]}"
-  (cd "$INFRA" && docker compose up -d --no-deps --force-recreate "${running[@]}" </dev/null) \
-    || die "'docker compose up -d --force-recreate ${running[*]}' failed (current already points at the new build)"
+  trap '' HUP
+  for server in "${servers[@]}"; do
+    out="$(cd "$INFRA" && timeout -k 10 60 docker compose stop "$server" </dev/null 2>&1)" \
+      || notes+="$server did not stop cleanly: $out"$'\n'
+    out="$(timeout -k 10 60 bash "$INFRA/scripts/keep-logs.sh" --service "$server" </dev/null 2>&1)" \
+      || notes+="the log of $server could not be kept completely: $out"$'\n'
+  done
+  out="$(cd "$INFRA" && docker compose up -d --no-deps --force-recreate "${running[@]}" </dev/null 2>&1)" \
+    || die "'docker compose up -d --force-recreate ${running[*]}' failed (current already points at the new build):
+$out"
+  trap - HUP
+  printf '%s\n' "$out"
+  if [[ -n "$notes" ]]; then warn "${notes%$'\n'}"; fi
   (cd "$INFRA" && docker compose ps "${running[@]}" </dev/null) || true
 }
 

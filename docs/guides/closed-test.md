@@ -6,7 +6,7 @@ This guide is public. It holds no address, no name and no password: those stay w
 
 ## The days before
 
-1. **Rehearse** *on the PC*, with the version that will be online: `tools/alpha-rehearsal.sh`. Twenty bots play the evening in about seven minutes, with a restart, a minute without the accounts, a bad line, a kick, a ban and a troublemaker. It ends with a verdict. Only go on when all checks are well.
+1. **Rehearse** *on the PC*, with the version that will be online: `tools/alpha-rehearsal.sh`. Twenty bots play the evening in about six minutes, with a restart, a minute without the accounts, a bad line, a kick, a ban and a troublemaker. It ends with a verdict. Only go on when all checks are well.
 2. **Put the version online two days before**, not on the day. Server and web page always together, the API first.
 3. **Play it yourself for half an hour**, on the weakest computer you can find, and ask one more person. Bots cannot tell you whether the game is smooth on a laptop, whether anybody understands it, or whether it is fun.
 4. **Set the invite code**: `REGISTRATION_CODE` in `infra/.env`, then `docker compose up -d api`. Send it with the link, to each person alone. Whoever has an account already does not need it.
@@ -18,7 +18,7 @@ This guide is public. It holds no address, no name and no password: those stay w
 
 An hour before, in this order:
 
-1. **Backup first**: `bash scripts/backup-db.sh --tag before-test`. The last line must say OK. Copy the file to the PC.
+1. **Backup first**: `bash scripts/backup-db.sh --tag before-test`. It is good when the last line begins with "Done." and one of the lines before it says OK.
 2. Open the dashboard and look at the page "Server": disk, memory, newest backup, no red alert.
 3. Write down which version is online: `bash scripts/gameserver-release.sh status`.
 4. Join once yourself.
@@ -50,7 +50,7 @@ F10, choose the player: **Kick** sends them out, and they may come back at once.
 
 ## Something is wrong
 
-- **It is slow for everybody:** fewer zombies helps most. Set `GAMESERVER_ZOMBIES` lower and `docker compose up -d gameserver-1`. Everybody is out for about half a minute and comes back by themselves with all they had.
+- **It is slow for everybody:** fewer zombies helps most. Set `GAMESERVER_ZOMBIES` lower in `infra/.env`. Then, one after the other: `docker compose stop gameserver-1`, `bash scripts/keep-logs.sh` (the next step throws the old log away), `docker compose up -d gameserver-1`. Everybody is out for about half a minute and comes back by themselves with all they had.
 - **One person is stuck:** let them load the page again.
 - **The server must restart:** `docker compose restart gameserver-1`. Say it in the chat first.
 - **Stop the evening:** `docker compose stop gameserver-1`. It stores everybody's things before it ends. **Never `kill`**, and never `docker compose down -v`: that deletes all accounts.
@@ -67,7 +67,7 @@ Usually it is better to repair and go forward. Going back has a price since weap
 
 ## Afterwards
 
-1. `docker compose stop gameserver-1` if nobody should play on. Take the invite code out or change it.
+1. `docker compose stop gameserver-1` if nobody should play on. Then close the door for new accounts: in `infra/.env` **change** `REGISTRATION_CODE` to a new code, or set `REGISTRATION_OPEN=false`. **Never empty the code: without one, everybody can make an account.** Then `docker compose up -d api`; before that, nothing changes.
 2. Backup again: `bash scripts/backup-db.sh --tag after-test`.
 3. `bash scripts/keep-logs.sh`, so that nothing of the evening is lost. The copies are in `~/logs/zombiegrandz`.
 4. The logs hold the players' addresses and where they were in the game. Keep them on the server, give them to nobody; they are deleted after 14 days.

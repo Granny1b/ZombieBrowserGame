@@ -36,7 +36,7 @@ BOOKS = {
                 where reason in ('loaded', 'unloaded') and definition_id not like 'ammo.%') x group by 1, 2 having sum(n) <> 0) a""",
     "something made for another reason than loot, a new life or a part taken off": """
         select count(*) from item_audit where first and from_owner <> 'world' and (from_owner <> 'none'
-            or reason not in ('loot_spawn', 'starter_kit', 'split', 'unloaded', 'unfit', 'drop'))""",
+            or reason not in ('loot_spawn', 'starter_kit', 'split', 'unloaded', 'unfit', 'drop') and not (reason = 'pickup' and related_id is not null))""",
     "two things in one place": """
         select count(*) from (select 1 from item_instances where world_run_id is null group by character_id, stash_account_id, container, slot having count(*) > 1) a""",
 }
@@ -70,7 +70,17 @@ def part_of(facts, at):
 
 def windows(facts, *parts):
     """The server's stats lines that lie wholly in these parts of the evening."""
-    return [s for s in facts["stats"] if part_of(facts, s["at"]) in parts and part_of(facts, s["at"] - s["seconds"]) in parts]
+    return [s for s in facts["stats"] if touches(facts, s) <= set(parts)]
+
+
+def touches(facts, s):
+    """The parts of the evening that this stats line covers, if only for a moment."""
+    begin = s["at"] - s["seconds"]
+    ends = [start for start, _ in facts["marks"][1:]] + [float("inf")]
+    return {name for (start, name), end in zip(facts["marks"], ends) if start <= s["at"] and end > begin}
+
+
+RUSH = {"doors", "restart", "close"}  # all come in, or all are sent away
 
 
 def judge(facts, books, others):
@@ -106,8 +116,12 @@ def judge(facts, books, others):
           f"{', '.join(banned) or 'nobody was banned'}; " + ("refused while banned" if facts.get("banHeld") else "NOT refused"))
     flood = facts.get("floodCut")
     around = [s["players"] for s in windows(facts, "flood")]
-    check("who floods is cut off and the others play on", flood is not None and around and min(around) >= count,
-          ("not cut off" if flood is None else f"cut off after {flood:.0f} s") + (f", at least {min(around)} players" if around else ""))
+    # Numbers begin anew with each server, and the flooder is only there from its own part on.
+    since = next((start for start, name in facts["marks"] if name == "flood"), float("inf"))
+    innocent = [f"client {n} at {t:.0f} s" for t, kind, n in facts["events"] if kind == "cut" and (t < since or n not in facts.get("flooderNumbers", []))]
+    check("who floods is cut off, nobody else is, and the others play on", flood is not None and not innocent and around and min(around) >= count,
+          ("not cut off" if flood is None else f"cut off after {flood:.0f} s") + (f", at least {min(around)} players" if around else "")
+          + (f"; cut off without having flooded: {', '.join(innocent)}" if innocent else ""))
 
     end = facts.get("atTheEnd") or []
     absent = sorted(set(facts["players"]) - set(others["characters"]))
@@ -123,7 +137,7 @@ def judge(facts, books, others):
     check("no save is refused", others["refusals"] == 0 and stored == facts["servers"] and set(others["ends"]) <= {"left"},
           f"{others['refusals']} refused; {stored} of {facts['servers']} servers stored everything before they ended; sessions ended: {json.dumps(others['ends'])}")
 
-    quiet = [s for s in facts["stats"] if part_of(facts, s["at"] - s["seconds"]) not in ("", "opening", "doors", "restart")]
+    quiet = [s for s in facts["stats"] if not touches(facts, s) & (RUSH | {"opening"})]
     slow = [s for s in quiet if s["ticksPerS"] < TICKS]
     check("30 ticks a second", quiet and not slow, f"at least {min(s['ticksPerS'] for s in quiet)} in {len(quiet)} windows of 5 s" if quiet else "never got there")
     worst = max((s["p99"] for s in quiet), default=0)
@@ -137,8 +151,8 @@ def judge(facts, books, others):
 
 def rush(facts):
     """The moments that the tick checks leave out, said openly."""
-    seen = [s for s in facts["stats"] if part_of(facts, s["at"] - s["seconds"]) in ("doors", "restart") and s["clients"]]
-    return f"while all come in (not judged): worst window p99 {max(s['p99'] for s in seen):.1f} ms, longest tick {max(s['max'] for s in seen):.0f} ms, " \
+    seen = [s for s in facts["stats"] if touches(facts, s) & RUSH]
+    return f"while all come in or are sent away (not judged): worst window p99 {max(s['p99'] for s in seen):.1f} ms, longest tick {max(s['max'] for s in seen):.0f} ms, " \
            f"at least {min(s['ticksPerS'] for s in seen)} ticks a second" if seen else ""
 
 

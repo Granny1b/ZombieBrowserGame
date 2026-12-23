@@ -22,7 +22,7 @@ import threading
 import time
 
 GAME = ["./GameServer.x86_64", "-batchmode", "-nographics", "-logFile", "-"]
-PLAYS = re.compile(r"\[Bot\] controlling player object")
+PLAYS = re.compile(r"\[Bot\] controlling player object \d+ as client (\d+)")
 SAYS = re.compile(r"\[Join\] the server says: (\w+)")
 CUT = re.compile(r"\[Guard\] client (\d+) cut off")
 KICK = re.compile(r"\[Admin\] .*: kicks \"([^\"]+)\"")
@@ -143,6 +143,7 @@ class Evening:
         self.server = None
         self.serial = 0
         self.playing = {}  # bot -> when it last got a body
+        self.flooder = []  # the client numbers the flooder had, from its own log
         self.refused = []  # (when, bot, why)
         self.events = []  # (when, kind, text) of the servers
         self.stats = []  # the server's lines, shortened
@@ -182,8 +183,10 @@ class Evening:
                         self.events.append((at, kind, m[1] if kind != "trouble" else line[:300]))
                 if "everything is stored; the server ends" in line:
                     self.events.append((at, "stored", program.name))
-            elif PLAYS.search(line):
+            elif m := PLAYS.search(line):
                 self.playing[program.name] = at
+                if program.name == "Flooder" and m[1] not in self.flooder:
+                    self.flooder.append(m[1])
             elif m := SAYS.search(line):
                 self.refused.append((at, program.name, m[1]))
             elif "banned" in line and "[Account]" in line:
@@ -347,7 +350,7 @@ class Evening:
         self.bot("Flooder", "-botFlood", "1000")
         f["flooderIn"] = self.all_in(time.monotonic(), 40, ["Flooder"])["Flooder"] is not None
         at = time.monotonic()
-        cut = self.wait(lambda: any(k == "cut" and t > at for t, k, _ in self.events), 25)
+        cut = self.wait(lambda: any(k == "cut" and t > at and n in self.flooder for t, k, n in self.events), 25)
         f["floodCut"] = round(time.monotonic() - at, 1) if cut else None
         time.sleep(5)  # it comes back by itself and floods again
         self.quit("Flooder")
@@ -372,6 +375,7 @@ class Evening:
         with self.lock:
             self.facts.update({
                 "problem": problem, "marks": [(off(t), n) for t, n in self.marks], "stats": [{**s, "at": off(s["at"])} for s in self.stats],
+                "flooderNumbers": self.flooder,
                 "events": [(off(t), k, x) for t, k, x in self.events], "refused": [(off(t), n, w) for t, n, w in self.refused], "servers": self.serial})
         shutil.copytree(self.logs, f"{self.o.out}/logs", dirs_exist_ok=True)
         with open(f"{self.o.out}/facts.json", "w") as file:
