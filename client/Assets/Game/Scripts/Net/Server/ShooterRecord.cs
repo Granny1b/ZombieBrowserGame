@@ -18,7 +18,7 @@ namespace Game.Net.Server
         public const int MaxWrongDirection = 8;
         public const int MaxNotFired = 30;
         public const int MaxLateView = 60;
-        public const int LateViewPercent = 60; // a line that loses packets makes a third of all shots late
+        public const int LateViewPercent = 60; // bots on the worst line measured had 8 % (ADR 042); wide on purpose, people are not measured
         public const int MaxThrottled = 200 * NetworkTimings.ServerTickRate;
         public const int MinHeadshotHits = 30;
         public const int HeadshotPercent = 70;
