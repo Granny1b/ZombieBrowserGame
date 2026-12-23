@@ -35,6 +35,11 @@ internal static class AccountEndpoints
             return ApiErrors.Invalid(problem!);
         }
 
+        if (CheckInvite(http, limits, options.CurrentValue, request.invite) is { } refused)
+        {
+            return refused;
+        }
+
         if (!Names.IsValid(request.name))
         {
             return ApiErrors.Invalid(Names.Rule);
@@ -56,6 +61,25 @@ internal static class AccountEndpoints
         return outcome == AccountOutcome.Ok
             ? TypedResults.Json(answer, statusCode: StatusCodes.Status201Created)
             : Error(outcome, http);
+    }
+
+    // Counted before it is compared, so that nobody can try codes for ever.
+    private static IResult? CheckInvite(HttpContext http, RateLimits limits, AuthOptions options, string? invite)
+    {
+        if (!options.InviteNeeded)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(invite))
+        {
+            return ApiErrors.Result(StatusCodes.Status403Forbidden, ApiErrorCodes.InviteNeeded, "A new account needs an invite code.");
+        }
+
+        return RateLimits.Check(limits.Invite, ClientAddress.KeyOf(http), http)
+               ?? (options.IsInvite(invite)
+                   ? null
+                   : ApiErrors.Result(StatusCodes.Status403Forbidden, ApiErrorCodes.InviteWrong, "This invite code is wrong."));
     }
 
     private static async Task<IResult> LoginAsync(

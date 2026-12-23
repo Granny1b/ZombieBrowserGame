@@ -29,7 +29,7 @@ public sealed class AccessTests
         (HttpMethod.Post, ApiRoutes.SocialFriendRemove), (HttpMethod.Post, ApiRoutes.SocialBlock), (HttpMethod.Post, ApiRoutes.SocialUnblock),
         (HttpMethod.Post, ApiRoutes.PartyInvite), (HttpMethod.Post, ApiRoutes.PartyAnswer), (HttpMethod.Post, ApiRoutes.PartyLeave),
         (HttpMethod.Post, ApiRoutes.PartyKick), (HttpMethod.Post, ApiRoutes.PartyLeader), (HttpMethod.Post, ApiRoutes.PartyReady),
-        (HttpMethod.Post, ApiRoutes.PartyStart),
+        (HttpMethod.Post, ApiRoutes.PartyStart), (HttpMethod.Get, ApiRoutes.Servers),
     ];
 
     private static readonly (HttpMethod Method, string Route)[] ServerRoutes =
@@ -38,6 +38,7 @@ public sealed class AccessTests
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerJoins, Journal.NewId())),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerJournal, Journal.NewId())),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerModeration, Journal.NewId())),
+        (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerStatus, Journal.NewId())),
     ];
 
     /// <summary>Has no body, so it cannot be in the list above.</summary>
@@ -251,6 +252,56 @@ public sealed class AccessTests
             new CredentialsRequest { name = "somebody", password = "correct horse" }, null);
     }
 
+    private const string Code = "a-code-only-for-this-test";
+
+    /// <summary>ADR 036. The invite is asked for first, so that the menu can show the field.</summary>
+    [Theory]
+    [InlineData(null, ApiErrorCodes.InviteNeeded)]
+    [InlineData("", ApiErrorCodes.InviteNeeded)]
+    [InlineData("   ", ApiErrorCodes.InviteNeeded)]
+    [InlineData("A-CODE-ONLY-FOR-THIS-TEST", ApiErrorCodes.InviteWrong)]
+    [InlineData("a-code-only-for-this-tes", ApiErrorCodes.InviteWrong)]
+    public async Task Register_WithoutTheInviteCode_Is403(string? invite, string code)
+    {
+        await using var api = Api(new() { ["Auth:RegistrationCode"] = Code });
+        await api.RefusedAsync(HttpStatusCode.Forbidden, code, HttpMethod.Post, ApiRoutes.Accounts,
+            new CredentialsRequest { name = "somebody", password = "correct horse", invite = invite! }, null);
+        await api.RefusedAsync(HttpStatusCode.Forbidden, code, HttpMethod.Post, ApiRoutes.Accounts,
+            new CredentialsRequest { invite = invite! }, null);
+    }
+
+    [Fact]
+    public async Task Register_WithTheInviteCode_IsJudgedLikeAnyOther()
+    {
+        await using var api = Api(new() { ["Auth:RegistrationCode"] = " " + Code + " " });
+        await api.RefusedAsync(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest, HttpMethod.Post, ApiRoutes.Accounts,
+            new CredentialsRequest { name = "no", password = "short", invite = Code + "\n" }, null);
+    }
+
+    /// <summary>The placeholders of infra/.env.example are public: they let nobody in, instead of everybody.</summary>
+    [Fact]
+    public async Task Register_WithAPlaceholderAsCode_IsRefused()
+    {
+        await using var api = Api(new() { ["Auth:RegistrationCode"] = "change-me-code" });
+        await api.RefusedAsync(HttpStatusCode.Forbidden, ApiErrorCodes.InviteWrong, HttpMethod.Post, ApiRoutes.Accounts,
+            new CredentialsRequest { name = "somebody", password = "correct horse", invite = "change-me-code" }, null);
+    }
+
+    [Fact]
+    public async Task InviteCodes_CannotBeTriedForEver()
+    {
+        await using var api = Api(new() { ["Auth:RegistrationCode"] = Code, ["RateLimits:InvitePerHour"] = "3" });
+        for (var i = 0; i < 3; i++)
+        {
+            await api.RefusedAsync(HttpStatusCode.Forbidden, ApiErrorCodes.InviteWrong, HttpMethod.Post, ApiRoutes.Accounts,
+                new CredentialsRequest { name = "somebody", password = "correct horse", invite = "guess" + i }, null);
+        }
+
+        // Also the right one: the answer must not tell that it was.
+        await api.RefusedAsync(HttpStatusCode.TooManyRequests, ApiErrorCodes.TooManyRequests, HttpMethod.Post, ApiRoutes.Accounts,
+            new CredentialsRequest { name = "somebody", password = "correct horse", invite = Code }, null);
+    }
+
     [Fact]
     public async Task Bodies_NotJson_Are400()
     {
@@ -275,7 +326,7 @@ public sealed class AccessTests
     public async Task ServerRoutes_WithAMalformedRunId_Are404WithACode()
     {
         await using var api = Api();
-        foreach (var route in new[] { ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal, ApiRoutes.GameServerModeration })
+        foreach (var route in new[] { ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal, ApiRoutes.GameServerModeration, ApiRoutes.GameServerStatus })
         {
             await api.RefusedAsync(HttpStatusCode.NotFound, ApiErrorCodes.RunEnded, HttpMethod.Post, ApiRoutes.WithId(route, "nonsense"), "{}", TestApi.ServiceToken);
         }

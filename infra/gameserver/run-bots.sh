@@ -11,7 +11,7 @@
 #
 # Environment (docker-compose.yml / infra/.env):
 #   GAMESERVER_EXE      path of the executable (set by the entrypoint)
-#   BOT_COUNT           number of bot processes, 1..200 (default 3)
+#   BOT_COUNT           number of bot processes, 1..200 (default 3); more than the server has places: GAMESERVER_MAX_PLAYERS
 #   BOT_STRAFE_COUNT    how many of them (bot-01 first) run as strafing targets (-strafe), default 0
 #   BOT_CONNECT         server URL (default ws://gameserver-1:7770, the container network)
 #   BOT_ARGS            extra arguments for every bot, split on spaces (e.g. "-statsInterval 5").

@@ -7,7 +7,7 @@
 #
 # Server settings come from the environment (docker-compose.yml / infra/.env):
 #   GAMESERVER_ID (1), GAMESERVER_PORT (7770), GAMESERVER_DUMMIES (0),
-#   GAMESERVER_STATS_INTERVAL (5 s, decimals allowed), GAMESERVER_ARGS (extra arguments, split on spaces).
+#   GAMESERVER_STATS_INTERVAL (5 s, decimals allowed), GAMESERVER_MAX_PLAYERS (24, 0 = no limit), GAMESERVER_ARGS (extra arguments, split on spaces).
 # They are passed as command-line arguments (-serverId, -port, -dummies, -statsInterval) and
 # stay in the environment as the game's documented fallback. GAMESERVER_ARGS and the container
 # command's arguments come after them, and the game uses the last occurrence of a flag, so
