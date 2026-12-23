@@ -8,6 +8,12 @@ Started 2026-12-22 by the lead session, which alone edits this file. Base branch
 2. ChatGPT, the project's artist, finished **new art for the player** (worn helmet and vest, packs, holsters, draw, reload, vertical aim, footwork) and lighter zombie meshes. The game does not use either yet.
 3. 2 of the island's 31 **missions** work. The places for the rest are in the map.
 
+## What the owner wants from the game (2026-12-22)
+
+- Highly optimized, but not at much cost to how the game plays. Where the two collide, first give up what nobody notices (far away, behind the camera, tiny), then ask the lead. Not to give up: how weapons feel and answer, zombies near the player, hit results.
+- Missions: make them work now; polish comes after the owner has played them.
+- Better tools in Unity for making weapons, and models the owner can switch.
+
 ## Threads
 
 | # | Thread | Branch work | ADR | Ports ws/udp | Owns (nobody else edits these) |
@@ -17,6 +23,7 @@ Started 2026-12-22 by the lead session, which alone edits this file. Base branch
 | 3 | `web-speed` | plan steps 1, 4a and the render settings | 027 | 7920 / 7921 | `DevTools/FrameStatsOverlay`, `DevTools/MotionProbe`, `DevTools/Editor/BuildTools`, `Player/ScenePipelineOverride`, `ProjectSettings/`, `Assets/Settings/`, the pipeline line of `LocalMapGenerator`, `tools/bench/` |
 | 4 | `hunter-look` | the player's new art | 028 | 7930 / 7931 | `Player/` (without `ScenePipelineOverride`), `FishNetPredictedMotor*`, `Core/AssetRegistry`, in `DevTools/Editor/`: `AnimationReview/`, `AnimationLimits`, `JointRanges`, `CharacterAnimatorGenerator`, `CharacterAnimationClipSet`, `LocalAssetRegistrySetup`, `LocalMotionSetup`, `LocalWeaponSetup`, `MotionFitter`, `WeaponHandFits`, `WeaponVisualsGenerator`; `Content/Weapons/WeaponVisuals.asset`, `Content/Characters/PlayerAnimation.asset` |
 | 5 | `missions-2` | ten more missions and a mission list | 029 | 7940 / 7941 | `Missions/`, `Net/FishNet.Missions/`, `Content/Missions/`, `MapUI/`, `SafeZone/UI` |
+| 6 | `content-tools` | Weapon Creator round 2 and the Model Manager | 030 | 7950 / 7951 | in `DevTools/Editor/`: `WeaponCreator/`, the new `ModelManager/`, `WeaponModelSetup`, `WeaponSounds`, `WeaponDefinitionEditors`, `LocalHudSetup`, `ToolUi`; `Weapons/`, `Content/Weapons/` (without `WeaponVisuals.asset`) |
 
 Paths are under `client/Assets/Game/Scripts/` unless they say otherwise; each thread also owns the tests of its own code and may add new files beside it. Everything not listed is the lead's: ask by message.
 
@@ -45,9 +52,9 @@ Goal: 500 alive on a server with p99 of the tick below 10 ms, and 60 per player 
 - **Nothing leaves the PC**: no push, no pull request, no merge into `main`, no deploy, nothing on the VM. The lead asks the owner and does it.
 - Commit in small steps on your own branch, with the noreply address git is set up with. The repository is public: no server address, e-mail, secret or bought art in it.
 - The owner's main checkout is **read only** (it holds the newest art and is open in Unity), other worktrees too. Art comes from the lead's worktree through `tools/copy-local-art.ps1`, newer art from the main checkout by copying into the same git-ignored folder of your own worktree. Run git and Unity in your own worktree only.
-- Every Unity run goes through `tools/unity-slot.sh` (three at a time for all threads). Runs that measure time use `--alone` and stay short. Run only the tests your change can touch while you work, the full EditMode run once at the end.
+- Every Unity run goes through `tools/unity-slot.sh` (three at a time for all threads). Jobs of a few minutes use `--short`; runs that measure time use `--alone` (the PC to themselves) and stay short; builds and full test runs use no flag. PlayMode tests need graphics: no `-nographics`. Run only the tests your change can touch while you work, the full EditMode run once at the end.
 - Never use the Unity MCP tools: they are connected to the owner's open editor.
-- At most **one** subagent at a time, no workflows: the owner's limit is ten agents for everything together.
+- Threads 1 to 4: at most **one** subagent at a time, no workflows. Threads 5 and 6: none, the lead reviews them. The owner's limit is ten agents for everything together.
 - Unity builds rewrite files in `Assets/Settings` and `ProjectSettings`: put them back before a commit (thread 3 commits only what it means to).
 - Do not edit `docs/roadmap.md`, any `CLAUDE.md`, `docs/decisions/README.md` or this file. Put the text for them in your report.
 - Disk space is short: delete your own logs, test databases and old builds after a run.
@@ -61,7 +68,9 @@ Goal: 500 alive on a server with p99 of the tick below 10 ms, and 60 per player 
 | Zombie Spawn Editor: zones with their own number, types and refill | 1 |
 | Special zombies for the missions (30 looks are ready) | 2 (download), 5 |
 | Settings menu: mouse, volume, picture quality | 3 |
-| Item Editor, publishing weapons to the API | free to start |
+| Weapon customization part 2: find, fit and save attachments ([ADR 031](decisions/031-weapon-customization.md)) | 4, 6 |
+| Sending players and zombies further away in the direction a scoped player looks (ADR 031, limits) | 1 |
+| Item Editor, publishing weapons to the API | 6 |
 | Ambience and music | free to start, sounds need the owner's choice |
 | Blocks from the menu also in the game's chat and trade | the owner's answer (master plan, question 2) |
 | List of servers in the menu, servers that report themselves | a second game server |

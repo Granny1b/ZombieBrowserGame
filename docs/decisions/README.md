@@ -31,6 +31,7 @@ An ADR records one significant architecture decision: its context, the options w
 | [022](022-developer-dashboard.md) | The developer dashboard: read-only pages inside the API, behind its own key, through the SSH tunnel; the server's facts, alerts and a weekly restore test (phase 2) | Proposed | 2026-12-18 |
 | [023](023-survival-layer.md) | The survival layer: bleeding, bandages and medkits, food and water, timed use | Proposed | 2026-12-18 |
 | [024](024-breakable-windows.md) | Breakable windows: a glass layer movement never sees, attacks pass and break panes, server-owned state with repair | Proposed | 2026-12-18 |
+| [031](031-weapon-customization.md) | Weapon customization and scopes: looking through a scope, attachments as data with added-up effects, mounted parts belong to the weapon | Accepted | 2026-12-22 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 

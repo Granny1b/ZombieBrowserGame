@@ -26,6 +26,9 @@ namespace Game.Player
 
         /// <summary>Right mouse held. Camera-only in this round.</summary>
         public bool Aiming;
+
+        /// <summary>Magnification of the weapon's scope; 1 or less = it has none, and aiming stays over the shoulder.</summary>
+        public float ScopeZoom;
     }
 
     /// <summary>The rig's smoothed values between frames. <c>default</c> = not started (the first step snaps).</summary>
@@ -35,6 +38,8 @@ namespace Game.Player
         public float EyeHeight, EyeHeightVelocity;
         public float Side, SideVelocity; // -1 left .. +1 right
         public float AimBlend; // 0 .. 1, linear in time (eased when applied)
+        public float ScopeBlend; // 0 = not in the scope; above 0 the camera is at the eye, 1 = the picture is fully open
+        public float Zoom; // follows the scope's magnification while in it
 
         /// <summary>
         /// Collision limit of the pivot's rise from <see cref="CameraRigMath.PivotCastStart"/> in metres (a ceiling right
@@ -66,6 +71,9 @@ namespace Game.Player
 
         /// <summary>The camera is so close to the pivot that the local character would fill the screen.</summary>
         public bool HideCharacter;
+
+        /// <summary>0 = over the shoulder; above 0 the player looks through the scope, and 1 = its picture is fully open.</summary>
+        public float Scope;
     }
 
     /// <summary>
@@ -119,6 +127,31 @@ namespace Game.Player
 
         public static float FieldOfView(in ThirdPersonCameraSettings s, float aimBlend) =>
             Mathf.Lerp(s.FieldOfView, s.AimFieldOfView, Ease(aimBlend));
+
+        /// <summary>The field of view that shows things <paramref name="zoom"/> times as large as <paramref name="baseFov"/> does.</summary>
+        public static float ZoomedFieldOfView(float baseFov, float zoom) =>
+            2f * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan(0.5f * baseFov * Mathf.Deg2Rad) / Mathf.Max(1f, zoom));
+
+        private const float ZoomSeconds = 0.05f;
+
+        /// <summary>
+        /// Into the scope once the weapon is up (the aim blend is done), out of it at once: from the scope the camera is back at
+        /// the aiming shoulder and leaves from there.
+        /// </summary>
+        private static void StepScope(ref CameraRigState state, in ThirdPersonCameraSettings s, in CameraRigInput input, float dt)
+        {
+            if (!input.Aiming || !(input.ScopeZoom > 1f) || state.AimBlend < 1f)
+            {
+                state.ScopeBlend = 0f;
+                return;
+            }
+
+            var entering = state.ScopeBlend <= 0f;
+            state.Zoom = entering ? input.ScopeZoom : Mathf.Lerp(input.ScopeZoom, state.Zoom, Mathf.Exp(-dt / ZoomSeconds));
+
+            // Never 0 on the way in: the first frame at the eye already counts as looking through the scope.
+            state.ScopeBlend = s.ScopeOpenTime > 0f ? Mathf.Clamp(state.ScopeBlend + dt / s.ScopeOpenTime, 0.01f, 1f) : 1f;
+        }
 
         /// <summary>tan(fov/2) / tan(baseFov/2): mouse look scale that keeps the on-screen turn rate when zoomed.</summary>
         public static float SensitivityScale(float fov, float baseFov)
@@ -257,6 +290,8 @@ namespace Game.Player
                 state.AimBlend = StepAimBlend(state.AimBlend, input.Aiming, s.AimBlendTime, dt);
             }
 
+            StepScope(ref state, s, input, dt);
+
             var rotation = Quaternion.Euler(input.Pitch, input.Yaw, 0f);
 
             // Pivot: below any ceiling right above the head (instant down, eased back up like the other limits).
@@ -307,6 +342,14 @@ namespace Game.Player
             }
 
             var fov = FieldOfView(s, state.AimBlend);
+            var scoped = state.ScopeBlend > 0f;
+            if (scoped)
+            {
+                // At the eye, where the shots start. The shoulder and its limits above went on, for the way back.
+                position = pivot;
+                fov = ZoomedFieldOfView(s.FieldOfView, state.Zoom);
+            }
+
             return new CameraRigPose
             {
                 Pivot = pivot,
@@ -315,7 +358,8 @@ namespace Game.Player
                 Rotation = rotation,
                 FieldOfView = fov,
                 SensitivityScale = SensitivityScale(fov, s.FieldOfView),
-                HideCharacter = (position - pivot).sqrMagnitude < s.HideCharacterDistance * s.HideCharacterDistance,
+                HideCharacter = scoped || (position - pivot).sqrMagnitude < s.HideCharacterDistance * s.HideCharacterDistance,
+                Scope = state.ScopeBlend,
             };
         }
 

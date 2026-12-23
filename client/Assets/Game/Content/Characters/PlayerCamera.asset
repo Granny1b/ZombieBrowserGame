@@ -22,6 +22,7 @@ MonoBehaviour:
     AimDistance: 1.6
     AimFieldOfView: 45
     AimBlendTime: 0.15
+    ScopeOpenTime: 0.12
     MouseDegreesPerPixel: 0.12
     CollisionRadius: 0.2
     MinDistance: 0.3

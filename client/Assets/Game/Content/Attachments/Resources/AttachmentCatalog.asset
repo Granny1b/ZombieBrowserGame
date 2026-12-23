@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5a64450901d2de747a3715a3a999263d, type: 3}
+  m_Name: AttachmentCatalog
+  m_EditorClassIdentifier: Game.Weapons::Game.Weapons.AttachmentCatalog
+  Attachments:
+  - {fileID: 11400000, guid: 1690315fd29925f4c9ad209eafc2b2c8, type: 2}
+  - {fileID: 11400000, guid: d9221909e0287ba4eb8475fc6034fa6b, type: 2}
+  - {fileID: 11400000, guid: a5f927d5775372c43a7b8af62eae92d1, type: 2}
+  - {fileID: 11400000, guid: cd0cb4a6c761453458ca209b5e5cc798, type: 2}
+  - {fileID: 11400000, guid: bee580c02776212438bb65a291a8d205, type: 2}
+  - {fileID: 11400000, guid: 2a77f765cd97ffd4e8e85e74336a63d9, type: 2}
+  - {fileID: 11400000, guid: 45479732180b7774793dcd251e23aaa2, type: 2}
+  - {fileID: 11400000, guid: fe266f94fe83dc54e89dfeef23b13b65, type: 2}
+  Standards:
+  - Class: 3
+    Part: {fileID: 11400000, guid: 1690315fd29925f4c9ad209eafc2b2c8, type: 2}
+  Visuals: {fileID: 11400000, guid: b6f1fc0174f15a7409d5d45f39f9e45c, type: 2}

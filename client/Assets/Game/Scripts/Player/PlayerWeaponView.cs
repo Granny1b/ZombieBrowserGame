@@ -58,6 +58,7 @@ namespace Game.Player
             public Transform Transform;
             public Renderer[] Renderers; // its parts
             public Renderer Whole; // the same in one piece, only with the local art
+            public Renderer[] Fitted; // attachments (ADR 031): on it in both cases
             public WeaponVisualDefinition.Entry Entry;
             public WeaponVisualDefinition.HoldProfile Hold;
             public WeaponAnimTimings Timings;
@@ -1184,6 +1185,7 @@ namespace Game.Player
             var whole = model.Transform.Find(WholeChild);
             model.Whole = whole != null ? whole.GetComponent<Renderer>() : null;
             model.Renderers = System.Array.FindAll(model.Root.GetComponentsInChildren<Renderer>(true), r => r != model.Whole);
+            model.Fitted = prefab != null ? AttachmentLooks.FitStandards(model.Transform, weapon, _registry) : System.Array.Empty<Renderer>();
             model.Slide = Part(model, model.Entry.SlideChild, out model.SlideRest);
             model.Bolt = Part(model, model.Entry.BoltChild, out model.BoltRest);
             model.BoltRotation = model.Bolt != null ? model.Bolt.localRotation : Quaternion.identity;
@@ -1236,7 +1238,8 @@ namespace Game.Player
                 }
             }
 
-            var away = (_camera.transform.position - transform.position).sqrMagnitude;
+            var closer = CameraZoom.Apparent(1f); // in a scope what is far looks near
+            var away = (_camera.transform.position - transform.position).sqrMagnitude * closer * closer;
             var detail = Beyond(away, CarriedFar, _detail > 1) ? 2 : Beyond(away, HipFar, _detail > 0) ? 1 : 0;
             if (detail != _detail)
             {
@@ -1253,6 +1256,11 @@ namespace Game.Player
         {
             var mode = on ? ShadowCastingMode.On : ShadowCastingMode.Off;
             foreach (var r in model.Renderers)
+            {
+                r.shadowCastingMode = mode;
+            }
+
+            foreach (var r in model.Fitted)
             {
                 r.shadowCastingMode = mode;
             }
@@ -1307,6 +1315,11 @@ namespace Game.Player
                 foreach (var r in model.Renderers)
                 {
                     r.forceRenderingOff = off || whole;
+                }
+
+                foreach (var r in model.Fitted)
+                {
+                    r.forceRenderingOff = off || _detail == 2;
                 }
             }
         }

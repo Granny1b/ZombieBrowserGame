@@ -375,7 +375,7 @@ Item ownership changes happen **only** in API transactions; `item_audit` makes d
 - Vehicles
 - Crafting / base building
 - Clans / groups, voice chat
-- Weapon attachments with visual changes
+- Weapon attachments with visual changes: brought forward by the owner on 2026-12-22, [ADR 031](decisions/031-weapon-customization.md). Scope, data, rules and models first; finding, fitting and saving after the running wave
 - Multiple maps / server instances with matchmaking
 - Seasons / wipes, leaderboards
 - UDP transport for the desktop client
