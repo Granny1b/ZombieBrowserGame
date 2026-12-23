@@ -35,7 +35,6 @@ namespace Game.DevTools.Editor
         public const string MapFolder = LocalAssetRegistrySetup.LocalFolder + "/Maps";
 
         private const string Source = "Assets/ThirdParty/GrandZ/FieldArt/AlderVale/AlderValeIsland.unity";
-        private const string LightPipeline = "Assets/ThirdParty/GrandZ/FieldArt/AlderVale/IslandBuilt/Alder survey.asset";
         private const string MarkerType = "AlderVale.ValeMarker";
 
         /// <summary>What the map had on 2026-12-17. It may grow; with fewer, something of it got lost.</summary>
@@ -125,13 +124,6 @@ namespace Game.DevTools.Editor
             info.transform.SetParent(null, false);
             (info.GroundPoints, info.Zones) = FindZombiePoints(world, zones, arrivals, info);
             info.ZombiePaths = BakeZombiePaths(world, info);
-            var pipeline = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(LightPipeline);
-            if (pipeline == null)
-            {
-                throw new FileNotFoundException($"{LightPipeline}: the map's render settings for the browser are missing.");
-            }
-
-            info.gameObject.AddComponent<ScenePipelineOverride>().Pipeline = pipeline;
 
             Object.DestroyImmediate(Find(world, "Gameplay").gameObject);
             Object.DestroyImmediate(Find(world, "Navigation").gameObject);
