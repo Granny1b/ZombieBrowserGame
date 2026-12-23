@@ -525,7 +525,7 @@ docker compose exec api dotnet Api.dll unmute <account or character>
 - `[Guard]` lines in the game server's log say who was cut off or refused and why. To loosen a limit:
   `GAMESERVER_ARGS="-guardMessages 600"`; 0 switches it off.
 - Weather (ADR 044): `GAMESERVER_WEATHER` in `.env`. `off` (default) = always clear and admins cannot change it, `auto` = by the
-  map's plan, or one kind (`overcast`, `mist`) that stays. After a change: `docker compose up -d gameserver-1`.
+  map's plan, or one kind (`overcast`, `mist`) that stays; an unknown word = off. After a change: `docker compose up -d gameserver-1`.
 - Where alerts go is `ALERT_WEBHOOK_URL`: the owner enters it on the VM.
 
 ### Logs and stats lines

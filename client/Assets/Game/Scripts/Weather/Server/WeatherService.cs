@@ -60,8 +60,8 @@ namespace Game.Weather.Server
                 }
                 else
                 {
-                    Debug.LogWarning($"{LogTag} -weather {options.Kind}: this map has no such weather. The plan decides.");
-                    Mode = WeatherMode.Auto;
+                    Debug.LogWarning($"{LogTag} -weather {options.Kind}: this map has no such weather. It stays off.");
+                    Mode = WeatherMode.Off; // a misspelt "off" must not start the weather
                 }
             }
         }

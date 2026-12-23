@@ -162,10 +162,10 @@ namespace Game.Tests.Weather
         }
 
         [Test]
-        public void AFixedKindThatIsNotThere_LeavesItToThePlan()
+        public void AWordItDoesNotKnow_LeavesTheWeatherOff()
         {
             LogAssert.Expect(LogType.Warning, new Regex("no such weather"));
-            Assert.That(Service("-weather hail").Mode, Is.EqualTo(WeatherMode.Auto));
+            Assert.That(Service("-weather of").Mode, Is.EqualTo(WeatherMode.Off));
         }
 
         [Test]

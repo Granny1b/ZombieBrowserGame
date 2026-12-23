@@ -67,8 +67,9 @@ namespace Game.Weather.Editor
 
         private void StopPreview()
         {
-            _preview?.Dispose();
-            _preview = null;
+            var preview = _preview;
+            _preview = null; // first: putting back can change the active scene for a moment, which comes here again
+            preview?.Dispose();
         }
 
         private void CreateGUI()

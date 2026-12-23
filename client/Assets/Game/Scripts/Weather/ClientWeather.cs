@@ -89,7 +89,7 @@ namespace Game.Weather
         }
 
         public string Decides => !HasServer ? string.Empty
-            : State.Held ? "An admin chose it. It stays until you let the server decide, or until the server restarts."
+            : State.Held ? "It is held: an admin or the server's settings chose it. It stays until you let the server decide."
             : "The server decides by itself.";
 
         public string Note => "Everybody on this server sees it. Only the look changes: zombies, shots and walking stay the same.";

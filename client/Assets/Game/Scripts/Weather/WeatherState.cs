@@ -32,7 +32,7 @@ namespace Game.Weather
         public byte To;
         public byte ToShare;
 
-        /// <summary>An admin chose it: the server does not change it by itself.</summary>
+        /// <summary>An admin or the server's settings chose it: the server does not change it by itself.</summary>
         public bool Held;
 
         /// <summary>How many kinds the mix at the start has, 1 to <see cref="MaxParts"/>.</summary>

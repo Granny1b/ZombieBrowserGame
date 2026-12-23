@@ -166,7 +166,7 @@ namespace Game.Tests.Admin
             public string Name => "Weather";
             public IReadOnlyList<string> Choices { get; } = new[] { "Clear", "Mist" };
             public string Now => "Now: changing to Mist at 100 %, there in 600 s.";
-            public string Decides => "An admin chose it. It stays until you let the server decide, or until the server restarts.";
+            public string Decides => "It is held: an admin or the server's settings chose it. It stays until you let the server decide.";
             public string Note => "Only the look changes.";
         }
 
