@@ -84,6 +84,37 @@ namespace Game.Net.FishNet.Chat.Tests
         }
 
         [Test]
+        public void ABlock_IsTheOneOfThisMoment_AndCountsBothWays()
+        {
+            Join(1);
+            Join(2);
+            Assert.That(_people.AreApart(1, 2), Is.False);
+            Assert.That(_players.TryGetClient(1, out var one));
+            Assert.That(_players.TryGetClient(2, out var two));
+            _players.SetStanding(one.Character, new PlayerStanding { ApartFrom = new[] { two.Character } });
+            Assert.That(_people.AreApart(1, 2) && _people.AreApart(2, 1));
+            Assert.That(_people.AreApart(1, 9) || _people.AreApart(9, 1), Is.False);
+            _players.SetStanding(one.Character, default);
+            Assert.That(_people.AreApart(1, 2), Is.False);
+        }
+
+        [Test]
+        public void ABlock_DoesNotCount_WhenOneOfThemIsAnAdmin([Values] bool byTheAdmin)
+        {
+            Join(1);
+            Join(2);
+            Join(3);
+            Assert.That(_players.TryGetClient(1, out var admin));
+            Assert.That(_players.TryGetClient(2, out var player));
+            Assert.That(_players.TryGetClient(3, out var third));
+            _players.SetStanding(admin.Character, new PlayerStanding { Role = PlayerRole.Admin, ApartFrom = byTheAdmin ? new[] { player.Character } : null });
+            _players.SetStanding(player.Character, new PlayerStanding { ApartFrom = byTheAdmin ? new[] { third.Character } : new[] { admin.Character, third.Character } });
+            Assert.That(_people.AreApart(1, 2) || _people.AreApart(2, 1), Is.False);
+            Assert.That(_players.AreApart(admin, player), "for a trade it still counts");
+            Assert.That(_people.AreApart(2, 3) && _people.AreApart(3, 2), "two ordinary players");
+        }
+
+        [Test]
         public void WithoutABody_ThereIsNoPlace()
         {
             Join(1);

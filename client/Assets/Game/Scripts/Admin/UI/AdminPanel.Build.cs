@@ -58,6 +58,7 @@ namespace Game.Admin.UI
         private readonly List<Button> _forAccount = new List<Button>(); // also for who has left
         private readonly List<Sure> _sures = new List<Sure>();
         private Text _pageText, _chosenText, _godText, _godLine, _notice, _noticeInPanel;
+        private readonly Text[] _numbers = new Text[4];
         private UiTextField _reason;
         private Choice _time, _zombie, _count, _crate, _zone;
 
@@ -154,13 +155,17 @@ namespace Game.Admin.UI
             ForAccount(Button(on, "End mute", RightX - 150f, y3, 210f, () => AskAbout(AdminAction.Mute, "End the mute of")));
             ForAccount(SureButton(on, "Ban", RightX + 75f, y3, 210f, () => AskAbout(AdminAction.Ban, "Ban", Minutes)));
             ForAccount(Button(on, "End ban", RightX + 300f, y3, 210f, () => AskAbout(AdminAction.Ban, "End the ban of")));
+            for (var i = 0; i < _numbers.Length; i++)
+            {
+                _numbers[i] = Title(on, string.Empty, RightX - 480f, 122f - i * 28f, 19, i == _numbers.Length - 1 ? UiKit.Amber : UiKit.Quiet);
+            }
         }
 
         private int Minutes => AdminWords.Times[_time.Index].Minutes;
 
         private void BuildOwn(Transform on)
         {
-            const float y0 = 90f, y1 = 36f, y2 = -50f, y3 = -136f, y4 = -222f;
+            const float y0 = -20f, y1 = -74f, y2 = -160f, y3 = -246f, y4 = -332f;
             Title(on, "You", RightX - 480f, y0, 22, UiKit.Quiet);
             _godText = TextOf(Button(on, "God mode", RightX - 375f, y1, 210f, () =>
                 Ask("God mode", new AdminRequest { Action = AdminAction.GodMode, On = !_admin.GodMode })));
@@ -239,6 +244,7 @@ namespace Game.Admin.UI
         {
             _chosen = character;
             NotSure(); // "Sure?" was about somebody else
+            Look();
             ShowPlayers();
         }
 
@@ -281,6 +287,13 @@ namespace Game.Admin.UI
 
             var chosen = TryGetChosen(out var who);
             _chosenText.text = chosen ? $"{who.Name}   ({AdminWords.Of(who)})" : "Choose a player on the left";
+            var hasNumbers = chosen && _admin.NumbersOf == _chosen;
+            var lines = hasNumbers ? AdminWords.Of(_admin.Numbers, who.Has(AdminPlayerFlags.Odd)) : null;
+            for (var i = 0; i < _numbers.Length; i++)
+            {
+                Set(_numbers[i], hasNumbers ? lines[i] : string.Empty);
+            }
+
             foreach (var button in _forChosen)
             {
                 Enable(button, chosen && !who.Has(AdminPlayerFlags.Left));

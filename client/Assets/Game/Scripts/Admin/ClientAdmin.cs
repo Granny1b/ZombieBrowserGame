@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Net;
 
 namespace Game.Admin
 {
@@ -24,6 +25,11 @@ namespace Game.Admin
         /// <summary>The newest list; empty until the panel has asked for it.</summary>
         public IReadOnlyList<AdminPlayerInfo> Players => _players;
 
+        /// <summary>Whose <see cref="Numbers"/> came with the newest list; empty = nobody's.</summary>
+        public Guid NumbersOf { get; private set; }
+
+        public ShooterNumbers Numbers { get; private set; }
+
         /// <summary>Counts up with every new list.</summary>
         public int Version { get; private set; }
 
@@ -45,6 +51,7 @@ namespace Game.Admin
             {
                 _players.Clear();
                 _players.AddRange(message.Players);
+                (NumbersOf, Numbers) = (message.NumbersOf, message.Numbers);
                 Version++;
             }
 
@@ -58,6 +65,7 @@ namespace Game.Admin
         public void Clear()
         {
             GodMode = false;
+            NumbersOf = Guid.Empty;
             _players.Clear();
             Version++;
         }

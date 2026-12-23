@@ -38,6 +38,9 @@ namespace Game.Admin
         bool DropCrate(PlayerRecord player, AdminCrate crate);
 
         void Kick(int clientId);
+
+        /// <summary>What was counted about the players (ADR 042); null = nothing counts here.</summary>
+        IShooterRecords Records { get; }
     }
 
     /// <summary>
