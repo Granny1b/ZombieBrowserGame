@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Game.Inventory.Match;
+using Game.Net;
 using Game.Net.Combat;
 using WeaponLoadout = Game.Net.Combat.WeaponLoadout;
 using NUnit.Framework;
@@ -32,7 +34,11 @@ namespace Game.Inventory.Tests
         }
 
         [TearDown]
-        public void TearDown() => _map.Dispose();
+        public void TearDown()
+        {
+            PlayerServices.Directory.Clear();
+            _map.Dispose();
+        }
 
         private TestPlayer Join(Vector3 feet)
         {
@@ -205,6 +211,83 @@ namespace Game.Inventory.Tests
             Ask(_ann, _bob, InventoryRequestKind.TradeAsk, (uint)_bob.ClientId);
             Assert.That(LastAnswer(_ann), Is.EqualTo(InventoryReply.Done), "no pause after no answer");
             Assert.That(_bob.Inventory.Trade.AskedBy, Is.EqualTo(_ann.ClientId));
+        }
+
+        // ------------------------------------------------------------------ blocks (ADR 042)
+
+        /// <summary>The first one has blocked the others, as the API tells the server; nobody = it ends the blocks.</summary>
+        private void Block(TestPlayer by, params TestPlayer[] whom)
+        {
+            var players = PlayerServices.Directory;
+            foreach (var p in _match.Players)
+            {
+                if (!players.TryGetCharacter(_match.Server.CharacterIdOf(p), out _))
+                {
+                    players.Join(p.ClientId, new PlayerIdentity(Guid.NewGuid(), _match.Server.CharacterIdOf(p), "x", default));
+                }
+            }
+
+            players.SetStanding(_match.Server.CharacterIdOf(by), new PlayerStanding { ApartFrom = whom.Select(p => _match.Server.CharacterIdOf(p)).ToArray() });
+        }
+
+        [Test]
+        public void ABlock_MakesTheQuestionSilent_BothWays_AndNobodyIsToldOfIt()
+        {
+            var question = (int)(TradeRules.QuestionSeconds * 30) + 5;
+            Block(_ann, _bob);
+            foreach (var (from, to) in new[] { (_bob, _ann), (_ann, _bob) })
+            {
+                Ask(from, to, InventoryRequestKind.TradeAsk, (uint)to.ClientId);
+                Assert.That(LastAnswer(from), Is.EqualTo(InventoryReply.Done), "as if it was asked");
+                Assert.That(from.Inventory.Trade.Asking, Is.EqualTo(to.ClientId), "and waits like anybody");
+                Assert.That(to.Inventory.Trade.AskedBy, Is.EqualTo(-1));
+                Ask(to, from, InventoryRequestKind.TradeAnswer, (uint)from.ClientId, (int)TradeAnswer.Yes);
+                Assert.That(LastAnswer(to), Is.EqualTo(InventoryReply.BadRequest), "a made-up yes");
+                Assert.That(from.Inventory.Trade.Partner, Is.EqualTo(-1));
+                _match.Run(question);
+                Assert.That(_ends[from], Is.EqualTo(new[] { TradeEnd.NoAnswer }));
+                Assert.That(_ends[to], Is.Empty.Or.EqualTo(new[] { TradeEnd.NoAnswer }), "nothing about the other's question");
+            }
+
+            Block(_ann);
+            Ask(_bob, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Assert.That(_ann.Inventory.Trade.AskedBy, Is.EqualTo(_bob.ClientId), "the block is over");
+        }
+
+        [Test]
+        public void ABlock_TakesAnOpenQuestionAway_AndASilentOneIsInNobodysWay()
+        {
+            var cid = Join(new Vector3(1f, 0f, 1f));
+            _match.Run(5);
+            Ask(_bob, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Block(_ann, _bob);
+            _match.Run(5);
+            Assert.That(_ann.Inventory.Trade.AskedBy, Is.EqualTo(-1));
+            Assert.That(_ends[_ann].Concat(_ends[_bob]), Is.Empty);
+            Assert.That(_bob.Inventory.Trade.Asking, Is.EqualTo(_ann.ClientId));
+
+            Ask(cid, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Assert.That(_ann.Inventory.Trade.AskedBy, Is.EqualTo(cid.ClientId), "somebody else may ask Ann");
+            Ask(_ann, cid, InventoryRequestKind.TradeAnswer, (uint)cid.ClientId, (int)TradeAnswer.Yes);
+            Assert.That(_ann.Inventory.Trade.Partner, Is.EqualTo(cid.ClientId));
+            Assert.That(_ends[_bob], Is.EqualTo(new[] { TradeEnd.Busy }), "what everybody is told whose question is still open then");
+            Assert.That(_ends[_ann], Is.Empty);
+
+            Block(_ann, cid);
+            _match.Run(5);
+            Assert.That(_ann.Inventory.Trade.Partner, Is.EqualTo(cid.ClientId), "a trade that runs is theirs to cancel");
+        }
+
+        [Test]
+        public void TakingBackASilentQuestion_LooksLikeAnyOther()
+        {
+            Block(_ann, _bob);
+            Ask(_bob, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Ask(_bob, _ann, InventoryRequestKind.TradeCancel);
+            Assert.That(_bob.Inventory.Trade.Asking, Is.EqualTo(-1));
+            Assert.That(_ends[_ann].Concat(_ends[_bob]), Is.Empty, "Ann was never asked: nothing was taken back");
+            Ask(_bob, _ann, InventoryRequestKind.TradeAsk, (uint)_ann.ClientId);
+            Assert.That(LastAnswer(_bob), Is.EqualTo(InventoryReply.TradeWait));
         }
 
         [Test]
