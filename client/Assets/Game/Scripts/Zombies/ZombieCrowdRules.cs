@@ -26,7 +26,7 @@ namespace Game.Zombies
 
         public static ZombieCrowdRules Default => new ZombieCrowdRules
         {
-            MaxPerClient = 40, MaxEntersPerUpdate = 8, FastRateM = NetInterest.CrowdFastRateDistance,
+            MaxPerClient = 60, MaxEntersPerUpdate = 12, FastRateM = NetInterest.CrowdFastRateDistance,
             RareRateM = NetInterest.CrowdRareRateDistance,
         };
     }

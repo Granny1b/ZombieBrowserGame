@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted |
-| **State** | Built 2026-12-22 and 23 on a local branch, not online. The limits that players notice (40 per player, 8 new at a time) are unchanged until the lead raises them |
+| **State** | Built 2026-12-22 and 23 on a local branch, not online. The lead raised the limits that players notice from 40 per player and 8 new at a time to **60 and 12** on 2026-12-23, after the [common measurement](../next-wave.md); the table below was made with the old ones |
 | **Date** | 2026-12-22 |
 | **Deciders** | Project owner (wants many more zombies while the web client stays smooth). Built by Claude Code |
 | **Roadmap item** | Next wave, thread 1 ([docs/next-wave.md](../next-wave.md)) |

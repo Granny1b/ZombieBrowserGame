@@ -152,10 +152,12 @@ namespace Game.Player
                 return null;
             }
 
-            return part.Root.transform.Find(MountPrefix + weaponId.Substring(weaponId.IndexOf('.') + 1));
+            // A first weapon with another model (ADR 030) sits around the same grip point, so its place is the first model's.
+            var name = weaponId.Substring(weaponId.IndexOf('.') + 1);
+            return part.Root.transform.Find(MountPrefix + (name.EndsWith(OwnModel, System.StringComparison.Ordinal) ? name.Substring(0, name.Length - OwnModel.Length) : name));
         }
 
-        private const string MountPrefix = "Stow_";
+        private const string MountPrefix = "Stow_", OwnModel = ".own"; // WeaponModelSetup.OwnModelId
 
         private void Mounts()
         {

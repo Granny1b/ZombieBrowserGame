@@ -2,7 +2,26 @@
 
 Started 2026-12-22 by the lead session, which alone edits this file. Base branch for every thread: `test/next-wave` (= `main` at 5513145 plus this file and three helpers). It follows [the first master plan](master-plan.md); its closed files and common rules still count, except where this file says otherwise.
 
-**State on 2026-12-23:** all six threads are done and merged into `test/next-wave` on this PC. Next: the common tests and measurements (lead), then the owner's yes for `main` and for going online.
+**State on 2026-12-23:** all six threads are done and merged into `test/next-wave` on this PC. The common measurement is below. A real run in Chrome (300 zombies, 7 bots, scope, gear, map) and a review of how the pieces work together followed; what they found is fixed. Next: the owner's yes for `main` and for going online.
+
+## Measured together (2026-12-23)
+
+All six threads in one build, on the owner's PC. Milliseconds of work per picture in Chrome, median of two runs (`tools/bench`); "slowed" is a processor at a quarter of its speed.
+
+| Case | Before the wave | Together |
+|---|---|---|
+| Town, no zombies | 2.65 | 2.37 |
+| Town, 40 zombies | 7.36 | 5.22 |
+| Town, 60 zombies | 9.38 | 6.36 |
+| Town, 80 zombies | 11.75 | 7.29 |
+| Mall, 40 zombies | 8.84 | 6.43 |
+| Town, 40 zombies and 20 players | 12.93 | 8.39 |
+| Town, 40 zombies, slowed | 57.6 (17 pictures/s) | 29.3 (33) |
+| Town, 60 zombies, slowed | 104 (9) | 33.0 (29) |
+| Mall, 40 zombies, slowed | 68.9 (14) | 34.2 (28) |
+| Whole web page | 86.8 MB | 85.2 MB |
+
+The server with 500 zombies and 20 bots in one town (WSL): at most 60 per player and 12 new at a time: tick p99 3.2 ms, 13.5 kbit/s of zombies per player; at most 40: 2.8 ms, 9.9 kbit/s. **So 60 is the default now**.
 
 ## Why
 

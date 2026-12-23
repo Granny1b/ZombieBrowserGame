@@ -143,6 +143,15 @@ namespace Game.DevTools.WeaponCreator
             return null;
         }
 
+        /// <summary>Why a mission keeps this thing from being deleted, or null: a crate with an unknown thing stops every build.</summary>
+        public static string WhyAMissionNeedsIt(string id, string name)
+        {
+            const string missions = Content + "/Missions";
+            var user = !Directory.Exists(missions) ? null : Directory.GetFiles(missions, "*.asset", SearchOption.AllDirectories)
+                .FirstOrDefault(file => File.ReadLines(file).Any(line => line.TrimEnd().EndsWith("ItemId: " + id, StringComparison.Ordinal)));
+            return user != null ? $"{Path.GetFileNameWithoutExtension(user)} still gives {name}. Take it out of the crate in the Mission Editor first." : null;
+        }
+
         /// <summary>Takes an item away with its lines in the loot; the file goes to the recycle bin. Ask first, there is no Undo.</summary>
         public static void Delete(ItemDefinition item)
         {

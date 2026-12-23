@@ -41,7 +41,8 @@ namespace Game.DevTools.ModelManager
         /// true when something changed. <paramref name="find"/> gives the ready model of a choice, without a prefab when it is
         /// not on this PC: then the setup's own stays.
         /// </summary>
-        public static bool Apply(ModelChoices choices, AssetRegistry registry, Func<ModelChoices.Choice, Look> find)
+        /// <param name="isFromSetup">False when what is in the registry now may be an earlier choice: that is no way back.</param>
+        public static bool Apply(ModelChoices choices, AssetRegistry registry, Func<ModelChoices.Choice, Look> find, bool isFromSetup = true)
         {
             var changed = false;
             foreach (var choice in choices.Choices)
@@ -59,7 +60,7 @@ namespace Game.DevTools.ModelManager
                     continue;
                 }
 
-                if (!isListed || entry.Prefab != look.Prefab)
+                if (isFromSetup && (!isListed || entry.Prefab != look.Prefab))
                 {
                     choice.Own = OwnOf(isListed ? entry : null);
                 }
@@ -154,6 +155,19 @@ namespace Game.DevTools.ModelManager
         {
             var build = Type.GetType("Game.Zombies.Editor.ZombieLocalLook, Game.Zombies.Editor")?.GetMethod("BuildLighterMeshes", new[] { typeof(string), typeof(GameObject) });
             return build?.Invoke(null, new object[] { MeshesName(id, source), prefab }) is ScriptableObject meshes && meshes != null;
+        }
+
+        /// <summary>Once more for every chosen zombie: the artist may have sent new meshes since the choice.</summary>
+        internal static void MakeLighterMeshesAgain()
+        {
+            foreach (var choice in ModelChoices.Shared.Choices.Where(c => IsZombie(c.Id)))
+            {
+                var prefab = FindPrefab(choice.Model);
+                if (prefab != null)
+                {
+                    MakeLighterMeshes(choice.Id, prefab, choice.Model);
+                }
+            }
         }
 
         private static bool UsesCopy(string id) => id == AssetRegistry.PlayerCharacterId || id.StartsWith("icon.", StringComparison.Ordinal);
@@ -288,6 +302,7 @@ namespace Game.DevTools.ModelManager
             (choice.Model, choice.Place) = (source, place);
             choices.Remember(id, source, place, null);
             choices.Save();
+            Apply(choices, ModelSlots.Local, Find, isFromSetup: false);
             SaveRegistry();
         }
 
@@ -357,6 +372,11 @@ namespace Game.DevTools.ModelManager
         {
             var choices = ModelChoices.Shared;
             choices.Save();
+            if (ModelSlots.Local != null)
+            {
+                Apply(choices, ModelSlots.Local, Find, isFromSetup: false); // before anything saves the registry
+            }
+
             foreach (var gone in before.Where(b => choices.Find(b.Id) == null))
             {
                 PutBack(gone);

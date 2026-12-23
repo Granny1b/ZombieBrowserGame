@@ -249,6 +249,13 @@ namespace Game.Inventory.Tests
             Assert.That(AmmoCreation.NameProblem(name, AmmoCreation.TakenIds(_weapons, _items)) == null, Is.EqualTo(works));
 
         [Test]
+        public void WhatIsInAMissionsCrate_IsNeeded()
+        {
+            Assert.That(ItemCreation.WhyAMissionNeedsIt("ammo.12g", "Shells"), Does.Contain("mission.").And.Contain("Shells"));
+            Assert.That(ItemCreation.WhyAMissionNeedsIt("ammo.300_test", ".300"), Is.Null);
+        }
+
+        [Test]
         public void TheAmmoOfTheGame_CannotBeDeleted()
         {
             foreach (var ammo in _weapons.Ammo)

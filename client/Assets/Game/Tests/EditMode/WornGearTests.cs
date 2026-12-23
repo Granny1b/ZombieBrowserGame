@@ -118,6 +118,7 @@ namespace Game.Tests.EditMode
             Assert.That(_gear.MountVersion, Is.Not.EqualTo(version), "the weapons move over");
             Assert.That(_gear.Mount("weapon.rifle", false).parent.name, Is.EqualTo("Pack"));
             Assert.That(_gear.Mount("weapon.pistol", true).parent.name, Is.EqualTo("Holster"));
+            Assert.That(_gear.Mount("weapon.pistol.own", true), Is.SameAs(_gear.Mount("weapon.pistol", true)), "the owner chose another model for it");
             Assert.That(_gear.Mount("weapon.unknown", false), Is.Null);
         }
 

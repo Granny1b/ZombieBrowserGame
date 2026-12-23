@@ -243,7 +243,7 @@ namespace Game.Zombies
             {
                 var ghost = ghosts[_dribbler++ % ghosts.Count];
                 if (!ghost.Drawn || ghost.Dead || ghost.Loss == LimbLoss.None ||
-                    (_camera != null && (ghost.Pose.Feet - _camera.transform.position).sqrMagnitude > DribbleDistance * DribbleDistance))
+                    (_camera != null && CameraZoom.Apparent((ghost.Pose.Feet - _camera.transform.position).magnitude) > DribbleDistance))
                 {
                     continue;
                 }

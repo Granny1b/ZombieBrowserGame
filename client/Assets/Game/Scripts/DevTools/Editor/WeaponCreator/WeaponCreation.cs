@@ -176,6 +176,12 @@ namespace Game.DevTools.WeaponCreator
                 return $"{string.Join(", ", users)} looks or sounds like {name}. Give it another look and sound first.";
             }
 
+            var mission = ItemCreation.WhyAMissionNeedsIt(weapon.Id, name);
+            if (mission != null)
+            {
+                return mission;
+            }
+
             if (BuildTools.BuiltIds(BuildTools.BuiltWeaponsPath).Contains(weapon.Id))
             {
                 return $"{name} was in a build of the server. A player who has one in a saved character could not join any more.";

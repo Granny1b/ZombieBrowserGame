@@ -146,7 +146,7 @@ namespace Game.DevTools.WeaponCreator
                 return $"New players start with {name}.";
             }
 
-            return ItemCreation.WhyPlayersMayHaveIt(name, AssetDatabase.GetAssetPath(ammo));
+            return ItemCreation.WhyAMissionNeedsIt(ammo.Id, name) ?? ItemCreation.WhyPlayersMayHaveIt(name, AssetDatabase.GetAssetPath(ammo));
         }
 
         /// <summary>Takes ammo away with its item and its lines in the loot; the files go to the recycle bin. Ask first, there is no Undo.</summary>

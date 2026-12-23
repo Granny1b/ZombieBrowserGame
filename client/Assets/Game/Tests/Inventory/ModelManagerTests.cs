@@ -96,6 +96,32 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void ASecondChoice_KeepsTheSetupsOwnAsTheWayBack()
+        {
+            var (registry, choices) = (Made(ScriptableObject.CreateInstance<AssetRegistry>()), Made(ScriptableObject.CreateInstance<ModelChoices>()));
+            var (own, first, second, newer) = (Model("own"), Model("first"), Model("second"), Model("newer"));
+            registry.Set(Entry("prop.stash", own, 2f));
+            choices.Choices.Add(new ModelChoices.Choice { Id = "prop.stash", Model = new ModelChoices.Source("first", "Pack") });
+            var chosen = first;
+            ModelSwitch.Look Find(ModelChoices.Choice _) => new ModelSwitch.Look { Prefab = chosen };
+            ModelSwitch.Apply(choices, registry, Find);
+
+            foreach (var next in new[] { second, first }) // another choice, then Undo
+            {
+                chosen = next;
+                Assert.That(ModelSwitch.Apply(choices, registry, Find, isFromSetup: false), Is.True);
+                Assert.That(ModelSwitch.Apply(choices, registry, Find), Is.False, "nothing left to do when the registry is saved");
+                registry.TryGet("prop.stash", out var now);
+                Assert.That(now.Prefab, Is.SameAs(next));
+                Assert.That(choices.Choices[0].Own.Place.Scale, Is.EqualTo(2f), "still the setup's");
+            }
+
+            registry.Set(Entry("prop.stash", newer, 4f));
+            ModelSwitch.Apply(choices, registry, Find);
+            Assert.That(choices.Choices[0].Own.Place.Scale, Is.EqualTo(4f), "a setup that ran again");
+        }
+
+        [Test]
         public void AZombiesLighterMeshes_ChangeWithTheModel_AndOtherDataStays()
         {
             var (registry, choices) = (Made(ScriptableObject.CreateInstance<AssetRegistry>()), Made(ScriptableObject.CreateInstance<ModelChoices>()));

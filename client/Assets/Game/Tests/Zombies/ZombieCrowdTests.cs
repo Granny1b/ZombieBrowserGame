@@ -254,6 +254,7 @@ namespace Game.Tests.Zombies
         [Test]
         public void InACrowd_TheLivingComeBeforeTheCorpses_AndTheDeadLetAKeptShotThrough()
         {
+            LimitTo40();
             _world.Definition.Settings.WanderRadiusCm = 0;
             for (var i = 0; i < 60; i++) _world.Spawn(new Vector3(0f, 0f, 10f + i * 0.3f));
             _world.Step(30);
@@ -269,13 +270,22 @@ namespace Game.Tests.Zombies
             Assert.That(living, Is.EqualTo(36), "20 without the rule; the four corpses at the player's feet may stay");
         }
 
+        /// <summary>These crowds of 60 must be more than a player is sent, whatever the shipped limit is.</summary>
+        private void LimitTo40()
+        {
+            var rules = ZombieCrowdRules.Default;
+            rules.MaxPerClient = 40;
+            _world.Server.Begin(new[] { _world.Definition }, 64, 7, rules);
+        }
+
         [Test]
         public void TheCap_KeepsTheNearest_AndDoesNotFlicker()
         {
+            LimitTo40();
             for (var i = 0; i < 60; i++) _world.Spawn(new Vector3(0f, 0f, 1f + i * 0.6f));
             _world.Definition.Settings.WanderRadiusCm = 0;
             _world.Step(60);
-            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(ZombieCrowdRules.Default.MaxPerClient));
+            Assert.That(_world.Crowd.Ghosts.Count, Is.EqualTo(40));
             var before = _world.Server.Stats.Enters;
             for (var i = 0; i < 60; i++)
             {

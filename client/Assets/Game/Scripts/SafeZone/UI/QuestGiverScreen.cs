@@ -104,7 +104,7 @@ namespace Game.SafeZone.UI
         {
             if (_near != null)
             {
-                Open(_near, frame.Now);
+                Open(_near, Time.time, frame.Now);
             }
         }
 
@@ -129,10 +129,12 @@ namespace Game.SafeZone.UI
 
         // ------------------------------------------------------------------ the screen
 
-        internal void Open(QuestGiver giver, float now)
+        /// <param name="now"><see cref="Time.time"/>: the missions' waiting times run on that clock, as on the map.</param>
+        /// <param name="openedAt"><see cref="HudFrame.Now"/>, the other clock, for the keys.</param>
+        internal void Open(QuestGiver giver, float now, float openedAt)
         {
             GameScreens.Open(this);
-            _openedAt = now;
+            _openedAt = openedAt;
             _page = 0;
             _shownSecond = -1;
             _list.Begin(_missions.Places, MapInfo.Active);
@@ -162,9 +164,9 @@ namespace Game.SafeZone.UI
                 return;
             }
 
-            if (_shownSecond != (int)frame.Now)
+            if (_shownSecond != (int)Time.time)
             {
-                Refresh(frame.Now); // the waiting times run, and a step may be done by now
+                Refresh(Time.time); // the waiting times run, and a step may be done by now
             }
         }
 

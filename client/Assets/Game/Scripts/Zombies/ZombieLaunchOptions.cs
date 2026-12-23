@@ -12,7 +12,7 @@ namespace Game.Zombies
     /// way to say it, is one every S seconds and counts only without <c>-zombieRefill</c>. <c>-zombieFastRate M</c>: idle ones
     /// farther than M metres from every player move in longer steps (<see cref="ZombieCrowdRules.FastRateM"/>), and with
     /// <c>-zombieRareRate M</c> in the longest ones (<see cref="ZombieCrowdRules.RareRateM"/>). Like <c>LaunchOptions</c> the last occurrence wins,
-    /// so <c>GAMESERVER_ARGS</c> can override. <c>-zombiesPerClient N</c> (default 40) and <c>-zombieEntersPerUpdate N</c> (default 8)
+    /// so <c>GAMESERVER_ARGS</c> can override. <c>-zombiesPerClient N</c> (default 60) and <c>-zombieEntersPerUpdate N</c> (default 12)
     /// set how many of them a player is sent (<see cref="ZombieCrowdRules"/>, ADR 025). <c>-zombieType ID</c> makes every one of them that type, for tests. The spawn editor of Phase 6 replaces this.
     /// </summary>
     public struct ZombieLaunchOptions

@@ -504,7 +504,7 @@ namespace Game.DevTools.WeaponCreator
             column.style.marginLeft = 8;
 
             _isDrawingAsked = false; // what was asked of the old picture never happens
-            _preview = new WeaponHoldPreview(Weapon.ModelId);
+            _preview = new WeaponHoldPreview(Weapon.ModelId) { Weapon = Weapon };
             _picture = new Image { scaleMode = ScaleMode.StretchToFill };
             _picture.style.flexGrow = 1;
             _picture.style.flexBasis = 0; // the size of the drawing must not change the size of the picture
@@ -641,7 +641,7 @@ namespace Game.DevTools.WeaponCreator
 
             try
             {
-                _preview.ModelId = Weapon.ModelId;
+                (_preview.ModelId, _preview.Weapon) = (Weapon.ModelId, Weapon);
                 _preview.ShowMarkers = _showMarks;
                 var scale = EditorGUIUtility.pixelsPerPoint;
                 _picture.image = _preview.Render(Mathf.RoundToInt(size.x * scale), Mathf.RoundToInt(size.y * scale), _yaw, _pitch, _zoom, _pose);

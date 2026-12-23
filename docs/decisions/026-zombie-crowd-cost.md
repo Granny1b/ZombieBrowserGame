@@ -37,7 +37,7 @@ The browser skins every body on the processor, on one thread. ADR 006 therefore 
 - The controller must keep its rules: every state at speed 1, no transitions of its own.
 - Two traps in Unity when an Animator is moved by hand: the first `Update` after a `CrossFade` only starts it and loses its time, so `Rebake` sends an empty one first; and one `Update` longer than the blend leaves the new clip at its start, so a body that was unseen for long goes straight to the right moment.
 - A new outfit, soldier or special zombie must be listed in `ZombieLocalLook`, or it is drawn with its original mesh at every distance. Each look costs download (see below).
-- The mesh bank is local, like all bought art. A PC that builds the web page must run `Tools > Setup > Map Local Zombie Look` once after new meshes arrive.
+- The mesh bank is local, like all bought art. A PC that builds the web page must run `Tools > Setup > Apply All Local Looks` once after new meshes arrive. `Map Local Zombie Look` does the same for the setup's own four, but not for a zombie that was chosen in the Model Manager.
 
 ## Validation
 

@@ -20,7 +20,7 @@ The owner wants to change scopes, silencers and more on a weapon, and to look th
 
 **A3. The picture is made in code** (`ScopeHud`): no download. Its canvas lies behind the rest of the HUD, so health and ammo stay readable.
 
-**A4. What draws less far away asks `CameraZoom.Apparent`.** A body at 70 m in an 8x scope is as large as one at 9 m, so its detail and its motion must be those of 9 m.
+**A4. What draws less far away asks `CameraZoom.Apparent`.** A body at 70 m in an 8x scope is as large as one at 9 m, so its detail and its motion must be those of 9 m. The same goes for where a shot meets the level. The player's own muzzle flash and smoke are left out from 2x on: they would fill the lens just when the hit is to be seen.
 
 **A5. An attachment is data** (`AttachmentDefinition`, `Content/Attachments/`): id for good, one place, the kinds of weapon it fits, its effects, its magnifications, model and icon by id. `AttachmentCatalog` lists them: append only, the position is the number on the wire.
 
