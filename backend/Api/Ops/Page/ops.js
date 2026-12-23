@@ -194,6 +194,7 @@ async function overview(no) {
       card("in the world", c.inWorldNow),
       card("logged in (active logins)", c.loginsActive),
       card("parties", c.parties),
+      card("bug reports, last 24 h", link("#/reports", String(o.reportsLastDay))),
       card("save refusals, last 24 h", o.refusalsLastDay, o.refusalsLastDay > 0 ? "alert" : ""),
       card("banned", c.bannedNow),
       card("muted", c.mutedNow)),
@@ -387,7 +388,7 @@ async function account(no, params, id) {
       + (d.lastLogin ? ", newest " + ago(d.lastLogin) : "") + " · ",
       link("#/items/stash/" + a.accountId, d.stashItems + " items in the stash")),
     h("h2", {}, "Characters"),
-    table(["Name", "Made", "Deaths ", "Health ", "Last checkpoint", "Items "], d.characters.map(c => [
+    table(["Name", "Made", "Deaths ", "Health ", "Last checkpoint", "Items ", "Item changes"], d.characters.map(c => [
       h("span", {}, c.name, h("span", { class: "muted mono" }, " " + short(c.id))),
       time(c.createdAt),
       num(c.deaths),
@@ -395,6 +396,7 @@ async function account(no, params, id) {
       c.stateAt ? time(c.stateAt) + " · " + c.mapId + " (" + c.posX.toFixed(0) + ", " + c.posY.toFixed(0) + ", " + c.posZ.toFixed(0) + ")"
         : (c.kitDue ? "new life, starter kit due" : "none"),
       num(link("#/items/character/" + c.id, String(c.items))),
+      link("#/changes/" + c.id, "changes"),
     ]), "No characters."),
     h("h2", {}, "Recent sessions in the world"),
     table(["Character", "Account", "Run", "Joined", "Left", "Why"], sessionRows(d.sessions, true), "Never played."),
@@ -460,6 +462,7 @@ function itemRows(items) {
     num(i.quantity),
     num(i.durability),
     i.loadedRounds ? i.loadedRounds + " × " + i.loadedAmmoId : "",
+    parts(i.parts),
     time(i.updatedAt),
   ]);
 }
@@ -470,7 +473,7 @@ async function items(no, params, owner, id) {
   show(
     h("h1", {}, (owner === "world" ? "World of " : owner === "stash" ? "Stash of " : "Carried by ") + (d.ownerName || short(id))),
     h("p", { class: "muted" }, d.total + " item(s)" + (d.items.length < d.total ? ", the first " + d.items.length + " shown" : "")),
-    table(["Item", "What", "Where", "Amount ", "Durability ", "Loaded", "Changed"], itemRows(d.items), "Nothing."));
+    table(["Item", "What", "Where", "Amount ", "Durability ", "Loaded", "Parts", "Changed"], itemRows(d.items), "Nothing."));
 }
 
 async function item(no, params, id) {
@@ -483,10 +486,10 @@ async function item(no, params, id) {
     h("p", { class: "muted mono" }, d.id),
     i ? h("div", {},
       h("p", {}, i.definitionId + " · now with ", ownerLink(owner[0], owner[1], d.names)),
-      table(["What", "Where", "Amount ", "Durability ", "Loaded", "Changed"], itemRows([i]).map(r => r.slice(1))))
+      table(["What", "Where", "Amount ", "Durability ", "Loaded", "Parts", "Changed"], itemRows([i]).map(r => r.slice(1))))
       : h("p", { class: "warn" }, d.history.length ? "This item no longer exists (used up, merged or destroyed)." : "No item has ever had this id."),
     h("h2", {}, "History (item audit)"),
-    table(["#", "When", "Why", "From", "To", "Amount ", "Durability ", "Loaded", "Run / seq", "Other item"], d.history.map(e => [
+    table(["#", "When", "Why", "From", "To", "Amount ", "Durability ", "Loaded", "Parts", "Run / seq", "Other item"], d.history.map(e => [
       num(e.id),
       time(e.at),
       e.reason + (e.first ? " (first)" : ""),
@@ -496,10 +499,139 @@ async function item(no, params, id) {
       num(e.durabilityBefore === e.durabilityAfter ? e.durabilityAfter : e.durabilityBefore + " → " + e.durabilityAfter),
       e.loadedRoundsBefore === e.loadedRoundsAfter && e.loadedAmmoBefore === e.loadedAmmoAfter ? (e.loadedRoundsAfter ? String(e.loadedRoundsAfter) : "")
         : (e.loadedRoundsBefore + " → " + e.loadedRoundsAfter + " " + (e.loadedAmmoAfter || e.loadedAmmoBefore || "")),
+      partsChange(e),
       e.runId ? h("span", {}, link("#/run/" + e.runId, short(e.runId)), e.journalSeq !== null ? " · " + e.journalSeq : "") : "menu",
       e.relatedId ? link("#/item/" + e.relatedId, short(e.relatedId)) : "",
     ]), "No history."),
     d.moreHistory ? h("p", { class: "note" }, "Only the first entries are shown.") : null);
+}
+
+/** What came to a character and what left it in a time span (ADR 041). */
+async function itemChanges(no, params, id) {
+  const to = params.get("to");
+  const from = params.get("from");
+  const beforeId = params.get("beforeId");
+  const query = new URLSearchParams({ character: id });
+  if (from) query.set("from", from);
+  if (to) query.set("to", to);
+  if (beforeId) query.set("beforeId", beforeId);
+  const d = await api("/items/changes?" + query);
+  if (no !== routeNo) return;
+  const first = h("input", { type: "datetime-local", value: localTime(d.from), "aria-label": "From" });
+  const last = h("input", { type: "datetime-local", value: localTime(d.to), "aria-label": "To" });
+  const go = (a, b) => { location.hash = "#/changes/" + id + "?from=" + encodeURIComponent(a.toISOString()) + "&to=" + encodeURIComponent(b.toISOString()); };
+  const back = hours => h("button", { type: "button", class: "quiet", onclick: () => go(new Date(Date.now() - hours * 3600000), new Date()) },
+    hours < 24 ? "last " + hours + " h" : "last " + hours / 24 + " days");
+  const older = new URLSearchParams({ from: d.from, to: d.to, beforeId: String(d.next) });
+  show(
+    h("h1", {}, "Item changes of " + (d.characterName || short(id))),
+    h("p", { class: "muted" }, "What came to the character and what left it, newest first. At most 31 days at once. "
+      + "Moves inside the backpack are not kept anywhere."),
+    h("div", { class: "row" }, first, "to", last,
+      h("button", { type: "button", onclick: () => { if (first.value && last.value) go(new Date(first.value), new Date(last.value)); } }, "Show"),
+      back(1), back(6), back(48), back(168)),
+    table(["When", "Item", "What", "Why", "From", "To", "Amount ", "Parts", "Run / seq"], d.changes.map(e => [
+      time(e.at),
+      link("#/item/" + e.itemId, short(e.itemId)),
+      e.definitionId,
+      e.reason,
+      ownerLink(e.fromOwner, e.fromId, d.names),
+      ownerLink(e.toOwner, e.toId, d.names),
+      num(e.quantityBefore === e.quantityAfter ? e.quantityAfter : e.quantityBefore + " → " + e.quantityAfter),
+      partsChange(e),
+      e.runId ? h("span", {}, link("#/run/" + e.runId, short(e.runId)), e.journalSeq !== null ? " · " + e.journalSeq : "") : "menu",
+    ]), "Nothing in this time."),
+    d.next ? h("p", {}, link("#/changes/" + id + "?" + older, "Older →")) : null);
+}
+
+/** A time for a datetime-local field: the clock of this PC, to the minute above, so nothing falls out of the span. */
+function localTime(value) {
+  const date = new Date(Math.ceil(new Date(value).getTime() / 60000) * 60000);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+/** The parts on a weapon (ADR 034): ids with commas. */
+function parts(text) {
+  return text ? text.split(",").map(x => x.replace(/^attachment\./, "")).join(", ") : "";
+}
+
+function partsChange(e) {
+  const before = parts(e.partsBefore);
+  const after = parts(e.partsAfter);
+  return before === after ? after : (before || "none") + " → " + (after || "none");
+}
+
+// ------------------------------------------------------------------ bug reports (ADR 041)
+// Players write the text, and everything else comes from their browser: only ever shown as text.
+
+async function reports(no, params) {
+  const before = params.get("before");
+  const beforeId = params.get("beforeId");
+  const list = await api("/reports" + (before ? "?before=" + encodeURIComponent(before) + (beforeId ? "&beforeId=" + encodeURIComponent(beforeId) : "") : ""));
+  if (no !== routeNo) return;
+  show(
+    h("h1", {}, "Bug reports"),
+    h("p", { class: "muted" }, "Sent by players with F8, newest first. Pictures and logs go after 30 days, the text after a year."),
+    table(["When", "Text", "Player", "Map", "Pictures/s ", "Build", ""], list.reports.map(r => [
+      h("span", { class: "nowrap" }, link("#/report/" + r.id, time(r.at))),
+      h("span", { class: "words" }, r.text),
+      link("#/account/" + r.accountId, r.characterName || r.accountName),
+      r.mapId || "menu",
+      num(r.framesPerSecond > 0 ? r.framesPerSecond.toFixed(0) : "–"),
+      h("span", { class: "mono" }, r.build),
+      h("span", { class: "nowrap" }, [r.hasPicture ? "picture" : null, r.hasLog ? "log" : null].filter(x => x).join(", ")),
+    ]), "No report yet."),
+    list.next ? h("p", {}, link("#/reports?before=" + encodeURIComponent(list.next) + "&beforeId=" + encodeURIComponent(list.nextId), "Older →")) : null);
+}
+
+async function report(no, params, id) {
+  const d = await api("/reports/" + encodeURIComponent(id));
+  if (no !== routeNo) return;
+  const r = d.report;
+  const place = h("div", {}, r.hasPicture ? h("p", { class: "muted" }, "Loading…") : h("p", { class: "muted" }, "None: left out by the player, or older than 30 days."));
+  show(
+    h("h1", {}, "Bug report"),
+    h("p", { class: "muted" }, time(r.at) + " (" + ago(r.at) + ") · ", link("#/account/" + r.accountId, r.accountName),
+      r.characterName ? " as " + r.characterName : ""),
+    h("p", { class: "said" }, d.text),
+    table(["Map", "Place", "Pictures/s ", "Build", "Content", "Device", "Run"], [[
+      r.mapId || "menu",
+      r.mapId ? d.x.toFixed(0) + ", " + d.y.toFixed(0) + ", " + d.z.toFixed(0) : "–",
+      num(r.framesPerSecond > 0 ? r.framesPerSecond.toFixed(0) : "–"),
+      h("span", { class: "mono" }, r.build),
+      h("span", { class: "mono" }, d.content),
+      d.device,
+      d.runId ? link("#/run/" + d.runId, short(d.runId)) : "–"]]),
+    r.characterId
+      ? h("p", {}, link("#/changes/" + r.characterId + "?from=" + encodeURIComponent(new Date(new Date(r.at).getTime() - 3600000).toISOString())
+        + "&to=" + encodeURIComponent(new Date(new Date(r.at).getTime() + 60000).toISOString()), "Item changes in the hour before"))
+      : null,
+    h("h2", {}, "Picture"),
+    place,
+    h("h2", {}, "Log"),
+    d.log ? h("pre", { class: "mono" }, d.log) : h("p", { class: "muted" }, "None."));
+  if (!r.hasPicture) return;
+  try {
+    const data = await picture("/reports/" + encodeURIComponent(id) + "/picture");
+    if (no === routeNo) place.replaceChildren(h("img", { class: "picture", src: data, alt: "The player's screen" }));
+  } catch (e) {
+    if (no === routeNo) place.replaceChildren(errorBox(e.message || String(e)));
+  }
+}
+
+/** A picture needs the key, so it cannot be a plain address. It becomes a data: address, always as a JPG whatever came. */
+async function picture(path) {
+  const response = await fetch(BASE + path, {
+    headers: { Authorization: "Bearer " + sessionStorage.getItem(KEY) },
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+  if (!response.ok || response.headers.get("Content-Type") !== "image/jpeg") throw new Error("The picture could not be loaded.");
+  const data = new Uint8Array(await response.arrayBuffer());
+  let text = "";
+  for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
+  return "data:image/jpeg;base64," + btoa(text);
 }
 
 // ------------------------------------------------------------------ curves (ADR 036)
@@ -786,6 +918,9 @@ const routes = [
   [/^account\/([0-9a-f-]{36})$/i, account],
   [/^items\/(character|stash|world)\/([0-9a-f-]{36})$/i, items],
   [/^item\/([0-9a-f-]{36})$/i, item],
+  [/^changes\/([0-9a-f-]{36})$/i, itemChanges],
+  [/^reports$/, reports],
+  [/^report\/([0-9a-f-]{36})$/i, report],
   [/^moderation$/, moderation],
   [/^content$/, content],
 ];
