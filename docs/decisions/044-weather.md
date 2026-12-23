@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Proposed |
-| **State** | A plan only. Nothing is built |
+| **State** | Nothing is built. The owner chose all defaults (Q1 to Q5) on 2026-12-23 and asked for stage 1 as soon as `fair-play` is joined. Stages 2 to 4 have not been ordered |
 | **Date** | 2026-12-23 |
 | **Deciders** | Project owner. Study and draft by Claude Code |
 | **Roadmap item** | Phase 7: "Day/night (optional), basic weather (optional)" |
@@ -217,7 +217,7 @@ Each can go online alone and starts switched off (W3). The running threads own f
 | **Size** | medium | medium | snowfall small, wet ground large | medium, after 3 |
 | **New files** | `Weather/`, `Weather/Server/`, `Weather/Editor/`, `Net/FishNet.Weather/`, `Content/Weather/` | drops shader, roof picture tool | four shaders, material step | snow in the same shaders |
 | **Files of others** | `Admin/`, `Net/FishNet.Admin/` (**fair-play**); `infra/docker-compose.yml`, `.env.example` (**rehearsal**); `tools/bench`, `DevTools/Bench*`, map generator's list of steps (lead) | `Core/GameAudio*` (lead); setting for flashes: `UI/` settings (lead) | build step only | none |
-| **Wait for** | fair-play and rehearsal joined | stage 1 | the trial in W7 | stage 3, the owner's eyes |
+| **Wait for** | fair-play joined (owner, 2026-12-23). The two `infra/` files follow when rehearsal is joined; until then only the launch option exists | stage 1 | the trial in W7 | stage 3, the owner's eyes |
 | **Does not wait for** | special-zombies: nothing in `Zombies/` or `NetInterest` changes | | | |
 
 Stage 1 begins with two checks of half an hour: that the three ambient colours take effect at once in a web build when changed in play (if not, the ambient values are written directly), and that the pictures of "clear" before and after are equal. Snowfall in stage 3 can go out before wet ground.
@@ -254,11 +254,9 @@ A later decision, not a stage: weather that changes play. It touches `Zombies/` 
 
 **Still weak after this:** how close our copy of the pack's shader comes to the original is unknown until the trial. The room on a real weak laptop is unknown; the built-in chip is a stand-in. Whether overcast *looks* good in this evening palette can only be judged by eye.
 
-## Questions for the owner
+## Questions for the owner (answered 2026-12-23: the default for all five)
 
-Nothing waits for these; without an answer the default is built.
-
-| # | Question | Default |
+| # | Question | Default = the answer |
 |---|---|---|
 | Q1 | How often should the weather change? | Mostly today's evening: clear about 60 % of the time, 15 to 40 minutes each, changes over 2 minutes |
 | Q2 | Only look, or should it also change the play? | Only look at first. Rain that covers noise and real thick fog are decided after you have seen it |
