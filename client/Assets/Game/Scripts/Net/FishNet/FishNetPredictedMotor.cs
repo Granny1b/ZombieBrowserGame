@@ -1078,8 +1078,8 @@ namespace Game.Net.FishNet
 
         /// <summary>
         /// Client: a dead player falls over backwards (procedural, ADR 005 W10) from the moment its dead flag arrived; the
-        /// graphics child (pivot at the feet) is tilted, after its tick smoother was stopped (the owner's too: it no
-        /// longer moves). The object is despawned at the respawn, so nothing is restored.
+        /// graphics child (pivot at the feet) is tilted and its weapon laid down (ADR 034), after its tick smoother was stopped
+        /// (the owner's too: it no longer moves). The object is despawned at the respawn, so nothing is restored.
         /// </summary>
         private void ShowDeath()
         {
@@ -1098,7 +1098,11 @@ namespace Game.Net.FishNet
             }
 
             var t = Mathf.Clamp01((Time.time - _combat.DiedAtTime) / DeathFallSeconds);
-            _graphics.localRotation = Quaternion.Euler(-90f * t * t, 0f, 0f);
+            DeathPose.Lie(_graphics, t, _weaponView != null && _weaponView.SomethingOnTheBack);
+            if (_weaponView != null)
+            {
+                _weaponView.Fall(transform, t, Time.deltaTime);
+            }
         }
 
         /// <summary>
@@ -1171,9 +1175,9 @@ namespace Game.Net.FishNet
         /// </summary>
         private void ShowWeapon()
         {
-            if (_weaponView == null || !IsClientStarted || GameInfo.IsDedicatedServer)
+            if (_weaponView == null || !IsClientStarted || GameInfo.IsDedicatedServer || _weaponView.Fallen)
             {
-                return;
+                return; // a fallen weapon is ShowDeath's
             }
 
             var input = new WeaponViewInput();

@@ -311,6 +311,107 @@ namespace Game.Tests.PlayMode
             Assert.AreEqual(pistol, view.WeaponIndex);
             Assert.IsTrue(rifle.activeSelf, "still carried: it hangs on the body");
         }
+
+        /// <summary>
+        /// A dead player lets go of the weapon (ADR 034): every one lies flat on the ground beside the body, on the other side when
+        /// a wall is in the way, and once it lies nothing moves or allocates. The clean clone's placeholders do the same.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ADeadPlayersWeapon_LiesFlatOnTheGround_AndThenNothingMoves()
+        {
+            IgnoreOnTheServer();
+            var view = Create(AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset"), out var driver);
+            var root = new GameObject("Root").transform;
+            root.SetPositionAndRotation(new Vector3(50f, 3f, 50f), Quaternion.Euler(0f, 70f, 0f));
+            _camera.transform.SetPositionAndRotation(root.position + new Vector3(0f, 1.5f, 5f), Quaternion.Euler(10f, 180f, 0f));
+            _player.transform.SetParent(root, false);
+            Block(root, new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            GameObject wall = null;
+            var share = -1f;
+            var weapon = 0;
+            var late = _player.AddComponent<AfterAnimation>();
+            late.Do = () =>
+            {
+                driver.Drive(new CharacterAnimInput { Grounded = true }, 0.05f);
+                if (share < 0f)
+                {
+                    view.Show(new WeaponViewInput { WeaponIndex = weapon, Anim = Ready(false) }, 0.05f);
+                    return;
+                }
+
+                DeathPose.Lie(_player.transform, share, view.SomethingOnTheBack);
+                view.Fall(root, share, 0.05f);
+            };
+            for (var i = 0; i < _catalog.Weapons.Length * 2; i++)
+            {
+                weapon = i % _catalog.Weapons.Length;
+                var walled = i >= _catalog.Weapons.Length;
+                if (walled && wall == null)
+                {
+                    wall = Block(root, new Vector3(0.75f, 1f, 0f), new Vector3(0.5f, 2f, 8f));
+                    Physics.SyncTransforms();
+                }
+
+                var at = $"{_catalog.Weapons[weapon].Id}, wall {walled}";
+                share = -1f;
+                _player.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                for (var frame = 0; frame < 30; frame++)
+                {
+                    yield return null;
+                }
+
+                Assert.IsFalse(view.Fallen, at);
+                Assert.IsTrue(view.Weapon.IsChildOf(_player.transform), at);
+                for (share = 0f; share < 1f; share += 0.1f)
+                {
+                    yield return null;
+                }
+
+                share = 1f;
+                for (var frame = 0; frame < 10; frame++)
+                {
+                    yield return null;
+                }
+
+                Assert.IsTrue(view.Fallen, at);
+                Assert.Less(Mathf.Abs(view.Weapon.forward.y), 0.02f, "the barrel lies, " + at);
+                Assert.Less(Mathf.Abs(view.Weapon.up.y), 0.02f, "on its side, " + at);
+                var low = float.MaxValue;
+                foreach (var part in view.Weapon.GetComponentsInChildren<MeshFilter>())
+                {
+                    foreach (var vertex in part.sharedMesh.vertices)
+                    {
+                        low = Mathf.Min(low, part.transform.TransformPoint(vertex).y);
+                    }
+                }
+
+                Assert.That(low - root.position.y, Is.InRange(-0.03f, 0.05f), "on the ground, " + at);
+                var beside = root.InverseTransformPoint(view.Weapon.position);
+                Assert.That(walled ? -beside.x : beside.x, Is.InRange(0.35f, 1.2f), "beside the body, " + at);
+
+                var (position, rotation) = (view.Weapon.position, view.Weapon.rotation);
+                for (var frame = 0; frame < 5; frame++)
+                {
+                    yield return null;
+                }
+
+                Assert.AreEqual(position, view.Weapon.position, at);
+                Assert.AreEqual(rotation, view.Weapon.rotation, at);
+                Assert.That(() => view.Fall(root, 1f, 0.05f), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), at);
+            }
+
+            Object.Destroy(root.gameObject);
+        }
+
+        private static GameObject Block(Transform root, Vector3 place, Vector3 size)
+        {
+            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            block.layer = GameLayers.Level;
+            block.transform.SetPositionAndRotation(root.TransformPoint(place), root.rotation);
+            block.transform.localScale = size;
+            block.transform.SetParent(root, true);
+            return block;
+        }
     }
 }
 #endif

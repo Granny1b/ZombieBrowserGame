@@ -31,7 +31,7 @@ namespace Game.Player
     /// shot allocates.
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed class PlayerWeaponView : MonoBehaviour
+    public sealed partial class PlayerWeaponView : MonoBehaviour
     {
         /// <summary>Without a model: the shoulder below the eye, and to its right.</summary>
         public static readonly Vector3 CapsuleShoulder = new Vector3(0.28f, -0.22f, 0.12f);
@@ -59,6 +59,7 @@ namespace Game.Player
             public Renderer[] Renderers; // its parts
             public Renderer Whole; // the same in one piece, only with the local art
             public Renderer[] Fitted; // attachments (ADR 031): on it in both cases
+            public Bounds Box; // its parts together, its own space
             public WeaponVisualDefinition.Entry Entry;
             public WeaponVisualDefinition.HoldProfile Hold;
             public WeaponAnimTimings Timings;
@@ -145,6 +146,7 @@ namespace Game.Player
         private bool _moving; // last frame the weapon was between the body and the hands
         private byte _movingStage;
         private float _stance = 1f; // the share of the hold's stance the back has now
+        private Vector3 _shownStance; // what it was given last: torso yaw, head tilt, torso pitch
         private float _crouch; // 0..1, smooth
         private Seam _weaponSeam, _rightSeam, _leftSeam;
         private ArmIk.Joints _leftJoints, _leftReleaseFrom;
@@ -389,6 +391,7 @@ namespace Game.Player
             }
 
             Need(_current, ref back, ref sidearm);
+            _weaponOnTheBack = back;
             _gear.Carry(back, sidearm);
             _mounts = _gear.MountVersion;
             foreach (var model in _models ?? System.Array.Empty<Model>())
@@ -473,6 +476,11 @@ namespace Game.Player
             }
 
             Bind();
+            if (_fallen)
+            {
+                StandUp();
+            }
+
             Change(input, dt);
             _hangCarried |= _gear != null && _gear.MountVersion != _mounts;
             HangCarried();
@@ -481,6 +489,7 @@ namespace Game.Player
             if (_current == null)
             {
                 SwingWithTheLeg();
+                _shownStance = Vector3.zero;
                 _driver?.SetStance(0f, 0f, 0f, 0f);
                 LetGo(dt);
                 return;
@@ -552,7 +561,8 @@ namespace Game.Player
                 _driver.LookShare = 1f - ready * handled;
             }
 
-            _driver?.SetStance(pose.TorsoYaw * _stance, pose.HeadTilt * _stance, pose.TorsoPitch * _stance, pose.Steady, pose.HipShift, pose.HipYaw, pose.Aimed * _stance);
+            _shownStance = new Vector3(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch) * _stance;
+            _driver?.SetStance(_shownStance.x, _shownStance.y, _shownStance.z, pose.Steady, pose.HipShift, pose.HipYaw, pose.Aimed * _stance);
             _driver?.SetStep(pose.Step);
             var recorded = _upperChest != null && _driver != null ? pose.Recorded : 0f;
             if (recorded > 0f)
@@ -1401,6 +1411,7 @@ namespace Game.Player
             model.Whole = whole != null ? whole.GetComponent<Renderer>() : null;
             model.Renderers = System.Array.FindAll(model.Root.GetComponentsInChildren<Renderer>(true), r => r != model.Whole);
             model.Fitted = prefab != null ? AttachmentLooks.FitStandards(model.Transform, weapon, _registry) : System.Array.Empty<Renderer>();
+            model.Box = BoxOf(model.Transform, model.Renderers);
             model.Slide = Part(model, model.Entry.SlideChild, out model.SlideRest);
             model.Bolt = Part(model, model.Entry.BoltChild, out model.BoltRest);
             model.BoltRotation = model.Bolt != null ? model.Bolt.localRotation : Quaternion.identity;
