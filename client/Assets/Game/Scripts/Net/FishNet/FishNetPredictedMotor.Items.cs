@@ -64,6 +64,7 @@ namespace Game.Net.FishNet
         private int _clientId = -1;
         private uint _lastInputTick; // server: the newest input tick it simulated
         private NetRoundTrip _netRoundTrip;
+        private LoadoutChangeWatch _changeWatch; // null = not a bot
 
         // Owner: the state and weapons right after the step that fired, before a loadout change of the same tick.
         private MotorState _firedState;
@@ -216,7 +217,32 @@ namespace Game.Net.FishNet
             }
 
             // Late = the owner already predicted that tick without it; the replays of the next reconcile put it right.
-            _predictionStats?.Weapon.ReportLoadoutChange(_ammoHistory.OnChange(change));
+            var late = _ammoHistory.OnChange(change);
+            _predictionStats?.Weapon.ReportLoadoutChange(late);
+            _changeWatch?.Arrived(change, late, TimeManager.LocalTick);
+        }
+
+        /// <summary>Bots only (<see cref="LoadoutChangeWatch"/>): on every reconcile, before it is applied.</summary>
+        private void WatchChanges(uint tick, in MotorState predicted, in MotorState reconciled)
+        {
+            if (IsDeadView)
+            {
+                _changeWatch.Reset();
+                return;
+            }
+
+            _changeWatch.Reconciled(tick, predicted.Weapon.Slot == reconciled.Weapon.Slot &&
+                                          predicted.Weapon.Magazine == reconciled.Weapon.Magazine, TimeManager.LocalTick);
+            var content = ItemContent.Active;
+            var same = true;
+            for (var slot = 0; content != null && slot < 4; slot++)
+            {
+                var item = ClientInventory.Local.Equipment[slot];
+                var weapon = item.IsEmpty ? -1 : content.WeaponOf(item.Item);
+                same &= weapon == _loadout.WeaponIndexAt(slot) && (weapon < 0 || item.Parts.Packed == _loadout.Get(slot).Parts);
+            }
+
+            _changeWatch.Compared(same, TimeManager.LocalTick);
         }
 
         // ------------------------------------------------------------------ spawn
