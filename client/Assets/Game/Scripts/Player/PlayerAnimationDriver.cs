@@ -66,6 +66,7 @@ namespace Game.Player
         private bool _hasAimPitch;
         private bool _hasAiming;
         private bool _hasVaulting;
+        private float _stepSpeed; // m/s of the slow side and back steps, 0 = none
         private float _aimPitch;
         private float _aimed; // 0..1, the eye is at the sights
         private FootPlanter _feet;
@@ -75,6 +76,7 @@ namespace Game.Player
         private float _torsoYaw;
         private float _torsoPitch;
         private float _steady;
+        private float _look; // the look pitch that is bent here
         private float _bodyPitch; // the part of the look pitch the back takes
         private float _hipYaw;
         private float _hipPitch; // degrees the hips tip forward, looking down
@@ -103,6 +105,7 @@ namespace Game.Player
                 _hasAimPitch = HasParameter(value, CharacterAnimatorParameters.AimPitch);
                 _hasAiming = HasParameter(value, CharacterAnimatorParameters.Aiming);
                 _hasVaulting = HasParameter(value, CharacterAnimatorParameters.Vaulting);
+                _stepSpeed = HasParameter(value, CharacterAnimatorParameters.StepSpeed) ? value.GetFloat(CharacterAnimatorParameters.StepSpeed) : 0f;
 
                 // D6: the spine bones of a humanoid rig, and the relay that brings OnAnimatorIK here.
                 _hasSpine = false;
@@ -138,6 +141,12 @@ namespace Game.Player
                 }
             }
         }
+
+        /// <summary>
+        /// The share of the look the back, neck and head take here, from the next frame on; the rest is somebody else's
+        /// (<see cref="WeaponHandling"/>).
+        /// </summary>
+        public float LookShare { get; set; } = 1f;
 
         /// <summary>The aim pitch the spine bones follow (degrees, positive up), from the newest <see cref="Drive"/>.</summary>
         public float AimPitch => _aimPitch;
@@ -211,7 +220,7 @@ namespace Game.Player
                 _feet.LeftStep = still > 0.5f ? _step : Vector3.zero;
                 var shift = _hipShift;
                 shift.y *= 1f - 0.9f * _crouch; // crouched, the hips are down already
-                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch, _hipYaw, _hipPitch);
+                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways * (1f - StepShare(_move, _stepSpeed))) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch, _hipYaw, _hipPitch);
                 _feet.Update(_grounded.Grounded && !input.Vaulting, _move.magnitude, dt); // on the pose the Animator just wrote
             }
 
@@ -247,7 +256,8 @@ namespace Game.Player
             }
 
             _aimPitch = float.IsNaN(input.AimPitch) ? 0f : input.AimPitch;
-            _bodyPitch = BackPitch(_aimPitch, _aimed);
+            _look = _aimPitch * LookShare;
+            _bodyPitch = BackPitch(_look, _aimed);
             // Looking down the hips tip and go back, over bent knees: the back alone would fold.
             _hipPitch = Mathf.MoveTowards(_hipPitch, _grounded.Grounded && !input.Vaulting ? Mathf.Max(0f, -_bodyPitch) * HipShare * (1f - _crouch) : 0f, 240f * dt);
             if (_hasAimPitch)
@@ -336,7 +346,9 @@ namespace Game.Player
                 return;
             }
 
-            if (_aimPitch == 0f && _torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f && _steady == 0f && _hipYaw == 0f && _hipPitch == 0f)
+            _look = _aimPitch * LookShare; // as the stance: said in the last frame's LateUpdate
+            _bodyPitch = BackPitch(_look, _aimed);
+            if (_look == 0f && _torsoYaw == 0f && _headTilt == 0f && _torsoPitch == 0f && _steady == 0f && _hipYaw == 0f && _hipPitch == 0f)
             {
                 return;
             }
@@ -350,6 +362,18 @@ namespace Game.Player
             _turnAxis = Vector3.Slerp(_animator.transform.up, top.rotation * Quaternion.Inverse(_chestRest) * Vector3.up, 0.85f * _crouch);
             Pose();
             _torsoYaw = stance;
+        }
+
+        /// <summary>0..1: how much of the slow side and back steps (their ring at <paramref name="stepSpeed"/>) the blend tree shows.</summary>
+        public static float StepShare(Vector2 move, float stepSpeed)
+        {
+            var speed = move.magnitude;
+            if (!(stepSpeed > 0f) || speed < 1e-3f)
+            {
+                return 0f;
+            }
+
+            return Mathf.Clamp01(Mathf.Min(speed / stepSpeed, 2f - speed / stepSpeed)) * Mathf.Clamp01(1f - move.y / speed);
         }
 
         /// <summary>
@@ -388,7 +412,7 @@ namespace Game.Player
                 // Crouched steps and a turned chest both lean to the side: the back takes most of that out again.
                 var top = _upperChest != null ? _upperChest : _chest != null ? _chest : _spine;
                 var up = BackTurn(s.TotalPitchWeight, 1f, body) * top.rotation * Quaternion.Inverse(_chestRest) * Vector3.up;
-                _level = CrouchLevel * _crouch * Mathf.Asin(Mathf.Clamp(Vector3.Dot(up, body.right), -1f, 1f)) * Mathf.Rad2Deg;
+                _level = CrouchLevel * _crouch * LookShare * Mathf.Asin(Mathf.Clamp(Vector3.Dot(up, body.right), -1f, 1f)) * Mathf.Rad2Deg;
             }
 
             Turn(HumanBodyBones.Spine, _spine, spine, spine / total, body, ref turned, ref pitch, ref yaw);
@@ -398,7 +422,7 @@ namespace Game.Player
             // straightened back. Leaning onto a stock starts in the neck.
             if (_neck != null)
             {
-                var neck = Quaternion.AngleAxis(-Mathf.Lerp(_bodyPitch * pitch, _aimPitch, 0.5f) - _hipPitch - _torsoPitch, body.right) *
+                var neck = Quaternion.AngleAxis(-Mathf.Lerp(_bodyPitch * pitch, _look, 0.5f) - _hipPitch - _torsoPitch, body.right) *
                            Quaternion.AngleAxis(-_headTilt * NeckTilt, body.forward) * Quaternion.AngleAxis(_torsoYaw * 0.5f - _hipYaw * 0.5f, body.up);
                 SetTurn(HumanBodyBones.Neck, _neck, neck, turned);
                 turned = neck;
@@ -406,7 +430,7 @@ namespace Game.Player
 
             if (_head != null)
             {
-                var world = Quaternion.AngleAxis(-_hipYaw, body.up) * Quaternion.AngleAxis(-_aimPitch * HeadShare - _hipPitch, body.right) *
+                var world = Quaternion.AngleAxis(-_hipYaw, body.up) * Quaternion.AngleAxis(-_look * HeadShare - _hipPitch, body.right) *
                             Quaternion.AngleAxis(-_headTilt, body.forward);
                 SetTurn(HumanBodyBones.Head, _head, world, turned);
             }

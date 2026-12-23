@@ -204,7 +204,7 @@ namespace Game.Tests.EditMode
         public void ParameterNames_AreTheStableSet()
         {
             Assert.That(CharacterAnimatorParameters.All, Is.EquivalentTo(new[]
-                { "MoveX", "MoveZ", "Speed", "Grounded", "Jump", "Land", "Posture", "CrouchBlend", "AimPitch", "Aiming", "Vaulting" }));
+                { "MoveX", "MoveZ", "Speed", "Grounded", "Jump", "Land", "Posture", "CrouchBlend", "AimPitch", "Aiming", "Vaulting", "StepSpeed" }));
         }
 
         [Test]
@@ -312,6 +312,20 @@ namespace Game.Tests.EditMode
                 Point(crouch, "crouch_f", new Vector2(0f, 2.2f), 2.2f / 1.46f);
                 Point(crouch, "crouch_l", new Vector2(-2.2f, 0f), 2.2f / 1.46f);
                 Assert.That(crouch.Count, Is.EqualTo(3));
+
+                // The slow side and back steps: a ring at their own speed inside the walk and the crouch ring, with their phase.
+                clips.Step.Left = Clip("step_l");
+                clips.Step.NaturalSpeed = 0.9f;
+                clips.Step.Phases = new[] { 0f, 0f, 0f, 0f, 0f, 0f, 0.5f, 0f };
+                clips.CrouchStep.Back = Clip("crouch_step_b");
+                clips.CrouchStep.NaturalSpeed = 0.9f;
+                var slow = CharacterAnimatorGenerator.LocomotionPoints(clips, motor);
+                Point(slow, "step_l", new Vector2(-0.9f, 0f), 1f);
+                Assert.That(slow.Single(p => p.Clip.name == "step_l").Phase, Is.EqualTo(0.5f));
+                Assert.That(slow.Count, Is.EqualTo(7));
+                Point(CharacterAnimatorGenerator.CrouchPoints(clips, motor), "crouch_step_b", new Vector2(0f, -0.9f), 1f);
+                clips.Step.NaturalSpeed = 1.9f;
+                Assert.That(CharacterAnimatorGenerator.LocomotionPoints(clips, motor).Count, Is.EqualTo(6), "too close to the walk ring");
 
                 clips.MatchClipSpeed = false;
                 Assert.That(CharacterAnimatorGenerator.LocomotionPoints(clips, motor).All(p => p.TimeScale == 1f));

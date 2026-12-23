@@ -265,7 +265,7 @@ namespace Game.Inventory.Match
                 }
             }
 
-            character.Player.SetCarried(character.Weapons.Carried());
+            ShowOnBody(character);
         }
 
         private void ForgetHandles(CharacterSession session)

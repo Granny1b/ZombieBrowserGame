@@ -256,6 +256,28 @@ namespace Game.Player
         /// </summary>
         public float Loose { get; set; }
 
+        /// <summary>From the shoulder to the wrist now, world.</summary>
+        public Vector3 Direction => (_hand.position - _upper.position).normalized;
+
+        /// <summary>From the shoulder to the elbow now, world.</summary>
+        public Vector3 ElbowDirection => (_lower.position - _upper.position).normalized;
+
+        /// <summary>Swings the elbow about the line from shoulder to wrist towards <paramref name="to"/> (world); the hand stays as it is.</summary>
+        public void Steer(Vector3 to, float weight)
+        {
+            var axis = Direction;
+            var from = Vector3.ProjectOnPlane(_lower.position - _upper.position, axis);
+            to = Vector3.ProjectOnPlane(to, axis);
+            if (!Valid || weight <= 0f || from.sqrMagnitude < 1e-6f || to.sqrMagnitude < 1e-6f)
+            {
+                return;
+            }
+
+            var hand = _hand.rotation;
+            _upper.rotation = Quaternion.AngleAxis(Vector3.SignedAngle(from, to, axis) * weight, axis) * _upper.rotation;
+            _hand.rotation = hand;
+        }
+
         /// <summary>Metres a recoiling weapon pushes this shoulder back, set before <see cref="Solve"/>.</summary>
         public float Pushed { get; set; }
 

@@ -166,5 +166,9 @@ namespace Game.Net.FishNet.Survival.Tests
         public void SetCarried(uint weapons)
         {
         }
+
+        public void SetWorn(uint worn)
+        {
+        }
     }
 }
