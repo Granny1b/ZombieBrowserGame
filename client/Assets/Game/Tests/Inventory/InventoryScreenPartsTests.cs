@@ -2,6 +2,7 @@ using System.Linq;
 using Game.Contracts.Items;
 using Game.Net.Combat;
 using Game.UI;
+using Game.Weapons;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -207,12 +208,23 @@ namespace Game.Inventory.Tests
         public void TheMenu_NamesTheParts_AndNoticesAnUnknownOne()
         {
             var gun = new ItemDto { itemId = "i", definitionId = "weapon.ar_carbine", quantity = 1, loadedRounds = 0 };
-            Assert.That(AccountMenu.Knows(gun));
+            var before = WeaponCatalog.Active;
+            WeaponCatalog.SetActive(Content.Weapons); // the menu asks the content of this process
+            try
+            {
+                Assert.That(AccountMenu.Knows(gun));
+                gun.attachments = Silencer;
+                Assert.That(AccountMenu.Knows(gun));
+                gun.attachments = Silencer + ",attachment.not_yet_known";
+                Assert.That(AccountMenu.Knows(gun), Is.False);
+            }
+            finally
+            {
+                WeaponCatalog.SetActive(before);
+            }
+
             gun.attachments = Silencer;
-            Assert.That(AccountMenu.Knows(gun));
             Assert.That(AccountMenu.About(Content, Item(gun.definitionId), gun), Does.EndWith("with " + Content.NameOf(Item(Silencer))));
-            gun.attachments = Silencer + ",attachment.not_yet_known";
-            Assert.That(AccountMenu.Knows(gun), Is.False);
             foreach (var reply in new[] { InventoryReply.WeaponBusy, InventoryReply.PartsOff, (InventoryReply)InventoryError.DoesNotFit })
             {
                 Assert.That(LootPrompt.NoticeFor(reply), Is.Not.EqualTo(LootPrompt.NoticeFor((InventoryReply)255)), reply.ToString());
