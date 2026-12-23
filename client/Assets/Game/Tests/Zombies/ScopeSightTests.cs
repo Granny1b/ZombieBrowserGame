@@ -4,6 +4,8 @@ using Game.Weapons;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools.Constraints;
+using Is = NUnit.Framework.Is;
 
 namespace Game.Tests.Zombies
 {
@@ -46,7 +48,170 @@ namespace Game.Tests.Zombies
             Assert.That(default(ScopeSight).Keeps(At(100f, 0f), 1090, ref until), Is.False);
         }
 
+        // ------------------------------------------------------------------ the server's own direction
+
+        private const int Question = 15; // FishNet asks about every half second
+
+        private static void Look(ScopeView view, float yaw, int ticks = 1)
+        {
+            for (var i = 0; i < ticks; i++) view.Step(true, true, 8f, Vector3.zero, yaw);
+        }
+
+        [Test]
+        public void TheSightOpens_AfterAMomentOfAiming()
+        {
+            var view = new ScopeView();
+            view.Step(true, false, 8f, Vector3.zero, 0f);
+            Look(view, 0f, ScopeView.OpenTicks - 1);
+            Assert.That(view.Sight.IsOpen, Is.False);
+            Look(view, 0f);
+            Assert.That(view.Sight.IsOpen, Is.True);
+            view.Step(true, false, 8f, Vector3.zero, 0f);
+            Assert.That(view.Sight.IsOpen, Is.False, "lowered");
+        }
+
+        /// <summary>
+        /// A changed client whose picture stands still and that only sends other directions: 60 players in a circle, 100 m away. Step by
+        /// step it sees nobody. With larger jumps it now and then meets the slow direction, and never has more than that one cone; before,
+        /// it had the full circle.
+        /// </summary>
+        [TestCase(24f, 0)]
+        [TestCase(360f / 7f, 5)]
+        [TestCase(-120f, 5)]
+        public void JumpingFromOneDirectionToTheNext_IsNoRadar(float jump, int most)
+        {
+            var view = new ScopeView();
+            Look(view, 0f, 30);
+            uint tick = 1000;
+            bool Has(int i) => view.KeepsPlayer(i, At(100f, i * 6f + 1f), tick);
+            var first = Enumerable.Range(0, 60).Where(Has).ToList();
+            Assert.That(first, Is.EquivalentTo(new[] { 58, 59, 0, 1 }), "the opening: 12 degrees to each side");
+            var later = new System.Collections.Generic.HashSet<int>();
+            for (var question = 1; question <= 60; question++)
+            {
+                Look(view, question * jump, Question);
+                tick += Question;
+                var has = Enumerable.Range(0, 60).Where(Has).ToList();
+                later.UnionWith(has);
+                if (question > 6) Assert.That(has.Count, Is.LessThanOrEqualTo(most), $"question {question}");
+            }
+
+            if (most == 0) Assert.That(later.Except(first), Is.Empty);
+        }
+
+        /// <summary>Lowering the scope between two directions does not get round it: never more than an honest turn shows.</summary>
+        [Test]
+        public void LoweringTheScopeToTurn_ShowsNoMoreThanTurningWithIt()
+        {
+            int Most(System.Action<ScopeView, int> play)
+            {
+                var view = new ScopeView();
+                var until = new uint[360];
+                var most = 0;
+                for (var t = 0; t < 1200; t++)
+                {
+                    play(view, t);
+                    var has = 0;
+                    for (var d = 0; d < 360; d++) if (view.Sight.Keeps(At(100f, d), 1000 + (uint)t, ref until[d])) has++;
+                    if (t > 200) most = Mathf.Max(most, has);
+                }
+
+                return most;
+            }
+
+            var turning = Most((view, t) => Look(view, t * 2f));
+            for (var pause = 1; pause <= 12; pause++)
+            {
+                var cycle = pause + ScopeView.OpenTicks + 1;
+                var lowering = Most((view, t) => view.Step(true, t % cycle >= pause, 8f, Vector3.zero, t / cycle * 24f));
+                Assert.That(lowering, Is.LessThanOrEqualTo(turning), $"lowered for {pause} ticks");
+            }
+        }
+
+        /// <summary>A sniper who follows a player that sprints across, 80 m away, or turns ten times as fast as that, never loses them.</summary>
+        [TestCase(5f)]
+        [TestCase(50f)]
+        [TestCase(-59f)]
+        public void WhoTurnsWithTheTarget_KeepsIt(float degreesPerSecond)
+        {
+            var view = new ScopeView();
+            Look(view, 0f, 30);
+            for (var t = 0; t < 600; t++)
+            {
+                var yaw = t * degreesPerSecond / 30f;
+                Look(view, yaw);
+                Assert.That(view.Sight.Sees(At(85f, yaw + 7f)) && view.Sight.Sees(At(85f, yaw - 7f)), Is.True, $"tick {t}: all of the picture");
+            }
+        }
+
+        /// <summary>A quick turn of the wrist onto somebody in the picture: the sight closes for a moment, the target is held.</summary>
+        [Test]
+        public void AQuickMoveInsideThePicture_LosesNobody()
+        {
+            var view = new ScopeView();
+            Look(view, 0f, 30);
+            Assert.That(view.KeepsPlayer(1, At(150f, 11f), 1000), Is.True);
+            for (var t = 1; t <= 200; t++)
+            {
+                Look(view, 11f);
+                Assert.That(view.KeepsPlayer(1, At(150f, 11f), 1000 + (uint)t), Is.True, $"tick {t}");
+            }
+
+            Assert.That(view.Sight.Sees(At(150f, 11f)), Is.True);
+        }
+
+        [Test]
+        public void OnlyAFewPlayers_AreHeld_AndSomebodyElseWithTheNumberIsNot()
+        {
+            var view = new ScopeView();
+            Look(view, 0f, 30);
+            Assert.That(Enumerable.Range(0, 10).Count(i => view.KeepsPlayer(i, At(100f, i), 1000)), Is.EqualTo(10), "seen: as many as there are");
+            view.Step(true, false, 8f, Vector3.zero, 0f);
+            for (uint tick = 1001; tick < 1090; tick += 8)
+                Assert.That(Enumerable.Range(0, 10).Count(i => view.KeepsPlayer(i, At(100f, i), tick)), Is.EqualTo(ScopeView.MaxHeldPlayers));
+            view.Forget(0);
+            Assert.That(view.KeepsPlayer(0, At(100f, 0f), 1089), Is.False);
+            Assert.That(Enumerable.Range(0, 10).Any(i => view.KeepsPlayer(i, At(100f, i), 1090)), Is.False);
+        }
+
+        [Test]
+        public void ATick_AllocatesNothing()
+        {
+            var view = new ScopeView();
+            void Work()
+            {
+                for (uint t = 0; t < 500; t++)
+                {
+                    Look(view, t * 1.5f);
+                    for (var i = 0; i < 24; i++) view.KeepsPlayer(i, At(100f, i * 15f), 1000 + t);
+                }
+            }
+
+            Work();
+            Assert.That(Work, ConstraintExtensions.AllocatingGCMemory(Is.Not));
+        }
+
         // ------------------------------------------------------------------ zombies
+
+        /// <summary>A server with few zombies for each player: what bites comes before what a scope shows.</summary>
+        [Test]
+        public void WithFewPlaces_TheScopeGetsAThird()
+        {
+            var world = new ZombieTestWorld(64, 7, 21) { Sight = Open() };
+            try
+            {
+                var near = Enumerable.Range(0, 30).Select(i => world.Spawn(At(2f + i, 90f + i * 5f))).ToList();
+                var far = Enumerable.Range(0, 30).Select(i => world.Spawn(At(125f + i, i % 9 - 4f))).ToList();
+                world.Step(30);
+                var has = world.Crowd.Ghosts.Select(g => g.Index).ToList();
+                Assert.That((has.Count(far.Contains), has.Count(near.Contains)), Is.EqualTo((7, 14)));
+                Assert.That(has, Does.Contain(near[0]));
+            }
+            finally
+            {
+                world.Dispose();
+            }
+        }
 
         [Test]
         public void AScope_BringsTheSleepingZombieThere_AndItLeavesAfterTheHold()

@@ -22,7 +22,7 @@ namespace Game.Zombies.Server
         /// <summary>A corpse counts as this much farther: in a crowd the living come first.</summary>
         private const float CorpseDistanceScale = 3f;
 
-        /// <summary>Of a client's places, for what only its scope sees.</summary>
+        /// <summary>Of a client's places, for what only its scope sees; never more than a third of them.</summary>
         public const int MaxScoped = 20;
 
         /// <summary>One the scope has turned away from counts as this much farther: who it looks at now comes first.</summary>
@@ -309,7 +309,7 @@ namespace Game.Zombies.Server
             client.Stats.Updates++;
             client.Stats.InReach = count;
             Array.Sort(_farDistances, _farOrder, 0, far);
-            far = Math.Min(far, Math.Min(MaxScoped, _rules.MaxPerClient));
+            far = Math.Min(far, Math.Min(MaxScoped, _rules.MaxPerClient / 3));
             var room = _rules.MaxPerClient - far;
             if (count > room)
             {

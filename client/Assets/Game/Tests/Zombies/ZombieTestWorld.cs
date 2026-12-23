@@ -134,13 +134,15 @@ namespace Game.Tests.Zombies
         public readonly ZombieMessage In = new ZombieMessage();
         private readonly List<byte> _bytes = new List<byte>();
 
-        public ZombieTestWorld(int capacity = 64, uint seed = 7)
+        public ZombieTestWorld(int capacity = 64, uint seed = 7, int perClient = 0)
         {
             Definition = ScriptableObject.CreateInstance<ZombieDefinition>();
             var definitions = new[] { Definition };
             ZombieCatalog.RegisterHitShapes(definitions);
             Server = new ZombieServer(Level);
-            Server.Begin(definitions, capacity, seed);
+            var rules = ZombieCrowdRules.Default;
+            if (perClient > 0) rules.MaxPerClient = perClient;
+            Server.Begin(definitions, capacity, seed, rules);
             Validation = new HitValidationService(HitboxHistory.DefaultCapacity, Level) { LogShots = false, MatchSecret = seed };
             Validation.ResultSink = new ShotResultRouter(PlayerHits, Server);
         }
