@@ -40,7 +40,7 @@ public sealed class SaveLinkTests(PostgresFixture postgres)
 }
 
 /// <summary>The same on the journal rules alone, and the timing rules, without API and database.</summary>
-public sealed class SaveLinkWithoutDatabaseTests
+public sealed partial class SaveLinkWithoutDatabaseTests
 {
     [Fact]
     public async Task RandomJoinsAndPlay_AreAcceptedByTheJournalRules()

@@ -20,6 +20,7 @@ namespace Game.Inventory.Tests
         [TestCase("", 0L)]
         [TestCase("0", 0L)]
         [TestCase(" 12 ", 12L)]
+        [TestCase("latest", Weapons.WeaponVersionLoader.Latest)]
         public void ContentVersion_IsRead(string text, long expected)
         {
             Assert.AreEqual(expected, Read(text, out var problem).ContentVersion);
@@ -28,7 +29,7 @@ namespace Game.Inventory.Tests
 
         /// <summary>A typing mistake must not start a server with other numbers than the owner asked for.</summary>
         [TestCase("-1")]
-        [TestCase("latest")]
+        [TestCase("newest")]
         [TestCase("1.5")]
         public void ContentVersion_ThatIsNoNumber_IsAProblem(string text)
         {

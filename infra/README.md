@@ -483,6 +483,9 @@ database keeps its new columns: never undo a migration. **A character that owns 
 in the backpack, cannot join while the older pair runs, because that game server does not know the item: nothing is lost,
 but such a player waits until the newer version is back. So look for a fault early, or go forward instead of back.
 
+**To an API from before mission progress (ADR 039):** nothing more than the steps above. The game server stops sending
+missions after the first answer of the older API. Players keep what was saved before; steps done meanwhile are not saved.
+
 A running game server also reads the list in every journal answer, so an API rolled back under it turns trading off at
 its next stored batch. Only trades still waiting in its queue would be refused, which is why step 1 comes first.
 
@@ -512,6 +515,10 @@ docker compose exec api dotnet Api.dll unmute <account or character>
 
 - `GAMESERVER_MAX_PLAYERS` (24; 0 = no limit): how many may play at the same time. Admins, and players whose body still
   stands, always get in. More bots than that need a larger number.
+- `GAMESERVER_CONTENT_VERSION` (0 = the weapon numbers of the build, a number = that published version, `latest`; ADR 040).
+  With a version the game server opens its port only once the API gave it that version (normally within 2 s of its start).
+  Without an answer it waits 3 minutes, then plays with the numbers of its build: look for `[Content]` in its log.
+  Prefer a number: with `latest` any restart takes whatever was published last.
 - `REGISTRATION_CODE`: with one, only people who have it can make an account. Players who have an account do not notice.
   Change it to stop people who know it.
 - After a change: `docker compose up -d api` and `docker compose --profile gameserver up -d gameserver-1`.

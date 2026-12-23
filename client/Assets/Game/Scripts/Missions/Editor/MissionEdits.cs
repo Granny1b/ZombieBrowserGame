@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Game.Inventory;
 using Game.Inventory.Editor;
+using Game.Zombies;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -100,6 +101,36 @@ namespace Game.Missions.Editor
             return items != null ? items.Items.Where(i => i != null).ToArray() : Array.Empty<ItemDefinition>();
         }
 
+        /// <summary>The kinds of zombie by id, with the names of the zombie content.</summary>
+        public static SortedDictionary<string, string> ZombieKinds()
+        {
+            var kinds = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            var catalog = ZombieCatalog.Active;
+            foreach (var definition in catalog != null ? catalog.Definitions.Where(d => d != null) : Array.Empty<ZombieDefinition>())
+            {
+                kinds.TryAdd(definition.Id, string.IsNullOrWhiteSpace(definition.DisplayName) ? definition.Id : definition.DisplayName);
+            }
+
+            return kinds;
+        }
+
+        /// <summary>Guards of a kind that does not exist (any more) would never come, without a word.</summary>
+        public static List<string> GuardProblems(MissionDefinition mission)
+        {
+            var problems = new List<string>();
+            var kinds = ZombieKinds();
+            for (var i = 0; i < mission.Steps.Length; i++)
+            {
+                var guard = mission.Steps[i].Guard;
+                if (guard.IsSet && !string.IsNullOrWhiteSpace(guard.ZombieId) && !kinds.ContainsKey(guard.ZombieId))
+                {
+                    problems.Add($"Step {i + 1}: the zombie {guard.ZombieId} does not exist any more.");
+                }
+            }
+
+            return problems;
+        }
+
         /// <summary>A thing in the crate that does not exist (any more) would cost the player the whole crate.</summary>
         public static List<string> Problems(MissionDefinition mission, IReadOnlyCollection<ItemDefinition> items)
         {
@@ -109,6 +140,7 @@ namespace Game.Missions.Editor
                 problems.Add($"{reward.ItemId} in the crate does not exist any more.");
             }
 
+            problems.AddRange(GuardProblems(mission));
             foreach (var twice in mission.Steps.GroupBy(s => s.StationId).Where(g => g.Count() > 1 && !string.IsNullOrWhiteSpace(g.Key)))
             {
                 problems.Add($"Two steps are at the same place ({twice.Key}).");

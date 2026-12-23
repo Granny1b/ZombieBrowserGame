@@ -21,6 +21,9 @@ namespace Game.DevTools.WeaponCreator
     {
         private const string ServerBuild = "Builds/LinuxServer", Content = "Assets/Game/Content";
 
+        /// <summary>A part is an item and an attachment with a model, a place and a number of its own on the wire.</summary>
+        public const string NoNewParts = "A new weapon part needs a model and a place on the weapons. That cannot be made here yet.";
+
         public static string Name(ItemDefinition item) => string.IsNullOrWhiteSpace(item.DisplayName) ? item.Id : item.DisplayName;
 
         /// <summary>"Canned soup" and food -> food.canned_soup. Empty when the name has no letter or digit.</summary>
@@ -34,7 +37,8 @@ namespace Game.DevTools.WeaponCreator
         public static string NameProblem(string name, ItemCategory kind, ICollection<string> takenIds)
         {
             var id = IdOf(name, kind);
-            return id.Length == 0 ? "Type a name with letters or numbers."
+            return kind == ItemCategory.Attachment ? NoNewParts
+                : id.Length == 0 ? "Type a name with letters or numbers."
                 : !WeaponDefinition.IsItemId(id, ItemFields.Prefix(kind)) ? "This name is too long."
                 : takenIds.Contains(id) ? "There is already something with this name." : null;
         }
@@ -76,7 +80,26 @@ namespace Game.DevTools.WeaponCreator
 
         /// <summary>What the game's checks say about one item, in plain words.</summary>
         public static List<string> Problems(ItemCatalogDefinition items, WeaponCatalog weapons, ItemDefinition item) => items.Validate(weapons)
-            .Where(p => p.StartsWith(item.Id + ":", StringComparison.Ordinal)).Select(p => Plain(p.Substring(item.Id.Length + 1).Trim())).ToList();
+            .Where(p => p.StartsWith(item.Id + ":", StringComparison.Ordinal)).Select(p => Plain(p.Substring(item.Id.Length + 1).Trim()))
+            .Concat(PartProblems(weapons, item)).ToList();
+
+        /// <summary>"id: ..." for the part itself, "id on weapon: ..." for what it does to a weapon.</summary>
+        private static IEnumerable<string> PartProblems(WeaponCatalog weapons, ItemDefinition item)
+        {
+            var parts = item.Category == ItemCategory.Attachment ? AttachmentCatalog.Load() : null;
+            foreach (var problem in parts != null ? parts.Validate(weapons) : new List<string>())
+            {
+                if (problem.StartsWith(item.Id + ": ", StringComparison.Ordinal))
+                {
+                    yield return Plain(problem.Substring(item.Id.Length + 2));
+                }
+                else if (problem.StartsWith(item.Id + " on ", StringComparison.Ordinal))
+                {
+                    var weapon = weapons.FindWeapon(problem.Substring(item.Id.Length + 4).Split(':')[0]);
+                    yield return $"With it, the {(weapon != null ? WeaponWords.Name(weapon) : "weapon")} is drawn and put away so fast that switching would shoot faster. Make drawing slower.";
+                }
+            }
+        }
 
         private static string Plain(string problem) => problem.Contains("needs a use time") ? "Using it takes no time. Give it some."
             : problem.Contains("only a usable item") ? "Players cannot use it, so what it gives does nothing."
@@ -103,6 +126,11 @@ namespace Game.DevTools.WeaponCreator
             if (LocalHudSetup.IsFixedIcon("icon." + item.Id))
             {
                 return $"{name} came with the game.";
+            }
+
+            if (item.Category == ItemCategory.Attachment)
+            {
+                return "Weapon parts cannot be deleted. Take it out of the loot instead.";
             }
 
             var user = UsedBy(item.Id, path);

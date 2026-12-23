@@ -100,7 +100,7 @@ namespace Game.Net.FishNet
         {
             _combat = new BotCombat(seed, forcedSlot, Totals, IsPassiveTarget);
             // One per process, like the inventory it watches.
-            if (_looter == null && ItemContent.Active != null &&
+            if ((_looter == null || _looter.Content != ItemContent.Active) && ItemContent.Active != null &&
                 !InventoryLaunchOptions.Parse(System.Environment.GetCommandLineArgs()).BotsIgnoreLoot)
             {
                 _looter = new BotLooter(ClientInventory.Local, ItemContent.Active, seed);

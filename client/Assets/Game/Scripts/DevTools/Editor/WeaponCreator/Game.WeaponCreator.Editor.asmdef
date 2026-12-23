@@ -2,6 +2,7 @@
     "name": "Game.WeaponCreator.Editor",
     "rootNamespace": "Game.DevTools.WeaponCreator",
     "references": [
+        "Game.Contracts",
         "Game.Core",
         "Game.Net",
         "Game.Player",

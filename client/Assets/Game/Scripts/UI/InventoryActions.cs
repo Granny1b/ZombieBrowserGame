@@ -295,7 +295,8 @@ namespace Game.UI
         /// A gun in one line with its rounds and its parts, for a list outside the match, where the API tells the parts as
         /// ids with commas ("Carbine, 12 / 40 rounds, with Silencer"). Ids this version does not know are left out.
         /// </summary>
-        public static string GunLine(ItemContent content, int weapon, int rounds, string attachments)
+        /// <param name="isSizeKnown">False = without the size of the magazine: the server may play with other numbers (ADR 040).</param>
+        public static string GunLine(ItemContent content, int weapon, int rounds, string attachments, bool isSizeKnown = true)
         {
             var parts = default(WeaponParts);
             foreach (var id in (attachments ?? string.Empty).Split(','))
@@ -307,7 +308,8 @@ namespace Game.UI
                 }
             }
 
-            var line = $"{content.NameOf(weapon)}, {rounds} / {content.Catalog.MagazineSize(weapon, parts)} rounds";
+            var line = $"{content.NameOf(weapon)}, " + (isSizeKnown ? $"{rounds} / {content.Catalog.MagazineSize(weapon, parts)} rounds"
+                : rounds == 1 ? "1 round" : $"{rounds} rounds");
             return parts.IsEmpty ? line : line + ", with " + PartNames(content, parts);
         }
 

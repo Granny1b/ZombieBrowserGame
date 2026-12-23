@@ -245,7 +245,8 @@ namespace Game.Tests.Missions
                     Assert.That(texts, Does.Contain(step.Text));
                 }
 
-                Assert.That(window.rootVisualElement.Query<IntegerField>().ToList().Count, Is.EqualTo(mission.Rewards.Length + 1));
+                Assert.That(window.rootVisualElement.Query<IntegerField>().ToList().Count, Is.EqualTo(mission.Rewards.Length + 1 + mission.Steps.Length),
+                    "the crate, the waiting time, and the guards of every step");
                 var words = window.rootVisualElement.Query<Label>().ToList().Select(l => l.text ?? string.Empty).ToArray();
                 Assert.That(words, Has.Some.Contains("This mission works."));
                 Assert.That(words, Has.None.Contains("ammo."), "names, never ids");

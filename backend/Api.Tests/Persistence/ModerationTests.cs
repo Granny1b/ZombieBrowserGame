@@ -339,6 +339,59 @@ public sealed class ModerationTests(PostgresFixture postgres)
         await api.RefusedAsync(HttpStatusCode.Conflict, ApiErrorCodes.RunEnded, HttpMethod.Get, PlayersOf(one.RunId), null, TestApi.ServiceToken);
     }
 
+    private static async Task<string[]> ApartAsync(TestApi api, TestServer server, Person person) =>
+        (await PlayersAsync(api, server)).Single(p => p.accountId == person.Id).apartFrom;
+
+    /// <summary>ADR 042: a block reaches both of them, whoever set it, and only for characters that are here.</summary>
+    [Fact]
+    public async Task Blocks_AreToldToBoth_OnlyInTheSameRun_AndOnlyWhileTheyLast()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var (server, elsewhere) = (await api.StartServerAsync("1"), await api.StartServerAsync("2"));
+        var (ann, bob) = (await api.PersonAsync(), await api.PersonAsync());
+        var (cia, dan) = (await api.PersonAsync(), await api.PersonAsync());
+        await api.SocialAsync(ann, ApiRoutes.SocialBlock, bob.Account);
+        await api.SocialAsync(cia, ApiRoutes.SocialBlock, ann.Account);
+        await api.SocialAsync(ann, ApiRoutes.SocialBlock, dan.Account);
+        await elsewhere.JoinAsync(dan.Player, dan.Character);
+
+        Assert.Empty((await server.JoinAsync(ann.Player, ann.Character)).standing.apartFrom); // the others are not here
+        Assert.Equal([ann.Character], (await server.JoinAsync(bob.Player, bob.Character)).standing.apartFrom); // who was blocked
+        Assert.Equal([ann.Character], (await server.JoinAsync(cia.Player, cia.Character)).standing.apartFrom); // who did it
+        Assert.Equal(new[] { bob.Character, cia.Character }.Order(), (await ApartAsync(api, server, ann)).Order());
+        Assert.Equal([ann.Character], await ApartAsync(api, server, bob));
+        Assert.Empty(await ApartAsync(api, elsewhere, dan));
+
+        // Back again: told anew. Both have blocked each other: still once.
+        await api.SocialAsync(bob, ApiRoutes.SocialBlock, ann.Account);
+        Assert.Equal([ann.Character], (await server.JoinAsync(bob.Player, bob.Character)).standing.apartFrom);
+        await api.SocialAsync(ann, ApiRoutes.SocialUnblock, bob.Account);
+        Assert.Equal([ann.Character], await ApartAsync(api, server, bob)); // bob's own block is left
+        await api.SocialAsync(bob, ApiRoutes.SocialUnblock, ann.Account);
+        Assert.Empty(await ApartAsync(api, server, bob));
+        Assert.Equal([cia.Character], await ApartAsync(api, server, ann));
+
+        await server.StoreAsync(Left(cia.Character));
+        Assert.Empty(await ApartAsync(api, server, ann));
+    }
+
+    /// <summary>A friend and an open request are no block.</summary>
+    [Fact]
+    public async Task Blocks_AreNotTheOtherRelations()
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var server = await api.StartServerAsync();
+        var people = await api.PartyAsync(2);
+        var asked = await api.PersonAsync();
+        await api.SocialAsync(people[0], ApiRoutes.SocialFriendRequest, new SocialNameRequest { characterName = asked.Name });
+        foreach (var person in people.Append(asked))
+        {
+            Assert.Empty((await server.JoinAsync(person.Player, person.Character)).standing.apartFrom);
+        }
+
+        Assert.All(await PlayersAsync(api, server), p => Assert.Empty(p.apartFrom));
+    }
+
     /// <summary>Asking for the players does not keep a server alive that can no longer save.</summary>
     [Fact]
     public async Task Players_IsNoSignOfLife()

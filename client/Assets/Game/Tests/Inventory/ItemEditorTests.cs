@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Game.DevTools.WeaponCreator;
 using Game.Inventory.Editor;
+using Game.Net.Combat;
 using Game.Weapons;
 using NUnit.Framework;
 using UnityEngine;
@@ -111,6 +112,90 @@ namespace Game.Inventory.Tests
             Assert.That(problems, Has.Count.EqualTo(1));
             Assert.That(problems[0], Does.Not.Contain("med.").And.Not.Contain("tick"));
             Assert.That(ItemCreation.Problems(_items, _weapons, Item("food.beans")), Is.Empty);
+        }
+
+        [Test]
+        public void WeaponParts_AreInTheEditor_ButNewOnesCannotBeMadeThere()
+        {
+            Assert.That(ItemFields.Kinds, Does.Contain(ItemCategory.Attachment));
+            Assert.That(ItemFields.Kind(ItemCategory.Attachment), Is.EqualTo("Weapon parts"));
+            Assert.That(_items.Items.Where(i => i.Category == ItemCategory.Attachment).Select(i => i.Id), Is.Not.Empty.And.All.StartsWith(ItemFields.Prefix(ItemCategory.Attachment)));
+            Assert.That(ItemCreation.NameProblem("Other silencer", ItemCategory.Attachment, new string[0]), Is.EqualTo(ItemCreation.NoNewParts));
+            foreach (var item in _items.Items.Where(i => i.Category == ItemCategory.Attachment))
+            {
+                Assert.That(ItemCreation.Problems(_items, _weapons, item), Is.Empty, item.Id);
+            }
+        }
+
+        [Test]
+        public void EveryNumberOfAPart_HasAFieldOfItsOwn()
+        {
+            var part = Made(ScriptableObject.CreateInstance<AttachmentDefinition>());
+            var numbers = typeof(AttachmentEffects).GetFields().Where(f => f.FieldType == typeof(int)).ToList();
+            Assert.That(PartField.All.Count, Is.EqualTo(numbers.Count));
+            for (var i = 0; i < PartField.All.Count; i++)
+            {
+                PartField.All[i].Set(part, i + 1);
+                Assert.That(PartField.All[i].Get(part), Is.EqualTo(i + 1).Within(0.0001f));
+                PartField.All[i].Set(part, float.NaN);
+            }
+
+            var values = numbers.Select(f => (int)f.GetValue(part.Effects)).ToList();
+            Assert.That(values, Is.Unique.And.None.EqualTo(0), "each field has a number of its own");
+        }
+
+        [Test]
+        public void EveryPageOfTheCreatorAndTheItemEditor_CanBeDrawn()
+        {
+            var creator = ScriptableObject.CreateInstance<WeaponCreatorWindow>();
+            var editor = ScriptableObject.CreateInstance<ItemEditorWindow>();
+            try
+            {
+                const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(WeaponCreatorWindow).GetMethod("CreateGUI", own).Invoke(creator, null);
+                foreach (var weapon in _weapons.Weapons)
+                {
+                    creator.Select(weapon.Id);
+                    foreach (WeaponCreatorWindow.Tab tab in System.Enum.GetValues(typeof(WeaponCreatorWindow.Tab)))
+                    {
+                        Assert.DoesNotThrow(() => creator.ShowTab(tab), $"{weapon.Id} {tab}");
+                    }
+                }
+
+                typeof(ItemEditorWindow).GetMethod("CreateGUI", own).Invoke(editor, null);
+                foreach (var item in _items.Items.Where(i => ItemFields.Kinds.Contains(i.Category)))
+                {
+                    Assert.DoesNotThrow(() => editor.Select(item.Id), item.Id);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(creator);
+                Object.DestroyImmediate(editor);
+            }
+        }
+
+        [Test]
+        public void APlaceOnAWeapon_ShowsWhatFits_AndGetsASpotOnce()
+        {
+            var parts = AttachmentCatalog.Load();
+            var weapon = Made(Object.Instantiate(_weapons.Weapons.First(w => !w.IsMelee)));
+            var visuals = Made(Object.Instantiate(parts.Visuals));
+            weapon.ModelId = "weapon.with_a_new_model";
+            var look = new WeaponVisualDefinition.Entry { MuzzlePosition = new Vector3(0f, 0.1f, 0.6f), SupportHandPosition = new Vector3(0f, 0.05f, 0.4f), HasSupportHand = true };
+            foreach (var place in WeaponPlaces.All)
+            {
+                WeaponPlaces.Set(weapon, place, false);
+                Assert.That(WeaponPlaces.Fitting(parts, weapon, place).All(p => p.Slot == place), Is.True);
+                Assert.That(WeaponPlaces.Has(weapon, place), Is.False, "asking changes nothing");
+                WeaponPlaces.Set(weapon, place, true);
+                Assert.That(WeaponPlaces.Fitting(parts, weapon, place), Is.EquivalentTo(parts.Attachments.Where(p => p.Slot == place && p.Fits(weapon))));
+                Assert.That(WeaponPlaces.AddSpot(visuals, weapon.ModelId, place, look), Is.True);
+                Assert.That(WeaponPlaces.AddSpot(visuals, weapon.ModelId, place, look), Is.False);
+                Assert.That(WeaponPlaces.Name(place), Is.Not.EqualTo(place.ToString()).Or.EqualTo("Magazine").Or.EqualTo("Stock"));
+            }
+
+            Assert.That(visuals.Validate(parts), Is.Empty);
         }
 
         [Test]

@@ -32,6 +32,14 @@ namespace Game.Net.FishNet.Chat
             _players.TryGetClient(clientId, out var player) && _players.TryGetClient(otherClientId, out var other) &&
             _players.AreTogether(player, other);
 
+        /// <summary>
+        /// Never with an admin: a block must not hide insults from the one who looks after the chat, nor an admin's words from
+        /// a player, and neither would know. Trade questions ask the directory, where a block counts for admins too.
+        /// </summary>
+        public bool AreApart(int clientId, int otherClientId) =>
+            _players.TryGetClient(clientId, out var player) && _players.TryGetClient(otherClientId, out var other) &&
+            player.Standing.Role != PlayerRole.Admin && other.Standing.Role != PlayerRole.Admin && _players.AreApart(player, other);
+
         public bool TryGetPlace(int clientId, out ChatPlace place)
         {
             if (!_players.TryGetClient(clientId, out var player) || player.EntityId < 0 ||
