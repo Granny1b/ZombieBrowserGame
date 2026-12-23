@@ -99,6 +99,9 @@ services:
       Auth__RegistrationOpen: ${REGISTRATION_OPEN:-true}
       # Invite code for new accounts (ADR 036); empty = none is needed. Logging in never needs it.
       Auth__RegistrationCode: ${REGISTRATION_CODE:-}
+      # What players read about server 1 in the list of servers (ADR 036); the places are the game server's own limit.
+      Servers__1__Name: ${GAMESERVER_NAME:-Alder Vale}
+      Servers__1__Places: ${GAMESERVER_MAX_PLAYERS:-24}
       Persistence__CharactersPerAccount: ${CHARACTERS_PER_ACCOUNT:-3}
       Persistence__StashSlots: ${STASH_SLOTS:-200}
       RateLimits__FriendRequestPerMinute: ${FRIEND_REQUESTS_PER_MINUTE:-20}

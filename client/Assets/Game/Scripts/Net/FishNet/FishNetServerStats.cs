@@ -50,7 +50,8 @@ namespace Game.Net.FishNet
     [DisallowMultipleComponent]
     public sealed class FishNetServerStats : MonoBehaviour
     {
-        private readonly DurationSamples _tickMs = new DurationSamples();
+        private readonly StatsWindow _line = new StatsWindow(); // since the last line
+        private readonly ServerStatus _status = new ServerStatus(); // the same samples, since the API was last told (ADR 036)
         private readonly Dictionary<int, TrafficTotals> _lastPerClient = new Dictionary<int, TrafficTotals>();
         private readonly Dictionary<int, int> _observed = new Dictionary<int, int>();
         private readonly StringBuilder _json = new StringBuilder(2048);
@@ -63,9 +64,7 @@ namespace Game.Net.FishNet
         private FishNetPlayerSpawner _spawner;
 
         private long _tickStart = -1; // Stopwatch timestamp of the open tick measurement
-        private int _ticks;
-        private float _intervalStart;
-        private TrafficTotals _lastServerTotals;
+        private Func<ServerStatus.Counts> _count;
         private int _lastGen0Collections;
         private ProfilerRecorder _allocRecorder;
         private bool _allocRecorderStarted;
@@ -146,6 +145,7 @@ namespace Game.Net.FishNet
             _multipass = GetComponent<FishNetCountingMultipass>();
             _dummies = GetComponent<FishNetLoadDummies>();
             _spawner = GetComponent<FishNetPlayerSpawner>();
+            _count = Count;
         }
 
         private void OnEnable()
@@ -222,6 +222,7 @@ namespace Game.Net.FishNet
         {
             if (args.ConnectionState == LocalConnectionState.Started)
             {
+                _status.Restart(Time.realtimeSinceStartup, Totals);
                 StartInterval(); // Multipass reports each transport; restarting twice at start-up is harmless
             }
         }
@@ -243,7 +244,8 @@ namespace Game.Net.FishNet
         {
             if (_serverManager.Started)
             {
-                _ticks++;
+                _line.Ticks++;
+                _status.Window.Ticks++;
             }
         }
 
@@ -256,7 +258,9 @@ namespace Game.Net.FishNet
                 return;
             }
 
-            _tickMs.Add((float)((Stopwatch.GetTimestamp() - _tickStart) * 1000d / Stopwatch.Frequency));
+            var ms = (float)((Stopwatch.GetTimestamp() - _tickStart) * 1000d / Stopwatch.Frequency);
+            _line.TickMs.Add(ms);
+            _status.Window.TickMs.Add(ms);
             _tickStart = -1;
         }
 
@@ -264,10 +268,7 @@ namespace Game.Net.FishNet
 
         private void StartInterval()
         {
-            _intervalStart = Time.realtimeSinceStartup;
-            _ticks = 0;
-            _tickMs.Clear();
-            _lastServerTotals = _multipass != null ? _multipass.ServerTotals : default;
+            _line.Restart(Time.realtimeSinceStartup, Totals);
             _lastPerClient.Clear();
             if (_multipass != null)
             {
@@ -287,16 +288,17 @@ namespace Game.Net.FishNet
             if (_serverManager != null && _serverManager.Started)
             {
                 SampleAllocation();
+                _status.Tick(Time.realtimeSinceStartup, Totals, PlayerServices.RunApi, _count);
             }
 
             var interval = _session != null ? _session.ServerOptions.StatsIntervalSeconds : 0f;
             if (interval <= 0f || _serverManager == null || !_serverManager.Started ||
-                Time.realtimeSinceStartup - _intervalStart < interval)
+                _line.Seconds(Time.realtimeSinceStartup) < interval)
             {
                 return;
             }
 
-            Debug.Log(BuildLine(Time.realtimeSinceStartup - _intervalStart));
+            Debug.Log(BuildLine(Time.realtimeSinceStartup));
             StartInterval();
             foreach (var motor in FishNetPredictedMotor.Spawned)
             {
@@ -304,8 +306,19 @@ namespace Game.Net.FishNet
             }
         }
 
-        private string BuildLine(float seconds)
+        private TrafficTotals Totals => _multipass != null ? _multipass.ServerTotals : default;
+
+        private static ServerStatus.Counts Count() => new ServerStatus.Counts
         {
+            Players = PlayerServices.Directory.All.Count, // who holds a place, as the guard counts
+            Places = FishNetGuard.MaxPlayers,
+            Zombies = CrowdServices.Server?.Alive ?? 0,
+            SavesWaiting = FishNetInventory.Server?.SavesWaiting ?? 0,
+        };
+
+        private string BuildLine(float now)
+        {
+            var seconds = _line.Seconds(now);
             // Players and load dummies, and how many objects each client observes.
             var players = 0;
             _observed.Clear();
@@ -323,9 +336,8 @@ namespace Game.Net.FishNet
                 }
             }
 
-            var tick = _tickMs.Summarize();
-            var serverTotals = _multipass != null ? _multipass.ServerTotals : default;
-            var net = TrafficTotals.Rate(_lastServerTotals, serverTotals, seconds);
+            var tick = _line.TickMs.Summarize();
+            var net = _line.Traffic(Totals, now);
             var allocated = _allocatedBytes;
 
             var j = _json.Clear();
@@ -337,7 +349,7 @@ namespace Game.Net.FishNet
                 .Append(",\"players\":").Append(players)
                 .Append(",\"dummies\":").Append(_dummies != null ? _dummies.Count : 0)
                 .Append(",\"objects\":").Append(_serverManager.Objects.Spawned.Count)
-                .Append(",\"ticksPerS\":").Append(F(_ticks / seconds, "0.0"))
+                .Append(",\"ticksPerS\":").Append(F(_line.Ticks / seconds, "0.0"))
                 .Append(",\"tickMs\":{\"p50\":").Append(F(tick.P50, "0.000"))
                 .Append(",\"p99\":").Append(F(tick.P99, "0.000"))
                 .Append(",\"max\":").Append(F(tick.Max, "0.000"))

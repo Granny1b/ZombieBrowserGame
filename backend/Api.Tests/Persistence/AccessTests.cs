@@ -29,7 +29,7 @@ public sealed class AccessTests
         (HttpMethod.Post, ApiRoutes.SocialFriendRemove), (HttpMethod.Post, ApiRoutes.SocialBlock), (HttpMethod.Post, ApiRoutes.SocialUnblock),
         (HttpMethod.Post, ApiRoutes.PartyInvite), (HttpMethod.Post, ApiRoutes.PartyAnswer), (HttpMethod.Post, ApiRoutes.PartyLeave),
         (HttpMethod.Post, ApiRoutes.PartyKick), (HttpMethod.Post, ApiRoutes.PartyLeader), (HttpMethod.Post, ApiRoutes.PartyReady),
-        (HttpMethod.Post, ApiRoutes.PartyStart),
+        (HttpMethod.Post, ApiRoutes.PartyStart), (HttpMethod.Get, ApiRoutes.Servers),
     ];
 
     private static readonly (HttpMethod Method, string Route)[] ServerRoutes =
@@ -38,6 +38,7 @@ public sealed class AccessTests
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerJoins, Journal.NewId())),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerJournal, Journal.NewId())),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerModeration, Journal.NewId())),
+        (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerStatus, Journal.NewId())),
     ];
 
     /// <summary>Has no body, so it cannot be in the list above.</summary>
@@ -325,7 +326,7 @@ public sealed class AccessTests
     public async Task ServerRoutes_WithAMalformedRunId_Are404WithACode()
     {
         await using var api = Api();
-        foreach (var route in new[] { ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal, ApiRoutes.GameServerModeration })
+        foreach (var route in new[] { ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal, ApiRoutes.GameServerModeration, ApiRoutes.GameServerStatus })
         {
             await api.RefusedAsync(HttpStatusCode.NotFound, ApiErrorCodes.RunEnded, HttpMethod.Post, ApiRoutes.WithId(route, "nonsense"), "{}", TestApi.ServiceToken);
         }
