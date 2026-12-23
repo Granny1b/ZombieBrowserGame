@@ -199,6 +199,14 @@ namespace Game.DevTools.Editor
                 return; // a pistol's grip is held one way only
             }
 
+            if (System.Array.Exists(model.GetComponentsInChildren<MeshFilter>(false), f => f.sharedMesh == null))
+            {
+                // Made anew in this same run and loaded before its meshes were there: read it again.
+                var path = AssetDatabase.GetAssetPath(model);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            }
+
             var axe = entry.Hold == WeaponHold.TwoHandedMelee;
             var at = axe ? entry.GripPosition : entry.SupportHandPosition;
             var inward = Quaternion.Euler(axe ? entry.GripEuler : entry.SupportHandEuler) * Vector3.down;
@@ -207,6 +215,11 @@ namespace Game.DevTools.Editor
             var root = Matrix4x4.TRS(model.transform.position, model.transform.rotation, Vector3.one).inverse;
             foreach (var filter in model.GetComponentsInChildren<MeshFilter>(false))
             {
+                if (filter.sharedMesh == null)
+                {
+                    continue;
+                }
+
                 var to = root * filter.transform.localToWorldMatrix;
                 var vertices = filter.sharedMesh.vertices;
                 foreach (var i in filter.sharedMesh.triangles)

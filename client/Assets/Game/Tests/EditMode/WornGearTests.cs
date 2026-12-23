@@ -27,7 +27,7 @@ namespace Game.Tests.EditMode
             _skin.transform.SetParent(_body.transform, false);
             _skin.sharedMesh = Keep(new Mesh { name = "Own" });
             Child(_body, "Stock pack");
-            Child(_body, "Hat");
+            Child(_body, "Hat").gameObject.AddComponent<MeshRenderer>();
             _animator = TestHuman.Build(_body, _made);
 
             _set = Keep(ScriptableObject.CreateInstance<WearSet>());
@@ -150,6 +150,11 @@ namespace Game.Tests.EditMode
 
             _gear.Wear(new WornLook { Helmet = "helmet.a", HelmetBroken = true });
             Assert.That(Drawn("Helmet broken"), Is.False, "put on while hidden");
+
+            _gear.Wear(default);
+            Assert.That(Drawn("Hat"), Is.False, "the helmet came off while hidden, the own hat stays hidden");
+            _gear.Show(false, 0);
+            Assert.That(Drawn("Hat"), Is.True);
         }
 
         // ------------------------------------------------------------------ the body

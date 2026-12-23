@@ -25,6 +25,7 @@ namespace Game.Player
         private readonly Mesh _ownBody;
         private readonly int _layer;
         private readonly List<GameObject> _hats = new List<GameObject>();
+        private readonly List<Renderer> _hatRenderers = new List<Renderer>();
         private readonly List<Part> _parts = new List<Part>();
         private WornLook _look;
         private Part _helmet, _back, _harness, _holster;
@@ -67,6 +68,7 @@ namespace Game.Player
                 else if (System.Array.IndexOf(set.StockHat, t.name) >= 0)
                 {
                     gear._hats.Add(t.gameObject);
+                    gear._hatRenderers.AddRange(t.GetComponentsInChildren<Renderer>(true));
                 }
             }
 
@@ -129,6 +131,12 @@ namespace Game.Player
             foreach (var part in _parts)
             {
                 Draw(part);
+            }
+
+            // Also one that is under a helmet now: it may come off while the body is hidden (looking through a scope).
+            foreach (var r in _hatRenderers)
+            {
+                r.forceRenderingOff = hidden;
             }
         }
 
