@@ -483,6 +483,9 @@ database keeps its new columns: never undo a migration. **A character that owns 
 in the backpack, cannot join while the older pair runs, because that game server does not know the item: nothing is lost,
 but such a player waits until the newer version is back. So look for a fault early, or go forward instead of back.
 
+**To an API from before mission progress (ADR 039):** nothing more than the steps above. The game server stops sending
+missions after the first answer of the older API. Players keep what was saved before; steps done meanwhile are not saved.
+
 A running game server also reads the list in every journal answer, so an API rolled back under it turns trading off at
 its next stored batch. Only trades still waiting in its queue would be refused, which is why step 1 comes first.
 
