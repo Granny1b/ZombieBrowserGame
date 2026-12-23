@@ -23,8 +23,8 @@ namespace Game.DevTools.Editor
     /// </code>
     /// Other methods: <see cref="BuildWebGL"/>, <see cref="BuildWindows"/>.
     /// <c>-devBuild</c> makes a Development build (BuildOptions.Development: dev player, profiler connection, full stack traces).
-    /// <c>-wasm2023</c> (WebGL only) builds with "Target WebAssembly 2023" on, into <c>Builds/WebGL-wasm2023/</c>, and
-    /// restores the project setting afterwards (ADR 001 spike M7; the project default stays off). <c>-bench</c> and <c>-code</c>
+    /// WebGL builds have "Target WebAssembly 2023" on (ADR 027); <c>-oldWasm</c> builds without it, into
+    /// <c>Builds/WebGL-oldWasm/</c>. The project setting itself is restored afterwards. <c>-bench</c> and <c>-code</c>
     /// (WebGL only): see <see cref="BenchFlag"/> and <see cref="CodeFlag"/>.
     /// Every build gets a <c>licenses/</c> folder with the notices of the redistributed netcode packages
     /// (<see cref="LicenseFiles"/>); a missing file fails the build.
@@ -46,7 +46,7 @@ namespace Game.DevTools.Editor
         public const string WindowsFolder = BuildsFolder + "/Windows";
 
         /// <summary>The output of a WebGL build. Only the plain one is meant for the server.</summary>
-        public static string WebGLOutput(bool bench, bool wasm2023) => WebGLFolder + (bench ? "-bench" : "") + (wasm2023 ? "-wasm2023" : "");
+        public static string WebGLOutput(bool bench, bool oldWasm) => WebGLFolder + (bench ? "-bench" : "") + (oldWasm ? "-oldWasm" : "");
 
         /// <summary>
         /// Fixed name of the server executable inside <see cref="LinuxServerFolder"/>.
@@ -61,10 +61,11 @@ namespace Game.DevTools.Editor
         public const string DevBuildFlag = "-devBuild";
 
         /// <summary>
-        /// WebGL only: build with PlayerSettings.WebGL.wasm2023 ("Target WebAssembly 2023") on, for this build only.
-        /// Unity's WebAssembly 2023 feature set includes WebAssembly.Table and BigInt, whatever their own settings say.
+        /// WebGL only: build without PlayerSettings.WebGL.wasm2023 ("Target WebAssembly 2023"), for browsers older than ADR 027
+        /// allows; 8 to 20 % slower. Unity's WebAssembly 2023 feature set includes WebAssembly.Table and BigInt, whatever
+        /// their own settings say.
         /// </summary>
-        public const string Wasm2023Flag = "-wasm2023";
+        public const string OldWasmFlag = "-oldWasm";
 
         /// <summary>
         /// WebGL only: a release build that also has the frame log and the benchmark (ADR 027), into <c>Builds/WebGL-bench/</c>.
@@ -142,7 +143,7 @@ namespace Game.DevTools.Editor
         [MenuItem(MenuRoot + "WebGL", priority = 2)]
         public static void BuildWebGL()
         {
-            var wasm2023 = EditorTaskRunner.HasCommandLineFlag(Wasm2023Flag);
+            var oldWasm = EditorTaskRunner.HasCommandLineFlag(OldWasmFlag);
             var bench = EditorTaskRunner.HasCommandLineFlag(BenchFlag);
             EditorTaskRunner.Run("Build WebGL", () =>
             {
@@ -155,14 +156,14 @@ namespace Game.DevTools.Editor
                 {
                     Build(new BuildJob
                     {
-                        Label = "WebGL" + (bench ? " bench" : "") + (wasm2023 ? " wasm2023" : ""),
+                        Label = "WebGL" + (bench ? " bench" : "") + (oldWasm ? " oldWasm" : ""),
                         Target = BuildTarget.WebGL,
                         Group = BuildTargetGroup.WebGL,
                         Subtarget = 0,
-                        OutputFolder = WebGLOutput(bench, wasm2023),
+                        OutputFolder = WebGLOutput(bench, oldWasm),
                         Defines = bench ? new[] { BenchDefine } : null,
                         ExecutableName = null, // WebGL builds into a folder (index.html + Build/ + TemplateData/)
-                        Configure = () => ConfigureWebGL(wasm2023, code),
+                        Configure = () => ConfigureWebGL(!oldWasm, code),
                     });
                 }
                 finally

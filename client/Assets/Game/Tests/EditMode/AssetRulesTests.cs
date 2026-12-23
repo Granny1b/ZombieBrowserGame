@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Game.DevTools.Editor;
 using NUnit.Framework;
 using UnityEngine;
@@ -29,6 +30,9 @@ namespace Game.Tests.EditMode
 
         private static readonly Regex Guid = new Regex(@"\b[0-9a-f]{32}\b", RegexOptions.Compiled);
 
+        /// <summary>Read many at once: one by one, thousands of small files took minutes on a busy PC.</summary>
+        private static readonly ParallelOptions Readers = new ParallelOptions { MaxDegreeOfParallelism = 8 };
+
         private static string ProjectRoot => Path.GetDirectoryName(Application.dataPath) ?? ".";
 
         [Test]
@@ -40,8 +44,8 @@ namespace Game.Tests.EditMode
                 Assert.Ignore("No paid or local-only assets on this machine (clean clone or CI): nothing to check.");
             }
 
-            var offenders = new List<string>();
-            foreach (var file in CommittedTextFiles())
+            var found = new List<(string File, string Target, string Guid)>();
+            Parallel.ForEach(CommittedTextFiles().ToList(), Readers, file =>
             {
                 string text;
                 try
@@ -50,17 +54,22 @@ namespace Game.Tests.EditMode
                 }
                 catch (IOException)
                 {
-                    continue;
+                    return;
                 }
 
                 foreach (Match m in Guid.Matches(text))
                 {
                     if (localGuids.TryGetValue(m.Value, out var target))
                     {
-                        offenders.Add($"{Relative(file)} -> {target} ({m.Value})");
+                        lock (found)
+                        {
+                            found.Add((file, target, m.Value));
+                        }
                     }
                 }
-            }
+            });
+
+            var offenders = found.Select(f => $"{Relative(f.File)} -> {f.Target} ({f.Guid})").OrderBy(f => f, StringComparer.Ordinal).ToList();
 
             Assert.That(offenders, Is.Empty,
                 "Committed files reference git-ignored paid or local assets (use an asset ID instead):\n" +
@@ -86,15 +95,14 @@ namespace Game.Tests.EditMode
                     metas.AddRange(Directory.EnumerateFiles(full, "*.meta", SearchOption.AllDirectories));
                 }
 
-                foreach (var path in metas)
+                var lines = new string[metas.Count];
+                Parallel.For(0, metas.Count, Readers, i =>
+                    lines[i] = File.ReadLines(metas[i]).FirstOrDefault(l => l.StartsWith("guid: ", StringComparison.Ordinal)));
+                for (var i = 0; i < metas.Count; i++)
                 {
-                    foreach (var line in File.ReadLines(path))
+                    if (lines[i] != null)
                     {
-                        if (line.StartsWith("guid: ", StringComparison.Ordinal))
-                        {
-                            guids[line.Substring(6).Trim()] = Relative(path.Substring(0, path.Length - 5));
-                            break;
-                        }
+                        guids[lines[i].Substring(6).Trim()] = Relative(metas[i].Substring(0, metas[i].Length - 5));
                     }
                 }
             }

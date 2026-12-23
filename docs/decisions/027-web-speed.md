@@ -55,7 +55,7 @@ The jump from 40 to 80 zombies on the slowed processor (40 to 105 ms) is much st
 | Build time, one run each | 13.5 min | 16 min | 13 min |
 
 - **Runtime Speed** compiles our code exactly as today (`-O3`); only the last step over the finished program gets a stronger setting (`-O3` instead of `-O2`). It is not faster, takes longer and is bigger. So `BuildTools` keeps "Shorter Build Time". `-code <name>` chooses another one for a trial.
-- **WebAssembly 2023** draws the same picture (an empty town is the same to the last pixel; with zombies under 1 % of the pixels differ). Build it with `-wasm2023`; it goes to its own folder.
+- **WebAssembly 2023** draws the same picture (an empty town is the same to the last pixel; with zombies under 1 % of the pixels differ). **Switched on by the lead on 2026-12-23**: every browser build has it; `-oldWasm` builds without it, into its own folder.
 
   The table above has it together with Runtime Speed. This is the final code of this branch, with the new render settings and Unity's default compiler setting, without and with WebAssembly 2023 (two runs each; 84.05 and 83.71 MB). So this is what switching it on would bring:
 
@@ -77,7 +77,7 @@ The jump from 40 to 80 zombies on the slowed processor (40 to 105 ms) is much st
 | Firefox | 89 | June 2021 |
 | Safari (Mac, iPhone, iPad) | 16.4 | March 2023 |
 
-Today's build runs in much older ones, as long as they have WebGL 2 (Safari from 15). Nobody has counted which browsers our players use. Only Chrome was tested.
+In an older browser the page says what is missing (Unity's loader checks it). A build without it (`-oldWasm`) runs in much older ones, as long as they have WebGL 2 (Safari from 15). Nobody has counted which browsers our players use. Only Chrome was tested.
 
 ## 4. The browser's own render settings
 
