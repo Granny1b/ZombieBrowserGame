@@ -7,6 +7,7 @@ using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Contracts.Items;
+using Game.Contracts.Reports;
 using Game.Contracts.Servers;
 using Game.Contracts.Social;
 using Game.Contracts.Stash;
@@ -33,24 +34,24 @@ public sealed class ContractTests
         { typeof(CharacterListResponse), "characters selectedCharacterId maxCharacters" },
         { typeof(CharacterDetailsResponse), "character items" },
         { typeof(JoinTicketRequest), "serverId" },
-        { typeof(JoinTicketResponse), "ticket expiresAt serverId" },
+        { typeof(JoinTicketResponse), "ticket expiresAt serverId contentVersion" },
         { typeof(StashResponse), "slots items" },
         { typeof(StashMoveRequest), "characterId itemId" },
         { typeof(StashMoveResponse), "item" },
         { typeof(ItemDto), "itemId definitionId container slot quantity durability loadedAmmoId loadedRounds attachments" },
         { typeof(ItemStateDto), "owner ownerId container slot quantity durability loadedAmmoId loadedRounds attachments" },
-        { typeof(StartRunRequest), "serverId mapId build" },
-        { typeof(StartRunResponse), "runId reasons" },
+        { typeof(StartRunRequest), "serverId mapId build contentVersion" },
+        { typeof(StartRunResponse), "runId reasons kinds" },
         { typeof(RedeemTicketRequest), "ticket requestId journalSeq" },
         {
             typeof(RedeemTicketResponse),
-            "resumed accountId characterId characterName hasState state kitDue items stash stashSlots standing"
+            "resumed accountId characterId characterName hasState state kitDue items stash stashSlots standing missions"
         },
         { typeof(ItemChangeDto), "itemId definitionId reason relatedId before after" },
-        { typeof(JournalEntryDto), "kind item characterId state" },
+        { typeof(JournalEntryDto), "kind item characterId state mission" },
         { typeof(JournalRequest), "firstSeq entries" },
-        { typeof(JournalResponse), "lastSeq code error skippedStates reasons" },
-        { typeof(PlayerStandingDto), "accountId characterId role partyId mutedUntil bannedUntil" },
+        { typeof(JournalResponse), "lastSeq code error skippedStates reasons kinds" },
+        { typeof(PlayerStandingDto), "accountId characterId role partyId mutedUntil bannedUntil apartFrom" },
         { typeof(RunPlayersResponse), "players" },
         { typeof(ModerationRequest), "actorAccountId targetAccountId action minutes reason" },
         { typeof(ModerationResponse), "targetAccountId mutedUntil bannedUntil" },
@@ -65,6 +66,9 @@ public sealed class ContractTests
         { typeof(PartyReadyRequest), "ready" },
         { typeof(PartyStartRequest), "serverId" },
         { typeof(ServerListResponse), "servers" },
+        { typeof(MissionProgressDto), "missionId started step openAgainAt" },
+        { typeof(ReportRequest), "text characterId serverId mapId x y z build contentHash device framesPerSecond log picture" },
+        { typeof(ReportResponse), "id" },
         { typeof(ServerDto), "id name mapId players places" },
         { typeof(ServerStatusRequest), "players places zombies seconds ticksPerSecond tickP50Ms tickP99Ms tickMaxMs kilobytesInPerSecond kilobytesOutPerSecond memoryMb journalWaiting" },
     };
@@ -144,7 +148,8 @@ public sealed class ContractTests
         var now = JsonSerializer.Deserialize<RedeemTicketResponse>(
             before[..^1] + ",\"standing\":" + standing + "}", HealthJson.ContractJson)!;
         Assert.Equal(("c", 200, PlayerRoles.Admin), (now.characterId, now.stashSlots, now.standing.role));
-        Assert.Equal(standing, JsonSerializer.Serialize(now.standing, HealthJson.ContractJson));
+        Assert.Null(now.standing.apartFrom); // an API from before blocks counted in the game (ADR 042)
+        Assert.Equal(standing[..^1] + ",\"apartFrom\":null}", JsonSerializer.Serialize(now.standing, HealthJson.ContractJson));
     }
 
     /// <summary>

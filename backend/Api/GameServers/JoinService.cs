@@ -71,6 +71,7 @@ internal sealed partial class JoinService(
             ticket = ticket,
             expiresAt = expires.UtcDateTime.ToString(ContractFormats.DateTimeUtc, CultureInfo.InvariantCulture),
             serverId = serverId,
+            contentVersion = server.ContentVersion,
         }, null);
     }
 

@@ -43,5 +43,14 @@ namespace Game.Contracts.Api
 
         /// <summary>GET. Roles, bans and mutes, newest first. Query <c>beforeId</c>.</summary>
         public const string OpsModeration = OpsData + "/moderation";
+
+        /// <summary>GET. Bug reports, newest first (ADR 041). Query <c>before</c> and <c>beforeId</c>.</summary>
+        public const string OpsReports = OpsData + "/reports";
+
+        /// <summary>GET. One bug report with its log.</summary>
+        public const string OpsReport = OpsReports + "/{id:guid}";
+
+        /// <summary>GET. The picture of a bug report (JPG).</summary>
+        public const string OpsReportPicture = OpsReport + "/picture";
     }
 }

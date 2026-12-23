@@ -120,6 +120,94 @@ namespace Game.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Game.Api.Data.BugReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Build")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("build");
+
+                    b.Property<Guid?>("CharacterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("character_id");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("content_hash");
+
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("device");
+
+                    b.Property<float>("FramesPerSecond")
+                        .HasColumnType("real")
+                        .HasColumnName("frames_per_second");
+
+                    b.Property<string>("Log")
+                        .HasMaxLength(40000)
+                        .HasColumnType("character varying(40000)")
+                        .HasColumnName("log");
+
+                    b.Property<string>("MapId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("map_id");
+
+                    b.Property<byte[]>("Picture")
+                        .HasColumnType("bytea")
+                        .HasColumnName("picture");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("text");
+
+                    b.Property<float>("X")
+                        .HasColumnType("real")
+                        .HasColumnName("x");
+
+                    b.Property<float>("Y")
+                        .HasColumnType("real")
+                        .HasColumnName("y");
+
+                    b.Property<float>("Z")
+                        .HasColumnType("real")
+                        .HasColumnName("z");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bug_reports");
+
+                    b.HasIndex("AccountId", "At")
+                        .HasDatabaseName("ix_bug_reports_account_id_at");
+
+                    b.HasIndex("At", "Id")
+                        .HasDatabaseName("ix_bug_reports_at_id");
+
+                    b.ToTable("bug_reports", (string)null);
+                });
+
             modelBuilder.Entity("Game.Api.Data.Character", b =>
                 {
                     b.Property<Guid>("Id")
@@ -224,6 +312,38 @@ namespace Game.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Game.Api.Data.CharacterMission", b =>
+                {
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("character_id");
+
+                    b.Property<string>("MissionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("mission_id");
+
+                    b.Property<DateTimeOffset?>("OpenAgainAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("open_again_at");
+
+                    b.Property<int?>("Step")
+                        .HasColumnType("integer")
+                        .HasColumnName("step");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("CharacterId", "MissionId")
+                        .HasName("pk_character_missions");
+
+                    b.ToTable("character_missions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_character_missions_step", "step >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Game.Api.Data.ContentVersion", b =>
                 {
                     b.Property<int>("Id")
@@ -298,6 +418,12 @@ namespace Game.Api.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("build");
+
+                    b.Property<long>("ContentVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("content_version");
 
                     b.Property<string>("EndReason")
                         .HasMaxLength(32)
@@ -456,6 +582,9 @@ namespace Game.Api.Migrations
 
                     b.HasIndex("ItemId", "Id")
                         .HasDatabaseName("ix_item_audit_item_id_id");
+
+                    b.HasIndex("RunId", "Id")
+                        .HasDatabaseName("ix_item_audit_run_id_id");
 
                     b.HasIndex(new[] { "ItemId" }, "ix_item_audit_first")
                         .IsUnique()
@@ -741,6 +870,9 @@ namespace Game.Api.Migrations
                     b.HasKey("Id")
                         .HasName("pk_moderation_log");
 
+                    b.HasIndex("TargetAccountId", "Id")
+                        .HasDatabaseName("ix_moderation_log_target_account_id_id");
+
                     b.ToTable("moderation_log", (string)null);
                 });
 
@@ -874,6 +1006,9 @@ namespace Game.Api.Migrations
                     b.HasIndex("RunId")
                         .HasDatabaseName("ix_world_sessions_run_id");
 
+                    b.HasIndex("AccountId", "StartedAt")
+                        .HasDatabaseName("ix_world_sessions_account_id_started_at");
+
                     b.HasIndex("CharacterId", "AccountId")
                         .HasDatabaseName("ix_world_sessions_character_id_account_id");
 
@@ -911,6 +1046,16 @@ namespace Game.Api.Migrations
                         .HasConstraintName("fk_account_relations_accounts_other_account_id");
                 });
 
+            modelBuilder.Entity("Game.Api.Data.BugReport", b =>
+                {
+                    b.HasOne("Game.Api.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bug_reports_accounts_account_id");
+                });
+
             modelBuilder.Entity("Game.Api.Data.Character", b =>
                 {
                     b.HasOne("Game.Api.Data.Account", null)
@@ -919,6 +1064,16 @@ namespace Game.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_characters_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Game.Api.Data.CharacterMission", b =>
+                {
+                    b.HasOne("Game.Api.Data.Character", null)
+                        .WithMany()
+                        .HasForeignKey("CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_character_missions_characters_character_id");
                 });
 
             modelBuilder.Entity("Game.Api.Data.ContentVersion", b =>

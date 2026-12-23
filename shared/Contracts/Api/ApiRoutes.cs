@@ -103,6 +103,9 @@ namespace Game.Contracts.Api
         /// <summary>GET. The game servers one can join. Player token. <see cref="Servers.ServerListResponse"/>. An older API answers 404.</summary>
         public const string Servers = Prefix + "/servers";
 
+        /// <summary>POST. A player's bug report (ADR 041). Player token. <see cref="Reports.ReportRequest"/>, <see cref="Reports.ReportResponse"/> (201).</summary>
+        public const string Reports = Prefix + "/reports";
+
         /// <summary>A route with <c>{id}</c> filled in.</summary>
         public static string WithId(string route, string id) => route.Replace("{id}", id);
 

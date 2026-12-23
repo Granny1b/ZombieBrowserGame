@@ -28,6 +28,9 @@ public sealed class GameServerRun
 
     public DateTimeOffset StartedAt { get; set; }
 
+    /// <summary>The published content it plays with (ADR 040); 0 = what its build has.</summary>
+    public long ContentVersion { get; set; }
+
     /// <summary>The last batch or join, also an empty batch.</summary>
     public DateTimeOffset LastSeenAt { get; set; }
 
