@@ -100,7 +100,7 @@ namespace Game.Tests.Zombies
                 world.Hit(index, ZombiePart.ThighL, 60);
                 world.Step(6);
                 world.Crowd.Advance(new ViewTime(world.Tick - 1, 0f));
-                view.Place(ghost, 5f, true);
+                view.Place(ghost, new ZombieDraw { Distance = 5f, FullMotion = true });
                 Assert.That(Visible(), Is.EqualTo(ZombieAnatomy.Count - 3));
                 Assert.That(root.GetComponentsInChildren<MeshRenderer>().Max(r => r.bounds.max.y), Is.LessThan(0.9f), "it crawls");
                 view.Hide();

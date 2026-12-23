@@ -9,7 +9,7 @@ using UnityEngine.InputSystem;
 namespace Game.DevTools
 {
     /// <summary>
-    /// Smoothed FPS / frame-time readout in the top-left corner, to keep an eye on the WebGL budgets while testing.
+    /// Smoothed FPS, frame time and main-thread work (<see cref="FrameLog"/>) in the top-left corner, to keep an eye on the WebGL budgets while testing.
     /// Created automatically in editor play mode and Development builds (<see cref="Debug.isDebugBuild"/>);
     /// never in release builds or on the dedicated server. Toggle with F3.
     /// While a network session runs, a net block in the top-right corner shows (from <see cref="NetServices"/>):
@@ -43,7 +43,7 @@ namespace Game.DevTools
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
-            if (!Debug.isDebugBuild || GameInfo.IsDedicatedServer || Application.isBatchMode)
+            if (!Debug.isDebugBuild || GameInfo.IsDedicatedServer || Application.isBatchMode || Bench.Requested != null)
             {
                 return;
             }
@@ -133,7 +133,7 @@ namespace Game.DevTools
 
             _style ??= new GUIStyle(GUI.skin.label) { fontSize = 14, normal = { textColor = Color.white } };
             GUI.Label(new Rect(10f, 10f, 320f, 24f),
-                $"{1f / _smoothedDelta:0} fps  {_smoothedDelta * 1000f:0.0} ms  (F3)", _style);
+                $"{1f / _smoothedDelta:0} fps  {_smoothedDelta * 1000f:0.0} ms  busy {FrameLog.BusyMs:0.0} ms  (F3)", _style);
 
             if (_netText != null)
             {
