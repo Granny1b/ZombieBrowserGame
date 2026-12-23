@@ -1,0 +1,33 @@
+{
+    "name": "Game.Tests.FiringRange",
+    "rootNamespace": "Game.Tests.FiringRange",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Game.FiringRange",
+        "Game.Core",
+        "Game.Net",
+        "Game.Net.Server",
+        "Game.Player",
+        "Game.Weapons",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.UI",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -356,7 +356,9 @@ namespace Game.DevTools.WeaponCreator
             names.Add(ToolUi.Row(_name, _kind));
             names.Add(_id);
             var header = ToolUi.Row(_icon, names,
-                ToolUi.Button("Try it", TryIt, "Starts the game on the test map with this weapon in your hands.", primary: true),
+                ToolUi.Button("Try it", () => TryIt(false), "Starts the game on the test map with this weapon in your hands.", primary: true),
+                ToolUi.Button("Firing range", () => TryIt(true),
+                    "Starts the game in front of targets at 5 to 150 metres, and shows how many shots and how long this weapon needs."),
                 ToolUi.Button("Delete...", AskDelete));
             header.style.flexShrink = 0;
             header.style.marginBottom = 4;
@@ -828,7 +830,7 @@ namespace Game.DevTools.WeaponCreator
         {
             if (step.Page == null)
             {
-                TryIt();
+                TryIt(false);
             }
             else
             {
@@ -959,9 +961,9 @@ namespace Game.DevTools.WeaponCreator
 
         // ------------------------------------------------------------------ the buttons at the top
 
-        private void TryIt()
+        private void TryIt(bool firingRange)
         {
-            var why = TryWeapon.Start(Weapon);
+            var why = TryWeapon.Start(Weapon, firingRange);
             if (why != null)
             {
                 EditorUtility.DisplayDialog(Title, why, "OK");

@@ -11,7 +11,8 @@ namespace Game.DevTools.WeaponCreator
     /// <summary>
     /// "Try it": starts the game on the grey box as host with one weapon in the hands. The weapon is asked for as a bot asks
     /// for its own (<see cref="LaunchOptions.EditorWeaponKey"/>), which the server of an editor allows. What has to survive the
-    /// domain reload on the way into play mode is in <see cref="SessionState"/>.
+    /// domain reload on the way into play mode is in <see cref="SessionState"/>. "Firing range" is the same start with the
+    /// targets of <see cref="FiringRange"/> (ADR 037).
     /// </summary>
     [InitializeOnLoad]
     public static class TryWeapon
@@ -31,7 +32,7 @@ namespace Game.DevTools.WeaponCreator
         private static string Wanted => SessionState.GetString(LaunchOptions.EditorWeaponKey, string.Empty);
 
         /// <summary>Why the game cannot be started now, in words for the owner, or null when it starts.</summary>
-        public static string Start(WeaponDefinition weapon)
+        public static string Start(WeaponDefinition weapon, bool firingRange = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
@@ -56,6 +57,7 @@ namespace Game.DevTools.WeaponCreator
 
             AssetDatabase.SaveAssets();
             SessionState.SetString(LaunchOptions.EditorWeaponKey, weapon.Id);
+            FiringRange.Wanted = firingRange;
             EditorSceneManager.playModeStartScene = scene;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
@@ -75,6 +77,7 @@ namespace Game.DevTools.WeaponCreator
                 EditorApplication.update -= Host;
                 EditorApplication.playModeStateChanged -= OnPlayModeChanged;
                 SessionState.EraseString(LaunchOptions.EditorWeaponKey);
+                FiringRange.Wanted = false;
                 EditorSceneManager.playModeStartScene = null;
             }
         }
