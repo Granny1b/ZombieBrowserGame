@@ -26,7 +26,7 @@ beside the next one. (`-devBuild` has the tools too, but its engine code is slow
 | `--switches "shadow=40&lod=1.5"` | shadow distance and detail bias for this run, without a new build; also `post=off`, and `picture=low\|medium\|high` for a picture level (ADR 035; without it Medium, whatever this browser has stored), and `weather=overcast` or `mist` (ADR 044; without it clear) |
 | `--pictures folder` | one picture of each case |
 | `--gpu weak` | the graphics chip inside the processor instead of the card, as a stand-in for a weak laptop's; the line `[Bench] ready` names the one that drew |
-| `--graphics` | one more column at the end, `graphics ms`: how long the graphics chip works on each picture. A chip that has little to do runs slower to save power, so compare two builds or switches with each other, not with 16.7 ms |
+| `--unlimited` | as many pictures as this PC can draw instead of 60 a second, and one more column at the end, `picture ms`: the time from one picture to the next. It is the graphics chip's time only where the chip is the slower part: measure two `--size`s, and trust it only if it grows clearly with the size. Use it with `--gpu weak` (3.0 ms at 960x540, 7.9 ms at 1920x1080 in the field); a fast card waits for the processor instead. The page waits for the chip inside its own work, so `mean ms`, `95%` and `99%` mean nothing in this mode. (The browser's own graphics timer is of no use here: it gave the same 7.2 ms for 480x270 and 1536x864.) |
 | `--out file.json`, `--log file` | all numbers, and the browser's console |
 | `--size 1920x1080`, `--port 7920`, `--chrome path` | |
 

@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const all = (name) => args.flatMap((a, i) => (a === `--${name}` ? [args[i + 1]] : []));
 const one = (name, otherwise) => all(name).at(-1) ?? otherwise;
 const has = (name) => args.includes(`--${name}`);
-const known = ['build', 'cases', 'seconds', 'settle', 'cpu', 'repeat', 'port', 'size', 'switches', 'pictures', 'out', 'chrome', 'gpu', 'graphics', 'serve', 'lan', 'log', 'help'];
+const known = ['build', 'cases', 'seconds', 'settle', 'cpu', 'repeat', 'port', 'size', 'switches', 'pictures', 'out', 'chrome', 'gpu', 'unlimited', 'serve', 'lan', 'log', 'help'];
 const strange = args.filter((a) => a.startsWith('--') && !known.includes(a.slice(2)));
 const builds = all('build').map((b) => {
   const at = b.indexOf('=');
@@ -40,7 +40,7 @@ const switches = one('switches', '');
 const pictures = one('pictures');
 const gpu = one('gpu', 'usual');
 if (!['usual', 'weak'].includes(gpu)) { console.error('--gpu is usual or weak'); process.exit(2); }
-const graphics = has('graphics');
+const unlimited = has('unlimited');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- the host
@@ -121,7 +121,7 @@ async function openChrome() {
     `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--use-angle=d3d11', '--ignore-gpu-blocklist',
     '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
     '--disable-component-update', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
-    ...(gpu === 'weak' ? ['--force_low_power_gpu'] : []), 'about:blank'], { stdio: 'ignore' });
+    ...(gpu === 'weak' ? ['--force_low_power_gpu'] : []), ...(unlimited ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), 'about:blank'], { stdio: 'ignore' });
   spawn(process.execPath, ['-e', guard, String(process.pid), String(chrome.pid), profile], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   try { return await connect(chrome, profile); } catch (e) { chrome.kill(); await sleep(500); clean(profile); throw e; }
 }
@@ -169,33 +169,6 @@ const clock = `(() => {
   window.__benchTake = () => { const n = ms.length, sum = ms.reduce((a, b) => a + b, 0); ms = []; picture = -1; return n ? sum / n : 0; };
 })()`;
 
-/**
- * With --graphics: how long the graphics card works on each picture. The card answers a few pictures later, so nobody waits for it.
- * Everything the game draws happens inside its animation frame callback.
- */
-const cardClock = `(() => {
-  const open = HTMLCanvasElement.prototype.getContext; let gl, timer, ns = 0, pictures = 0, take = 0; const waiting = [];
-  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
-    const made = open.call(this, kind, ...rest);
-    if (made && kind === 'webgl2' && this.id === 'unity-canvas') { gl = made; timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'); }
-    return made;
-  };
-  const real = window.requestAnimationFrame.bind(window);
-  window.requestAnimationFrame = (f) => real((t) => {
-    if (!timer || gl.getQuery(timer.TIME_ELAPSED_EXT, gl.CURRENT_QUERY)) return f(t);
-    if (gl.getParameter(timer.GPU_DISJOINT_EXT)) { for (const w of waiting) gl.deleteQuery(w.query); waiting.length = 0; }
-    while (waiting.length && gl.getQueryParameter(waiting[0].query, gl.QUERY_RESULT_AVAILABLE)) {
-      const w = waiting.shift();
-      if (w.take === take) { ns += gl.getQueryParameter(w.query, gl.QUERY_RESULT); pictures++; }
-      gl.deleteQuery(w.query);
-    }
-    const query = gl.createQuery();
-    gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
-    try { f(t); } finally { gl.endQuery(timer.TIME_ELAPSED_EXT); waiting.push({ query, take }); }
-  });
-  window.__benchCard = () => { const ms = pictures ? ns / pictures / 1e6 : null; ns = 0; pictures = 0; take++; return ms; };
-})()`;
-
 async function load(build, index, cpu, turn) {
   const chrome = await openChrome();
   const results = [];
@@ -225,13 +198,12 @@ async function load(build, index, cpu, turn) {
           if (cpu !== 1) await chrome.send('Emulation.setCPUThrottlingRate', { rate: cpu });
         } else if (line.startsWith('[Bench] measuring')) {
           measuring = line.slice(18).split(': ')[0];
-          await chrome.send('Runtime.evaluate', { expression: '__benchTake(); window.__benchCard?.()' });
+          await chrome.send('Runtime.evaluate', { expression: '__benchTake()' });
         } else if (line.startsWith('[Bench] result ')) {
           const outside = (await chrome.send('Runtime.evaluate', { expression: '__benchTake()' })).result.value;
-          const card = graphics ? (await chrome.send('Runtime.evaluate', { expression: '__benchCard()' })).result.value ?? null : null;
-          const result = { ...JSON.parse(line.slice(15)), build: build.name, cpu, turn, outside, card };
+          const result = { ...JSON.parse(line.slice(15)), build: build.name, cpu, turn, outside };
           results.push(result);
-          console.log(`  ${result.name}: ${result.busyMean.toFixed(2)} ms, 95% ${result.busyP95.toFixed(2)}, 99% ${result.busyP99.toFixed(2)}${card === null ? '' : `, graphics ${card.toFixed(2)}`}`);
+          console.log(`  ${result.name}: ${result.busyMean.toFixed(2)} ms, 95% ${result.busyP95.toFixed(2)}, 99% ${result.busyP99.toFixed(2)}`);
           if (pictures && turn === 0) {
             mkdirSync(pictures, { recursive: true });
             const shot = await chrome.send('Page.captureScreenshot', { format: 'png' });
@@ -247,8 +219,6 @@ async function load(build, index, cpu, turn) {
     chrome.listen((method, p) => { before = before.then(() => hear(method, p)); });
     for (const domain of ['Runtime', 'Log', 'Page', 'Inspector']) await chrome.send(`${domain}.enable`);
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    // First the card's: the outer clock then times the game alone, without these questions to the card.
-    if (graphics) await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: cardClock });
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: clock });
     await chrome.send('Page.navigate', { url: `http://localhost:${port}/${index}/?bench=${cases}&seconds=${seconds}&settle=${settle}${switches ? '&' + switches : ''}` });
     const count = cases === 'all' ? 5 : cases.split(',').length;
@@ -289,7 +259,7 @@ function rows(results) {
       'outside': of('outside').toFixed(2), 'pictures/s': of('fps').toFixed(0), 'slow': of('slowFrames').toFixed(0),
       'draws': of('draws').toFixed(0), 'k tris': (of('triangles') / 1000).toFixed(0), 'MB': of('memoryMb').toFixed(0), 'garbage kB': of('garbageKb') ? of('garbageKb').toFixed(1) : '-',
       'seen': seen('drawn', 0), 'moving': seen('fullMotion', 0), 'frozen': seen('frozen', 0), 'bakes': seen('bakes', 1), 'animators': seen('animatorSteps', 1),
-      ...(graphics ? { 'graphics ms': g.every((r) => r.card !== null) ? of('card').toFixed(2) : '-' } : {}),
+      ...(unlimited ? { 'picture ms': (1000 / of('fps')).toFixed(2) } : {}),
     };
   });
 }
