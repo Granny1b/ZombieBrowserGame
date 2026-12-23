@@ -44,7 +44,7 @@ Until now one broken or bad program could send the game server as many messages 
 - Every limit is an option and 0 switches it off: `-maxPlayers` (or `GAMESERVER_MAX_PLAYERS`), `-guardMessages`, `-guardKilobytes`, `-guardSeconds`, `-guardPerAddress`. A value that cannot be read leaves the normal one and gives a warning.
 - `[Guard]` lines say who was cut off and why, with the client's number, never an address. Refusals of a full server are told at most every 10 s. Counters are in the stats line under `guard`.
 
-**Runs against the real server:**
+**Runs against the real server** (the first six done twice, the second time with the finished code; same result):
 
 | Run | Result |
 |---|---|
