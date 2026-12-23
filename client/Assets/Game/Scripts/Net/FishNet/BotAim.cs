@@ -56,6 +56,7 @@ namespace Game.Net.FishNet
 
         private FishNetPredictedMotor _motor;
         private BotCombat _combat;
+        private BotSniper _sniper; // -botSniper
 
         // The player the shot of this tick aims at (chosen before the tick is simulated).
         private FishNetPredictedMotor _target;
@@ -82,7 +83,11 @@ namespace Game.Net.FishNet
             Errand = null;
         }
 
-        private void Awake() => _motor = GetComponent<FishNetPredictedMotor>();
+        private void Awake()
+        {
+            _motor = GetComponent<FishNetPredictedMotor>();
+            _sniper = BotSniper.ForThisBot(_motor);
+        }
 
         /// <summary>
         /// A bot with an errand, and <c>-bot -strafe</c>: the M6 shooting target. It never fires, switches or chases (review finding on round 2:
@@ -149,12 +154,12 @@ namespace Game.Net.FishNet
                 input = _looter.Plan(input, state.Position, eye, state.Weapon.Slot, Time.time);
             }
 
-            var target = NearestOtherPlayer(eye);
+            var target = _sniper != null ? _sniper.Look(ref input, eye) : NearestOtherPlayer(eye);
             var info = default(BotTarget);
             var yaw = 0f;
             var pitch = 0f;
             var aimPoint = target != null ? HitboxLayout.TorsoCentre(target.VisualPose) : Vector3.zero;
-            var crowd = CrowdServices.View;
+            var crowd = _sniper != null && _sniper.IsBusy ? null : CrowdServices.View;
             _zombiePart = (int)(_motor.TimeManager.LocalTick / ZombiePartTicks) * 5 + _motor.ObjectId;
             var zombie = crowd != null && crowd.TryGetBotTarget(eye, _zombiePart, out var zombiePoint) &&
                          (target == null || (zombiePoint - eye).sqrMagnitude < (aimPoint - eye).sqrMagnitude);
@@ -253,6 +258,7 @@ namespace Game.Net.FishNet
             }
 
             aimed = true;
+            _sniper?.OnShot(toTarget.magnitude);
             return toTarget.normalized;
         }
 

@@ -172,6 +172,9 @@ namespace Game.Zombies
         /// <summary>Zombies in reach that the limit left out, summed over <see cref="SetsCapped"/>.</summary>
         public long BeyondCap;
 
+        /// <summary>Zombies sent because of a scope, summed over <see cref="SetUpdates"/>.</summary>
+        public long Scoped;
+
         /// <summary>Times one more was to enter than <see cref="ZombieCrowdRules.MaxEntersPerUpdate"/> allows.</summary>
         public long EntersWaited;
     }
@@ -235,7 +238,8 @@ namespace Game.Zombies
         void Step(uint tick, List<ZombiePrey> players, IHitValidationService history, IShotResultSink playerDamage);
 
         /// <summary>Fills what one client has to hear of this tick. False when it has no zombie and nothing to hear.</summary>
-        bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message);
+        /// <param name="sight">What its player sees through a scope (ADR 038).</param>
+        bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message, in ScopeSight sight = default);
 
         void ForgetClient(int clientId);
 

@@ -41,6 +41,7 @@ namespace Game.Net.FishNet.Zombies
         private readonly ZombieMessage _message = new ZombieMessage();
         private readonly List<ZombiePrey> _prey = new List<ZombiePrey>(32);
         private readonly Dictionary<int, Vector3> _lastPositions = new Dictionary<int, Vector3>();
+        private readonly Dictionary<int, ScopeSight> _sights = new Dictionary<int, ScopeSight>(); // of this tick, by client: who looks through a scope
 
         private ClientManager _client;
         private ServerManager _serverManager;
@@ -327,9 +328,10 @@ namespace Game.Net.FishNet.Zombies
                 if ((feet - at).sqrMagnitude < distance * distance) return true;
             }
 
-            foreach (var feet in _lastPositions.Values)
+            foreach (var (client, feet) in _lastPositions)
             {
-                if (ZombieSpawnRules.InView(feet, at, GameLayers.LevelMask)) return true;
+                _sights.TryGetValue(client, out var sight);
+                if (ZombieSpawnRules.InView(feet, at, GameLayers.LevelMask, sight)) return true;
             }
 
             return false;
@@ -429,6 +431,7 @@ namespace Game.Net.FishNet.Zombies
         {
             var start = ZombieTimings.Now;
             _prey.Clear();
+            _sights.Clear();
             var players = FishNetPredictedMotor.Spawned;
             for (var i = 0; i < players.Count; i++)
             {
@@ -442,6 +445,11 @@ namespace Game.Net.FishNet.Zombies
                 if (player.Owner.IsValid)
                 {
                     _lastPositions[player.Owner.ClientId] = state.Position; // also while dead, and kept until the respawn
+                    var sight = PlayerSightCondition.Of(player);
+                    if (sight.IsOpen)
+                    {
+                        _sights[player.Owner.ClientId] = sight;
+                    }
                 }
 
                 if (player.Combat == null || !player.Combat.ServerDead)
@@ -479,7 +487,8 @@ namespace Game.Net.FishNet.Zombies
                     continue;
                 }
 
-                var any = _server.Compose(connection.ClientId, position, tick, _message);
+                _sights.TryGetValue(connection.ClientId, out var scope);
+                var any = _server.Compose(connection.ClientId, position, tick, _message, scope);
                 clock = timings.Add(ZombiePhase.Compose, clock);
                 if (!any)
                 {
@@ -597,7 +606,7 @@ namespace Game.Net.FishNet.Zombies
                 .Append(",\"enters\":").Append(s.Enters).Append(",\"moves\":").Append(s.Moves).Append(",\"events\":").Append(s.Events)
                 .Append(",\"decisions\":").Append(s.Decisions).Append(",\"pathSearches\":").Append(s.PathSearches).Append(",\"pathsWaited\":").Append(s.PathsWaited).Append(",\"straightChecks\":").Append(s.StraightChecks)
                 .Append(",\"perClientMax\":").Append(_options.Rules.MaxPerClient).Append(",\"setUpdates\":").Append(s.SetUpdates)
-                .Append(",\"setsCapped\":").Append(s.SetsCapped).Append(",\"beyondCap\":").Append(s.BeyondCap).Append(",\"entersWaited\":").Append(s.EntersWaited)
+                .Append(",\"setsCapped\":").Append(s.SetsCapped).Append(",\"beyondCap\":").Append(s.BeyondCap).Append(",\"scoped\":").Append(s.Scoped).Append(",\"entersWaited\":").Append(s.EntersWaited)
                 .Append(",\"tickMsMean\":").Append(F(tick.Mean)).Append(",\"tickMsMax\":").Append(F(tick.Max));
             _bytesPerSecond.TakeJson(json.Append(",\"clientBps\":"), "0");
             _server.Timings.TakeJson(json.Append(",\"phaseMs\":"));

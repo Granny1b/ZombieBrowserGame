@@ -2,13 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Game.Core;
 using Game.DevTools.Editor;
 using Game.Missions;
 using Game.Net;
 using Game.Net.Combat;
 using Game.Zombies;
+using Game.Zombies.Editor;
 using Game.Zombies.Server;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.AI;
@@ -184,6 +187,63 @@ namespace Game.Tests.Zombies
             world.World.Step();
             server.CountZones(alive);
             Assert.That(alive, Is.EqualTo(new[] { 0, 1 }), "no zone misses it");
+        }
+
+        // ------------------------------------------------------------------ who
+
+        /// <summary>The types that only missions ask for: never by themselves, no helmet to shoot off, and no bought art in git.</summary>
+        [Test]
+        public void TheGuards_NeverAppearByThemselves_AndHaveALookOnlyOnThisPc()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<ZombieCatalog>(ZombieContentGenerator.CatalogPath);
+            var guards = catalog.Definitions.Where(d => d.SpawnWeight == 0).ToList();
+            Assert.That(guards, Is.Not.Empty);
+            Assert.That(catalog.Definitions.Take(4).Select(d => d.Id), Is.EqualTo(new[]
+                { "zombie.infected", "zombie.military_sentry", "zombie.military_corpsman", "zombie.military_breacher" }), "the order is on the wire");
+            foreach (var guard in guards)
+            {
+                Assert.That(guard.Validate(), Is.Empty, guard.Id);
+                Assert.That(guard.Settings.HelmetHits, Is.EqualTo(0), guard.Id);
+                Assert.That(guard.AssetId, Is.EqualTo(guard.Id));
+                Assert.That(catalog.Assets.TryGet(guard.AssetId, out var entry), Is.True, guard.Id);
+                Assert.That(entry.Prefab, Is.Null, guard.Id);
+            }
+
+            for (var tier = 0; tier <= ZombieSpawnRules.MaxTier; tier++)
+            for (var i = 0; i < 200; i++)
+                Assert.That(catalog.Definitions[ZombieSpawnRules.Pick(catalog.Definitions, tier, i / 200f)].SpawnWeight, Is.GreaterThan(0));
+        }
+
+        /// <summary>What a page would load for a guard: plain material, no second UVs or tangents, two bones. Skipped without the art.</summary>
+        [Test]
+        public void TheLocalLooks_HoldOnlyWhatIsDrawn()
+        {
+            var local = AssetDatabase.LoadAssetAtPath<AssetRegistry>(LocalAssetRegistrySetup.RegistryPath);
+            var catalog = AssetDatabase.LoadAssetAtPath<ZombieCatalog>(ZombieContentGenerator.CatalogPath);
+            var looks = 0;
+            foreach (var guard in catalog.Definitions.Where(d => d.SpawnWeight == 0))
+            {
+                if (local == null || !local.TryGet(guard.Id, out var entry) || entry.Prefab == null) continue;
+                looks++;
+                foreach (var path in AssetDatabase.GetDependencies(AssetDatabase.GetAssetPath(entry.Prefab)))
+                {
+                    Assert.That(path, Does.Not.Contain("Bloody").And.Not.Contain("/Districts/"), $"{guard.Id} brings the original along");
+                }
+
+                var body = entry.Prefab.GetComponent<ModularZombie>();
+                Assert.That(body.Ready, Is.True, guard.Id);
+                Assert.That(entry.Data, Is.InstanceOf<ZombieMeshBank>(), guard.Id);
+                Assert.That(body.Fits((ZombieMeshBank)entry.Data), Is.True, guard.Id);
+                foreach (var skin in entry.Prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    Assert.That(skin.sharedMaterials.All(m => m.shader.name == "Universal Render Pipeline/Lit" && m.GetTexture("_BaseMap") != null), Is.True, $"{guard.Id} {skin.name}");
+                    Assert.That(skin.sharedMesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Tangent) ||
+                                skin.sharedMesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord1), Is.False, $"{guard.Id} {skin.name}");
+                    Assert.That(skin.bones.Length, Is.EqualTo(skin.sharedMesh.bindposes.Length), $"{guard.Id} {skin.name}");
+                }
+            }
+
+            if (looks == 0) Assert.Ignore("No local art here.");
         }
 
         // ------------------------------------------------------------------ on the map
