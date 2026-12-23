@@ -146,7 +146,7 @@ Is this user in the docker group (log out/in after setup-vm.sh)? Does infra/.env
 
   # A new container begins with an empty log, and the old one's goes with it. A failure here never stops a deploy.
   if [[ " ${running[*]} " == *" gameserver-1 "* ]]; then
-    timeout 120 bash "$INFRA/scripts/keep-logs.sh" --service gameserver-1 || warn "the game server's log could not be kept completely"
+    timeout 120 bash "$INFRA/scripts/keep-logs.sh" --service gameserver-1 </dev/null || warn "the game server's log could not be kept completely"
   fi
 
   log "Recreating game-server services: ${running[*]}"

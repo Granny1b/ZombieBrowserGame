@@ -7,7 +7,9 @@ TICKS = 29.5  # 30 a second; a window of 5 s may miss two
 P99_MS = 10.0
 PLACES_LOG_MB = 100  # docker-compose.yml: 5 files of 20 MB
 
-# One row each. "wrong" must be 0 everywhere.
+# What must be 0. Loot that no character ever had is not in the books (ADR 010 P6): its story begins when somebody takes it from the
+# world, and a stack of it that was poured whole into a player's own appears there only as growth. The API and the game server
+# check those sums themselves.
 BOOKS = {
     "an item without a story": "select count(*) from item_instances i where not exists (select 1 from item_audit a where a.item_id = i.id)",
     "an item that is not as its last change left it": """
@@ -20,10 +22,12 @@ BOOKS = {
     "a change that does not begin where the last one ended": """
         select count(*) from (select *, lag(quantity_after) over w q, lag(loaded_rounds_after) over w r, lag(to_id) over w o, lag(id) over w p
                               from item_audit window w as (partition by item_id order by id)) a
-        where p is null and quantity_before <> 0 or p is not null and (q <> quantity_before or r <> loaded_rounds_before or o is distinct from from_id)""",
+        where p is null and quantity_before <> 0 and from_owner <> 'world' or p is not null and (q <> quantity_before or r <> loaded_rounds_before or o is distinct from from_id)""",
     # Handing over, splitting and stacking may neither make nor lose anything. Each run by itself, each kind by itself.
     "a kind that grew or shrank by being moved": """
-        select count(*) from (select run_id, definition_id from item_audit where reason in ('pickup', 'drop', 'move', 'split', 'trade', 'death')
+        select count(*) from (select run_id, definition_id from item_audit a where reason in ('pickup', 'drop', 'move', 'split', 'trade', 'death')
+                              and not (reason = 'pickup' and quantity_after > quantity_before
+                                       and not exists (select 1 from item_audit b where b.item_id = a.related_id and b.id < a.id))
                               group by 1, 2 having sum(quantity_after - quantity_before) <> 0) a""",
     "rounds made or lost by loading": """
         select count(*) from (select run_id, ammo from (
@@ -31,7 +35,8 @@ BOOKS = {
             union all select run_id, coalesce(loaded_ammo_after, loaded_ammo_before), loaded_rounds_after - loaded_rounds_before from item_audit
                 where reason in ('loaded', 'unloaded') and definition_id not like 'ammo.%') x group by 1, 2 having sum(n) <> 0) a""",
     "something made for another reason than loot, a new life or a part taken off": """
-        select count(*) from item_audit where first and reason not in ('loot_spawn', 'starter_kit', 'split', 'unloaded', 'unfit', 'drop', 'pickup', 'move', 'death')""",
+        select count(*) from item_audit where first and from_owner <> 'world' and (from_owner <> 'none'
+            or reason not in ('loot_spawn', 'starter_kit', 'split', 'unloaded', 'unfit', 'drop'))""",
     "two things in one place": """
         select count(*) from (select 1 from item_instances where world_run_id is null group by character_id, stash_account_id, container, slot having count(*) > 1) a""",
 }

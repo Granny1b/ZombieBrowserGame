@@ -114,7 +114,7 @@ class Books(unittest.TestCase):
                 durability int, loaded_rounds int, loaded_ammo_id text, attachments text);
             create table item_audit (id serial, item_id int, definition_id text, reason text, from_id int, to_id int, quantity_before int default 0, quantity_after int default 0,
                 durability_before int default 0, durability_after int default 0, loaded_rounds_before int default 0, loaded_rounds_after int default 0,
-                loaded_ammo_before text, loaded_ammo_after text, attachments_after text, first bool default false, run_id int default 1)""")
+                loaded_ammo_before text, loaded_ammo_after text, attachments_after text, first bool default false, run_id int default 1, related_id int, from_owner text default 'character')""")
 
     @classmethod
     def tearDownClass(cls):
@@ -123,13 +123,16 @@ class Books(unittest.TestCase):
 
     GOOD = """
         truncate item_instances, item_audit;
-        insert into item_audit (item_id, definition_id, reason, from_id, to_id, quantity_before, quantity_after, first) values
-            (1, 'ammo.a', 'loot_spawn', null, 1, 0, 30, true), (1, 'ammo.a', 'pickup', 1, 7, 30, 30, false), (1, 'ammo.a', 'split', 7, 7, 30, 20, false),
-            (2, 'ammo.a', 'split', null, 7, 0, 10, true), (3, 'weapon.w', 'starter_kit', null, 7, 0, 1, true), (1, 'ammo.a', 'loaded', 7, 7, 20, 15, false),
-            (4, 'food.f', 'loot_spawn', null, 7, 0, 1, true), (4, 'food.f', 'used', 7, null, 1, 0, false);
+        insert into item_audit (item_id, definition_id, reason, from_owner, from_id, to_id, quantity_before, quantity_after, first, related_id) values
+            (1, 'ammo.a', 'pickup', 'world', 1, 7, 30, 30, true, null), (1, 'ammo.a', 'split', 'character', 7, 7, 30, 20, false, 2),
+            (2, 'ammo.a', 'split', 'none', null, 7, 0, 10, true, 1), (3, 'weapon.w', 'starter_kit', 'none', null, 7, 0, 1, true, null),
+            (1, 'ammo.a', 'loaded', 'character', 7, 7, 20, 15, false, 3), (4, 'food.f', 'pickup', 'world', 1, 7, 1, 1, true, null),
+            (4, 'food.f', 'used', 'character', 7, null, 1, 0, false, null), (2, 'ammo.a', 'pickup', 'character', 7, 7, 10, 14, false, 99),
+            (5, 'ammo.a', 'starter_kit', 'none', null, 7, 0, 3, true, null), (5, 'ammo.a', 'move', 'character', 7, null, 3, 0, false, 2),
+            (2, 'ammo.a', 'move', 'character', 7, 7, 14, 17, false, 5);
         insert into item_audit (item_id, definition_id, reason, from_id, to_id, quantity_before, quantity_after, loaded_rounds_after, loaded_ammo_after) values
             (3, 'weapon.w', 'loaded', 7, 7, 1, 1, 5, 'ammo.a');
-        insert into item_instances values (1, 'ammo.a', 7, null, null, 'backpack', 0, 15, 0, 0, null, null), (2, 'ammo.a', 7, null, null, 'backpack', 1, 10, 0, 0, null, null),
+        insert into item_instances values (1, 'ammo.a', 7, null, null, 'backpack', 0, 15, 0, 0, null, null), (2, 'ammo.a', 7, null, null, 'backpack', 1, 17, 0, 0, null, null),
             (3, 'weapon.w', 7, null, null, 'equipment', 0, 1, 0, 5, 'ammo.a', null);"""
 
     def ask(self, spoil=""):
@@ -147,7 +150,7 @@ class Books(unittest.TestCase):
             "update item_audit set quantity_before = 25 where item_id = 1 and reason = 'split'",
             "update item_audit set quantity_after = 30 where item_id = 1 and reason = 'split'",
             "update item_audit set loaded_rounds_after = 6 where item_id = 3 and reason = 'loaded'",
-            "update item_audit set reason = 'fired' where item_id = 4 and first",
+            "update item_audit set reason = 'fired' where item_id = 3 and first",
             "update item_instances set slot = 1 where id = 1",
         ]
         self.assertEqual(len(spoils), len(checks.BOOKS))
