@@ -21,8 +21,11 @@ namespace Game.Net
         /// <summary>The published numbers the server of the ticket plays with (ADR 040); 0 = those of the build.</summary>
         public long ContentVersion;
 
-        /// <summary>There is no ticket because nobody is logged in. A server that saves will want one.</summary>
-        public bool IsLoggedOut;
+        /// <summary>
+        /// There is no ticket because nobody is logged in, or because the accounts do not answer. A server that saves will
+        /// want one, so what it says about versions before that is worth nothing.
+        /// </summary>
+        public bool HasNoLogin;
     }
 
     /// <summary>Makes the client play with the numbers of the server before it connects (ADR 040).</summary>
@@ -81,7 +84,7 @@ namespace Game.Net
         private readonly Func<float> _now;
         private int _attempt; // an answer to an earlier one is ignored
         private bool _isProbe;
-        private bool _isLoggedOut;
+        private bool _hasNoLogin;
         private int _otherVersions;
         private JoinRefusal _refusal;
 
@@ -165,7 +168,7 @@ namespace Game.Net
             var attempt = NextAttempt();
             _refusal = JoinRefusal.None;
             Ticket = string.Empty;
-            _isProbe = _isLoggedOut = false;
+            _isProbe = _hasNoLogin = false;
             if (Tickets == null)
             {
                 Connect();
@@ -188,7 +191,7 @@ namespace Game.Net
 
                 Ticket = answer.Ticket ?? string.Empty;
                 _isProbe = answer.IsProbe;
-                _isLoggedOut = answer.IsLoggedOut;
+                _hasNoLogin = answer.HasNoLogin;
                 if (Content == null || Ticket.Length == 0)
                 {
                     Connect(); // with the numbers in use: nobody said which ones the server has
@@ -263,9 +266,9 @@ namespace Game.Net
             }
 
             // The server compares the versions before it looks at the ticket, so it says this also when only the numbers differ.
-            if (_isLoggedOut)
+            if (_hasNoLogin)
             {
-                return JoinRefusal.LoginNeeded; // with a ticket the client learns the numbers, or that it really is old
+                return JoinRefusal.LoginNeeded; // the menu gets a login first: with a ticket the client learns the numbers, or that it really is old
             }
 
             return ++_otherVersions < (_isProbe ? ProbesOfAnotherVersion : TicketsOfAnotherVersion) ? JoinRefusal.NotReady : why;

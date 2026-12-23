@@ -74,6 +74,7 @@ namespace Game.UI
         private bool _ended; // the way into the game ended: the player decides
         private JoinRefusal _why;
         private string _message = string.Empty;
+        private bool _knowsNumbers; // a server let this page in: before, it may play with other weapon numbers (ADR 040)
         private bool _busy; // one request of the player at a time
         private bool _loaded; // the characters have been there once
         private bool _loading;
@@ -180,6 +181,7 @@ namespace Game.UI
 
         private void OnJoined()
         {
+            _knowsNumbers = true;
             _ended = false;
             _why = JoinRefusal.None;
             _message = string.Empty;

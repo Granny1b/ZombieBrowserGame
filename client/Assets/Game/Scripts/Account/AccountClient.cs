@@ -429,7 +429,7 @@ namespace Game.Account
                     return;
                 case AccountState.Off:
                 case AccountState.LoggedOut:
-                    answer(new TicketAnswer { Ticket = string.Empty, IsLoggedOut = State == AccountState.LoggedOut }); // a server that saves says LoginNeeded, then the menu opens
+                    answer(new TicketAnswer { Ticket = string.Empty, HasNoLogin = true }); // a server that saves says LoginNeeded, then the menu opens
                     return;
             }
 

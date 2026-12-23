@@ -107,6 +107,7 @@ namespace Game.Tests.EditMode
             Assert.That(_account.State, Is.EqualTo(expected));
             Assert.That(ticket().Value.Why, Is.EqualTo(JoinRefusal.None), "a server that does not save lets everybody in");
             Assert.That(ticket().Value.Ticket, Is.Empty);
+            Assert.That(ticket().Value.HasNoLogin, Is.True, "so \"another version\" is not believed yet");
         }
 
         [Test]

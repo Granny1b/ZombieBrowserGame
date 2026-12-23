@@ -31,7 +31,7 @@ Every part of the game reads the weapon catalog, some of them once when the game
 **P7. A client never connects with numbers it could not get.** No answer: it tries again by itself. A version it cannot use: "There is a new version of the game. Load the page again to get it." An answer that comes after the player left, or after a later question, is dropped: it must not change a game that is running.
 
 **P8. The hash of the join stays the last guard.** The server compares it before it looks at the ticket, so "another version" can now also mean "other numbers". `ClientJoin` therefore
-- asks a player who is not logged in to log in first (only a ticket names the version);
+- opens the menu for a player without a login (only a ticket names the version). That is also so when the accounts do not answer: the menu says that and tries again by itself. Before, a page opened while the API started again stayed at "new version" for good, and loading it again did not help;
 - believes "another version" with a ticket only the second time (the first ticket may be from before a restart);
 - without a running server in the API, only after 10 tries.
 
@@ -72,6 +72,11 @@ Tests, on the joined round 1: EditMode 2653 of 2653. PlayMode 16 passed, 1 skipp
 - The web page: the bots are Linux programs. The page uses the same code with the browser's own way of asking.
 - The live machine, its tunnel and its password. Nothing was put online.
 - Nobody has used the window by hand.
+
+## Known limits
+
+- On a site without any accounts an old page says "The accounts do not answer" instead of "new version": the client cannot tell the two apart. The live site has accounts.
+- The stash in the menu does not say how many rounds a magazine holds until a server has let the page in once: before that nobody knows which numbers count. Afterwards it is the number of the last server.
 
 ## Consequences
 

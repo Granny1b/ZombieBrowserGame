@@ -302,13 +302,24 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void ALoggedOutPlayer_IsAskedToLogIn_BeforeItIsToldToLoadThePage()
+        public void WithoutALogin_TheMenuComesFirst_AndOnlyATicketTellsThatThePageIsOld()
         {
-            WithNumbers();
+            var numbers = WithNumbers();
             _join.Play(_server);
-            Tell(new TicketAnswer { Ticket = "", IsLoggedOut = true });
+            Tell(new TicketAnswer { Ticket = "", HasNoLogin = true }); // logged out, or the accounts do not answer
             Refuse(JoinRefusal.OtherVersion);
             Assert.That(_ended, Is.EqualTo(new[] { JoinRefusal.LoginNeeded }));
+
+            _join.Play(_server);
+            for (var i = 1; i <= ClientJoin.TicketsOfAnotherVersion; i++)
+            {
+                Tell(new TicketAnswer { Ticket = "t", ContentVersion = 7 });
+                numbers.Answer(JoinRefusal.None);
+                Refuse(JoinRefusal.OtherVersion);
+                Wait(5.1f);
+            }
+
+            Assert.That(_ended, Is.EqualTo(new[] { JoinRefusal.LoginNeeded, JoinRefusal.OtherVersion }), "really old: refused");
         }
 
         [Test]

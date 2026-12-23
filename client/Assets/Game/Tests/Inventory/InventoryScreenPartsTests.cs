@@ -198,6 +198,8 @@ namespace Game.Inventory.Tests
             var carbine = Item("weapon.ar_carbine");
             var plain = InventoryActions.GunLine(Content, carbine, 12, null);
             Assert.That(plain, Is.EqualTo($"{Content.NameOf(carbine)}, 12 / {Content.Catalog[carbine].MagazineSize} rounds"));
+            Assert.That(InventoryActions.GunLine(Content, carbine, 12, null, false), Is.EqualTo($"{Content.NameOf(carbine)}, 12 rounds"));
+            Assert.That(InventoryActions.GunLine(Content, carbine, 1, Silencer, false), Does.Contain(", 1 round, with "));
             var fitted = InventoryActions.GunLine(Content, carbine, 12, $"{Silencer},{LargeMagazine},attachment.not_yet_known");
             Assert.That(fitted, Does.Contain($"/ {Content.Catalog[carbine].MagazineSize + Content.Catalog[Item(LargeMagazine)].PartRounds} rounds, with "));
             Assert.That(fitted, Does.Contain(Content.NameOf(Item(Silencer))).And.Contain(Content.NameOf(Item(LargeMagazine))));
