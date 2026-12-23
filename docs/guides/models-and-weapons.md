@@ -32,6 +32,7 @@ Your choice stays, also after *Apply All Local Looks*. It is kept on this comput
 4. Type the **name** and press **Make the weapon**. With "Put the hands on it right away" this takes a while; a bar shows how far it is.
 5. The first page now shows **What is still missing**: hands, sounds, where players find it. The button behind a line brings you there.
 6. **Try it** starts the game with the weapon in your hands. That can take a minute.
+7. **Firing range** does the same, in front of targets at 5, 10, 25, 50, 80 and 150 metres.
 
 Did you not like it? **Ctrl+Z** takes the whole weapon away again. That works until it is in git or in a server build. After that a player may own one, so you can only take it out of the loot.
 
@@ -40,6 +41,19 @@ Did you not like it? **Ctrl+Z** takes the whole weapon away again. That works un
 **Compare:** the page **Compare** puts up to three weapons side by side. Choose under *Where the shots hit* if the other player wears a vest. The best number in a line is bold.
 
 **Ammo:** page **Handling > Kinds of ammo...** changes what ammo does and makes new ammo. Then choose it for the weapon on the same page, and put it in a loot list, or nobody can find it.
+
+## Measure a weapon on the firing range
+
+Press **Firing range** in the Weapon Creator. Walk to the orange line and shoot. The rounds never run out. The panel on the left shows:
+
+- how many shots hit, and where: head, body or legs;
+- the damage, and the damage per second;
+- the last kill: how many shots and seconds it took, beside what it should take **on paper**. Paper means every shot in the body. Headshots make you faster than paper, misses slower;
+- **how the shots climbed**: grey is what the weapon does by itself, amber is what you did. Pull the mouse down and the amber dots stay low.
+
+**J** changes the armour on the targets: none, light vest, heavy. Heavy is only for testing, there is no such vest in the game yet. **K** starts the numbers over.
+
+There is no internet delay on the range, so real fights are a little harder. The range is only in Unity; players never see it.
 
 ## Change or make other items
 

@@ -281,7 +281,7 @@ namespace Game.DevTools
             words.Pellets = pellets
                 ? $"Pellets that hit {Percent(log.PelletHits, log.Pellets)}" + (log.LastTarget >= 0 ? $" (on paper {assumed / 10} %)" : string.Empty)
                 : string.Empty;
-            var paper = FiringRangeLog.ModelPerSecondCentiHp(log.Settings, log.Mode, log.LastDistanceCm, assumed, armorPermille);
+            var paper = FiringRangeLog.ModelPerSecondCentiHp(log.Settings, log.Mode, log.LastDistanceCm, assumed, armorPermille, rules.MaxHealthCentiHp);
             words.Damage = $"Damage {log.DamageCentiHp / 100}, {log.DamagePerSecondCentiHp / 100} a second" +
                            (log.LastTarget >= 0 ? $" (on paper {paper / 100})" : string.Empty);
             if (log.Kills == 0)

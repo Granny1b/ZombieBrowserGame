@@ -23,10 +23,13 @@ namespace Game.DevTools
         /// <summary>A free strip of the grey box: everything in it stands within 40 m of the middle.</summary>
         public static readonly Vector3 FiringLine = new Vector3(110f, 0f, -90f);
 
-        /// <summary>Metres. The side is how far left (-) or right it stands, so that no target hides one behind it.</summary>
+        /// <summary>
+        /// Metres. The side is how far left (-) or right it stands: no target hides one behind it, and the pellets that pass
+        /// a near one meet no other, whose time to kill would begin too early.
+        /// </summary>
         private static readonly (float Metres, float Side)[] Places =
         {
-            (5f, -3.2f), (10f, -3.6f), (25f, -3.4f), (50f, 0.6f), (80f, 9f), (150f, 28f),
+            (5f, -3f), (10f, 4.5f), (25f, -3.4f), (50f, 0.6f), (80f, 9f), (150f, 28f),
         };
 
         private sealed class Body

@@ -239,6 +239,48 @@ namespace Game.Tests.FiringRange
             Assert.That(log.LastKill.Shots, Is.LessThanOrEqualTo(log.ShotsThatHit));
         }
 
+        /// <summary>Also a measurement: the log shows what the rules assume beside what steady shots at the chest do.</summary>
+        [Test]
+        public void ThePelletsThatArrive_GetFewerWithTheDistance()
+        {
+            var catalog = Catalog();
+            var rules = catalog.BakeRules();
+            foreach (var definition in catalog.Weapons)
+            {
+                if (definition == null || definition.IsMelee || catalog.Bake(definition).PelletCount < 2)
+                {
+                    continue;
+                }
+
+                var weapon = catalog.Bake(definition);
+                foreach (var aiming in new[] { false, true })
+                {
+                    var before = 1001;
+                    foreach (var metres in new[] { 5f, 10f, 15f, 25f, 50f })
+                    {
+                        int fired = 0, arrived = 0;
+                        using var host = new Host(weapon, FireMode.Semi, rules, new[] { new Vector3(0f, 0f, metres) }, spread: true);
+                        for (var shot = 0; shot < 300; shot++)
+                        {
+                            host.Take(weapon, FireMode.Semi, 0); // steady again, and loaded
+                            host.State.Aiming = aiming;
+                            host.Targets.StartOver();
+                            host.Step(false);
+                            host.Step(true, new Vector3(0f, Chest, metres));
+                            fired += host.Log.Pellets;
+                            arrived += host.Log.PelletHits;
+                        }
+
+                        Assert.That(fired, Is.EqualTo(300 * weapon.PelletCount));
+                        var share = arrived * 1000 / fired;
+                        TestContext.WriteLine($"{definition.Id} {(aiming ? "aiming" : "from the hip")} {metres} m: {share / 10} %, assumed {rules.PelletHitPermille((int)(metres * 100)) / 10} %");
+                        Assert.That(share, Is.LessThanOrEqualTo(before + 20));
+                        before = share;
+                    }
+                }
+            }
+        }
+
         [Test]
         public void TheTrace_ShowsThePattern_AndWhatTheMouseDidAboutIt()
         {
@@ -292,7 +334,7 @@ namespace Game.Tests.FiringRange
             host.Step(false);
             var steady = host.Log.DamagePerSecondCentiHp;
             Assert.That(steady, Is.EqualTo(weapon.Rpm / 60f * 100f).Within(8).Percent);
-            Assert.That(steady, Is.EqualTo(FiringRangeLog.ModelPerSecondCentiHp(weapon, FireMode.Auto, 1000, 1000, 0)).Within(8).Percent);
+            Assert.That(steady, Is.EqualTo(FiringRangeLog.ModelPerSecondCentiHp(weapon, FireMode.Auto, 1000, 1000, 0, Rules.MaxHealthCentiHp)).Within(8).Percent);
             for (var i = 0; i < 100; i++)
             {
                 host.Step(false);
@@ -409,6 +451,12 @@ namespace Game.Tests.FiringRange
                 Assert.That(Vector3.Distance(FiringRangeLane.FiringLine, feet), Is.EqualTo(FiringRangeLane.MetresOf(i)).Within(0.01f));
                 for (var j = 0; j < i; j++)
                 {
+                    if (i < 3)
+                    {
+                        Assert.That(Vector3.Angle(feet - FiringRangeLane.FiringLine, FiringRangeLane.FeetOf(j) - FiringRangeLane.FiringLine),
+                            Is.GreaterThan(15f), "pellets that pass one target would meet the other");
+                    }
+
                     foreach (var height in new[] { 0.2f, Chest, 1.7f })
                     {
                         var to = feet + Vector3.up * height - eye;
@@ -430,6 +478,8 @@ namespace Game.Tests.FiringRange
             Assert.That(words.KillShots, Is.EqualTo(words.PaperShots));
             Assert.That(words.KillTime, Is.EqualTo(words.PaperTime));
             Assert.That(words.Title, Is.EqualTo("Rifle"));
+            Assert.That(FiringRangeLog.ModelPerSecondCentiHp(Rifle(), FireMode.Auto, 2500, 1000, 0, Rules.MaxHealthCentiHp),
+                Is.EqualTo(host.Log.DamagePerSecondCentiHp).Within(5).Percent, "a whole target shot down, with the last shot worth what was left");
             Assert.That(words.Shots, Does.Contain("100 %"));
             Assert.That(words.Pellets, Is.Empty);
         }

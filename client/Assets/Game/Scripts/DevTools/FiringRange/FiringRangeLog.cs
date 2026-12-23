@@ -147,10 +147,22 @@ namespace Game.DevTools
             return ticks > 0 ? CombatUnits.TicksToMs(ticks) / (shots - 1) : 1000;
         }
 
-        /// <summary>Damage per second with every shot in the body at one distance, centi-HP.</summary>
-        public static int ModelPerSecondCentiHp(in WeaponSettings settings, FireMode mode, int distanceCm, int pelletPermille, int armorPermille) =>
-            (int)(TtkModel.ShotCentiHp(settings, HitboxRegion.Torso, distanceCm, pelletPermille, armorPermille) * 1000L /
-                  Math.Max(1, ShotMs(settings, mode)));
+        /// <summary>
+        /// Damage per second with every shot in the body at one distance, centi-HP. Counted like the measured one: a shot
+        /// takes no more than the health that is left, so two shots of 85 at 100 health are 100.
+        /// </summary>
+        public static int ModelPerSecondCentiHp(in WeaponSettings settings, FireMode mode, int distanceCm, int pelletPermille, int armorPermille,
+            int healthCentiHp)
+        {
+            var shot = (long)TtkModel.ShotCentiHp(settings, HitboxRegion.Torso, distanceCm, pelletPermille, armorPermille);
+            if (shot <= 0)
+            {
+                return 0;
+            }
+
+            var shots = (healthCentiHp + shot - 1) / shot;
+            return (int)(healthCentiHp * 1000L / (shots * Math.Max(1, ShotMs(settings, mode))));
+        }
 
         /// <summary>The numbers start over; the weapon stays the same until another one fires.</summary>
         public void Clear()
