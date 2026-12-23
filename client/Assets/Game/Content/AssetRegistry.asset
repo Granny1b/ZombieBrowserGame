@@ -17,6 +17,7 @@ MonoBehaviour:
     Prefab: {fileID: 0}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -24,6 +25,7 @@ MonoBehaviour:
     Prefab: {fileID: 0}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -31,6 +33,7 @@ MonoBehaviour:
     Prefab: {fileID: 5756150837268344366, guid: add6c16a632ad9244aebbf9c007a6d1d, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -38,6 +41,7 @@ MonoBehaviour:
     Prefab: {fileID: 1503533068914420578, guid: d12e85d75f3ebea499da9515c72cf577, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -45,6 +49,7 @@ MonoBehaviour:
     Prefab: {fileID: 3369916147588206293, guid: e1db58c411b979e42b047abfa26296e6, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -52,6 +57,7 @@ MonoBehaviour:
     Prefab: {fileID: 653730070994237131, guid: 57112b60707b04040a3476f3c5734002, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -59,6 +65,7 @@ MonoBehaviour:
     Prefab: {fileID: 7066372560849259195, guid: 10e4ae15a3e1d9d498fb292ca01ba4c4, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -66,6 +73,7 @@ MonoBehaviour:
     Prefab: {fileID: 7295615103300226592, guid: 9ee12b85a1f5da740838409b415ee663, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -73,6 +81,7 @@ MonoBehaviour:
     Prefab: {fileID: 8919253416358370612, guid: 2ca3d68410641a1409a881e05aec0d99, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -80,6 +89,7 @@ MonoBehaviour:
     Prefab: {fileID: 785297624150018508, guid: 94e25e13cf8e0c746b92b0b037f1d618, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -87,6 +97,7 @@ MonoBehaviour:
     Prefab: {fileID: 6905336361174079058, guid: 36a38ca315a767e4180f2c90456d8c66, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -94,6 +105,7 @@ MonoBehaviour:
     Prefab: {fileID: 7864371862126143633, guid: 19c44ae2635f1fc45abcab3f772f716b, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -101,6 +113,7 @@ MonoBehaviour:
     Prefab: {fileID: 5480707577220172749, guid: 5f38d02cd6699dd4c9c7e2bb239728fd, type: 3}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -108,6 +121,7 @@ MonoBehaviour:
     Prefab: {fileID: 0}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -115,6 +129,7 @@ MonoBehaviour:
     Prefab: {fileID: 0}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -122,6 +137,7 @@ MonoBehaviour:
     Prefab: {fileID: 0}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -129,6 +145,7 @@ MonoBehaviour:
     Prefab: {fileID: 0}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
@@ -136,6 +153,15 @@ MonoBehaviour:
     Prefab: {fileID: 0}
     Controller: {fileID: 0}
     Avatar: {fileID: 0}
+    Data: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.watch_commander
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Data: {fileID: 0}
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1

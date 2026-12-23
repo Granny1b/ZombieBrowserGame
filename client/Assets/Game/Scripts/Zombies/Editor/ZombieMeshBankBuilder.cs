@@ -18,8 +18,9 @@ namespace Game.Zombies.Editor
         private const string Folder = LocalAssetRegistrySetup.LocalFolder + "/Zombies";
 
         /// <param name="looks">The prefabs whose variants hold a style each.</param>
+        /// <param name="plain">The prefab has a plain material whatever the variants have.</param>
         /// <returns>Null when this PC has none of the variants: the original meshes are drawn at every distance.</returns>
-        public static ZombieMeshBank Build(string id, GameObject prefab, IReadOnlyList<GameObject> looks)
+        public static ZombieMeshBank Build(string id, GameObject prefab, IReadOnlyList<GameObject> looks, bool plain = false)
         {
             var bodies = new Mesh[ZombieMeshBank.Levels * ZombieAnatomy.Styles * ZombieMeshBank.Slots];
             var gear = new Dictionary<Mesh, Mesh[]>();
@@ -36,7 +37,7 @@ namespace Game.Zombies.Editor
                         continue;
                     }
 
-                    var bare = PlainMaterials(variant);
+                    var bare = plain || PlainMaterials(variant);
                     var meshes = Meshes(variant.GetComponent<ModularZombie>());
                     var originals = Meshes(look.GetComponent<ModularZombie>());
                     for (var at = 0; at < meshes.Length; at++)

@@ -47,6 +47,7 @@ namespace Game.Zombies.Editor
             }
 
             AddMilitary(catalog);
+            AddGuards(catalog);
             RegisterArt(catalog);
             AssetDatabase.SaveAssets();
             Debug.Log($"[Zombies] content ready, hash {StableHash.Format(catalog.ComputeHash())}");
@@ -76,33 +77,63 @@ namespace Game.Zombies.Editor
                 s.StandingAttack.DamageCentiHp = 2200;
             });
 
-            void Add(string id, string displayName, ZombieStyle outfit, int weight, System.Action<ZombieSettings> configure)
-            {
-                if (catalog.IndexOf(id) >= 0)
+            void Add(string id, string displayName, ZombieStyle outfit, int weight, System.Action<ZombieSettings> configure) =>
+                AddType(catalog, id, displayName, outfit, definition =>
                 {
-                    return;
-                }
-
-                var path = $"{Folder}/{id}.asset";
-                var definition = AssetDatabase.LoadAssetAtPath<ZombieDefinition>(path);
-                if (definition == null)
-                {
-                    definition = ScriptableObject.CreateInstance<ZombieDefinition>();
-                    definition.Id = definition.AssetId = id;
-                    definition.DisplayName = displayName;
-                    definition.Outfits = new[] { outfit };
-                    definition.Settings.OneShotSeversLimbs = true;
                     definition.Settings.HelmetHits = 1;
                     definition.SpawnMinTier = 4;
                     definition.SpawnWeight = weight;
                     configure(definition.Settings);
-                    AssetDatabase.CreateAsset(definition, path);
-                }
+                });
+        }
 
-                var all = new System.Collections.Generic.List<ZombieDefinition>(catalog.Definitions) { definition };
-                catalog.Configure(all.ToArray(), catalog.Assets, catalog.Placeholder);
-                EditorUtility.SetDirty(catalog);
+        /// <summary>
+        /// The guards of the most dangerous missions (ADR 038). They never appear by themselves, only where a mission asks for one,
+        /// and differ from the ordinary infected in values only: no helmet that has to be shot off, a shot in the head is a shot in
+        /// the head.
+        /// </summary>
+        private static void AddGuards(ZombieCatalog catalog)
+        {
+            Add("zombie.watch_commander", "Infected Watch Commander", s =>
+            {
+                s.BodyArmorPermille = 250;
+                s.BodyHealthCentiHp = 12000;
+                s.RunCmPerS = 270;
+                s.HearingPermille = 600;
+            });
+
+            void Add(string id, string displayName, System.Action<ZombieSettings> configure) =>
+                AddType(catalog, id, displayName, ZombieStyle.Breakwater, definition =>
+                {
+                    definition.SpawnWeight = 0;
+                    configure(definition.Settings);
+                });
+        }
+
+        /// <summary>Makes a type once, at the end of the catalog; existing values are the owner's and stay.</summary>
+        private static void AddType(ZombieCatalog catalog, string id, string displayName, ZombieStyle outfit, System.Action<ZombieDefinition> configure)
+        {
+            if (catalog.IndexOf(id) >= 0)
+            {
+                return;
             }
+
+            var path = $"{Folder}/{id}.asset";
+            var definition = AssetDatabase.LoadAssetAtPath<ZombieDefinition>(path);
+            if (definition == null)
+            {
+                definition = ScriptableObject.CreateInstance<ZombieDefinition>();
+                definition.Id = definition.AssetId = id;
+                definition.DisplayName = displayName;
+                definition.Outfits = new[] { outfit };
+                definition.Settings.OneShotSeversLimbs = true;
+                configure(definition);
+                AssetDatabase.CreateAsset(definition, path);
+            }
+
+            var all = new System.Collections.Generic.List<ZombieDefinition>(catalog.Definitions) { definition };
+            catalog.Configure(all.ToArray(), catalog.Assets, catalog.Placeholder);
+            EditorUtility.SetDirty(catalog);
         }
 
         /// <summary>The sparks of a shot on a helmet, with the glow of the shots' own sparks.</summary>

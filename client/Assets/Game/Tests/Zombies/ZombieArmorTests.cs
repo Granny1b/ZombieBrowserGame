@@ -420,7 +420,7 @@ namespace Game.Tests.Zombies
             Assert.That(count[0], Is.GreaterThan(250), "ordinary ones everywhere");
             for (var i = 1; i < count.Length; i++)
             {
-                Assert.That(count[i], tier >= 4 ? Is.GreaterThan(50) : Is.EqualTo(0), catalog.Definitions[i].Id);
+                Assert.That(count[i], tier >= 4 && catalog.Definitions[i].SpawnWeight > 0 ? Is.GreaterThan(50) : Is.EqualTo(0), catalog.Definitions[i].Id);
                 Assert.That(ZombieSpawnRules.Share(catalog.Definitions, catalog.Definitions[i], tier), Is.EqualTo(count[i] / 1000f).Within(0.002f));
             }
         }
