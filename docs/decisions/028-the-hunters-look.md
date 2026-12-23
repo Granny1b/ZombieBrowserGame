@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Proposed: it is accepted when the lead merges it |
-| **State** | Being built on `claude/hunter-look-dcf231` since 2026-12-22, see "Slices" |
+| **State** | Built on `claude/hunter-look-dcf231`, 2026-12-22 and 23, see "Slices" |
 | **Date** | 2026-12-22 |
 | **Deciders** | Project owner. Draft and build by Claude Code (thread `hunter-look`) |
 | **Roadmap item** | Phase 7 look and feel |
@@ -101,7 +101,10 @@ All with helmet, vest and the large pack; the old motion was only ever checked w
 - Standing and crouched, aiming, looking up and down, firing, reloading, swinging, from a sprint into a shot: 64 of 67 animations are within every limit. Over: the light pistol's right wrist by 1° at the steepest look down, the sniper's right forearm by less than 1° there, and in the light pistol's reload from empty one frame of 33 mm (limit 30) and 10 mm of palm in the slide (limit 8).
 - Starting and stopping a sprint: one to four frames of 31 to 44 mm for the left hand (limit 30) on all but the sniper; the battle rifle also 15 mm in the right elbow (limit 10) and 11 mm of finger in the fore-end.
 - Firing and reloading on the run: the carbine's stock 18 mm in the thick vest, single frames of 31 to 37 mm. Running backwards: the carbine's stock 16 mm in the thick vest.
+- The rest: walking sideways crouched with the battle rifle 11 mm in the right elbow (limit 10); the left hand on the battle rifle 6 mm off its place when a sprint starts or stops; the carbine reloaded on the run, left wrist 1° over.
 - Slow steps (carbine, light pistol, axe; 11 states): all within the limits. The feet do not cross any more: on a slow step to the left the smallest gap between the toes went from 17 to 207 mm standing and from 25 to 276 mm crouched.
+
+**The whole set at the end** (2026-12-23, seven weapons, 242 animations): 37 have a number over a limit with helmet, vest and large pack, 35 without any gear. The two more are the carbine's stock in the thick vest. 20 of the 37 are draw, holster and weapon change. None of them was over with the old motion, but the way between body and hands was not measured then.
 
 ## Measured
 
@@ -123,7 +126,7 @@ So 20 players in full gear are now cheaper than 20 without were before. Where th
 
 **A reload that ends at any moment**: no hand moves more than 73 mm in a frame for any weapon (the test allows 90). Without the seam of H4 the shotgun of another player jumped 794 mm.
 
-**Real run** (2026-12-23, server and clients built for Windows, town, 40 zombies, four bots, 3.5 minutes, 18 deaths; the starting kit was given helmet, vest and large pack for this run only). A second client joined 25 s after the first two and photographed the others twice a second: it saw their gear at once; the dead kept theirs; every new life showed its own; a helmet taken off and a small backpack found on the way showed within the same second; weapons were in the hands. No errors in any log. Nobody was looking through a real browser in this run, and the picture was judged from stills, not from video.
+**Real run** (2026-12-23, server and clients built for Windows, town, 40 zombies, four bots, 3.5 minutes, 18 deaths; the starting kit was given helmet, vest and large pack for this run only). A second client joined 25 s after the first two and photographed the others twice a second: it saw their gear at once; the dead kept theirs; every new life showed its own; a helmet taken off and a small backpack found on the way showed too; weapons were in the hands. No errors in any log. Nobody was looking through a real browser in this run, and the picture was judged from stills, not from video.
 
 ## Left out
 
