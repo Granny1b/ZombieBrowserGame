@@ -151,6 +151,9 @@ namespace Game.MapUI
         public static string Risk(int tier, bool isSafe) =>
             isSafe ? "SAFE ZONE" : tier < 1 ? "RISK UNKNOWN" : "RISK " + Clamp(tier) + "   " + RiskNames[Clamp(tier)];
 
+        /// <summary>When a finished mission is open again.</summary>
+        public static string Again(int seconds) => seconds > 90 ? $"Again in {(seconds + 59) / 60} minutes" : $"Again in {seconds} seconds";
+
         /// <summary>Made once per number: distances change all the time.</summary>
         public static string Distance(float metres)
         {

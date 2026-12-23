@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using Game.Missions;
 using Game.UI;
 using NUnit.Framework;
 using UnityEngine;
@@ -283,6 +285,262 @@ namespace Game.MapUI.Tests
             }
         }
 
+        // ---- the list of missions (ADR 029) ----
+
+        /// <summary>One mission every 60 m from west to east; the first two lie in the fort (risk 5) and the town (risk 3).</summary>
+        private void BeginMissions(int count)
+        {
+            var catalog = ScriptableObject.CreateInstance<MissionCatalog>();
+            catalog.Missions = new MissionDefinition[count];
+            var places = new Dictionary<string, Vector3>();
+            for (var i = 0; i < count; i++)
+            {
+                var mission = catalog.Missions[i] = ScriptableObject.CreateInstance<MissionDefinition>();
+                (mission.Id, mission.Title, mission.Place) = ("mission." + i, "Mission " + i, "Place " + i);
+                mission.Steps = new[] { new MissionStep { StationId = i + "a", Text = "Find it" }, new MissionStep { StationId = i + "b", Text = "Bring it" } };
+                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i == 1 ? new Vector3(-300f, 0f, 200f) : new Vector3(-470f + i * 60f, 0f, -300f);
+                places[i + "b"] = places[i + "a"] + new Vector3(0f, 0f, 20f);
+            }
+
+            _world.Missions.Begin(new MissionPlaces(catalog, places));
+        }
+
+        private void Hear(params MissionState[] states)
+        {
+            var message = new MissionMessage();
+            message.States.AddRange(states);
+            _world.Missions.Apply(message, Time.time);
+        }
+
+        private string[] Rows(string part)
+        {
+            var texts = new List<string>();
+            foreach (var label in _world.Find("Panel").GetComponentsInChildren<Text>())
+            {
+                if (label.name == part && label.transform.parent.name is "MissionRow" or "Mark")
+                {
+                    texts.Add(label.text);
+                }
+            }
+
+            return texts.ToArray();
+        }
+
+        private Vector2 Row(string title)
+        {
+            foreach (var label in _world.Find("Panel").GetComponentsInChildren<Text>())
+            {
+                if (label.text == title && label.transform.parent.name == "MissionRow")
+                {
+                    var rect = (RectTransform)label.transform.parent;
+                    return rect.TransformPoint(rect.rect.center);
+                }
+            }
+
+            throw new InvalidOperationException("no row " + title);
+        }
+
+        [Test]
+        public void TheList_SaysHowRisky_Where_AndHowFarThePlayerIs()
+        {
+            BeginMissions(3);
+            Open();
+            Assert.That(Rows("Title"), Is.EqualTo(new[] { "Mission 1", "Mission 0", "Mission 2" }), "the low risk first, the unknown last");
+            Assert.That(Rows("Risk"), Is.EqualTo(new[] { "3", "5", "?" }));
+            Assert.That(Rows("Step")[0], Is.EqualTo("Place 1 B3   1 / 2   Find it"));
+            Assert.That(Rows("Distance")[0], Is.EqualTo("443 m"));
+            Hear(new MissionState { Mission = 0, Step = 1 }, new MissionState { Mission = 1, WaitSeconds = 1800, IsFinished = true });
+            Step();
+            Assert.That(Rows("Title"), Is.EqualTo(new[] { "Mission 0", "Mission 2", "Mission 1" }), "started, open, done");
+            Assert.That(Rows("Step")[0], Does.EndWith("2 / 2   Bring it"));
+            Assert.That(Rows("Step")[2], Does.EndWith("Again in 30 minutes"));
+            Assert.That(Rows("Distance")[2], Is.EqualTo("Done"));
+        }
+
+        /// <summary>A text that is higher than its box is not drawn at all, and nothing says so.</summary>
+        [TestCase(1920f)]
+        [TestCase(1080f)]
+        public void TheList_IsReallyDrawn(float width)
+        {
+            BeginMissions(12);
+            _world.Size(width, 1080f);
+            Open();
+            if (width < 1500f)
+            {
+                Click(Button("Missions"));
+            }
+
+            Click(Row("Mission 0"));
+            var seen = 0;
+            foreach (var label in _world.Find("Panel").GetComponentsInChildren<Text>())
+            {
+                if (label.transform.parent.name is "MissionRow" or "Mark" && label.text.Length > 0)
+                {
+                    var made = new TextGenerator();
+                    made.Populate(label.text, label.GetGenerationSettings(label.rectTransform.rect.size));
+                    Assert.That(made.characterCountVisible, Is.GreaterThan(label.text.Length / 2), label.name + ": " + label.text);
+                    seen++;
+                }
+            }
+
+            Assert.That(seen, Is.EqualTo(4 * MapScreen.MissionRows + 1));
+        }
+
+        [Test]
+        public void AClickOnAMission_FollowsIt_OnceMoreNoLonger()
+        {
+            BeginMissions(3);
+            Open();
+            Click(Row("Mission 0"));
+            Assert.That(_world.Missions.Tracked, Is.Zero);
+            Assert.That(Rows("Followed"), Is.EqualTo(new[] { "Following" }));
+            Click(Row("Mission 2"));
+            Assert.That(_world.Missions.Tracked, Is.EqualTo(2));
+            Click(Row("Mission 2"));
+            Assert.That(_world.Missions.Tracked, Is.EqualTo(-1));
+            Assert.That(Rows("Followed"), Is.Empty);
+            Assert.That(_screen.IsOpen);
+
+            Hear(new MissionState { Mission = 0, WaitSeconds = 1800, IsFinished = true });
+            Step();
+            Click(Row("Mission 0"));
+            Assert.That(_world.Missions.Tracked, Is.EqualTo(-1), "it has to wait");
+        }
+
+        [Test]
+        public void ARowThatChangesUnderTheMouse_FollowsNothing()
+        {
+            BeginMissions(3);
+            Open();
+            var at = Row("Mission 1");
+            Step(Mouse(at, down: true, held: true));
+            Hear(new MissionState { Mission = 2, Step = 1 }); // now it is the first one
+            Step(Mouse(at, held: true));
+            Step(Mouse(at, up: true));
+            Assert.That(Row("Mission 2"), Is.EqualTo(at));
+            Assert.That(_world.Missions.Tracked, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void MoreThanFit_WheelAndButtonShowThem_AndTheMapStaysAsItIs()
+        {
+            BeginMissions(12);
+            Open();
+            Assert.That(Rows("Title"), Has.Length.EqualTo(MapScreen.MissionRows));
+            Assert.That(Shown("MissionsRange"), Is.EqualTo("1-7 of 12"));
+            var list = Row("Mission 0");
+            Step(Mouse(list, wheel: -1f));
+            Step(Mouse(list));
+            Step();
+            Assert.That(Shown("MissionsRange"), Is.EqualTo("2-8 of 12"));
+            Assert.That(_screen.View.Zoom, Is.EqualTo(1f));
+            Click(Button("More"));
+            Assert.That(Shown("MissionsRange"), Is.EqualTo("6-12 of 12"));
+            Assert.That(Rows("Title")[6], Is.EqualTo("Mission 11"));
+            Click(Row("Mission 11"));
+            Assert.That(_world.Missions.Tracked, Is.EqualTo(11));
+            Click(Button("More"));
+            Assert.That(Shown("MissionsRange"), Is.EqualTo("1-7 of 12"));
+        }
+
+        [Test]
+        public void APlace_ShowsOnlyItsOwnMissions()
+        {
+            BeginMissions(12);
+            Open();
+            Click(At(350f, 350f));
+            Step(Mouse(Centre + new Vector2(0f, -300f)));
+            Assert.That(Rows("Title"), Is.EqualTo(new[] { "Mission 0" }));
+            Click(Row("Mission 0"));
+            Assert.That(_world.Missions.Tracked, Is.Zero);
+            Assert.That(Rows("Title"), Has.Length.EqualTo(1), "the place stays chosen");
+        }
+
+        [Test]
+        public void ANarrowWindow_LaysTheListOverTheMap()
+        {
+            BeginMissions(12);
+            _world.Size(1080f, 1080f);
+            Open();
+            var panel = _world.Find("Panel").gameObject;
+            Assert.That(panel.activeSelf, Is.False);
+            Click(Button("Missions"));
+            Assert.That(panel.activeSelf);
+            Click(Row("Mission 1"));
+            Assert.That(_world.Missions.Tracked, Is.EqualTo(1));
+            Assert.That(_screen.Follows, "the map behind it was not clicked");
+            foreach (var button in new[] { "X", "+", "-", "To me", "Names", "Missions" })
+            {
+                Assert.That(RectTransformUtility.RectangleContainsScreenPoint((RectTransform)panel.transform, Button(button), null), Is.False, button);
+            }
+
+            Click(Button("Missions"));
+            Assert.That(panel.activeSelf, Is.False);
+            Click(Button("Missions"));
+            Step(new Input { Toggle = true });
+            Open();
+            Assert.That(panel.activeSelf, Is.False, "the map comes first");
+            _world.Size(1920f, 1080f);
+            Step();
+            Assert.That(panel.activeSelf);
+        }
+
+        [Test]
+        public void AllSignsFit_AndOnlyTheOneThatMattersIsNamed()
+        {
+            BeginMissions(12);
+            _world.Markers.Add(Vector3.zero, onCompass: false, shape: HudMarkerShape.Npc);
+            for (var i = 0; i < 3; i++)
+            {
+                _world.Markers.Add(new Vector3(i * 20f, 0f, 0f), shape: HudMarkerShape.Person);
+            }
+
+            var source = new MissionMarkers(_world.Missions);
+            source.Build(_world.Context);
+            source.Update(_world.Frame());
+            Assert.That(MissionCatalog.Load().Missions.Length + 4, Is.LessThanOrEqualTo(MapScreen.MostSigns), "raise it before there are more missions");
+            _world.Missions.Track(5);
+            Open();
+            Step();
+            Assert.That(Signs(), Is.EqualTo(16));
+            Assert.That(Names(), Is.EqualTo("Mission 5|here|here|here|here"));
+            Step(Mouse(Row("Mission 3")));
+            Step(Mouse(Row("Mission 3")));
+            Assert.That(Names(), Does.Contain("Mission 3").And.Contain("Mission 5"), "where is it?");
+            for (var i = 0; i < 4; i++)
+            {
+                Click(Button("+"));
+            }
+
+            Assert.That(Names(), Does.Contain("Mission 7"), "from close by");
+
+            int Signs()
+            {
+                var count = 0;
+                foreach (Transform sign in _world.Find("Signs"))
+                {
+                    count += sign.name == "Sign" && sign.gameObject.activeSelf ? 1 : 0;
+                }
+
+                return count;
+            }
+
+            string Names()
+            {
+                var names = new List<string>();
+                foreach (var label in _world.Find("Signs").GetComponentsInChildren<Text>())
+                {
+                    if (label.text.Length > 0)
+                    {
+                        names.Add(label.text);
+                    }
+                }
+
+                names.Sort(StringComparer.Ordinal);
+                return string.Join("|", names);
+            }
+        }
+
         // ---- the menu ----
 
         [Test]
@@ -446,6 +704,8 @@ namespace Game.MapUI.Tests
         [Test]
         public void AnOpenMap_MakesNoGarbage_WhileWalking()
         {
+            BeginMissions(12);
+            _world.Missions.Track(3);
             _world.Markers.Add(new Vector3(50f, 0f, 50f));
             _world.Markers.Add(new Vector3(-50f, 0f, 50f), shape: HudMarkerShape.Person);
             Open();

@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9d25406f689e944694dd97999dd6d44, type: 3}
+  m_Name: mission.08
+  m_EditorClassIdentifier: Game.Missions::Game.Missions.MissionDefinition
+  Id: mission.08
+  Title: Dry Season
+  Place: Flax farm
+  RepeatMinutes: 60
+  Steps:
+  - StationId: 08-1
+    Text: Find the pump handle
+    Kind: 0
+    Seconds: 2
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: 08-2
+    Text: Prime the farm well
+    Kind: 0
+    Seconds: 5
+    RadiusM: 2
+    NoiseM: 60
+  Rewards:
+  - ItemId: drink.water
+    Amount: 4
+  - ItemId: food.beans
+    Amount: 2
+  - ItemId: ammo.9mm
+    Amount: 25

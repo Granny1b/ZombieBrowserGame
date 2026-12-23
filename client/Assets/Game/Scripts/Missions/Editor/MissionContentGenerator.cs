@@ -9,7 +9,7 @@ using UnityEngine;
 namespace Game.Missions.Editor
 {
     /// <summary>
-    /// Creates the first missions (ADR 013) when they are missing. A mission that exists keeps its values: they belong to the
+    /// Creates the missions (ADR 013, ADR 029) when they are missing. A mission that exists keeps its values: they belong to the
     /// owner and the Mission Editor. Batch: <c>-executeMethod Game.Missions.Editor.MissionContentGenerator.CreateFromCommandLine</c>.
     /// </summary>
     public static class MissionContentGenerator
@@ -41,6 +41,79 @@ namespace Game.Missions.Editor
                         Step("K04", "Wait in the orange square", MissionStepKind.Stay, 5f, 4f),
                     },
                     ("ammo.556", 90), ("ammo.762", 30), ("ammo.12g", 20), ("helmet.combat", 1), ("armor.vest_light", 1)),
+
+                // ADR 029, in the order of the catalog: the easy loop first.
+                Mission("mission.05", "Cold Embers", "Camp Juniper",
+                    new[]
+                    {
+                        Step("05-1", "Recover the dry tinder", MissionStepKind.Hold, 1.5f, 2f),
+                        Step("05-2", "Mark the firepit", MissionStepKind.Hold, 3f, 2f),
+                    },
+                    ("backpack.small", 1), ("food.beans", 1), ("drink.water", 1)),
+                Mission("mission.04", "The Last Catch", "Reedwater landing",
+                    new[]
+                    {
+                        Step("04-1", "Find the net knife", MissionStepKind.Hold, 1.5f, 2f),
+                        Step("04-2", "Haul in the fish trap", MissionStepKind.Hold, 4f, 2f),
+                    },
+                    ("food.beans", 3), ("med.bandage", 1)),
+                Mission("mission.02", "Smoke on the Lake", "North shore cabin",
+                    new[]
+                    {
+                        Step("02-1", "Read the keeper's journal", MissionStepKind.Hold, 2f, 2f),
+                        Step("02-2", "Light the rescue lantern", MissionStepKind.Hold, 3f, 2f),
+                    },
+                    ("food.beans", 2), ("ammo.12g", 6)),
+                Mission("mission.w01", "Lost Trail", "North wood",
+                    new[]
+                    {
+                        Step("W01-1", "Read the trail notes", MissionStepKind.Hold, 2f, 2f),
+                        Step("W01-2", "Place the trail light", MissionStepKind.Hold, 3f, 2f),
+                    },
+                    ("drink.water", 2), ("food.beans", 1), ("med.bandage", 1)),
+                Mission("mission.w02", "Fence Line", "Western pasture",
+                    new[]
+                    {
+                        Step("W02-1", "Collect the fence wire", MissionStepKind.Hold, 2f, 2f),
+                        Step("W02-2", "Restore the fence alarm", MissionStepKind.Hold, 4f, 2f, 30f),
+                    },
+                    ("weapon.melee_fireaxe", 1), ("ammo.9mm", 10)),
+                Mission("mission.w03", "Woodland Relay", "East wood",
+                    new[]
+                    {
+                        Step("W03-1", "Find the battery tin", MissionStepKind.Hold, 2f, 2f),
+                        Step("W03-2", "Listen to the ranger channel", MissionStepKind.Stay, 8f, 4f),
+                    },
+                    ("ammo.9mm", 20), ("med.bandage", 1), ("drink.water", 1)),
+                Mission("mission.03", "Bitter Harvest", "Moss Orchard",
+                    new[]
+                    {
+                        Step("03-1", "Identify the clean rows", MissionStepKind.Hold, 2f, 2f),
+                        Step("03-2", "Salvage the sealed fruit", MissionStepKind.Hold, 4f, 2f, 50f),
+                    },
+                    ("food.beans", 4), ("drink.water", 2), ("ammo.12g", 8)),
+                Mission("mission.08", "Dry Season", "Flax farm",
+                    new[]
+                    {
+                        Step("08-1", "Find the pump handle", MissionStepKind.Hold, 2f, 2f),
+                        Step("08-2", "Prime the farm well", MissionStepKind.Hold, 5f, 2f, 60f),
+                    },
+                    ("drink.water", 4), ("food.beans", 2), ("ammo.9mm", 25)),
+                Mission("mission.12", "Clear Water", "County water",
+                    new[]
+                    {
+                        Step("12-1", "Flush the intake", MissionStepKind.Hold, 4f, 2f, 70f),
+                        Step("12-2", "Wait for the water test", MissionStepKind.Stay, 10f, 4f),
+                    },
+                    ("drink.water", 4), ("med.bandage", 3), ("ammo.45acp", 20)),
+                Mission("mission.t02", "Second Shift", "Mill End",
+                    new[]
+                    {
+                        Step("T02-1", "Take the drive belt", MissionStepKind.Hold, 3f, 2f),
+                        Step("T02-2", "Restart the mill motor", MissionStepKind.Hold, 5f, 2f, 90f),
+                        Step("T02-3", "Release the flour stock", MissionStepKind.Hold, 4f, 2f),
+                    },
+                    ("ammo.9mm", 30), ("ammo.556", 30), ("ammo.12g", 10), ("med.medkit", 1)),
             };
 
             var catalog = AssetDatabase.LoadAssetAtPath<MissionCatalog>(CatalogPath);

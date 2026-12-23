@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9d25406f689e944694dd97999dd6d44, type: 3}
+  m_Name: mission.w03
+  m_EditorClassIdentifier: Game.Missions::Game.Missions.MissionDefinition
+  Id: mission.w03
+  Title: Woodland Relay
+  Place: East wood
+  RepeatMinutes: 60
+  Steps:
+  - StationId: W03-1
+    Text: Find the battery tin
+    Kind: 0
+    Seconds: 2
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: W03-2
+    Text: Listen to the ranger channel
+    Kind: 1
+    Seconds: 8
+    RadiusM: 4
+    NoiseM: 0
+  Rewards:
+  - ItemId: ammo.9mm
+    Amount: 20
+  - ItemId: med.bandage
+    Amount: 1
+  - ItemId: drink.water
+    Amount: 1

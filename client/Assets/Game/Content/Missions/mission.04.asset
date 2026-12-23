@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9d25406f689e944694dd97999dd6d44, type: 3}
+  m_Name: mission.04
+  m_EditorClassIdentifier: Game.Missions::Game.Missions.MissionDefinition
+  Id: mission.04
+  Title: The Last Catch
+  Place: Reedwater landing
+  RepeatMinutes: 60
+  Steps:
+  - StationId: 04-1
+    Text: Find the net knife
+    Kind: 0
+    Seconds: 1.5
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: 04-2
+    Text: Haul in the fish trap
+    Kind: 0
+    Seconds: 4
+    RadiusM: 2
+    NoiseM: 0
+  Rewards:
+  - ItemId: food.beans
+    Amount: 3
+  - ItemId: med.bandage
+    Amount: 1

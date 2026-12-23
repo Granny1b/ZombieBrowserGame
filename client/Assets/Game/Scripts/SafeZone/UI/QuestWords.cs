@@ -16,6 +16,9 @@ namespace Game.SafeZone.UI
 
         public static string Title(MissionDefinition mission) => $"{mission.Title}   ({mission.Place})";
 
+        /// <param name="page">From 0.</param>
+        public static string More(int page, int pages) => $"More   ({page + 1} / {pages})";
+
         /// <summary>How far this player is with it.</summary>
         /// <param name="wait">Seconds until it can be done again.</param>
         public static string State(MissionDefinition mission, int step, int wait) =>
