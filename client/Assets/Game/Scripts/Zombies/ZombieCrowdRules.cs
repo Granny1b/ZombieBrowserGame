@@ -13,7 +13,8 @@ namespace Game.Zombies
 
         /// <summary>
         /// An idle zombie farther than this from every player, and too far to see one, moves in longer steps, metres
-        /// (<see cref="NetInterest.CrowdFastRateDistance"/>). 40 = every idle one within 40 m at the full rate, as before ADR 025.
+        /// (<see cref="NetInterest.CrowdFastRateDistance"/>). 40, the
+        /// default, is as it was; less saved nothing that could be measured, and such a one answers a hit 0.1 s later (ADR 025).
         /// </summary>
         public float FastRateM;
 

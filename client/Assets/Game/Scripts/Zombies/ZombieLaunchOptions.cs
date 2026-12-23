@@ -17,7 +17,7 @@ namespace Game.Zombies
     /// </summary>
     public struct ZombieLaunchOptions
     {
-        public const int MaxZombies = 1500;
+        public const int MaxZombies = 1000;
 
         /// <summary>The most a client's views are made for (ADR 025, ADR 026).</summary>
         public const int MaxPerClient = 80;

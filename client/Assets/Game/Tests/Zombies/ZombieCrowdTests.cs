@@ -308,10 +308,11 @@ namespace Game.Tests.Zombies
             Assert.That(_world.Server.TakeClientStats(77, out _), Is.False);
         }
 
-        /// <summary>As with -zombieRareRate 40: the longest steps from 40 m on, where they are well in view.</summary>
+        /// <summary>As with -zombieFastRate 20 -zombieRareRate 40: longer steps from 25 m (their sight) and the longest from 40 m on.</summary>
         private void LongestStepsFrom40()
         {
             var rules = ZombieCrowdRules.Default;
+            rules.FastRateM = 20f;
             rules.RareRateM = 40f;
             _world.Server.Begin(new[] { _world.Definition }, 64, 7, rules);
         }
@@ -336,8 +337,9 @@ namespace Game.Tests.Zombies
 
         /// <summary>The owner's rule: saving must not be felt. Only idle zombies too far off to see anybody take longer steps.</summary>
         [Test]
-        public void OnlyIdleOnes_TakeLongerSteps([Values(10f, 24f, 30f, 38f)] float metres, [Values] bool chasing)
+        public void OnlyIdleOnes_TakeLongerSteps_AndOnlyWhenAsked([Values(10f, 24f, 30f, 38f)] float metres, [Values] bool chasing, [Values] bool asked)
         {
+            if (asked) LongestStepsFrom40();
             var z = _world.Zombie(_world.Spawn(Vector3.zero, chasing ? 0f : 180f));
             Assert.That(z.Settings.SightCm, Is.EqualTo(2500), "the distances here are made for this");
             var intervals = new HashSet<uint>();
@@ -365,7 +367,7 @@ namespace Game.Tests.Zombies
             }
 
             Assert.That(intervals.Contains(ZombieKey.NearTicks), Is.True, "every turn, and everything that is not idle");
-            Assert.That(intervals.Contains(ZombieKey.FarTicks), Is.EqualTo(!chasing && metres > 25f));
+            Assert.That(intervals.Contains(ZombieKey.FarTicks), Is.EqualTo(asked && !chasing && metres > 25f));
             Assert.That(intervals.Count, Is.LessThanOrEqualTo(2));
         }
 

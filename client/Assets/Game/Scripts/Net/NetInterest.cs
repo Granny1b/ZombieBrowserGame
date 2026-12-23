@@ -22,11 +22,11 @@ namespace Game.Net
         public const int CrowdGridCellSize = 40;
 
         /// <summary>
-        /// A crowd body with a player within this distance, or that is after somebody within a grid cell, gets a new keyframe 10
-        /// times a second, the others 5 times or, idle and farther than <see cref="CrowdRareRateDistance"/>, 2.5 times, metres (ADR 025; it was 40 m for all). The rate is the same for every client: all
-        /// draw the same way.
+        /// A crowd body with a player within this distance, or that is after somebody within it, gets a new keyframe 10 times a
+        /// second, the others 5 times or, idle and farther than <see cref="CrowdRareRateDistance"/>, 2.5 times, metres (ADR 025).
+        /// The rate is the same for every client: all draw the same way.
         /// </summary>
-        public const float CrowdFastRateDistance = 20f;
+        public const float CrowdFastRateDistance = 40f;
 
         /// <summary>Beyond the reach of a scoped shot at a walking zombie, metres.</summary>
         public const float CrowdRareRateDistance = 80f;
