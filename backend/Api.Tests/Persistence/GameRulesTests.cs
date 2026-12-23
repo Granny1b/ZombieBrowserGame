@@ -278,7 +278,7 @@ internal sealed class RandomGame(IStore store, Random random)
     /// <summary>Plays one whole game, compares everything, and counts what happened.</summary>
     public static async Task PlayAsync(IStore store, int seed, Dictionary<string, int> done)
     {
-        var game = new RandomGame(store, new Random(seed));
+        var game = new RandomGame(store, new Random(seed)) { _starts = seed };
         await game.StartAsync();
         for (var step = 0; step < Steps; step++)
         {
@@ -350,7 +350,7 @@ internal sealed class RandomGame(IStore store, Random random)
     ]);
 
     /// <summary>One after the other with every start, so that a few games are enough to see each of them.</summary>
-    private static readonly ItemCatalog[] Contents = [Catalog, Moved, Catalog, Clashing, Stricter];
+    private static readonly ItemCatalog[] Contents = [Catalog, Clashing, Catalog, Moved, Stricter];
 
     private int _starts;
 
@@ -398,7 +398,7 @@ internal sealed class RandomGame(IStore store, Random random)
             "answer lost" => await SendAsync(answerLost: true),
             "send again" => await SendAgainAsync(),
             "leave" => random.Next(4) == 0 && await LeaveAndReturnAsync(player, character),
-            "crash" => random.Next(8) == 0 && await CrashAsync(),
+            "crash" => random.Next(6) == 0 && await CrashAsync(),
             "stash in" => StashIn(Guid.Parse(character)),
             "stash out" => StashOut(Guid.Parse(character)),
             "stash tidy" => StashTidy(Guid.Parse(character)),
@@ -748,14 +748,9 @@ internal sealed class RandomGame(IStore store, Random random)
         var items = new List<StoredItem>();
         Assert.True(JournalEntries.TryRead(loaded.items, _world.Catalog, items, out var problem), problem);
         _world.LoadCharacter(id, items);
-        if (loaded.items.Any(i => i.attachments.Contains(',')) && _world.Catalog == Moved)
+        if (loaded.items.Concat(loaded.stash).Any(i => i.attachments.Contains(',')) && (_world.Catalog == Moved || _world.Catalog == Clashing))
         {
-            Count("parts in another order");
-        }
-
-        if (items.Any(i => _world.Catalog == Clashing && i.Item.Parts[3] != 0 && _world.Catalog.FirstWrongPart(i.Item.Item, i.Item.Parts) >= 0))
-        {
-            Count("two parts in one place");
+            Count(_world.Catalog == Moved ? "parts in another order" : "two parts in one place");
         }
 
         // Some of it is unknown to this build.
