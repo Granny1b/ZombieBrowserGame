@@ -144,6 +144,55 @@ namespace Game.Tests.Zombies
             }
         }
 
+        /// <summary>Looks 90 degrees away, scope up or down, and back before the 3 seconds are over: the target never blinks.</summary>
+        [Test]
+        public void LookingAwayAndBack_LosesNobody([Values(true, false)] bool aims, [Values(10, 60, 72)] int away)
+        {
+            var view = new ScopeView();
+            Look(view, 0f, 30);
+            uint tick = 1000;
+            for (var t = 0; t <= away + 100; t++)
+            {
+                var back = t == 0 || t > away;
+                view.Step(true, aims || back, 8f, Vector3.zero, back ? 0f : 90f);
+                if (t % Question == 0) Assert.That(view.KeepsPlayer(1, At(150f, 5f), tick + (uint)t), Is.True, $"tick {t}");
+            }
+
+            view.Step(true, false, 8f, Vector3.zero, 90f);
+            for (var t = 0; t < (int)ScopeSight.HoldTicks; t++) view.Step(true, false, 8f, Vector3.zero, 90f);
+            Look(view, 0f);
+            Assert.That(view.Sight.IsOpen, Is.False, "too long ago: it opens like any other direction");
+        }
+
+        /// <summary>Going back to where it was open gives a changed client no more than the allowed turning speed does.</summary>
+        [Test]
+        public void GoingBackToRememberedDirections_IsNoRadarEither()
+        {
+            var random = new System.Random(5);
+            for (var game = 0; game < 40; game++)
+            {
+                var view = new ScopeView();
+                var until = new uint[360];
+                float yaw = 0f, speed = 0f, home = 0f;
+                for (var t = 0; t < 1500; t++)
+                {
+                    if (random.Next(25) == 0)
+                    {
+                        speed = (float)(random.NextDouble() * 4.0 - 2.0);
+                        var old = yaw;
+                        yaw = random.Next(3) == 0 ? home : random.Next(3) == 0 ? random.Next(360) : yaw;
+                        home = old;
+                    }
+
+                    yaw += speed;
+                    Look(view, yaw);
+                    var has = 0;
+                    for (var d = 0; d < 360; d++) if (view.Sight.Keeps(At(100f, d), 1000 + (uint)t, ref until[d])) has++;
+                    Assert.That(has, Is.LessThanOrEqualTo(3 * 25 + (int)(ScopeView.TurnPerSecond * 3f)), $"game {game}, tick {t}");
+                }
+            }
+        }
+
         /// <summary>A quick turn of the wrist onto somebody in the picture: the sight closes for a moment, the target is held.</summary>
         [Test]
         public void AQuickMoveInsideThePicture_LosesNobody()

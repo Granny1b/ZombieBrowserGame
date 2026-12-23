@@ -7,7 +7,9 @@ namespace Game.Net
     /// Server: where one player's scope looks, and which players it brought (ADR 038). The direction is the server's own and turns
     /// slowly: a changed client can send any direction in any tick, and would otherwise look around in a full circle while its
     /// picture stands still. The sight opens after <see cref="OpenTicks"/> ticks of aiming in which the player's look stayed within
-    /// <see cref="SlackDegrees"/> of that direction, and closes when the look runs away from it. Pure; allocates nothing per tick.
+    /// <see cref="SlackDegrees"/> of that direction, and closes when the look runs away from it. In the last two
+    /// directions in which it was open it opens at once, for as long as players are held: who looks away for a moment and back loses
+    /// nobody. Pure; allocates nothing per tick.
     /// </summary>
     public sealed class ScopeView
     {
@@ -35,9 +37,20 @@ namespace Game.Net
             public bool IsHeld; // not seen when last asked
         }
 
+        /// <summary>One in which it was open, and how many ticks ago that ended.</summary>
+        private struct Direction
+        {
+            public float Yaw;
+            public uint Ago;
+
+            public bool IsThere(float yaw) => Ago < ScopeSight.HoldTicks && Mathf.Abs(Mathf.DeltaAngle(Yaw, yaw)) <= SlackDegrees;
+        }
+
         private readonly List<Seen> _seen = new List<Seen>(32);
         private float _yaw;
         private int _steady;
+        private Direction _last = new Direction { Ago = uint.MaxValue };
+        private Direction _before = new Direction { Ago = uint.MaxValue };
         private bool _started;
 
         /// <summary>What it sees now.</summary>
@@ -50,8 +63,22 @@ namespace Game.Net
             var turn = (looks ? TurnPerSecond : FreeTurnPerSecond) / NetworkTimings.ServerTickRate;
             _yaw = _started ? Mathf.Repeat(Mathf.MoveTowardsAngle(_yaw, yaw, turn), 360f) : yaw;
             _started = true;
+            if (looks && _steady < OpenTicks && (_last.IsThere(yaw) || _before.IsThere(yaw)))
+            {
+                _yaw = _last.IsThere(yaw) ? _last.Yaw : _before.Yaw;
+                _steady = OpenTicks;
+            }
+
             _steady = looks && Mathf.Abs(Mathf.DeltaAngle(_yaw, yaw)) <= SlackDegrees ? Mathf.Min(_steady + 1, OpenTicks) : 0;
+            var wasOpen = Sight.IsOpen;
             Sight = _steady == OpenTicks ? ScopeSight.Of(alive, aiming, zoom, feet, _yaw) : default;
+            if (_last.Ago < uint.MaxValue) _last.Ago++;
+            if (_before.Ago < uint.MaxValue) _before.Ago++;
+            if (Sight.IsOpen)
+            {
+                if (!wasOpen && !_last.IsThere(_yaw)) _before = _last;
+                _last = new Direction { Yaw = _yaw };
+            }
         }
 
         /// <summary>Whether this player gets the one with <paramref name="id"/> through the scope: seen now, or a moment ago and one of the few that are held.</summary>

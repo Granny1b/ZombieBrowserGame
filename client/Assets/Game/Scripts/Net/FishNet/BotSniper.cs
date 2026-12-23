@@ -14,7 +14,7 @@ namespace Game.Net.FishNet
     internal sealed class BotSniper
     {
         // Long enough for the server to notice and for the first poses to come; the steps are narrower than the sight.
-        private const uint LookTicks = 24;
+        private const uint LookTicks = 45;
         private const float StepDegrees = 20f;
         private const uint ShortAway = 60;
         private const uint LongAway = 150;
