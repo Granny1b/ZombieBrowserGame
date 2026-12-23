@@ -144,6 +144,11 @@ Is this user in the docker group (log out/in after setup-vm.sh)? Does infra/.env
     return 0
   fi
 
+  # A new container begins with an empty log, and the old one's goes with it. A failure here never stops a deploy.
+  if [[ " ${running[*]} " == *" gameserver-1 "* ]]; then
+    timeout 120 bash "$INFRA/scripts/keep-logs.sh" --service gameserver-1 || warn "the game server's log could not be kept completely"
+  fi
+
   log "Recreating game-server services: ${running[*]}"
   (cd "$INFRA" && docker compose up -d --no-deps --force-recreate "${running[@]}" </dev/null) \
     || die "'docker compose up -d --force-recreate ${running[*]}' failed (current already points at the new build)"
