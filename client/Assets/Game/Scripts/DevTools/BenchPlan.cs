@@ -47,6 +47,9 @@ namespace Game.DevTools
         /// <summary><c>picture=low</c>, <c>medium</c> or <c>high</c>: the player's setting (ADR 035). What is stored in the browser never counts.</summary>
         public PictureLevel Picture = PictureLevel.Medium;
 
+        /// <summary><c>weather=overcast</c>: this kind, whole, from the first case on (ADR 044). Null = clear, as always.</summary>
+        public string Weather;
+
         /// <summary><c>physics=1</c>: also what a physics step costs.</summary>
         public bool Physics;
 
@@ -79,6 +82,8 @@ namespace Game.DevTools
             plan.ShadowDistance = Number(url, "shadow", 0f, 500f, ref problem);
             plan.DetailBias = Number(url, "lod", 0.1f, 10f, ref problem);
             plan.Physics = Value(url, "physics") == "1";
+            plan.Weather = Value(url, "weather");
+            if (plan.Weather == string.Empty) plan.Weather = null;
             var picture = Value(url, "picture");
             if (!string.IsNullOrEmpty(picture))
             {

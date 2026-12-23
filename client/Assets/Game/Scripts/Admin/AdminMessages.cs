@@ -32,6 +32,9 @@ namespace Game.Admin
 
         /// <summary>The panel shows this player: its numbers come with the list from now on (ADR 042). Empty = nobody's.</summary>
         Look = 12,
+
+        /// <summary>Changes something about the world of this server, e.g. its weather (ADR 044): <see cref="AdminRequest.World"/>.</summary>
+        World = 13,
     }
 
     /// <summary>Client -> server. Which fields count depends on the action (<see cref="AdminCodec.FieldsOf"/>); the others are not sent.</summary>
@@ -54,6 +57,7 @@ namespace Game.Admin
         public byte Count;
         public int Minutes;
         public string Reason;
+        public WorldSettingRequest World;
     }
 
     /// <summary>On the wire as a byte: append only.</summary>
@@ -96,6 +100,9 @@ namespace Game.Admin
 
         /// <summary>The account service does this only to who is or was in this run of the server, and to no admin.</summary>
         NotThisRun = 12,
+
+        /// <summary>This server runs without what should be changed.</summary>
+        Off = 13,
     }
 
     [Flags]

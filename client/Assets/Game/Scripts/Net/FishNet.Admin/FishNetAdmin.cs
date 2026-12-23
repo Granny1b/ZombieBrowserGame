@@ -324,6 +324,8 @@ namespace Game.Net.FishNet.Admin
             return TryGetMotor(player, out var motor) && FishNetInventory.Server != null && FishNetInventory.Server.DropCrate(motor, items);
         }
 
+        WorldSettingResult IAdminWorld.SetWorld(in WorldSettingRequest request, out string what) => WorldSettings.Set(request, out what);
+
         void IAdminWorld.Kick(int clientId) => FishNetInventory.Server?.SendAway?.Invoke(clientId, JoinRefusal.Kicked);
 
         // ------------------------------------------------------------------ client

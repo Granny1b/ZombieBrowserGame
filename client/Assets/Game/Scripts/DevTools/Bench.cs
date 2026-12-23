@@ -5,6 +5,7 @@ using Game.Core;
 using Game.Net;
 using Game.Player;
 using Game.UI;
+using Game.Weather;
 using Game.Zombies;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
@@ -141,11 +142,19 @@ namespace Game.DevTools
         {
             var pipeline = QualitySettings.renderPipeline as UniversalRenderPipelineAsset;
             return $"picture {GameSettings.Active.Picture}, pipeline {(pipeline != null ? pipeline.name : "none")}, scale {(pipeline != null ? pipeline.renderScale : 1f):0.##}, shadows to {(pipeline != null ? pipeline.shadowDistance : 0f):0} m, " +
-                   $"detail bias {QualitySettings.lodBias:0.##}, {(Debug.isDebugBuild ? "development" : "release")} build";
+                   $"detail bias {QualitySettings.lodBias:0.##}, weather {Requested.Weather ?? "clear"}, {(Debug.isDebugBuild ? "development" : "release")} build";
         }
 
         private static void Override(BenchPlan plan)
         {
+            if (plan.Weather != null)
+            {
+                var catalog = WeatherCatalog.Load();
+                var kind = catalog != null ? catalog.IndexOf(plan.Weather) : -1;
+                if (kind < 0) Debug.LogError($"[Bench] there is no weather '{plan.Weather}'; it is clear");
+                else ClientWeather.Local.Apply(WeatherState.AllClear.Next(0, (byte)kind, WeatherState.Whole, 0, true, new float[catalog.Kinds.Count]));
+            }
+
             if (plan.DetailBias.HasValue) QualitySettings.lodBias = plan.DetailBias.Value;
             if (plan.ShadowDistance.HasValue && QualitySettings.renderPipeline is UniversalRenderPipelineAsset pipeline)
             {

@@ -39,6 +39,10 @@ namespace Game.Admin
 
         void Kick(int clientId);
 
+        /// <summary>Changes a setting of this server's world (ADR 044).</summary>
+        /// <param name="what">For the log, when it was done.</param>
+        WorldSettingResult SetWorld(in WorldSettingRequest request, out string what);
+
         /// <summary>What was counted about the players (ADR 042); null = nothing counts here.</summary>
         IShooterRecords Records { get; }
     }

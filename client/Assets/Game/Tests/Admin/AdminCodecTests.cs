@@ -42,6 +42,7 @@ namespace Game.Tests.Admin
         private static AdminRequest Full(AdminAction action) => new AdminRequest
         {
             Action = action, Number = 65000, Player = Guid.NewGuid(), On = true, X = -812.25f, Z = 3.5f, Kind = 4, Count = 10, Minutes = 5256000, Reason = "Gr\u00FC\u00DFe \U0001F9DF",
+            World = new WorldSettingRequest { Setting = WorldSettingId.TimeOfDay, Automatic = true, Value = 40000, Strength = 60, Seconds = 600 },
         };
 
         [Test]
@@ -57,6 +58,7 @@ namespace Game.Tests.Admin
             if ((fields & AdminCodec.Fields.Place) != 0) Assert.That((got.X, got.Z), Is.EqualTo((sent.X, sent.Z)));
             if ((fields & AdminCodec.Fields.Kind) != 0) Assert.That(got.Kind, Is.EqualTo(sent.Kind));
             if ((fields & AdminCodec.Fields.Count) != 0) Assert.That(got.Count, Is.EqualTo(sent.Count));
+            if ((fields & AdminCodec.Fields.World) != 0) Assert.That(got.World, Is.EqualTo(sent.World));
             if ((fields & AdminCodec.Fields.Sentence) != 0) Assert.That((got.Minutes, got.Reason), Is.EqualTo((sent.Minutes, sent.Reason)));
             for (var length = 0; length < bytes.Length; length++)
             {

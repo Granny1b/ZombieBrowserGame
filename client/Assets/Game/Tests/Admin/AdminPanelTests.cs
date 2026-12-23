@@ -160,6 +160,52 @@ namespace Game.Tests.Admin
             Assert.That((_link.Last.Action, _link.Last.Player), Is.EqualTo((AdminAction.Look, cora.Character)));
         }
 
+        private sealed class Setting : IWorldSetting
+        {
+            public WorldSettingId Id => WorldSettingId.Weather;
+            public string Name => "Weather";
+            public IReadOnlyList<string> Choices { get; } = new[] { "Clear", "Mist" };
+            public string Now => "Now: changing to Mist at 100 %, there in 600 s.";
+            public string Decides => "An admin chose it. It stays until you let the server decide, or until the server restarts.";
+            public string Note => "Only the look changes.";
+        }
+
+        /// <summary>ADR 044 W8.</summary>
+        [Test]
+        public void ThePageWorld_ShowsEverySetting_AndSendsWhatWasChosen()
+        {
+            var setting = new Setting();
+            WorldSettings.Add(setting);
+            try
+            {
+                MakeAdmin(true);
+                _panel.Open();
+                Frame();
+                Assert.That(Shown(), Does.Contain("Bring here").And.Not.Contain("Let the server decide"));
+                ButtonOf("World").onClick.Invoke();
+                Frame();
+                Assert.That(Shown(), Does.Contain(setting.Now).And.Contain(setting.Decides).And.Contain(setting.Note).And.Not.Contain("Bring here"));
+                ButtonOf("Clear").onClick.Invoke();
+                ButtonOf("100 %").onClick.Invoke();
+                ButtonOf("Change").onClick.Invoke();
+                Assert.That(_link.Last.Action, Is.EqualTo(AdminAction.World));
+                Assert.That(_link.Last.World, Is.EqualTo(new WorldSettingRequest { Value = 1, Strength = 75, Seconds = 30 }));
+                ButtonOf("Let the server decide").onClick.Invoke();
+                Assert.That(_link.Last.World.Automatic);
+                foreach (var text in _over.GetComponentsInChildren<Text>().Where(t => t.transform.parent.name == "World page"))
+                {
+                    Assert.That(text.preferredWidth, Is.LessThan(1480f), text.text);
+                }
+
+                ButtonOf("Players").onClick.Invoke();
+                Assert.That(Shown(), Does.Contain("Bring here"));
+            }
+            finally
+            {
+                WorldSettings.Remove(setting);
+            }
+        }
+
         [Test]
         public void NoLineMovesUnderTheMouse_WhenSomebodyComes()
         {

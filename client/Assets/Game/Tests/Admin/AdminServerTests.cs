@@ -340,6 +340,23 @@ namespace Game.Tests.Admin
             Assert.That(Ask(Anna, crate), Is.EqualTo(AdminAnswer.Done));
         }
 
+        /// <summary>ADR 044 W8. What a value means is the setting's business; the admin server only passes the answer on.</summary>
+        [Test]
+        public void TheWorld_IsChangedByAdmins_AndTheAnswerIsPassedOn(
+            [Values(WorldSettingResult.Done, WorldSettingResult.Wrong, WorldSettingResult.Off, WorldSettingResult.TooSoon)] WorldSettingResult result)
+        {
+            _world.WorldAnswer = result;
+            var expected = result switch
+            {
+                WorldSettingResult.Done => AdminAnswer.Done, WorldSettingResult.Off => AdminAnswer.Off,
+                WorldSettingResult.TooSoon => AdminAnswer.TooMany, _ => AdminAnswer.Wrong,
+            };
+            var request = Request(AdminAction.World);
+            request.World = new WorldSettingRequest { Value = 2, Strength = 60, Seconds = 30 };
+            Assert.That(Ask(Anna, request), Is.EqualTo(expected));
+            Assert.That(_world.Done, Is.EqualTo(new[] { "world Weather 2" }));
+        }
+
         [Test]
         public void Kick_IsForPlayers_NotForAdmins()
         {

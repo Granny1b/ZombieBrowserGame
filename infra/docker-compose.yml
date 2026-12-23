@@ -177,6 +177,8 @@ services:
       GAMESERVER_DUMMIES: ${GAMESERVER_DUMMIES:-0}
       # Zombies in the test crowd (0 = none, at most 1000).
       GAMESERVER_ZOMBIES: ${GAMESERVER_ZOMBIES:-0}
+      # The weather for everybody (ADR 044): off = always clear, auto = by the map's plan, or one kind, e.g. mist.
+      GAMESERVER_WEATHER: ${GAMESERVER_WEATHER:-off}
       # Players at the same time (ADR 036; 0 = no limit).
       GAMESERVER_MAX_PLAYERS: ${GAMESERVER_MAX_PLAYERS:-24}
       # The published version of the weapon numbers this server plays with (0 = those of its build).

@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const all = (name) => args.flatMap((a, i) => (a === `--${name}` ? [args[i + 1]] : []));
 const one = (name, otherwise) => all(name).at(-1) ?? otherwise;
 const has = (name) => args.includes(`--${name}`);
-const known = ['build', 'cases', 'seconds', 'settle', 'cpu', 'repeat', 'port', 'size', 'switches', 'pictures', 'out', 'chrome', 'serve', 'lan', 'log', 'help'];
+const known = ['build', 'cases', 'seconds', 'settle', 'cpu', 'repeat', 'port', 'size', 'switches', 'pictures', 'out', 'chrome', 'gpu', 'unlimited', 'serve', 'lan', 'log', 'help'];
 const strange = args.filter((a) => a.startsWith('--') && !known.includes(a.slice(2)));
 const builds = all('build').map((b) => {
   const at = b.indexOf('=');
@@ -38,6 +38,9 @@ const repeat = Number(one('repeat', '1'));
 const [width, height] = one('size', '1920x1080').split('x').map(Number);
 const switches = one('switches', '');
 const pictures = one('pictures');
+const gpu = one('gpu', 'usual');
+if (!['usual', 'weak'].includes(gpu)) { console.error('--gpu is usual or weak'); process.exit(2); }
+const unlimited = has('unlimited');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- the host
@@ -117,7 +120,8 @@ async function openChrome() {
   const chrome = spawn(findChrome(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--use-angle=d3d11', '--ignore-gpu-blocklist',
     '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
-    '--disable-component-update', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', 'about:blank'], { stdio: 'ignore' });
+    '--disable-component-update', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
+    ...(gpu === 'weak' ? ['--force_low_power_gpu'] : []), ...(unlimited ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), 'about:blank'], { stdio: 'ignore' });
   spawn(process.execPath, ['-e', guard, String(process.pid), String(chrome.pid), profile], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   try { return await connect(chrome, profile); } catch (e) { chrome.kill(); await sleep(500); clean(profile); throw e; }
 }
@@ -255,6 +259,7 @@ function rows(results) {
       'outside': of('outside').toFixed(2), 'pictures/s': of('fps').toFixed(0), 'slow': of('slowFrames').toFixed(0),
       'draws': of('draws').toFixed(0), 'k tris': (of('triangles') / 1000).toFixed(0), 'MB': of('memoryMb').toFixed(0), 'garbage kB': of('garbageKb') ? of('garbageKb').toFixed(1) : '-',
       'seen': seen('drawn', 0), 'moving': seen('fullMotion', 0), 'frozen': seen('frozen', 0), 'bakes': seen('bakes', 1), 'animators': seen('animatorSteps', 1),
+      ...(unlimited ? { 'picture ms': (1000 / of('fps')).toFixed(2) } : {}),
     };
   });
 }

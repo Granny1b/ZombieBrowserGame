@@ -9,6 +9,7 @@
         "Game.Weapons",
         "Game.Inventory",
         "Game.Zombies",
+        "Game.Weather",
         "Game.UI",
         "Unity.InputSystem",
         "Unity.RenderPipelines.Core.Runtime",

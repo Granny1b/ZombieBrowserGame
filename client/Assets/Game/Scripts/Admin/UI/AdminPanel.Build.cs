@@ -105,9 +105,12 @@ namespace Game.Admin.UI
             Title(on, "F10 closes", 620f, 400f, 20, UiKit.Quiet);
             _noticeInPanel = Title(on, string.Empty, LeftX - 220f, -408f, 22, UiKit.Amber);
 
-            BuildPlayers(on);
-            BuildChosen(on);
-            BuildOwn(on);
+            var players = Page("Players page", on);
+            BuildPlayers(players);
+            BuildChosen(players);
+            BuildOwn(players);
+            BuildWorld(Page("World page", on));
+            BuildTabs(on);
         }
 
         private void BuildPlayers(Transform on)
@@ -209,6 +212,7 @@ namespace Game.Admin.UI
             }
 
             Set(_godText, _admin.GodMode ? "God mode: on" : "God mode: off");
+            RefreshWorld();
             if (_admin.Version == _shownVersion)
             {
                 return;
