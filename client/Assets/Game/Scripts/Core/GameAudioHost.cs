@@ -187,7 +187,7 @@ namespace Game.Core
 
         private void Place(ref Channel c)
         {
-            var volume = c.Volume * Master;
+            var volume = c.Volume * Master * GameSettings.Active.LoudnessOf(SoundGroup.Effects);
             if (!c.Own && _ears != null)
             {
                 var way = PlaceOf(c) - _ears.position;

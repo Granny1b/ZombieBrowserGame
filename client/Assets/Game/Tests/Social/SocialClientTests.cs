@@ -285,12 +285,44 @@ namespace Game.Tests.Social
         }
 
         [Test]
-        public void ACallToAnotherServer_IsNotForThisPage()
+        public void ACallToAnotherServer_TakesThePlayerThere()
         {
             var answer = Called(1, Member(Kalle), Member(Me));
             answer.party.startServerId = "2";
             _world.Poll(answer, 0f);
+            Assert.That(_world.Account.ServerId, Is.EqualTo("2"));
+            Assert.That(Social.IsCalled, Is.True);
+
+            _world = new SocialWorld();
+            answer.party.startServerId = "../x"; // it becomes part of an address
+            _world.Poll(answer, 0f);
+            Assert.That(_world.Account.ServerId, Is.EqualTo("1"));
             Assert.That(Social.IsCalled, Is.False);
+        }
+
+        [Test]
+        public void WhoComesLater_GoesWhereThePartyPlays_ButMayChooseAnother()
+        {
+            var answer = Party(Member(Kalle, inWorld: true), Member(Me));
+            (answer.party.startNo, answer.party.startServerId) = (4, "2");
+            _world.Poll(answer, 0f);
+            Assert.That(_world.Account.ServerId, Is.EqualTo("2"));
+            Assert.That(Social.IsCalled, Is.False);
+            _world.Account.UseServer("3");
+            _world.Poll(answer);
+            Assert.That(_world.Account.ServerId, Is.EqualTo("3"), "once for each start");
+            answer.party.startNo = 5;
+            _world.Poll(answer);
+            Assert.That(_world.Account.ServerId, Is.EqualTo("2"));
+        }
+
+        [Test]
+        public void AnOldStart_OfAPartyThatIsNotPlaying_ChangesNothing()
+        {
+            var answer = Party(Member(Kalle), Member(Me));
+            (answer.party.startNo, answer.party.startServerId) = (4, "2");
+            _world.Poll(answer, 0f);
+            Assert.That(_world.Account.ServerId, Is.EqualTo("1"));
         }
 
         [Test]

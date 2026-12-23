@@ -90,6 +90,45 @@ namespace Game.UI
             return button;
         }
 
+        /// <summary>A bar with a knob for whole numbers, 320 x 40 units in the middle of its parent: <see cref="Place"/> it.</summary>
+        /// <param name="changed">Every time it stands somewhere else, also while the player still pulls it.</param>
+        public static Slider Slider(string name, Transform parent, int least, int most, int value, Action<int> changed)
+        {
+            var back = Img(name, parent, Color.clear); // takes the clicks beside the thin bar too
+            back.raycastTarget = true;
+            Place(back.rectTransform, 0f, 0f, 320f, 40f);
+            const float knob = 22f;
+            Bar("Bar", Raised, back.transform);
+            var way = Rect("Way", back.transform, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
+            Stretch(way, 0f);
+            way.offsetMin = new Vector2(knob * 0.5f, 0f);
+            way.offsetMax = new Vector2(-knob * 0.5f, 0f);
+            var slider = back.gameObject.AddComponent<Slider>();
+            slider.transition = Selectable.Transition.None;
+            slider.navigation = new Navigation { mode = Navigation.Mode.None };
+            slider.fillRect = Bar("Fill", Main, way);
+            var handle = Img("Knob", way, Color.white);
+            handle.raycastTarget = true;
+            handle.rectTransform.sizeDelta = new Vector2(knob, -4f);
+            slider.handleRect = handle.rectTransform;
+            slider.targetGraphic = handle;
+            slider.wholeNumbers = true;
+            slider.minValue = least;
+            slider.maxValue = most;
+            slider.SetValueWithoutNotify(value);
+            slider.onValueChanged.AddListener(at => changed(Mathf.RoundToInt(at)));
+            return slider;
+
+            RectTransform Bar(string part, Color colour, Transform on)
+            {
+                var bar = Img(part, on, colour).rectTransform;
+                bar.anchorMin = new Vector2(0f, 0.5f);
+                bar.anchorMax = new Vector2(1f, 0.5f);
+                bar.sizeDelta = new Vector2(0f, 10f);
+                return bar;
+            }
+        }
+
         /// <summary>A line to type in, 480 x 58 units in the middle of its parent: <see cref="Place"/> it.</summary>
         /// <param name="hint">Shown while it is empty.</param>
         /// <param name="limit">The most characters it takes.</param>

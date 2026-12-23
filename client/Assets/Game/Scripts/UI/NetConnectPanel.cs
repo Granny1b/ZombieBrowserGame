@@ -105,6 +105,11 @@ namespace Game.UI
                 session.StopServer();
             }
 
+            if (GUILayout.Button("Settings"))
+            {
+                SettingsScreen.Open();
+            }
+
             if (!idle)
             {
                 GUILayout.Label("Click the game to look around, Esc to free the mouse.", _label);

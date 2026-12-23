@@ -346,6 +346,28 @@ namespace Game.Tests.EditMode
             Assert.That(id, Is.EqualTo(serverId));
         }
 
+        [TestCase("wss://game.example/play/1", "2", "wss://game.example:443/play/2")]
+        [TestCase("wss://game.example/play/1", "../admin", "wss://game.example:443/play/1")]
+        [TestCase("ws://127.0.0.1:7770", "2", "ws://127.0.0.1:7770/")]
+        [TestCase("udp://127.0.0.1:7771", "2", "udp://127.0.0.1:7771")]
+        public void AnotherServer_IsAnotherPathOfTheProxy(string address, string server, string expected)
+        {
+            Assert.That(NetEndpoint.TryParse(address, out var target, out _), Is.True);
+            Assert.That(ApiAddress.To(target, server).Url, Is.EqualTo(expected));
+            Assert.That(ApiAddress.To(default, server).Path, Is.Null.Or.Empty);
+        }
+
+        [Test]
+        public void TheServer_ChangesOnlyInTheMenu_AndTheTicketsGoWithIt()
+        {
+            LogIn();
+            Assert.That(_account.UseServer("Not an id"), Is.False);
+            Assert.That(_account.UseServer("2") && _account.ServerId == "2", Is.True);
+            _account.Play("c1");
+            Assert.That(_account.UseServer("1"), Is.False, "the character has to come back to where it is");
+            Assert.That(_account.ServerId, Is.EqualTo("2"));
+        }
+
         // ------------------------------------------------------------------ the menu's rules
 
         [TestCase("Sam", true)]

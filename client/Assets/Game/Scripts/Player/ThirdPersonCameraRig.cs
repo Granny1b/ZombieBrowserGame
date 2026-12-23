@@ -173,7 +173,7 @@ namespace Game.Player
             rig._look = look;
             rig.EyeHeight = eyeHeight;
             rig.PitchLimits = pitchLimits;
-            look.SetLook(rig.Settings.MouseDegreesPerPixel, pitchLimits); // before the first frame's mouse look
+            look.SetLook(rig.Settings.MouseDegreesPerPixel * GameSettings.Active.SpeedAt(0f), pitchLimits, GameSettings.Active.invert); // before the first frame's mouse look
             rig._state = default; // snap on the first frame
             rig.ScopeZooms = null;
             rig._recoil = rig._recoilTarget = Vector2.zero;
@@ -248,7 +248,8 @@ namespace Game.Player
             _hasAim = Aim != null && Aim.TryResolveAim(pose.Position, pose.Rotation * Vector3.forward, out _aim);
 
             // Applies from the next frame's mouse look: the same on-screen turn rate when zoomed in.
-            _look.SetLook(settings.MouseDegreesPerPixel * pose.SensitivityScale, PitchLimits);
+            _look.SetLook(settings.MouseDegreesPerPixel * pose.SensitivityScale * GameSettings.Active.SpeedAt(pose.Scope), PitchLimits,
+                GameSettings.Active.invert);
 
             if (pose.HideCharacter != _characterHidden)
             {

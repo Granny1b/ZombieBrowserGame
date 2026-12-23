@@ -12,7 +12,7 @@ namespace Game.Player
     /// Client only: the post-processing of the game, on top of the map's own colours. The steady look is the committed
     /// profile <see cref="GameFeel.Look"/>; this adds what moves: a shot and a hit split the colours at the screen's edge for
     /// a moment, pain closes the edge in red, and little health drains the colours. Runs in browsers; <c>?post=off</c> in the
-    /// page address (or <c>-post off</c>) switches all of it off for a slow computer.
+    /// page address (or <c>-post off</c>) switches all of it off for a slow computer, and so do the player's settings.
     /// </summary>
     public sealed class ScreenFx : MonoBehaviour
     {
@@ -20,7 +20,10 @@ namespace Game.Player
         private const float PunchSeconds = 0.09f;
         private const float PainSeconds = 0.45f;
 
+        private Volume _volume;
         private Camera _camera;
+        private bool _isOn;
+        private bool _hasMapColours; // the camera had post-processing before this: the map's own colours need it
         private float _nextLook;
         private Vignette _vignette;
         private ChromaticAberration _split;
@@ -61,6 +64,7 @@ namespace Game.Player
             volume.isGlobal = true;
             volume.priority = Priority;
             volume.sharedProfile = look;
+            _volume = volume;
             var own = volume.profile; // a copy: the committed asset never changes in play mode
             own.TryGet(out _vignette);
             own.TryGet(out _split);
@@ -102,10 +106,15 @@ namespace Game.Player
             {
                 _nextLook = Time.unscaledTime + 0.5f;
                 _camera = Camera.main;
-                if (_camera != null)
-                {
-                    _camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
-                }
+                _isOn = !GameSettings.Active.screenEffects; // the camera has to be told
+                _hasMapColours = _camera != null && _camera.GetUniversalAdditionalCameraData().renderPostProcessing;
+            }
+
+            if (_camera != null && _isOn != GameSettings.Active.screenEffects)
+            {
+                _isOn = !_isOn;
+                _volume.enabled = _isOn;
+                _camera.GetUniversalAdditionalCameraData().renderPostProcessing = _isOn || _hasMapColours;
             }
 
             var dt = Time.unscaledDeltaTime;

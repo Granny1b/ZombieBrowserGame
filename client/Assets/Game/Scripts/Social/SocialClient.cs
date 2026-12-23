@@ -59,6 +59,7 @@ namespace Game.Social
         private int _failures;
         private float _next;
         private string _handled = string.Empty; // the start that was answered already
+        private string _followed = string.Empty; // the start whose server was taken over already
         private float _callEnds;
         private string _callOf = string.Empty; // the party that called
         private float _nextTry;
@@ -190,7 +191,7 @@ namespace Game.Social
             _of = account;
             _valid = _asked + 1;
             (Now, State, IsBusy, _asking, _failures, _next) = (null, SocialState.Off, false, false, 0, 0f);
-            (Problem, IsCalled, _handled, _wentAlone) = (string.Empty, false, string.Empty, false);
+            (Problem, IsCalled, _handled, _followed, _wentAlone) = (string.Empty, false, string.Empty, string.Empty, false);
             (_callOf, _callEnds) = (string.Empty, 0f);
             _seen.Clear();
             _invited.Clear();
@@ -278,6 +279,7 @@ namespace Game.Social
                 SetCalled(false);
             }
 
+            FollowServer(party);
             var start = party.called && party.startServerId == _account.ServerId ? party.id + "#" + party.startNo : string.Empty;
             if (start.Length > 0 && start != _handled)
             {
@@ -287,6 +289,20 @@ namespace Game.Social
             else if (isFirst && !party.called && !isPlaying && Me != null && Me.ready)
             {
                 SetReady(false); // from before the page was loaded: nobody here has pressed it
+            }
+        }
+
+        /// <summary>
+        /// The party plays where its leader started it, so that is where this player goes too, now or later with "Go with
+        /// them". Once for each start: after that the player may choose another server.
+        /// </summary>
+        private void FollowServer(PartyDto party)
+        {
+            var start = party.id + "#" + party.startNo;
+            if (_join.Step == JoinStep.Idle && !string.IsNullOrEmpty(party.startServerId) && start != _followed && (party.called || IsPartyPlaying))
+            {
+                _followed = start;
+                _account.UseServer(party.startServerId);
             }
         }
 

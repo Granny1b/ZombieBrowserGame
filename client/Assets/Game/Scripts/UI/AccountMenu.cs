@@ -60,6 +60,7 @@ namespace Game.UI
             Login,
             Characters,
             Stash,
+            Servers,
             Pause,
         }
 
@@ -81,6 +82,11 @@ namespace Game.UI
         private string _name = string.Empty;
         private string _password = string.Empty;
         private string _newName = string.Empty;
+        private string _invite = string.Empty;
+        private bool _needsInvite; // the API has asked for a code
+        private ServerChoice _servers;
+        private int _serversShown;
+        private bool _choosesServer;
         private bool _hasAccount; // the player came in through it; the login may end while the game goes on
         private IMenuSide _side;
 
@@ -124,6 +130,7 @@ namespace Game.UI
         {
             _account = account;
             _join = join;
+            _servers = new ServerChoice(account, () => Time.unscaledTime);
             _join.Ended += OnEnded;
             _join.Joined += OnJoined;
             _account.Changed += OnChanged;
@@ -160,6 +167,7 @@ namespace Game.UI
             _message = why == JoinRefusal.UnknownItems ? UnknownCarried : MenuText.Of(why);
             _paused = false;
             _hasAccount = false;
+            _choosesServer = false;
             _stashOf = string.Empty;
             _account.StopPlaying();
             _loaded = false;
@@ -182,6 +190,7 @@ namespace Game.UI
                 _of = _account.AccountId;
                 _loaded = false;
                 _stashOf = string.Empty;
+                _choosesServer = false;
                 _nextLoad = 0f;
             }
 
@@ -222,7 +231,7 @@ namespace Game.UI
             return _account.State switch
             {
                 AccountState.LoggedOut => Page.Login,
-                AccountState.LoggedIn => _stashOf.Length > 0 ? Page.Stash : Page.Characters,
+                AccountState.LoggedIn => _stashOf.Length > 0 ? Page.Stash : _choosesServer ? Page.Servers : Page.Characters,
                 _ => Page.Status,
             };
         }
@@ -233,7 +242,12 @@ namespace Game.UI
         {
             var now = Time.unscaledTime;
             var keyboard = Keyboard.current;
-            var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
+            var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame && !SettingsScreen.HasEscape;
+            if (SettingsScreen.IsOpen)
+            {
+                keyboard = null; // its keys are not for the page under it
+            }
+
             var (player, isDead) = (NetServices.LocalPlayer, ClientCombatEvents.LocalDead);
             if (player != _player || isDead && !_wasDead)
             {
@@ -276,7 +290,7 @@ namespace Game.UI
                 case Page.Login:
                     if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
                     {
-                        Enter(false);
+                        Enter(_needsInvite && _invite.Length > 0); // who has typed a code wants a new account
                     }
                     else if (keyboard != null && keyboard.tabKey.wasPressedThisFrame)
                     {
@@ -288,6 +302,15 @@ namespace Game.UI
                     if (!_loading && !_busy && now >= _nextLoad)
                     {
                         Load();
+                    }
+
+                    ShowServers();
+                    break;
+                case Page.Servers:
+                    ShowServers();
+                    if (escape)
+                    {
+                        CloseServers();
                     }
 
                     break;
@@ -321,6 +344,11 @@ namespace Game.UI
         {
             _page = page;
             var open = page != Page.None;
+            if (!open)
+            {
+                SettingsScreen.Close(); // the party went in, or the connection came back
+            }
+
             PlayerInputSampler.SetScreen(this, open);
             if (open)
             {
@@ -426,14 +454,20 @@ namespace Game.UI
             {
                 if (code.Length == 0)
                 {
-                    _password = string.Empty;
+                    _password = _invite = string.Empty;
+                    _needsInvite = false;
+                }
+                else if (code == ApiErrorCodes.InviteNeeded || code == ApiErrorCodes.InviteWrong)
+                {
+                    _needsInvite = true;
+                    _focused = InviteField;
                 }
 
                 Say(code);
             };
             if (isNew)
             {
-                _account.Register(_name, _password, done);
+                _account.Register(_name, _password, _invite.Trim(), done);
             }
             else
             {
@@ -497,13 +531,54 @@ namespace Game.UI
             _ended = false;
             _why = JoinRefusal.None;
             _message = string.Empty;
+            _choosesServer = false;
+            var target = character.Length > 0 ? ApiAddress.To(_join.Target, _account.ServerId) : _join.Target;
             if (isCalled)
             {
-                _join.Follow(_join.Target);
+                _join.Follow(target);
             }
             else
             {
-                _join.Play(_join.Target);
+                _join.Play(target);
+            }
+        }
+
+        // ------------------------------------------------------------------ the game servers
+
+        private void ShowServers()
+        {
+            _servers.Tick();
+            if (_serversShown != _servers.Version)
+            {
+                _serversShown = _servers.Version;
+                if (_page == Page.Servers)
+                {
+                    _changed = true;
+                }
+                else
+                {
+                    SetServer(); // not the whole page: the player may be typing a name
+                }
+            }
+        }
+
+        private void OpenServers()
+        {
+            _choosesServer = true;
+            _message = string.Empty;
+        }
+
+        private void CloseServers()
+        {
+            _choosesServer = false;
+            _nextLoad = 0f;
+        }
+
+        private void ChooseServer(string id)
+        {
+            if (!_busy && _account.UseServer(id))
+            {
+                CloseServers();
             }
         }
 

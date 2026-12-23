@@ -5,7 +5,9 @@ using Game.Account;
 using Game.Contracts.Accounts;
 using Game.Contracts.Api;
 using Game.Contracts.Characters;
+using Game.Contracts.Common;
 using Game.Contracts.Items;
+using Game.Contracts.Servers;
 using Game.Contracts.Stash;
 using Game.Core;
 using Game.Net;
@@ -70,6 +72,7 @@ namespace Game.Tests.EditMode
                 Object.DestroyImmediate(events.gameObject); // the next test may count them
             }
 
+            foreach (var screen in Resources.FindObjectsOfTypeAll<SettingsScreen>()) Object.DestroyImmediate(screen.gameObject);
             UiEvents.Clear();
             Game.Player.PlayerInputSampler.CloseScreens();
         }
@@ -194,6 +197,127 @@ namespace Game.Tests.EditMode
             Assert.That(_menu.GetComponentsInChildren<Image>().Count(i => i.name == "Cell"), Is.EqualTo(13));
             Assert.That(AccountMenu.StashCells(5, new List<ItemDto>()), Is.EqualTo(5));
             Assert.That(AccountMenu.StashCells(5, new List<ItemDto> { new ItemDto { slot = int.MaxValue } }), Is.EqualTo(10000));
+        }
+
+        private void Refuse(string route, int status, string body)
+        {
+            var at = _open.FindIndex(c => c.Route == route);
+            Assert.That(at, Is.GreaterThanOrEqualTo(0), $"no call to {route}");
+            var call = _open[at];
+            _open.RemoveAt(at);
+            call.Answer(status, body);
+            _menu.Step();
+        }
+
+        private static ServerDto Server(string id, string name, int players, int places) =>
+            new ServerDto { id = id, name = name, mapId = "aldervale", players = players, places = places };
+
+        private void OnAPageWithAProxy()
+        {
+            NetEndpoint.TryParse("wss://game.example/play/1", out var page, out _);
+            _join.Play(page); // no character yet, so the menu stays
+            _menu.Step();
+        }
+
+        private void Servers(params ServerDto[] servers)
+        {
+            Answer(ApiRoutes.Servers, new ServerListResponse { servers = servers });
+            _menu.Step();
+            _menu.Step();
+        }
+
+        private bool Has(string button) => _menu.GetComponentsInChildren<Button>().Any(b => b.name == button);
+
+        [Test]
+        public void OneServer_IsALine_AndNoList()
+        {
+            OnAPageWithAProxy();
+            Characters("c1", null, "c1");
+            Servers(Server("1", "Alder Vale", 3, 24));
+            Assert.That(Says("Alder Vale   3 / 24 players"), Is.True);
+            Assert.That(Has("Other servers"), Is.False);
+        }
+
+        [Test]
+        public void AnOlderApi_ShowsNothing_AndOnePlaysAsBefore()
+        {
+            OnAPageWithAProxy();
+            Characters("c1", null, "c1");
+            Refuse(ApiRoutes.Servers, 404, string.Empty);
+            Assert.That(Says("players") || Says("Server 1") || Has("Other servers"), Is.False);
+            Click("Play");
+            Assert.That(_join.Target.Url, Is.EqualTo("wss://game.example:443/play/1"));
+            Assert.That(((JoinTicketRequest)_open.Single(c => c.Route == ApiRoutes.WithId(ApiRoutes.CharacterJoin, "c1")).Body).serverId, Is.EqualTo("1"));
+        }
+
+        [Test]
+        public void AnotherServer_ChangesTheTicketAndTheAddress()
+        {
+            OnAPageWithAProxy();
+            Characters("c1", null, "c1");
+            Servers(Server("1", "First", 24, 24), Server("2", "Second", 0, 0));
+            Assert.That(Says("First   24 / 24 players   full"), Is.True);
+            Click("Other servers");
+            _menu.Step();
+            Assert.That(_place.gameObject.activeInHierarchy, Is.False);
+            Assert.That(Says("Second   0 players"), Is.True);
+            Click("Choose");
+            _menu.Step();
+            Assert.That(Says("Second"), Is.True);
+            Assert.That(Says("First"), Is.False, "back on the characters");
+            Click("Play");
+            Assert.That(_join.Target.Url, Is.EqualTo("wss://game.example:443/play/2"));
+            Assert.That(((JoinTicketRequest)_open.Single(c => c.Route == ApiRoutes.WithId(ApiRoutes.CharacterJoin, "c1")).Body).serverId, Is.EqualTo("2"));
+        }
+
+        [Test]
+        public void TheOwnServerIsGone_SaysSo()
+        {
+            OnAPageWithAProxy();
+            Characters("c1", null, "c1");
+            Servers(Server("2", "Second", 1, 24));
+            Assert.That(Says("Server 1 is not there right now."), Is.True);
+            Assert.That(Has("Other servers"), Is.True);
+        }
+
+        [Test]
+        public void TheCodeField_ComesWhenTheApiAsksForIt()
+        {
+            _account.LogOut();
+            _menu.Step();
+            Field("Name").text = "Kim";
+            Field("Password").text = "a long password";
+            Assert.That(_menu.GetComponentsInChildren<InputField>().Any(f => f.name == "Invite"), Is.False);
+            Click("New account");
+            Refuse(ApiRoutes.Accounts, 403, JsonUtility.ToJson(new ApiErrorResponse { code = ApiErrorCodes.InviteNeeded, error = "x" }));
+            Assert.That(Says("needs an invite code"), Is.True);
+            Assert.That(Field("Name").text, Is.EqualTo("Kim"));
+            Field("Invite").text = " first ";
+            Click("New account");
+            Assert.That(((CredentialsRequest)_open.Single(c => c.Route == ApiRoutes.Accounts).Body).invite, Is.EqualTo("first"));
+            Refuse(ApiRoutes.Accounts, 403, JsonUtility.ToJson(new ApiErrorResponse { code = ApiErrorCodes.InviteWrong, error = "x" }));
+            Assert.That(Says("not right"), Is.True);
+            Click("New account");
+            Answer(ApiRoutes.Accounts, new AuthResponse { accountId = "a3", name = "Kim", accessToken = "x", refreshToken = "y" });
+            _account.LogOut();
+            _menu.Step();
+            Assert.That(_menu.GetComponentsInChildren<InputField>().Any(f => f.name == "Invite"), Is.False);
+        }
+
+        private InputField Field(string name) => _menu.GetComponentsInChildren<InputField>().Single(f => f.name == name);
+
+        [Test]
+        public void TheSettings_CloseWhenThePartyGoesIn()
+        {
+            Characters("c1", null, "c1");
+            Click("Settings");
+            Assert.That(SettingsScreen.IsOpen, Is.True);
+            _door.GoIn(true);
+            _join.Tickets = null;
+            _join.Play(default);
+            _join.OnAccepted();
+            _menu.Step();
+            Assert.That(SettingsScreen.IsOpen, Is.False);
         }
 
         private void OpenStash(int slots, params ItemDto[] items)
