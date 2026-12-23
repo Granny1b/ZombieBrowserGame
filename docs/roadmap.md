@@ -301,8 +301,8 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [ ] **In-game admin console:** spawn item / zombie, teleport, god mode, kick / ban, inspect a player's inventory, server time scale. All but inspecting an inventory and the time scale are in the admin panel (ADR 017)
 - [ ] **Web admin panel** (API-backed): players, bans, item audit search, edit content versions, server status. Phase 1 of the developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) reads players, items with their audit, runs and the moderation log; bans stay commands, content is edited in the Unity tools
 - [ ] Anti-cheat sanity: speed / teleport checks, fire-rate checks, LOS checks on hits, rate limiting on inventory requests. Since [ADR 042](decisions/042-fair-play.md) the server counts refused and odd shots, hits, kills and too much movement per account, asks in its log to look at a player (at most once in ten minutes) and shows the numbers in the admin panel; nothing is punished by itself. Not online
-- [ ] Bug reporter (in-game F-key → screenshot + logs to the API)
-- [ ] Closed alpha with a 20-player session; collect metrics; balance pass via the Weapon Creator
+- [x] Bug reporter ([ADR 041](decisions/041-bug-reports.md)): F8 or the pause menu, a sentence, a picture that can be left out, the last 200 log lines; read on the dashboard. Not online yet.
+- [ ] Closed alpha with a 20-player session; collect metrics; balance pass via the Weapon Creator. Rehearsed with 20 bots ([ADR 043](decisions/043-the-evening-rehearsed-by-bots.md), `tools/alpha-rehearsal.sh`); guide for the evening: [closed-test](guides/closed-test.md). Open: the date and the testers.
 - **Milestone:** closed alpha.
 
 ---

@@ -232,16 +232,16 @@ public sealed partial class SaveLinkWithoutDatabaseTests
     {
         var api = new HandApi { Kinds = ["mission"] };
         var link = api.Started();
-        for (var i = 0; i < 999; i++)
+        for (var i = 0; i < (Game.Persistence.SaveLink.BatchEntries / 2) - 1; i++)
         {
             link.World.Spawn(link.World.Ground.Id, [new Game.Inventory.ItemSpec(0, 1), new Game.Inventory.ItemSpec(0, 1)]);
         }
 
-        // 1998 entries, and an operation of three: it does not fit into a batch of 2000 and must not be cut in two.
+        // Room for two more, and an operation of three: it does not fit into this batch and must not be cut in two.
         link.World.Spawn(link.World.Ground.Id, [new Game.Inventory.ItemSpec(0, 1), new Game.Inventory.ItemSpec(0, 1)]);
         Assert.True(link.Mission(Guid.NewGuid(), Step(0), withItems: true));
         link.Tick(2);
-        Assert.Equal(1998, Assert.Single(api.Batches).Request.entries.Length);
+        Assert.Equal(Game.Persistence.SaveLink.BatchEntries - 2, Assert.Single(api.Batches).Request.entries.Length);
         HandApi.Store(api.Batches[0]);
         link.Tick(4);
         Assert.Equal([JournalKinds.Item, JournalKinds.Item, JournalKinds.Mission], api.Batches[1].Request.entries.Select(e => e.kind));

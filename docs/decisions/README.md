@@ -46,7 +46,9 @@ An ADR records one significant architecture decision: its context, the options w
 | [037](037-firing-range.md) | The firing range: targets as a crowd on the editor's host, measured beside `TtkModel` | Accepted | 2026-12-23 |
 | [039](039-mission-progress.md) | Mission progress is saved with the journal and survives a restart; a step can ask for guards | Accepted | 2026-12-23 |
 | [040](040-weapon-numbers-without-a-build.md) | Weapon numbers without a build: published versions, one set of numbers on server and client | Accepted | 2026-12-23 |
+| [041](041-bug-reports.md) | Bug reports from players: F8, a sentence, picture and log, read on the dashboard | Accepted | 2026-12-23 |
 | [042](042-fair-play.md) | Who plays oddly, and blocks that count in the game | Accepted | 2026-12-23 |
+| [043](043-the-evening-rehearsed-by-bots.md) | The evening with 20 players is played by bots first | Accepted | 2026-12-23 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 

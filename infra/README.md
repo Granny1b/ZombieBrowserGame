@@ -538,7 +538,15 @@ dummies, tick time p50/p99/max (ms), ticks per second (target 30), bytes in/out 
 and per client), GC allocations and memory. For a load test set `GAMESERVER_DUMMIES=50` (or more) in
 `.env`, or `GAMESERVER_ZOMBIES=150` for zombies, and run `docker compose up -d gameserver-1` to apply it. `GAMESERVER_ARGS` is appended after
 the defaults and the last occurrence of a flag wins (e.g. `GAMESERVER_ARGS=-statsInterval 1`).
-The container log is rotated (5 x 20 MB).
+The container log is rotated (5 x 20 MB). With 20 players that is a few hours. Packed copies of the logs of `gameserver-1`, `api` and `proxy`, every three hours, kept 14 days in `~/logs/zombiegrandz` (install once, re-runnable):
+
+```bash
+bash scripts/setup-vm.sh --skip-docker --skip-dotnet --logs-cron
+bash scripts/keep-logs.sh                                             # now, by hand
+zcat ~/logs/zombiegrandz/zgz-gameserver-1-*.log.gz | grep '\[Guard\]'
+```
+
+A deploy stops the game server, packs its log and then makes the new container, because the container goes with its log. Any other command that recreates the container (`up -d` after a change of `.env`) does not: `docker compose stop gameserver-1` and `keep-logs.sh` before it. In `keep-logs.log`, "Docker had thrown it away" means: run it more often; "made anew" means that a container was replaced without this. The folder stays below 1 GB (the oldest go), and with less than 2 GB free on the disk nothing is packed. The copies hold players' addresses and places; only this user can read them.
 
 ### Bots (load test)
 
@@ -559,6 +567,9 @@ docker compose rm -sf bots                     # stop and remove the container
   `BOT_COUNT`.
 - A plain `docker compose down` does not stop the bots (their profile is not enabled):
   use `docker compose stop bots` first, or `docker compose --profile '*' down`.
+- `{n}` in `BOT_ARGS` becomes the bot's number (`-account Bot{n}`). Bots with accounts only in a test
+  stack: `docker-compose.test.yml`. The whole evening without Docker, on the PC:
+  `tools/alpha-rehearsal.sh` (ADR 043).
 
 ### Network conditions (tc netem)
 

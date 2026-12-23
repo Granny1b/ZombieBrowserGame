@@ -35,7 +35,7 @@ The rules of ADR 010 (P4 to P7) are the contract. What is decided here is how th
 
 ### S3. The journal of a match
 
-- `SaveLink` is the world's `IItemJournal`. Each commit of `InventoryWorld` becomes one **group** of entries; `state`, `died` and `left` are groups too. `died` joins the group of the death, and is one of its own when the dead carried nothing. After `died` no `state` may follow before the next life has begun with its kit. A batch is whole groups, at most 2,000 entries.
+- `SaveLink` is the world's `IItemJournal`. Each commit of `InventoryWorld` becomes one **group** of entries; `state`, `died` and `left` are groups too. `died` joins the group of the death, and is one of its own when the dead carried nothing. After `died` no `state` may follow before the next life has begun with its kit. A batch is whole groups, at most 250 entries while people play (ADR 043: 2,000 made one tick of 28 ms) and 2,000 when the server stops; when more waits, the next batch follows the answer at once.
 - Numbering starts at 1 and includes everything since the world began, also loot that appeared before the run was registered.
 - One request is in the air at a time. A batch goes out after 1 s, at once for a death, a leaving or a waiting join, and an empty one after 10 s of silence. After an answer everything up to `lastSeq` is dropped. No answer or a 5xx: the same again after 1, 2, 4, 8, then every 10 s.
 - 30 s without a good answer: `Stalled`; nobody is let in. `journal_invalid`, a 400, or `run_ended`: `Failed`; the server tells the players, disconnects them and exits, and the container starts it again (in the editor it only stops).

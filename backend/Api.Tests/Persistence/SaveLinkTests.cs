@@ -59,11 +59,8 @@ public sealed partial class SaveLinkWithoutDatabaseTests
     {
         var api = new HandApi();
         var link = api.Started();
-        for (var i = 0; i < 700; i++)
-        {
-            link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1), new ItemSpec(0, 1), new ItemSpec(0, 1)]);
-        }
-
+        SpawnThrees(link, 700);
+        link.Hurry(); // the server stops: as much as the API takes
         link.Tick(10);
         var first = Assert.Single(api.Batches);
         Assert.Equal((1L, 1998), (first.Request.firstSeq, first.Request.entries.Length));
@@ -72,6 +69,60 @@ public sealed partial class SaveLinkWithoutDatabaseTests
         HandApi.Store(first);
         link.Tick(13);
         Assert.Equal((1999L, 102), (api.Batches[1].Request.firstSeq, api.Batches[1].Request.entries.Length));
+    }
+
+    [Fact]
+    public void WhilePeoplePlay_WhatWaited_GoesInSmallBatches_OneRightAfterTheOther()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        SpawnThrees(link, 1);
+        link.Tick(2);
+        api.Batches[0].Answer(new ApiAnswer<JournalResponse>(503, null!)); // the API goes away
+        SpawnThrees(link, 199);
+
+        link.Tick(4);
+        Assert.Equal(3, api.Batches[1].Request.entries.Length); // the same again, although much more waits
+        HandApi.Store(api.Batches[1]);
+        foreach (var (firstSeq, length) in new[] { (4L, 249), (253L, 249), (502L, 99) })
+        {
+            link.Tick(4); // no time passes: nothing waits for its second
+            Assert.Equal((firstSeq, length), (api.Batches[^1].Request.firstSeq, api.Batches[^1].Request.entries.Length));
+            HandApi.Store(api.Batches[^1]);
+        }
+
+        Assert.True(link.IsStored);
+        SpawnThrees(link, 1);
+        link.Tick(4.5);
+        Assert.Equal(5, api.Batches.Count); // caught up: a second of play in one batch again
+        link.Tick(5.6);
+        Assert.Equal(6, api.Batches.Count);
+    }
+
+    [Fact]
+    public void AnOperationLongerThanASmallBatch_GoesAlone_AndWhole()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        SpawnThrees(link, 1);
+        link.World.Spawn(link.World.Ground.Id, [.. Enumerable.Repeat(new ItemSpec(0, 1), SaveLink.BatchEntries + 50)]);
+        SpawnThrees(link, 1);
+        foreach (var length in new[] { 3, SaveLink.BatchEntries + 50, 3 })
+        {
+            link.Tick(10);
+            Assert.Equal(length, api.Batches[^1].Request.entries.Length);
+            HandApi.Store(api.Batches[^1]);
+        }
+
+        Assert.True(link.IsStored);
+    }
+
+    private static void SpawnThrees(SaveLink link, int times)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1), new ItemSpec(0, 1), new ItemSpec(0, 1)]);
+        }
     }
 
     [Fact]

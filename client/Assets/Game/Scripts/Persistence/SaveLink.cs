@@ -32,6 +32,13 @@ namespace Game.Persistence
         public const double BatchSeconds = 1d;
         public const double SilenceSeconds = 10d; // the contract asks for a sign of life every 15 s
         public const double StalledSeconds = 30d;
+
+        /// <summary>
+        /// Entries in one batch while people play. A batch is built on the game's own thread, and the 2000 that the API takes
+        /// cost 28 ms there (ADR 043): one long tick for everybody whenever the API came back.
+        /// </summary>
+        public const int BatchEntries = 250;
+
         private const double LongestPause = 10d;
 
         private sealed class PendingRedeem
@@ -53,6 +60,8 @@ namespace Game.Persistence
         private double _lastGood;
         private double _oldestWaiting = -1d;
         private bool _urgent;
+        private bool _isBehind; // more was waiting than went into the last batch: the next one follows at once
+        private bool _isStopping;
 
         private int _batchGroups; // operations in the batch that is sent again and again until there is an answer
         private bool _journalBusy;
@@ -320,17 +329,17 @@ namespace Game.Persistence
             }
         }
 
-        /// <summary>The server stops: send everything without waiting for more.</summary>
+        /// <summary>The server stops: send everything without waiting for more, and in few large batches, because nobody plays.</summary>
         public void Hurry()
         {
-            _urgent = true;
+            _urgent = _isStopping = true;
             _journalNotBefore = Math.Min(_journalNotBefore, _now + 1d);
             _redeemNotBefore = Math.Min(_redeemNotBefore, _now + 1d); // nobody may leave while one is open
         }
 
         private bool IsDue(double now) =>
             _groups.Count > 0
-                ? _urgent || _batchGroups > 0 || _redeeming || now - _oldestWaiting >= BatchSeconds
+                ? _urgent || _isBehind || _batchGroups > 0 || _redeeming || now - _oldestWaiting >= BatchSeconds
                 : now - _lastGood >= SilenceSeconds;
 
         private void SendBatch()
@@ -341,13 +350,14 @@ namespace Game.Persistence
             }
 
             // The same batch again until there is an answer, else as many whole operations as fit.
+            var most = _isStopping ? GameServerRules.MaxJournalEntries : BatchEntries;
             var entries = new List<JournalEntryDto>();
             var groups = 0;
             foreach (var group in _groups)
             {
                 if (_batchGroups > 0
                         ? groups == _batchGroups
-                        : groups > 0 && entries.Count + group.Count > GameServerRules.MaxJournalEntries)
+                        : groups > 0 && entries.Count + group.Count > most)
                 {
                     break;
                 }
@@ -357,7 +367,8 @@ namespace Game.Persistence
             }
 
             _batchGroups = groups;
-            if (groups == _groups.Count)
+            _isBehind = groups < _groups.Count;
+            if (!_isBehind)
             {
                 _urgent = false;
             }
