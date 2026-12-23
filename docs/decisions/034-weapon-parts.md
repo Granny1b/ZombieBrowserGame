@@ -77,7 +77,7 @@ The bots' log line ends with these numbers per kind (`LoadoutChangeWatch`).
 - One bot alone took a heavy pistol with a silencer on it, left, the server restarted, and it came back: the stored items were the same, the silencer still on the pistol. In the next round it left with a carbine with two parts.
 - Six bots in three rounds (137 deaths, 47 parts put on, 6 taken off). For each part, the number made less the number used up is the number stored. Every `fit` used up one part and changed one weapon, every `unfit` made one part; no other reason changed the parts of a weapon. 45 fitted weapons went to the ground with a dead player and 20 were picked up, with their parts. No batch was refused, and every stored item equals its last line in the audit. No loadout change was late.
 
-**Tests**: EditMode 2,425 passed, 4 skipped; PlayMode 16 passed, 1 skipped; API with PostgreSQL 493 passed, 1 skipped (it needs Docker). The random games against the API also start with content in which a part has another place, or two parts have the same one.
+**Tests**: EditMode 2,425 passed, 4 skipped (one outdated test about the wire format failed in the full run; it was corrected and run again with its class); PlayMode 16 passed, 1 skipped; API with PostgreSQL 493 passed, 1 skipped (it needs Docker). The random games against the API also start with content in which a part has another place, or two parts have the same one.
 
 **Download size**: not measured here. The lead builds all threads of the wave together after the merge and measures it there; the limit for this one is 1.5 MB.
 
