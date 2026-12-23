@@ -630,6 +630,7 @@ namespace Game.Inventory.Tests
             var items = Enumerable.Range(0, Content.Catalog.Count).Select(i => Content.Definition(i)).ToArray();
             foreach (var item in items)
             {
+                // A part's picture is made from its model (LocalHudSetup.AddIconsOfParts).
                 // What the owner made in the tools shares the icon of its source, or has one of its own on the owner's PC.
                 Assert.That(ids.Append("icon." + item.Id), Does.Contain(item.IconId), item.Id);
             }

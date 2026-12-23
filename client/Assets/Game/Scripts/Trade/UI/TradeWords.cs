@@ -94,7 +94,8 @@ namespace Game.Trade.UI
         };
 
         /// <summary>One item on the table.</summary>
-        public static string Item(ItemContent content, int item, int quantity, int durability, int rounds, int ammo)
+        public static string Item(ItemContent content, int item, int quantity, int durability, int rounds, int ammo,
+            WeaponParts parts = default)
         {
             if (content == null || !content.Catalog.IsItem(item))
             {
@@ -110,8 +111,14 @@ namespace Game.Trade.UI
 
             if (settings.MagazineSize > 0)
             {
-                line += "  " + rounds.ToString(CultureInfo.InvariantCulture) + "/" + settings.MagazineSize.ToString(CultureInfo.InvariantCulture) +
+                line += "  " + rounds.ToString(CultureInfo.InvariantCulture) + "/" + content.Catalog.MagazineSize(item, parts).ToString(CultureInfo.InvariantCulture) +
                         (rounds > 0 && ammo >= 0 && content.Catalog.IsItem(ammo) ? " " + content.NameOf(ammo) : string.Empty);
+            }
+
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                var part = content.Catalog.PartItem(parts[place]);
+                line += part >= 0 ? "  + " + content.NameOf(part) : string.Empty;
             }
 
             if (settings.MaxDurability > 0)
