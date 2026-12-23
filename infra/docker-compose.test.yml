@@ -1,0 +1,20 @@
+# A test stack with bots that have accounts (ADR 043). NEVER on the server that players use: it lifts the limits on new accounts.
+#
+#   docker compose -p zgz-test -f docker-compose.yml -f docker-compose.test.yml --profile bots up -d
+#
+# "-p zgz-test" gives it containers and a database of its own. It needs a .env of its own with free ports (PROXY_*), a deployed
+# game-server build and GAMESERVER_API_URL=http://api:8080. Without Docker, on the PC: tools/alpha-rehearsal.sh.
+
+services:
+  api:
+    environment:
+      # Every bot makes an account, and all of them come from one address.
+      RateLimits__RegisterPerHour: "1000"
+      RateLimits__LoginPerMinute: "1000"
+      Auth__RegistrationCode: ""
+
+  bots:
+    environment:
+      BOT_COUNT: ${BOT_COUNT:-20}
+      BOT_ARGS: "-account Bot{n} -api http://api:8080 ${BOT_ARGS:-}"
+      ZGZ_PASSWORD: ${BOT_PASSWORD:?set BOT_PASSWORD in infra/.env}

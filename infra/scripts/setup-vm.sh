@@ -22,6 +22,7 @@
 #   --backup-cron          install a nightly 03:30 cron job for infra/scripts/backup-db.sh
 #   --ops-cron             install the developer dashboard's cron jobs (ADR 022): ops-snapshot.sh every
 #                          minute, restore-test.sh on Sundays at 04:30
+#   --logs-cron            pack the containers' logs away every three hours, keep them 14 days (ADR 043): keep-logs.sh
 #   --skip-docker | --skip-dotnet
 #   -h | --help
 
@@ -34,7 +35,7 @@ info() { printf '    %s\n' "$*"; }
 warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-usage() { sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 REPO_URL=""
 CHECKOUT_DIR="$HOME/ZombieGrandZ"
@@ -42,6 +43,7 @@ BRANCH=""
 AUTHORIZED_KEY=""
 BACKUP_CRON=0
 OPS_CRON=0
+LOGS_CRON=0
 SKIP_DOCKER=0
 SKIP_DOTNET=0
 NEED_RELOGIN=0
@@ -54,6 +56,7 @@ while [[ $# -gt 0 ]]; do
     --authorized-key) [[ $# -ge 2 ]] || die "$1 needs a value"; AUTHORIZED_KEY="$2"; shift 2 ;;
     --backup-cron)    BACKUP_CRON=1; shift ;;
     --ops-cron)       OPS_CRON=1; shift ;;
+    --logs-cron)      LOGS_CRON=1; shift ;;
     --skip-docker)    SKIP_DOCKER=1; shift ;;
     --skip-dotnet)    SKIP_DOTNET=1; shift ;;
     -h|--help)        usage; exit 0 ;;
@@ -304,17 +307,13 @@ if [[ $BACKUP_CRON -eq 1 ]]; then
   fi
 fi
 
-# ------------------------------------------------------------------ dashboard cron (ADR 022)
-if [[ $OPS_CRON -eq 1 ]]; then
-  log "Developer dashboard: server snapshot every minute, restore test on Sundays 04:30"
-  mkdir -p "$HOME/backups/zombiegrandz"
-  ops_lines=(
-    "* * * * * bash $INFRA_DIR/scripts/ops-snapshot.sh >> \$HOME/backups/zombiegrandz/ops-snapshot.log 2>&1"
-    "30 4 * * 0 bash $INFRA_DIR/scripts/restore-test.sh >> \$HOME/backups/zombiegrandz/restore-test.log 2>&1"
-  )
+# ------------------------------------------------------------------ other cron jobs
+install_cron() {
+  # Installs each line, in place of an older one for the same script; keeps everything else.
+  local line script current_cron new_cron
   current_cron="$(crontab -l 2>/dev/null || true)"
   new_cron="$current_cron"
-  for line in "${ops_lines[@]}"; do
+  for line in "$@"; do
     script="${line#*bash }"
     script="${script%% *}"
     # A commented-out line means the job was paused on purpose: leave it so.
@@ -322,12 +321,26 @@ if [[ $OPS_CRON -eq 1 ]]; then
       info "left alone: $script is commented out in the crontab (paused); delete that line to install it again"
       continue
     fi
-    # Replace an older line for this script, keep everything else.
     new_cron="$(printf '%s\n' "$new_cron" | grep -vF -- "$script" || true)"
     new_cron="${new_cron:+$new_cron$'\n'}$line"
     info "installed: $line"
   done
   printf '%s\n' "$new_cron" | crontab -
+}
+
+if [[ $OPS_CRON -eq 1 ]]; then
+  log "Developer dashboard (ADR 022): server snapshot every minute, restore test on Sundays 04:30"
+  mkdir -p "$HOME/backups/zombiegrandz"
+  install_cron \
+    "* * * * * bash $INFRA_DIR/scripts/ops-snapshot.sh >> \$HOME/backups/zombiegrandz/ops-snapshot.log 2>&1" \
+    "30 4 * * 0 bash $INFRA_DIR/scripts/restore-test.sh >> \$HOME/backups/zombiegrandz/restore-test.log 2>&1"
+fi
+
+if [[ $LOGS_CRON -eq 1 ]]; then
+  log "Packed copies of the logs (ADR 043), every three hours, kept 14 days"
+  # With 20 players Docker keeps about seven hours of the game server's log, so once a night would be too seldom.
+  (umask 077 && mkdir -p "$HOME/logs/zombiegrandz")
+  install_cron "17 */3 * * * bash $INFRA_DIR/scripts/keep-logs.sh >> \$HOME/logs/zombiegrandz/keep-logs.log 2>&1"
 fi
 
 # ------------------------------------------------------------------ next steps
@@ -348,4 +361,5 @@ cat <<EOF
        cd $INFRA_DIR && docker compose up -d && docker compose ps
   4. Nightly DB backups: re-run with --backup-cron (or see infra/README.md).
   5. Developer dashboard snapshot and weekly restore test: re-run with --ops-cron (infra/README.md 2.4).
+  6. Packed copies of the logs, kept 14 days: re-run with --logs-cron.
 EOF
