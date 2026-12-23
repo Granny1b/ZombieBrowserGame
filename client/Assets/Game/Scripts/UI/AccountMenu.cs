@@ -689,12 +689,13 @@ namespace Game.UI
         private const string UnknownCarried =
             "The game does not know one of this character's items yet. Nothing is lost: put it into the stash, or try again later.";
 
-        /// <summary>This build has the item and the rounds in it, so a character can come in with it.</summary>
-        private static bool Knows(ItemDto item)
+        /// <summary>This build has the item, the rounds in it and the parts on it, so a character can come in with it.</summary>
+        internal static bool Knows(ItemDto item)
         {
-            var catalog = ItemContent.Active?.Catalog;
-            return catalog == null || catalog.IndexOf(item.definitionId) >= 0 &&
-                (item.loadedRounds <= 0 || catalog.IndexOf(item.loadedAmmoId) >= 0);
+            var content = ItemContent.Active;
+            return content == null || content.Catalog.IndexOf(item.definitionId) >= 0 &&
+                (item.loadedRounds <= 0 || content.Catalog.IndexOf(item.loadedAmmoId) >= 0) &&
+                InventoryActions.KnowsParts(content, item.attachments);
         }
 
         /// <summary>The cells of the stash: also one for an item above today's limit, or nobody could ever take it out.</summary>

@@ -44,6 +44,7 @@ namespace Game.Inventory.Match
                 }
 
                 TrackGround(change);
+                _roundsFired += change.Reason == ItemChangeReason.Fired ? change.Before.LoadedRounds - change.After.LoadedRounds : 0;
                 if (change.Destroyed && _handles.Remove(change.ItemId, out var handle))
                 {
                     _items.Remove(handle);

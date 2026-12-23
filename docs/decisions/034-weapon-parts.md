@@ -32,8 +32,6 @@ Also here, because it came first: the weapon of a dead player lies on the ground
 
 The order of the ids in the text follows the places, so it changes when a part gets another place in the content. The API therefore compares them as a set and keeps the text it has stored. Two parts that now claim one place do not keep a player out: the second one comes off when the character is loaded.
 
-**P13. What a weapon comes with is not used up for it.** The sniper has its scope anyway. Fitting a found one would change nothing, so the server refuses it (`NothingToDo`), and the screen names the weapon's own part.
-
 **P8. On the wire**: `InventoryCodec` 5 (parts of an item, two requests at the end of the list), the loadout, the trade's items (1 byte without parts, at most 6), and one `SyncVar` for the other players that is sent only when it changes. The join hash has a new part `attachments`. Server and page go online together.
 
 **P9. The look.** Models of a weapon are kept per weapon **and** parts, so two equal guns with different parts are two models. A change on the weapon in the hands swaps the model in place, without a new draw motion. The shot begins at the end of the silencer. A large magazine takes the place of the weapon's own and moves with the hand in a reload. A silenced shot has no flash, is quieter and lower, and has no far sound: the packs have no sound for it.
@@ -44,6 +42,8 @@ The order of the ids in the text follows the places, so it changes when a part g
 
 **P12. The fallen weapon** is only a picture: the weapon a player held when they died lies beside the body, on the ground under it. The item is in the body, as before.
 
+**P13. What a weapon comes with is not used up for it.** The sniper has its scope anyway. Fitting a found one would change nothing, so the server refuses it (`NothingToDo`), and the screen names the weapon's own part.
+
 ## Not chosen
 
 - Parts as items that belong to the weapon: every move would have to carry them, and one forgotten path makes copies.
@@ -52,7 +52,34 @@ The order of the ids in the text follows the places, so it changes when a part g
 
 ## Measured
 
-RESULTS
+All on 2026-12-23 on the development PC, with the Linux server build. Bots pick up, fit and take off parts, shoot, reload, swap weapons and die.
+
+**No delay, no loss** (8 bots, 3 minutes): 111 parts put on, 23 taken off, 429 loadout changes reached the bots, none late. Weapon corrections only for players that were dead.
+
+**30 ms each way and 2 % loss** (four runs of 3 minutes with 8 bots: two with parts in the kit, two without; the bots measured 113 to 480 ms round trip, half of them 180 ms or more, because the WebSocket sends lost packets again):
+
+| Kind of change | Changes | Late | Share | Seen wrong for at most |
+|---|---|---|---|---|
+| Parts | 235 | 13 | 5.5 % | 11 ticks |
+| Weapons picked up, dropped, swapped | 640 | 36 | 5.6 % | 22 ticks |
+| Spare rounds only | 786 | 62 | 7.9 % | 19 ticks |
+
+- The weapon state of a living player was corrected in 3.50 % of the reconciles with parts and in 3.49 % without. At 0.3 % loss: 0.69 % and 0.59 % (one run each; two equal runs at 2 % loss differed by more than that).
+- So a part adds nothing of its own. What is late is the lead of the announced tick (ADR 007) when packets are lost. It was there before, and this round does not change it.
+- **A late change ends in the server's state.** The first reconcile after the message replays it. All 13 late parts were followed: 12 were seen to agree with the server in slot and magazine, at most 21 ticks after the message, and one player died first. The weapons and parts in the loadout never differed from the item messages, which come another way, for more than 27 ticks, with or without parts.
+- **No shot is counted twice.** The rounds taken from the items (`roundsFired`) were exactly the shots of the server's weapon step in all six runs, 1,718 to 2,100 each, and no shot was reported twice. A shot that only the owner predicted is refused (`notFired`) and costs no round. `PartsThatComeTooLate_EndInTheServersState_AndEveryShotCostsOneRound` checks both in random matches where every change comes too late.
+- Item audit every 5 seconds: no problem, no mismatch, no internal error in any run.
+
+The bots' log line ends with these numbers per kind (`LoadoutChangeWatch`).
+
+**Saved players** (the API with PostgreSQL, a saving server, the server restarted between the rounds):
+
+- One bot alone took a heavy pistol with a silencer on it, left, the server restarted, and it came back: the stored items were the same, the silencer still on the pistol. In the next round it left with a carbine with two parts.
+- Six bots in three rounds (137 deaths, 47 parts put on, 6 taken off). For each part, the number made less the number used up is the number stored. Every `fit` used up one part and changed one weapon, every `unfit` made one part; no other reason changed the parts of a weapon. 45 fitted weapons went to the ground with a dead player and 20 were picked up, with their parts. No batch was refused, and every stored item equals its last line in the audit. No loadout change was late.
+
+**Tests**: EditMode 2,425 passed, 4 skipped (one outdated test about the wire format failed in the full run; it was corrected and run again with its class); PlayMode 16 passed, 1 skipped; API with PostgreSQL 493 passed, 1 skipped (it needs Docker). The random games against the API also start with content in which a part has another place, or two parts have the same one.
+
+**Download size**: not measured here. The lead builds all threads of the wave together after the merge and measures it there; the limit for this one is 1.5 MB.
 
 ## Going online
 
