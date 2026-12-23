@@ -66,7 +66,7 @@ The 106 ms in evening 2 came earlier, while the API was still away, in no other 
 
 While all come in or are sent away, the worst window had a p99 of 43 to 49 ms and a longest tick of 79 to 91 ms.
 
-**Logs.** With 20 players the game server writes 309 to 331 MB a day as Docker stores them, so its 100 MB last 7 to 8 hours; the API 18 to 19 MB a day. Nearly three quarters of the game server's share were the statistics lines (every 5 s here, 12 KB each; seen in a shorter run). Packed they are 7 to 8 times smaller: about 670 MB for 14 days with a full house around the clock, about 8 MB for one evening of four hours. Hence every three hours, and the limit of 1 GB.
+**Logs.** With 20 players the game server writes 309 to 331 MB a day as Docker stores them, so its 100 MB last 7 to 8 hours; the API 18 to 19 MB a day. Nearly two thirds of the game server's share were the statistics lines (every 5 s here, 12 KB each; seen in a shorter run). Packed they are 7 to 8 times smaller: about 670 MB for 14 days with a full house around the clock, about 8 MB for one evening of four hours. Hence every three hours, and the limit of 1 GB.
 
 ## Not checked
 
