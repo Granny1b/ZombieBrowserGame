@@ -68,6 +68,15 @@ namespace Game.Tests.Admin
             return true;
         }
 
+        public WorldSettingResult WorldAnswer;
+
+        public WorldSettingResult SetWorld(in WorldSettingRequest request, out string what)
+        {
+            what = $"world {request.Setting} {request.Value}";
+            Done.Add(what);
+            return WorldAnswer;
+        }
+
         public void Kick(int clientId) => Done.Add($"kick {clientId}");
 
         public IShooterRecords Records { get; set; }

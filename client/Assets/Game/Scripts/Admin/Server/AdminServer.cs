@@ -300,6 +300,14 @@ namespace Game.Admin.Server
                     return SpawnZombies(sender, request);
                 case AdminAction.DropCrate:
                     return DropCrate(sender, request.Kind);
+                case AdminAction.World:
+                    return _world.SetWorld(request.World, out var what) switch
+                    {
+                        WorldSettingResult.Done => Log(sender, what),
+                        WorldSettingResult.Off => AdminAnswer.Off,
+                        WorldSettingResult.TooSoon => AdminAnswer.TooMany,
+                        _ => AdminAnswer.Wrong,
+                    };
             }
 
             if (!TryFind(sender, request.Player, out var player))

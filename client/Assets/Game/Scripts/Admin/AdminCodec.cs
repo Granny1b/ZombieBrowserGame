@@ -30,6 +30,7 @@ namespace Game.Admin
             Kind = 8,
             Count = 16,
             Sentence = 32, // minutes and reason
+            World = 64,
         }
 
         private static readonly byte[] Buffer = new byte[MaxReasonLength * 3]; // main thread only; a UTF-16 unit is at most 3 bytes
@@ -51,6 +52,7 @@ namespace Game.Admin
                 AdminAction.Mute => Fields.Player | Fields.Sentence,
                 AdminAction.Ban => Fields.Player | Fields.Sentence,
                 AdminAction.Look => Fields.Player,
+                AdminAction.World => Fields.World,
                 _ => Fields.None,
             };
             return fields != Fields.None;
@@ -75,6 +77,15 @@ namespace Game.Admin
             {
                 WriteInt32(ref w, request.Minutes);
                 WriteText(ref w, request.Reason, MaxReasonLength);
+            }
+
+            if ((fields & Fields.World) != 0)
+            {
+                w.WriteByte((byte)request.World.Setting);
+                w.WriteByte((byte)(request.World.Automatic ? 1 : 0));
+                WriteUInt16(ref w, request.World.Value);
+                w.WriteByte(request.World.Strength);
+                WriteUInt16(ref w, request.World.Seconds);
             }
         }
 
@@ -158,6 +169,22 @@ namespace Game.Admin
 
                 request.Minutes = ReadInt32(ref r);
                 return ReadText(ref r, MaxReasonLength, out request.Reason);
+            }
+
+            if ((fields & Fields.World) != 0)
+            {
+                if (r.Remaining < 7)
+                {
+                    return false;
+                }
+
+                request.World.Setting = (WorldSettingId)r.ReadByte();
+                var automatic = r.ReadByte();
+                request.World.Automatic = automatic == 1;
+                request.World.Value = ReadUInt16(ref r);
+                request.World.Strength = r.ReadByte();
+                request.World.Seconds = ReadUInt16(ref r);
+                return automatic <= 1;
             }
 
             return true;

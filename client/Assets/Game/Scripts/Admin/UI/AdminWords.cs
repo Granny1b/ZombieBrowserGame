@@ -14,7 +14,9 @@ namespace Game.Admin.UI
         };
 
         /// <summary>The answer to a request for <paramref name="asked"/>: a refusal names the command on the machine that can do it.</summary>
-        public static string Of(AdminAnswer answer, AdminAction asked) => answer != AdminAnswer.NotThisRun ? Of(answer)
+        public static string Of(AdminAnswer answer, AdminAction asked) =>
+            answer == AdminAnswer.TooMany && asked == AdminAction.World ? "it was changed a moment ago. Try again."
+            : answer != AdminAnswer.NotThisRun ? Of(answer)
             : asked == AdminAction.Mute ? NotThisRun("mute or unmute")
             : asked == AdminAction.Ban ? NotThisRun("ban or unban")
             : Of(answer);
@@ -35,8 +37,18 @@ namespace Game.Admin.UI
             AdminAnswer.Refused => "the account service said no.",
             AdminAnswer.NoZombies => "this server has no zombies.",
             AdminAnswer.Some => "only some of them: there is no room for more.",
+            AdminAnswer.Off => "this server runs without it.",
             AdminAnswer.NotThisRun => NotThisRun("ban, unban, mute or unmute"),
             _ => "the server did not accept it.",
+        };
+
+        /// <summary>How much of a kind of weather, percent.</summary>
+        public static readonly byte[] Strengths = { 100, 75, 50, 25 };
+
+        /// <summary>How long a change of the world takes.</summary>
+        public static readonly (string Name, ushort Seconds)[] Spans =
+        {
+            ("over 30 seconds", 30), ("over 2 minutes", 120), ("over 5 minutes", 300), ("over 5 seconds", 5),
         };
 
         /// <summary>The state of one player, short.</summary>

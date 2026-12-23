@@ -61,6 +61,9 @@ namespace Game.Net
 
         /// <summary>One line: who decides, the server or an admin.</summary>
         string Decides { get; }
+
+        /// <summary>One line: what a change does and does not do.</summary>
+        string Note { get; }
     }
 
     /// <summary>Server: carries a change out. Who may ask was checked before.</summary>

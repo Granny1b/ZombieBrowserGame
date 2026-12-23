@@ -62,7 +62,7 @@ namespace Game.Net.FishNet.Admin
 
             _next = Time.time + 1f;
             var request = new AdminRequest { Reason = "bot" };
-            switch (_step++ % 15)
+            switch (_step++ % 17)
             {
                 case 0: (request.Action, request.On) = (AdminAction.Watch, true); break;
                 case 1: (request.Action, request.On) = (AdminAction.GodMode, true); break;
@@ -79,6 +79,8 @@ namespace Game.Net.FishNet.Admin
                 case 12: (request.Action, request.Player) = (AdminAction.Kick, Other()); break;
                 case 13: (request.Action, request.Player, request.Minutes) = (AdminAction.Ban, Other(), 1); break;
                 case 14: (request.Action, request.Player) = (AdminAction.Look, Other()); break;
+                case 15: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Value = 1, Strength = 60, Seconds = 10 }); break;
+                case 16: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Automatic = true, Seconds = 10 }); break;
             }
 
             var number = ClientAdmin.Local.Send(request);
