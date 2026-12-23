@@ -7,8 +7,8 @@ namespace Game.Net.FishNet
 {
     /// <summary>
     /// <c>-bot -botSniper</c> (ADR 038, tests only): it stands still and aims, turns a step at a time until its scope shows a player
-    /// it can see, and shoots at the farthest one. After each shot at somebody beyond the ordinary distance it looks away, in turn
-    /// for less and for more than <see cref="ScopeSight.HoldTicks"/>, and logs whether that player was there all the time. Needs a weapon with a
+    /// it can see, and shoots at the farthest one. It leaves everybody alone whom it would also get without a scope. After each shot it
+    /// looks away, in turn for less and for more than <see cref="ScopeSight.HoldTicks"/>, and logs whether that player was there all the time. Needs a weapon with a
     /// strong scope: <c>-botWeapon weapon.sniper_bolt</c>.
     /// </summary>
     internal sealed class BotSniper
@@ -16,6 +16,7 @@ namespace Game.Net.FishNet
         // Long enough for the server to notice and for the first poses to come; the steps are narrower than the sight.
         private const uint LookTicks = 45;
         private const float StepDegrees = 20f;
+        private const float FromMetres = NetInterest.PlayerViewDistance * (1f + NetInterest.PlayerHideMargin) + 2f;
         private const uint ShortAway = 60;
         private const uint LongAway = 150;
 
@@ -24,11 +25,12 @@ namespace Game.Net.FishNet
         private readonly FishNetPredictedMotor _motor;
         private readonly Dictionary<FishNetPredictedMotor, uint> _drawnSince = new Dictionary<FishNetPredictedMotor, uint>();
         private float _yaw;
-        private uint _nextStep;
+        private uint _nextStep; // 0: just spawned, and still has who stood around the last life
         private FishNetPredictedMotor _target;
         private FishNetPredictedMotor _watched; // while it looks away
         private uint _awayFrom, _awayUntil, _goneAfter;
         private bool _longAway;
+        private bool _spawning = true;
 
         /// <summary>It has nothing left for zombies now.</summary>
         public bool IsBusy => _target != null || _awayUntil != 0u;
@@ -54,7 +56,9 @@ namespace Game.Net.FishNet
             input.Move = Vector2.zero;
             input.Buttons = PlayerButtons.Aim;
             _target = null;
-            var farthest = Farthest(eye, tick);
+            if (_nextStep == 0u) _nextStep = tick + LookTicks;
+            _spawning &= tick < _nextStep;
+            var farthest = _spawning ? null : Farthest(eye, tick);
             if (_awayUntil != 0u)
             {
                 Watch(tick);
@@ -89,14 +93,11 @@ namespace Game.Net.FishNet
             var tick = _motor.TimeManager.LocalTick;
             _lastShot = $"at player {_target.ObjectId}, {metres:0} m away, drawn for {tick - _drawnSince[_target]} ticks";
             Debug.Log($"[Bot] sniper: shot {_lastShot}");
-            if (metres > NetInterest.PlayerViewDistance * (1f + NetInterest.PlayerHideMargin) + 2f)
-            {
-                _watched = _target;
-                _awayFrom = tick;
-                _awayUntil = tick + (_longAway ? LongAway : ShortAway);
-                _longAway = !_longAway;
-                _goneAfter = 0u;
-            }
+            _watched = _target;
+            _awayFrom = tick;
+            _awayUntil = tick + (_longAway ? LongAway : ShortAway);
+            _longAway = !_longAway;
+            _goneAfter = 0u;
         }
 
         private void Watch(uint tick)
@@ -118,7 +119,7 @@ namespace Game.Net.FishNet
         private FishNetPredictedMotor Farthest(Vector3 eye, uint tick)
         {
             FishNetPredictedMotor farthest = null;
-            var best = 0f;
+            var best = FromMetres;
             foreach (var other in FishNetPredictedMotor.Spawned)
             {
                 if (other == _motor || !other.IsDrawn)
