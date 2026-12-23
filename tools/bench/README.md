@@ -23,8 +23,10 @@ beside the next one. (`-devBuild` has the tools too, but its engine code is slow
 | `--seconds 20 --settle 5` | how long each case is measured, and how long it runs before that |
 | `--cpu 1,4` | also with a processor slowed 4 times, as a stand-in for a weak laptop (its graphics card is not imitated) |
 | `--repeat 3` | loads the page so many times; the table shows the median and how far the runs lie apart |
-| `--switches "shadow=40&lod=1.5"` | shadow distance and detail bias for this run, without a new build; also `post=off`, and `picture=low\|medium\|high` for a picture level (ADR 035; without it Medium, whatever this browser has stored) |
+| `--switches "shadow=40&lod=1.5"` | shadow distance and detail bias for this run, without a new build; also `post=off`, and `picture=low\|medium\|high` for a picture level (ADR 035; without it Medium, whatever this browser has stored), and `weather=overcast` or `mist` (ADR 044; without it clear) |
 | `--pictures folder` | one picture of each case |
+| `--gpu weak` | the graphics chip inside the processor instead of the card, as a stand-in for a weak laptop's; the line `[Bench] ready` names the one that drew |
+| `--graphics` | one more column at the end, `graphics ms`: how long the graphics chip works on each picture. A chip that has little to do runs slower to save power, so compare two builds or switches with each other, not with 16.7 ms |
 | `--out file.json`, `--log file` | all numbers, and the browser's console |
 | `--size 1920x1080`, `--port 7920`, `--chrome path` | |
 

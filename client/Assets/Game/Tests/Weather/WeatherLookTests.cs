@@ -1,5 +1,7 @@
 using System.Linq;
 using Game.Weather;
+using Game.Weather.Editor;
+using Game.Weather.Server;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -75,6 +77,37 @@ namespace Game.Tests.Weather
                 Assert.That(half.SkyCover, Is.EqualTo(whole.SkyCover * 0.5f).Within(0.001f), name);
                 Assert.That(half.SkyColour.r, Is.EqualTo(whole.SkyColour.r).Within(0.001f), $"{name}: the clouds do not change colour while they come");
             }
+        }
+
+        /// <summary>ADR 044 Q1: about 60 % of the time clear. The owner may choose other numbers; the tool must tell the truth about them.</summary>
+        [Test]
+        public void TheToolsShares_AreWhatAServerDoes()
+        {
+            var catalog = Catalog;
+            var plan = catalog.PlanOf("aldervale");
+            var shares = WeatherEdits.Shares(plan);
+            Assert.That(shares.Sum(), Is.EqualTo(100f).Within(0.1f));
+            var seconds = new double[plan.Turns.Count];
+            var service = new WeatherService(catalog, plan, new WeatherLaunchOptions { Mode = WeatherMode.Auto, Fast = 60f }, 3);
+            const int ticks = 30 * 3600 * 10; // 25 days of weather
+            for (var tick = 0; tick < ticks; tick += 30)
+            {
+                service.Tick((uint)tick);
+                seconds[plan.Turns.FindIndex(turn => turn.Weather == catalog.Kinds[service.State.To])]++;
+            }
+
+            for (var i = 0; i < shares.Length; i++)
+            {
+                Assert.That(100d * seconds[i] / seconds.Sum(), Is.EqualTo(shares[i]).Within(4f), plan.Turns[i].Weather.Id);
+            }
+        }
+
+        [Test]
+        public void ThreeHours_AreToldInWords()
+        {
+            var lines = WeatherEdits.Sample(Catalog, Catalog.PlanOf("aldervale"), 1);
+            Assert.That(lines[0], Is.EqualTo("0:00  Clear"));
+            Assert.That(lines.Count, Is.InRange(2, 13));
         }
 
         [Test]

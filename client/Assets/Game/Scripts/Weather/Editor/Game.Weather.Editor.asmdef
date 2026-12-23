@@ -5,6 +5,7 @@
         "Game.Core",
         "Game.Net",
         "Game.Weather",
+        "Game.Weather.Server",
         "Game.DevTools.Editor"
     ],
     "includePlatforms": [
