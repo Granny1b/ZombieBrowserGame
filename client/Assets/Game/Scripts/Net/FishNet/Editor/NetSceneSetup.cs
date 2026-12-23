@@ -202,8 +202,8 @@ namespace Game.Net.FishNet.Editor
             EnsureFolder(PrefabFolder);
             EnsureFolder(ObserverFolder);
 
-            // Players: visible to clients whose player is within NetInterest.PlayerViewDistance.
-            var playerDistance = CreateOrLoadAsset<DistanceCondition>(PlayerDistanceConditionPath);
+            // Players: visible to clients whose player is within NetInterest.PlayerViewDistance, or looks at them through a scope.
+            var playerDistance = CreateOrLoadAsset<PlayerSightCondition>(PlayerDistanceConditionPath);
             Set(playerDistance, so =>
             {
                 so.FindProperty("_maximumDistance").floatValue = NetInterest.PlayerViewDistance;

@@ -126,6 +126,7 @@ namespace Game.Tests.Zombies
         public readonly List<ZombiePrey> Players = new List<ZombiePrey>();
         public readonly ZombieDefinition Definition;
         public Vector3 ClientAt = Vector3.zero;
+        public ScopeSight Sight;
         public bool ClientListens = true;
         public uint Tick = 100;
         public int LastBytes;
@@ -160,7 +161,7 @@ namespace Game.Tests.Zombies
                 Server.Step(Tick, Players, Validation, PlayerHits);
                 _pellets.Clear();
                 if (!ClientListens) continue;
-                if (Server.Compose(Client, ClientAt, Tick, _out)) Deliver();
+                if (Server.Compose(Client, ClientAt, Tick, _out, Sight)) Deliver();
                 else LastBytes = 0;
             }
         }

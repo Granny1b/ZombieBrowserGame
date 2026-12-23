@@ -8,7 +8,8 @@ namespace Game.Zombies.Server
     /// <summary>
     /// Which zombies each client has (ADR 006 Z6): the 3 x 3 grid cells around its player, at most
     /// <see cref="ZombieCrowdRules.MaxPerClient"/>, nearest first. It also remembers from and until which tick a client had each one, which is
-    /// what decides whether its shot may hit it.
+    /// what decides whether its shot may hit it. Through a scope a client also gets the ones that stand there (ADR 038), in at most
+    /// <see cref="MaxScoped"/> of its places.
     /// </summary>
     internal sealed class ZombieInterest
     {
@@ -21,6 +22,12 @@ namespace Game.Zombies.Server
         /// <summary>A corpse counts as this much farther: in a crowd the living come first.</summary>
         private const float CorpseDistanceScale = 3f;
 
+        /// <summary>Of a client's places, for what only its scope sees.</summary>
+        public const int MaxScoped = 20;
+
+        /// <summary>One the scope has turned away from counts as this much farther: who it looks at now comes first.</summary>
+        private const float HeldDistanceScale = 3f;
+
         /// <summary>A client that is this much further since the last tick did not walk there, metres.</summary>
         private const float ArrivalMetres = 5f;
 
@@ -32,6 +39,9 @@ namespace Game.Zombies.Server
             public uint[] Entered;
             public uint[] Left;
             public bool[] Member;
+
+            /// <summary>Until which tick each one is kept because the scope saw it. Null until the client's first look through one.</summary>
+            public uint[] ScopedUntil;
 
             /// <summary>In ascending order: the wire has only the gaps between them (ADR 025).</summary>
             public readonly List<int> Members = new List<int>(64);
@@ -49,6 +59,8 @@ namespace Game.Zombies.Server
         private Client _asked;
         private float[] _distances = Array.Empty<float>();
         private int[] _order = Array.Empty<int>();
+        private float[] _farDistances = Array.Empty<float>(); // the ones only the scope sees
+        private int[] _farOrder = Array.Empty<int>();
         private bool[] _keep = Array.Empty<bool>(); // all false between two updates
         private int[] _held = Array.Empty<int>(); // how many clients have each one
         private int _capacity;
@@ -62,6 +74,8 @@ namespace Game.Zombies.Server
             _capacity = capacity;
             _distances = new float[capacity];
             _order = new int[capacity];
+            _farDistances = new float[capacity];
+            _farOrder = new int[capacity];
             _keep = new bool[capacity];
             _held = new int[capacity];
         }
@@ -112,7 +126,7 @@ namespace Game.Zombies.Server
         /// Fills leaves and enters, then moves and events for the ones the client already had. Only one of
         /// <paramref name="awake"/> can enter: those are in the hitbox history of this tick.
         /// </summary>
-        public bool Compose(int clientId, Vector3 position, uint tick, ZombieInstance[] zombies, int used, int[] awake, int awakeCount,
+        public bool Compose(int clientId, Vector3 position, in ScopeSight sight, uint tick, ZombieInstance[] zombies, int used, int[] awake, int awakeCount,
             List<ZombieEvent> events, List<ZombieShotResult> results, ZombieMessage m, ref ZombieServerStats stats)
         {
             if (!_clients.TryGetValue(clientId, out var client))
@@ -158,7 +172,19 @@ namespace Game.Zombies.Server
             if (!client.Started || (tick + (uint)clientId) % UpdateTicks == 0u)
             {
                 client.Started = true;
-                UpdateSet(client, position, tick, zombies, awake, awakeCount, m, ref stats);
+                if (sight.IsOpen)
+                {
+                    client.ScopedUntil ??= new uint[_capacity];
+                    for (var i = 0; i < used; i++)
+                    {
+                        if (zombies[i].Asleep && sight.Sees(zombies[i].To.Position))
+                        {
+                            ZombieServer.Wake(zombies[i], tick); // enters at the next update
+                        }
+                    }
+                }
+
+                UpdateSet(client, position, sight, tick, zombies, awake, awakeCount, m, ref stats);
             }
 
             foreach (var index in client.Members)
@@ -235,13 +261,18 @@ namespace Game.Zombies.Server
             {
                 client.Entered[index] = 0u;
                 client.Left[index] = 0u;
+                if (client.ScopedUntil != null)
+                {
+                    client.ScopedUntil[index] = 0u;
+                }
             }
         }
 
-        private void UpdateSet(Client client, Vector3 position, uint tick, ZombieInstance[] zombies, int[] awake, int awakeCount, ZombieMessage m,
-            ref ZombieServerStats stats)
+        private void UpdateSet(Client client, Vector3 position, in ScopeSight sight, uint tick, ZombieInstance[] zombies, int[] awake, int awakeCount,
+            ZombieMessage m, ref ZombieServerStats stats)
         {
             var count = 0;
+            var far = 0;
             // Walking along a cell line must not make 40 m of zombies come and go.
             var cellX = client.CellX = KeepCell(position.x, client.CellX);
             var cellZ = client.CellZ = KeepCell(position.z, client.CellZ);
@@ -255,12 +286,21 @@ namespace Game.Zombies.Server
 
                 var at = zombies[i].To.Position;
                 var margin = client.Member[i] ? MemberCellMargin : 0f;
-                if (OutsideCells(at.x, cellX, margin) || OutsideCells(at.z, cellZ, margin))
+                var outside = OutsideCells(at.x, cellX, margin) || OutsideCells(at.z, cellZ, margin);
+                if (outside && (client.ScopedUntil == null || !sight.Keeps(at, tick, ref client.ScopedUntil[i])))
                 {
                     continue;
                 }
 
                 var scale = (client.Member[i] ? MemberDistanceScale : 1f) * (zombies[i].State == ZombieState.Dead ? CorpseDistanceScale : 1f);
+                if (outside)
+                {
+                    scale *= sight.Sees(at) ? 1f : HeldDistanceScale;
+                    _farDistances[far] = (at - position).sqrMagnitude * scale * scale;
+                    _farOrder[far++] = i;
+                    continue;
+                }
+
                 _distances[count] = (at - position).sqrMagnitude * scale * scale;
                 _order[count++] = i;
             }
@@ -268,15 +308,21 @@ namespace Game.Zombies.Server
             stats.SetUpdates++;
             client.Stats.Updates++;
             client.Stats.InReach = count;
-            if (count > _rules.MaxPerClient)
+            Array.Sort(_farDistances, _farOrder, 0, far);
+            far = Math.Min(far, Math.Min(MaxScoped, _rules.MaxPerClient));
+            var room = _rules.MaxPerClient - far;
+            if (count > room)
             {
                 stats.SetsCapped++;
-                stats.BeyondCap += count - _rules.MaxPerClient;
+                stats.BeyondCap += count - room;
                 client.Stats.Capped++;
             }
 
             Array.Sort(_distances, _order, 0, count);
-            count = Math.Min(count, _rules.MaxPerClient);
+            count = Math.Min(count, room);
+            Array.Copy(_farOrder, 0, _order, count, far);
+            count += far;
+            stats.Scoped += far;
             for (var i = 0; i < count; i++)
             {
                 _keep[_order[i]] = true;

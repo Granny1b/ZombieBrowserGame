@@ -459,8 +459,8 @@ namespace Game.Zombies.Server
             _timings.Add(ZombiePhase.Record, clock);
         }
 
-        public bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message) =>
-            _interest.Compose(clientId, position, tick, _zombies, _used, _awake, _awakeCount, _events, _results, message, ref _stats);
+        public bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message, in ScopeSight sight = default) =>
+            _interest.Compose(clientId, position, sight, tick, _zombies, _used, _awake, _awakeCount, _events, _results, message, ref _stats);
 
         public void ForgetClient(int clientId) => _interest.Forget(clientId);
 

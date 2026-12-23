@@ -55,6 +55,7 @@ namespace Game.Net.FishNet
             ActiveWeapons = null;
             _bakedFor = null;
             _baked = null;
+            _parts = null;
         }
 
         private static WeaponCatalog _bakedFor;
@@ -103,6 +104,28 @@ namespace Game.Net.FishNet
 
             settings = _baked[index];
             return true;
+        }
+
+        private static AttachmentCatalog _parts;
+
+        /// <summary>The most that the sight on a weapon magnifies, a fitted one or the one it comes with; 0 without one (ADR 038).</summary>
+        public static float SightZoom(int index, ulong parts)
+        {
+            var weapons = ActiveWeapons != null ? ActiveWeapons.Weapons : null;
+            _parts = _parts != null ? _parts : AttachmentCatalog.Load();
+            if (weapons == null || _parts == null || index < 0 || index >= weapons.Length)
+            {
+                return 0f;
+            }
+
+            var most = 0f;
+            var sight = AttachmentLooks.PartAt(_parts, weapons[index], parts, 0);
+            foreach (var zoom in sight != null && sight.Zooms != null ? sight.Zooms : System.Array.Empty<float>())
+            {
+                most = Mathf.Max(most, zoom);
+            }
+
+            return most;
         }
 
         /// <summary>The id of the catalog weapon at wire index <paramref name="index"/>, or null.</summary>
