@@ -479,7 +479,9 @@ It would refuse their next batch, and a refused batch stops a game server on pur
 **To an API from before the parts on weapons (ADR 034, migration `WeaponParts`): roll the game server back too**, in
 step 4, to a release of the same time (`deploy-gameserver.ps1 -Rollback` for the last one). The newer game server names
 the parts in every item change, and an older API refuses fields it does not know, so nothing would be saved. The
-database keeps its new columns: never undo a migration. While the older pair runs, parts stay on their weapons unseen.
+database keeps its new columns: never undo a migration. **A character that owns a part**, on a weapon or
+in the backpack, cannot join while the older pair runs, because that game server does not know the item: nothing is lost,
+but such a player waits until the newer version is back. So look for a fault early, or go forward instead of back.
 
 A running game server also reads the list in every journal answer, so an API rolled back under it turns trading off at
 its next stored batch. Only trades still waiting in its queue would be refused, which is why step 1 comes first.

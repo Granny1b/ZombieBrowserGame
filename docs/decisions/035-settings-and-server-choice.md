@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted (the plan's brief 4, `docs/wave-3.md`) |
 | **State** | Built and measured 2026-12-23 on `wave3/client-menu`. Not online |
 | **Date** | 2026-12-23 |
 | **Deciders** | Project owner (order of 2026-12-23: "do the next up and bigger actions"). Draft by Claude Code |

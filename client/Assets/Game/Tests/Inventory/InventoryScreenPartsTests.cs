@@ -1,4 +1,5 @@
 using System.Linq;
+using Game.Contracts.Items;
 using Game.Net.Combat;
 using Game.UI;
 using NUnit.Framework;
@@ -199,6 +200,23 @@ namespace Game.Inventory.Tests
             var fitted = InventoryActions.GunLine(Content, carbine, 12, $"{Silencer},{LargeMagazine},attachment.not_yet_known");
             Assert.That(fitted, Does.Contain($"/ {Content.Catalog[carbine].MagazineSize + Content.Catalog[Item(LargeMagazine)].PartRounds} rounds, with "));
             Assert.That(fitted, Does.Contain(Content.NameOf(Item(Silencer))).And.Contain(Content.NameOf(Item(LargeMagazine))));
+        }
+
+        /// <summary>The page before the match: a part this version does not know must keep the character out, and say so.</summary>
+        [Test]
+        public void TheMenu_NamesTheParts_AndNoticesAnUnknownOne()
+        {
+            var gun = new ItemDto { itemId = "i", definitionId = "weapon.ar_carbine", quantity = 1, loadedRounds = 0 };
+            Assert.That(AccountMenu.Knows(gun));
+            gun.attachments = Silencer;
+            Assert.That(AccountMenu.Knows(gun));
+            Assert.That(AccountMenu.About(Content, Item(gun.definitionId), gun), Does.EndWith("with " + Content.NameOf(Item(Silencer))));
+            gun.attachments = Silencer + ",attachment.not_yet_known";
+            Assert.That(AccountMenu.Knows(gun), Is.False);
+            foreach (var reply in new[] { InventoryReply.WeaponBusy, InventoryReply.PartsOff, (InventoryReply)InventoryError.DoesNotFit })
+            {
+                Assert.That(LootPrompt.NoticeFor(reply), Is.Not.EqualTo(LootPrompt.NoticeFor((InventoryReply)255)), reply.ToString());
+            }
         }
     }
 }
