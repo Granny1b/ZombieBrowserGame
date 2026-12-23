@@ -6,7 +6,7 @@ using Game.Zombies;
 namespace Game.Net.FishNet.Zombies
 {
     /// <summary>
-    /// One tick of the crowd for one client, reliable and ordered (ADR 006 Z6). The byte layout is the library-free
+    /// One tick of the crowd for one client. It must arrive, and in order (ADR 006 Z6): see FishNetZombies.ChannelTo. The byte layout is the library-free
     /// <see cref="ZombieCodec"/>. Null after reading corrupt data.
     /// </summary>
     [UseGlobalCustomSerializer]
@@ -19,6 +19,9 @@ namespace Game.Net.FishNet.Zombies
     internal static class ZombieBroadcastSerializers
     {
         private static readonly ZombieMessage Received = new ZombieMessage();
+
+        /// <summary>Bytes of the message written last, without the library's header (packet id, key and length: 5 to 6 B).</summary>
+        internal static int LastBytes { get; private set; }
 
         private struct ByteWriter : IStateByteWriter
         {
@@ -36,7 +39,9 @@ namespace Game.Net.FishNet.Zombies
         public static void WriteZombieBroadcast(this Writer writer, ZombieBroadcast value)
         {
             var adapter = new ByteWriter { Writer = writer };
+            var start = writer.Length;
             ZombieCodec.Write(ref adapter, value.Message);
+            LastBytes = writer.Length - start;
         }
 
         public static ZombieBroadcast ReadZombieBroadcast(this Reader reader)

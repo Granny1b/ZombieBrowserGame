@@ -91,7 +91,7 @@ namespace Game.Net
         {
             hit = HitboxHit.Miss;
             point = default;
-            if (!NearBound(pose.Feet, origin, direction, length, radius))
+            if (!Near(pose.Feet, origin, direction, length, radius))
             {
                 return false;
             }
@@ -119,7 +119,8 @@ namespace Game.Net
 
         public static bool IsMissing(ushort missing, int part) => (missing >> part & 1) != 0;
 
-        private bool NearBound(Vector3 feet, Vector3 origin, Vector3 direction, float length, float inflate)
+        /// <summary>Whether the segment comes within <paramref name="inflate"/> of the sphere around a body standing there.</summary>
+        public bool Near(Vector3 feet, Vector3 origin, Vector3 direction, float length, float inflate)
         {
             var toCentre = new Vector3(feet.x, feet.y + _boundHeight, feet.z) - origin;
             var along = Mathf.Clamp(Vector3.Dot(toCentre, direction), 0f, length);

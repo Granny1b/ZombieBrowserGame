@@ -16,7 +16,10 @@ namespace Game.Zombies
 
         /// <summary>The segment to this keyframe takes <see cref="ZombieKey.FarTicks"/> instead of <see cref="ZombieKey.NearTicks"/>.</summary>
         Far = 8,
-        Known = Moving | Running | Alert | Far,
+
+        /// <summary>... takes <see cref="ZombieKey.RareTicks"/>: idle, and nobody is anywhere near (ADR 025).</summary>
+        Rare = 16,
+        Known = Moving | Running | Alert | Far | Rare,
     }
 
     /// <summary>
@@ -28,8 +31,10 @@ namespace Game.Zombies
     {
         public const int NearTicks = 3;
         public const int FarTicks = 6;
+        public const int RareTicks = 12;
 
-        /// <summary>Faster zombies could leave the one-byte-per-axis step of the wire format at <see cref="FarTicks"/>.</summary>
+        /// <summary>Faster zombies could leave the one-byte-per-axis step of the wire format at <see cref="FarTicks"/>, which is
+        /// allowed but costs more.</summary>
         public const int MaxSpeedCmPerS = 400;
 
         public uint Tick;
@@ -43,7 +48,8 @@ namespace Game.Zombies
         public static byte PackYaw(float degrees) => (byte)Mathf.RoundToInt(Mathf.Repeat(degrees, 360f) * (256f / 360f));
         public static float UnpackYaw(byte yaw) => yaw * (360f / 256f);
 
-        public static int Interval(ZombieKeyFlags flags) => (flags & ZombieKeyFlags.Far) != 0 ? FarTicks : NearTicks;
+        public static int Interval(ZombieKeyFlags flags) =>
+            (flags & ZombieKeyFlags.Rare) != 0 ? RareTicks : (flags & ZombieKeyFlags.Far) != 0 ? FarTicks : NearTicks;
 
         public bool SameAs(in ZombieKey other) => Feet == other.Feet && Yaw == other.Yaw && Flags == other.Flags;
 

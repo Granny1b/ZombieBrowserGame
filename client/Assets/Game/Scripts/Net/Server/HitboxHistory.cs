@@ -31,13 +31,51 @@ namespace Game.Net.Server
             public uint Tick;
             public int Count;
             public HitboxPose[] Poses = new HitboxPose[8];
+
+            // Where the crowd is in it, and whether it lies there in the order of its ids (it does: one loop records it).
+            public int CrowdStart;
+            public int CrowdCount;
+            public bool CrowdOrdered;
+
+            public void Add(in HitboxPose pose)
+            {
+                if (Count == Poses.Length)
+                {
+                    Array.Resize(ref Poses, Poses.Length * 2);
+                }
+
+                if (CrowdIds.IsCrowd(pose.EntityId))
+                {
+                    if (CrowdCount == 0)
+                    {
+                        CrowdStart = Count;
+                        CrowdOrdered = true;
+                    }
+                    else
+                    {
+                        CrowdOrdered &= CrowdStart + CrowdCount == Count && pose.EntityId > Poses[Count - 1].EntityId;
+                    }
+
+                    CrowdCount++;
+                }
+
+                Poses[Count++] = pose;
+            }
         }
 
         private const int Newest = -1;
         private const int Blended = -2;
 
         private readonly Frame[] _frames;
-        private readonly Frame _blend = new Frame(); // interpolated poses of a fractional rewind
+
+        // A fractional rewind: the two frames and how far between them. The feet and body of every pose are worked out at once
+        // (they decide what a ray can reach at all), the rest only for the few it comes near (ADR 025).
+        private Frame _from;
+        private Frame _to;
+        private float _alpha;
+        private int[] _partner = new int[8]; // each pose of _from: its place in _to, or -1
+        private Vector3[] _feet = new Vector3[8];
+        private byte[] _body = new byte[8];
         private int _newest = -1; // index of the newest frame
         private int _frameCount;
         private int _active = Newest; // frame used by Raycast: an index, Newest or Blended
@@ -67,12 +105,16 @@ namespace Game.Net.Server
         /// <summary>The tick <see cref="Raycast"/> currently tests against (the earlier one of a blend).</summary>
         public NetTick ActiveTick => _frameCount > 0 ? new NetTick(ActiveFrame.Tick) : default;
 
+        /// <summary>Tests: how many bodies had to be looked for one by one in a frame.</summary>
+        internal long Searches { get; private set; }
+
         /// <summary>The view time of the poses <see cref="Raycast"/> currently tests against.</summary>
         public ViewTime ActiveView => _active == Newest ? new ViewTime(NewestTick.Value, 0f) : _activeView;
 
         private int OldestIndex => (_newest - _frameCount + 1 + _frames.Length) % _frames.Length;
 
-        private Frame ActiveFrame => _active == Blended ? _blend : _frames[_active >= 0 ? _active : _newest];
+        /// <summary>Whose poses are active: of a blend the earlier frame, which has the same bodies in the same places.</summary>
+        private Frame ActiveFrame => _active == Blended ? _from : _frames[_active >= 0 ? _active : _newest];
 
         /// <summary>How often <see cref="Record"/> saw the tick go backwards and started over (a server restart).</summary>
         public int Restarts { get; private set; }
@@ -105,6 +147,7 @@ namespace Game.Net.Server
                 _frameCount = Math.Min(_frameCount + 1, _frames.Length);
                 _frames[_newest].Tick = tick.Value;
                 _frames[_newest].Count = 0;
+                _frames[_newest].CrowdCount = 0;
             }
 
             var frame = _frames[_newest];
@@ -123,12 +166,7 @@ namespace Game.Net.Server
                 }
             }
 
-            if (frame.Count == frame.Poses.Length)
-            {
-                Array.Resize(ref frame.Poses, frame.Poses.Length * 2);
-            }
-
-            frame.Poses[frame.Count++] = pose;
+            frame.Add(pose);
         }
 
         /// <summary>
@@ -145,6 +183,19 @@ namespace Game.Net.Server
         /// </summary>
         public RewindScope Rewind(ViewTime view)
         {
+            var scope = Select(view);
+            if (_active == Blended)
+            {
+                Blend();
+            }
+
+            return scope;
+        }
+
+        /// <summary>Finds the frames of <paramref name="view"/>, without the poses of a blend.</summary>
+        private RewindScope Select(ViewTime view)
+        {
+            _active = Newest;
             if (_frameCount == 0)
             {
                 return new RewindScope(this, default, false);
@@ -191,7 +242,9 @@ namespace Game.Net.Server
                 exact = false;
             }
 
-            Blend(from, to, alpha);
+            _from = from;
+            _to = to;
+            _alpha = alpha;
             return Activate(Blended, onTick ? view : ViewTime.FromTicks(from.Tick + (double)alpha), exact);
         }
 
@@ -202,52 +255,140 @@ namespace Game.Net.Server
             return new RewindScope(this, view, exact);
         }
 
-        private void Blend(Frame from, Frame to, float alpha)
+        private void Blend()
         {
-            _blend.Tick = from.Tick;
-            _blend.Count = 0;
-            if (_blend.Poses.Length < from.Count)
+            var count = _from.Count;
+            if (_partner.Length < count)
             {
-                Array.Resize(ref _blend.Poses, Math.Max(from.Count, _blend.Poses.Length * 2));
+                var size = Math.Max(count, _partner.Length * 2);
+                _partner = new int[size];
+                _feet = new Vector3[size];
+                _body = new byte[size];
             }
 
-            for (var i = 0; i < from.Count; i++)
+            // Bodies are recorded in the same order every tick, so the partner is as far away as the last one's: one that died
+            // or came shifts all that follow by one.
+            var shift = 0;
+            for (var i = 0; i < count; i++)
             {
-                var pose = from.Poses[i];
-                if (TryFindPose(to, pose.EntityId, i, out var next))
+                ref var pose = ref _from.Poses[i];
+                var at = FindPartner(pose.EntityId, i + shift);
+                _partner[i] = at;
+                if (at < 0)
                 {
-                    pose.Feet = PoseInterpolation.Feet(pose.Feet, next.Feet, alpha);
-                    pose.Yaw = PoseInterpolation.Yaw(pose.Yaw, next.Yaw, alpha);
-                    pose.Pitch = PoseInterpolation.Pitch(pose.Pitch, next.Pitch, alpha);
-                    pose.Posture = PoseInterpolation.Discrete(pose.Posture, next.Posture, alpha);
-                    pose.Body = PoseInterpolation.Discrete(pose.Body, next.Body, alpha);
-                    pose.Missing = PoseInterpolation.Discrete(pose.Missing, next.Missing, alpha);
+                    _feet[i] = pose.Feet;
+                    _body[i] = pose.Body;
+                    continue;
                 }
 
-                _blend.Poses[_blend.Count++] = pose;
+                shift = at - i;
+                ref var next = ref _to.Poses[at];
+                _feet[i] = PoseInterpolation.Feet(pose.Feet, next.Feet, _alpha);
+                _body[i] = PoseInterpolation.Discrete(pose.Body, next.Body, _alpha);
             }
         }
 
-        /// <summary>Players are recorded in the same order every tick, so <paramref name="hint"/> is usually right.</summary>
-        private static bool TryFindPose(Frame frame, int entityId, int hint, out HitboxPose pose)
+        private int FindPartner(int entityId, int hint)
         {
-            if (hint < frame.Count && frame.Poses[hint].EntityId == entityId)
+            // One after a body that died in between, one before after a new one.
+            for (var near = 0; near < 3; near++)
             {
-                pose = frame.Poses[hint];
-                return true;
+                var at = near == 0 ? hint : near == 1 ? hint - 1 : hint + 1;
+                if ((uint)at < (uint)_to.Count && _to.Poses[at].EntityId == entityId)
+                {
+                    return at;
+                }
             }
 
+            return IndexOf(_to, entityId);
+        }
+
+        private int IndexOf(Frame frame, int entityId)
+        {
+            if (CrowdIds.IsCrowd(entityId) && (frame.CrowdOrdered || frame.CrowdCount == 0))
+            {
+                var low = frame.CrowdStart;
+                var high = frame.CrowdStart + frame.CrowdCount - 1;
+                while (low <= high)
+                {
+                    var middle = (low + high) >> 1;
+                    var id = frame.Poses[middle].EntityId;
+                    if (id == entityId) return middle;
+                    if (id < entityId) low = middle + 1;
+                    else high = middle - 1;
+                }
+
+                return -1;
+            }
+
+            Searches++;
             for (var p = 0; p < frame.Count; p++)
             {
                 if (frame.Poses[p].EntityId == entityId)
                 {
-                    pose = frame.Poses[p];
-                    return true;
+                    return p;
                 }
             }
 
+            return -1;
+        }
+
+        /// <summary>The pose at a place of <see cref="ActiveFrame"/>, blended when the rewind is.</summary>
+        private HitboxPose ActivePose(int i)
+        {
+            if (_active != Blended)
+            {
+                return ActiveFrame.Poses[i];
+            }
+
+            var pose = _from.Poses[i];
+            if (_partner[i] >= 0)
+            {
+                ref var next = ref _to.Poses[_partner[i]];
+                pose.Feet = _feet[i];
+                pose.Yaw = PoseInterpolation.Yaw(pose.Yaw, next.Yaw, _alpha);
+                pose.Pitch = PoseInterpolation.Pitch(pose.Pitch, next.Pitch, _alpha);
+                pose.Posture = PoseInterpolation.Discrete(pose.Posture, next.Posture, _alpha);
+                pose.Body = _body[i];
+                pose.Missing = PoseInterpolation.Discrete(pose.Missing, next.Missing, _alpha);
+            }
+
+            return pose;
+        }
+
+        /// <summary>
+        /// The pose at a place of the active frame, when it may be hit at all: not the shooter, near enough to the ray (crowd
+        /// members, by the sphere around them) and allowed by <paramref name="targets"/>. In this order, because asking the
+        /// filter costs more than the sphere (ADR 025).
+        /// </summary>
+        private bool TryCandidate(Frame frame, int i, int ignoreEntityId, Vector3 origin, Vector3 direction, float length,
+            float inflate, IHitTargetFilter targets, ViewTime view, out HitboxPose pose)
+        {
             pose = default;
-            return false;
+            ref var recorded = ref frame.Poses[i];
+            if (recorded.EntityId == ignoreEntityId)
+            {
+                return false;
+            }
+
+            var blended = _active == Blended;
+            var body = blended ? _body[i] : recorded.Body;
+            if (body != HitBodies.Player)
+            {
+                var shapes = HitBodies.Get(body);
+                if (shapes == null || !shapes.Near(blended ? _feet[i] : recorded.Feet, origin, direction, length, inflate))
+                {
+                    return false;
+                }
+            }
+
+            if (targets != null && !targets.CanHit(recorded.EntityId, view))
+            {
+                return false;
+            }
+
+            pose = ActivePose(i);
+            return true;
         }
 
         /// <summary>Back to the newest poses (what <see cref="RewindScope.Dispose"/> calls).</summary>
@@ -296,7 +437,9 @@ namespace Game.Net.Server
                 return false;
             }
 
-            return TryFindPose(ActiveFrame, entityId, 0, out pose);
+            var at = IndexOf(ActiveFrame, entityId);
+            pose = at >= 0 ? ActivePose(at) : default;
+            return at >= 0;
         }
 
         /// <summary>
@@ -353,8 +496,7 @@ namespace Game.Net.Server
             var view = ActiveView;
             for (var i = 0; i < frame.Count; i++)
             {
-                var pose = frame.Poses[i];
-                if (pose.EntityId == ignoreEntityId || (targets != null && !targets.CanHit(pose.EntityId, view)))
+                if (!TryCandidate(frame, i, ignoreEntityId, origin, direction, maxDistance, inflate, targets, view, out var pose))
                 {
                     continue;
                 }
@@ -391,8 +533,7 @@ namespace Game.Net.Server
             var view = ActiveView;
             for (var i = 0; i < frame.Count; i++)
             {
-                var pose = frame.Poses[i];
-                if (pose.EntityId == ignoreEntityId || (targets != null && !targets.CanHit(pose.EntityId, view)))
+                if (!TryCandidate(frame, i, ignoreEntityId, origin, direction, length, radius, targets, view, out var pose))
                 {
                     continue;
                 }
@@ -435,7 +576,7 @@ namespace Game.Net.Server
                 return;
             }
 
-            using (Rewind(view))
+            using (Select(view)) // who, not where: no poses to blend
             {
                 var frame = ActiveFrame;
                 var active = ActiveView;

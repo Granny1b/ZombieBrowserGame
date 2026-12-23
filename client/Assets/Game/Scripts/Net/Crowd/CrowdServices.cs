@@ -47,8 +47,11 @@ namespace Game.Net
         /// <param name="entityId">Who makes it.</param>
         void MakeNoise(int entityId, Vector3 place, float metres);
 
-        /// <summary>A JSON object for the server stats line.</summary>
+        /// <summary>A JSON object for the server stats line; the times in it start over.</summary>
         void AppendJson(System.Text.StringBuilder json);
+
+        /// <summary>For the client's entry in the stats line: <c>,"zombies":{...}</c>, or nothing when it was sent none.</summary>
+        void AppendClientJson(int clientId, System.Text.StringBuilder json);
     }
 
     /// <summary>Client: the crowd as drawn this frame (aim, hit claims, bots). Implemented by the adapter.</summary>

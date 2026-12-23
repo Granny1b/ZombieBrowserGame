@@ -444,8 +444,10 @@ namespace Game.Net.Server
                 if (submission.Targets != null)
                 {
                     var targets = _targetPool.Count > 0 ? _targetPool.Pop() : new ArrivalTargets(this);
+                    var start = Stopwatch.GetTimestamp();
                     _history.CollectTargets(submission.Request.GetViewTime(), submission.ShooterId, submission.Targets,
                         targets.Allowed);
+                    ShotTimes.Arrival.Add((Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency);
                     buffered.Targets = targets;
                 }
 
@@ -985,6 +987,7 @@ namespace Game.Net.Server
                 _stats.RewindSamples++;
                 _stats.RewindMicrosecondsTotal += result.RewindMicroseconds;
                 _stats.RewindMicrosecondsMax = Math.Max(_stats.RewindMicrosecondsMax, result.RewindMicroseconds);
+                ShotTimes.Rewind.Add(result.RewindMicroseconds);
             }
             var server = result.Hit.IsHit;
             if (server)
