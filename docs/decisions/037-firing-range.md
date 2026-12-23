@@ -41,6 +41,7 @@ This differs from W17, which chose bots on marks because server dummies would ha
   - with 20 zombies set, once in the normal order and once with their server already running before the range arrived: the range switches them off, 6 of 6 targets die as on paper both times (carbine, no armour);
   - the spare rounds never ran out; no exception, no refused shot.
 - After play mode git is clean.
+- The full EditMode run: 2383 of 2383.
 
 ## Finding: the shotgun is weaker than its tables say
 
