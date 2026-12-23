@@ -78,6 +78,27 @@ namespace Game.DevTools.Editor
             Debug.Log($"{Tag} regenerated {ControllerPath}");
         });
 
+        /// <summary>The clips and the model of the character on this PC; false without them.</summary>
+        internal static bool TryCharacter(out CharacterAnimationClipSet clips, out GameObject prefab)
+        {
+            clips = AssetDatabase.LoadAssetAtPath<CharacterAnimationClipSet>(ClipSetPath);
+            prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefabPath);
+            return clips != null && prefab != null;
+        }
+
+        /// <summary>Builds the controller again after the clip set changed, for <paramref name="registry"/> as well.</summary>
+        internal static void RenewAnimator(AssetRegistry registry, CharacterAnimationClipSet clips)
+        {
+            EditorUtility.SetDirty(clips);
+            var controller = CharacterAnimatorGenerator.CreateAt(ControllerPath, clips, MotorSettings());
+            Relink(controller);
+            if (registry.TryGet(AssetRegistry.PlayerCharacterId, out var entry))
+            {
+                entry.Controller = controller;
+                registry.Set(entry);
+            }
+        }
+
         /// <summary>Batch-mode entry point.</summary>
         public static void CreateFromCommandLine() => EditorTaskRunner.Run("Create Local Asset Registry", () =>
         {

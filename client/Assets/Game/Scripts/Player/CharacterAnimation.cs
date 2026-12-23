@@ -47,8 +47,14 @@ namespace Game.Player
         /// </summary>
         public const string Vaulting = "Vaulting";
 
+        /// <summary>
+        /// Float, never set: its default is the speed (m/s) of the ring of slow side and back steps in the generated controller,
+        /// 0 without one. Those steps have their own knee clearance.
+        /// </summary>
+        public const string StepSpeed = "StepSpeed";
+
         /// <summary>Every name above, for generators and tests.</summary>
-        public static readonly string[] All = { MoveX, MoveZ, Speed, Grounded, Jump, Land, Posture, CrouchBlend, AimPitch, Aiming, Vaulting };
+        public static readonly string[] All = { MoveX, MoveZ, Speed, Grounded, Jump, Land, Posture, CrouchBlend, AimPitch, Aiming, Vaulting, StepSpeed };
     }
 
     /// <summary>

@@ -28,6 +28,11 @@ namespace Game.DevTools.Editor
                      "automatically). 0 = unknown: played at normal speed.")]
             public float NaturalSpeed;
 
+            [Tooltip("Where in its cycle each clip starts, 0..1, in the order of All(): so that it steps in time with the ring outside it. Empty = at 0.")]
+            public float[] Phases = Array.Empty<float>();
+
+            public float Phase(int i) => Phases != null && i < Phases.Length ? Phases[i] : 0f;
+
             /// <summary>The clips with their unit direction (x = right, y = forward), in a fixed order.</summary>
             public (Vector2 Direction, AnimationClip Clip)[] All()
             {
@@ -55,6 +60,11 @@ namespace Game.DevTools.Editor
 
         [Tooltip("Ground speed the sprint clip was authored at, m/s. 0 = unknown.")]
         public float SprintNaturalSpeed;
+
+        [Tooltip("Slow side and back steps, played at the speed they were made for, inside the walk and the crouch ring (LocalFootworkSetup).")]
+        public Directional Step = new Directional();
+
+        public Directional CrouchStep = new Directional();
 
         [Header("Air")]
         public AnimationClip JumpStart;

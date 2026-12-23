@@ -16,6 +16,8 @@ namespace Game.DevTools.Editor
     /// 0, the walk ring at the movement definition's WalkSpeed, the run ring at RunSpeed, sprint forward at
     /// SprintSpeed (<see cref="LocomotionPoints"/>). With <see cref="CharacterAnimationClipSet.MatchClipSpeed"/> each
     /// clip plays at placement speed / natural speed.</item>
+    /// <item><b>Slow side and back steps</b>: a ring at the speed they were made for, inside the walk and the crouch ring
+    /// (aiming at a walk), when the clip set has them.</item>
     /// <item><b>Crouching</b> is part of Locomotion (ADR 003 step S8, since round 4 of ADR 005 a blend instead of a state):
     /// the crouch idle at 0 and the crouch ring at the movement definition's CrouchSpeed (<see cref="CrouchPoints"/>), mixed
     /// in by the driver's CrouchBlend.</item>
@@ -54,9 +56,11 @@ namespace Game.DevTools.Editor
             public readonly Vector2 Position;
             public readonly AnimationClip Clip;
             public readonly float TimeScale;
+            public readonly float Phase;
 
-            public Point(Vector2 position, AnimationClip clip, float timeScale)
+            public Point(Vector2 position, AnimationClip clip, float timeScale, float phase = 0f)
             {
+                Phase = phase;
                 Position = position;
                 Clip = clip;
                 TimeScale = timeScale;
@@ -98,7 +102,7 @@ namespace Game.DevTools.Editor
                 controller.AddLayer("Base Layer");
             }
 
-            AddParameters(controller);
+            AddParameters(controller, clips != null ? StepSpeed(clips.Step, motor.WalkSpeed) : 0f);
 
             var machine = controller.layers[0].stateMachine;
             var locomotion = machine.AddState(LocomotionState, new Vector3(300f, 100f, 0f));
@@ -166,6 +170,7 @@ namespace Game.DevTools.Editor
                 points.Add(new Point(Vector2.zero, clips.CrouchIdle, 1f));
             }
 
+            AddRing(points, clips.CrouchStep, StepSpeed(clips.CrouchStep, motor.CrouchSpeed), clips.MatchClipSpeed);
             AddRing(points, clips.Crouch, motor.CrouchSpeed, clips.MatchClipSpeed);
             return points;
         }
@@ -193,6 +198,7 @@ namespace Game.DevTools.Editor
             }
 
             var walkSpeed = Mathf.Min(motor.WalkSpeed, 0.8f * runSpeed);
+            AddRing(points, clips.Step, StepSpeed(clips.Step, walkSpeed), clips.MatchClipSpeed);
             AddRing(points, clips.Walk, walkSpeed, clips.MatchClipSpeed);
             AddRing(points, clips.Run, runSpeed, clips.MatchClipSpeed);
 
@@ -240,17 +246,38 @@ namespace Game.DevTools.Editor
             }
 
             var scale = TimeScale(speed, ring.NaturalSpeed, match);
-            foreach (var (direction, clip) in ring.All())
+            var all = ring.All();
+            for (var i = 0; i < all.Length; i++)
             {
-                if (clip != null)
+                if (all[i].Clip != null)
                 {
-                    points.Add(new Point(direction * speed, clip, scale));
+                    points.Add(new Point(all[i].Direction * speed, all[i].Clip, scale, ring.Phase(i)));
                 }
             }
         }
 
-        private static void AddParameters(AnimatorController controller)
+        /// <summary>The speed of a ring of slow steps, 0 = left out: no clips, or it does not fit inside the ring at <paramref name="outside"/>.</summary>
+        private static float StepSpeed(CharacterAnimationClipSet.Directional steps, float outside)
         {
+            var speed = steps != null ? steps.NaturalSpeed : 0f;
+            return speed > 0f && speed <= 0.8f * outside && Array.Exists(steps.All(), c => c.Clip != null) ? speed : 0f;
+        }
+
+        private static void AddParameters(AnimatorController controller, float stepSpeed)
+        {
+            foreach (var existing in controller.parameters)
+            {
+                if (existing.name == CharacterAnimatorParameters.StepSpeed)
+                {
+                    controller.RemoveParameter(existing);
+                    break;
+                }
+            }
+
+            controller.AddParameter(new AnimatorControllerParameter
+            {
+                name = CharacterAnimatorParameters.StepSpeed, type = AnimatorControllerParameterType.Float, defaultFloat = stepSpeed,
+            });
             Add(controller, CharacterAnimatorParameters.MoveX, AnimatorControllerParameterType.Float);
             Add(controller, CharacterAnimatorParameters.MoveZ, AnimatorControllerParameterType.Float);
             Add(controller, CharacterAnimatorParameters.Speed, AnimatorControllerParameterType.Float);
@@ -327,6 +354,7 @@ namespace Game.DevTools.Editor
                     motion = point.Clip,
                     position = point.Position,
                     timeScale = point.TimeScale,
+                    cycleOffset = point.Phase,
                     directBlendParameter = CharacterAnimatorParameters.MoveX,
                 });
             }

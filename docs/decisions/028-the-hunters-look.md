@@ -56,6 +56,10 @@ A hand that holds nothing yet and goes to the next weapon blends its joints, not
 - **From the hip the arms follow the look by 78 %**, else a stock goes into the upper arm.
 - **The carry in a sprint stays the pose model's.** Between it and the new hold the weapon takes the pose model's own way round the elbow, and a little more time when no shot is due. When one is due it is as fast as before.
 
+### H4d. Slow steps are a ring of their own in the blend tree
+
+The six step clips (left, right, back; standing and crouched) are played at the 0.9 m/s they were made for, inside the walk ring and the crouch ring, and blend into those at higher speed. `LocalFootworkSetup` starts each clip where its feet go up and down with those of the clip outside it, else the two would cancel each other out. The controller says at which speed the ring is (`StepSpeed`, 0 without the clips), so the extra knee lift of the old crouched strafe fades out where the new clips play.
+
 ### H5. The back is bent once
 
 The driver bends back, neck and head in the animation pass, the new motion bends them after it. `LookShare` splits one look between the two, so a change from one to the other never counts twice.
@@ -72,7 +76,7 @@ The new motion runs only for bodies that are drawn. Far away the gear drops its 
 | 2 | Weapons on fitted mounts | Done |
 | 3 | Draw and holster | Done; what is not perfect: see "Draw and holster in numbers" |
 | 4 | Aim, fire, reload, look up and down | Done; what is not perfect: see "Aim, fire and reload in numbers" |
-| 5 | Side and back steps | Open |
+| 5 | Side and back steps | Done |
 
 ## Draw and holster in numbers
 
@@ -92,7 +96,8 @@ All with helmet, vest and the large pack; the old motion was only ever checked w
 
 - Standing and crouched, aiming, looking up and down, firing, reloading, swinging, from a sprint into a shot: 64 of 67 animations are within every limit. Over: the light pistol's right wrist by 1° at the steepest look down, the sniper's right forearm by less than 1° there, and in the light pistol's reload from empty one frame of 33 mm (limit 30) and 10 mm of palm in the slide (limit 8).
 - Starting and stopping a sprint: one to four frames of 31 to 44 mm for the left hand (limit 30) on all but the sniper; the battle rifle also 15 mm in the right elbow (limit 10) and 11 mm of finger in the fore-end.
-- Firing and reloading on the run: the carbine's stock 18 mm in the thick vest, single frames of 31 to 37 mm.
+- Firing and reloading on the run: the carbine's stock 18 mm in the thick vest, single frames of 31 to 37 mm. Running backwards: the carbine's stock 16 mm in the thick vest.
+- Slow steps (carbine, light pistol, axe; 11 states): all within the limits. The feet do not cross any more: on a slow step to the left the smallest gap between the toes went from 17 to 207 mm standing and from 25 to 276 mm crouched.
 
 ## Measured
 

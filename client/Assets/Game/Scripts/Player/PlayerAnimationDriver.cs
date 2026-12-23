@@ -66,6 +66,7 @@ namespace Game.Player
         private bool _hasAimPitch;
         private bool _hasAiming;
         private bool _hasVaulting;
+        private float _stepSpeed; // m/s of the slow side and back steps, 0 = none
         private float _aimPitch;
         private float _aimed; // 0..1, the eye is at the sights
         private FootPlanter _feet;
@@ -104,6 +105,7 @@ namespace Game.Player
                 _hasAimPitch = HasParameter(value, CharacterAnimatorParameters.AimPitch);
                 _hasAiming = HasParameter(value, CharacterAnimatorParameters.Aiming);
                 _hasVaulting = HasParameter(value, CharacterAnimatorParameters.Vaulting);
+                _stepSpeed = HasParameter(value, CharacterAnimatorParameters.StepSpeed) ? value.GetFloat(CharacterAnimatorParameters.StepSpeed) : 0f;
 
                 // D6: the spine bones of a humanoid rig, and the relay that brings OnAnimatorIK here.
                 _hasSpine = false;
@@ -218,7 +220,7 @@ namespace Game.Player
                 _feet.LeftStep = still > 0.5f ? _step : Vector3.zero;
                 var shift = _hipShift;
                 shift.y *= 1f - 0.9f * _crouch; // crouched, the hips are down already
-                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch, _hipYaw, _hipPitch);
+                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways * (1f - StepShare(_move, _stepSpeed))) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch, _hipYaw, _hipPitch);
                 _feet.Update(_grounded.Grounded && !input.Vaulting, _move.magnitude, dt); // on the pose the Animator just wrote
             }
 
@@ -360,6 +362,18 @@ namespace Game.Player
             _turnAxis = Vector3.Slerp(_animator.transform.up, top.rotation * Quaternion.Inverse(_chestRest) * Vector3.up, 0.85f * _crouch);
             Pose();
             _torsoYaw = stance;
+        }
+
+        /// <summary>0..1: how much of the slow side and back steps (their ring at <paramref name="stepSpeed"/>) the blend tree shows.</summary>
+        public static float StepShare(Vector2 move, float stepSpeed)
+        {
+            var speed = move.magnitude;
+            if (!(stepSpeed > 0f) || speed < 1e-3f)
+            {
+                return 0f;
+            }
+
+            return Mathf.Clamp01(Mathf.Min(speed / stepSpeed, 2f - speed / stepSpeed)) * Mathf.Clamp01(1f - move.y / speed);
         }
 
         /// <summary>
