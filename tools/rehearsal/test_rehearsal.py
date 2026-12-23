@@ -7,13 +7,16 @@ in which things were doubled and lost on purpose.
 """
 import copy
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checks  # noqa: E402
+import stack  # noqa: E402
 
 NAMES = [f"Evening{i:02d}" for i in range(1, 21)]
 
@@ -120,7 +123,6 @@ class Books(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        import stack
         cls.temp = tempfile.TemporaryDirectory()
         o = types.SimpleNamespace(postgres=os.environ["ZGZ_REHEARSAL_PG"], db_port=55610, api_port=5310)
         cls.stack = stack.Stack(o, cls.temp.name, "127.0.0.1")
@@ -130,7 +132,7 @@ class Books(unittest.TestCase):
                 durability int, loaded_rounds int, loaded_ammo_id text, attachments text);
             create table item_audit (id serial, item_id int, definition_id text, reason text, from_id int, to_id int, quantity_before int default 0, quantity_after int default 0,
                 durability_before int default 0, durability_after int default 0, loaded_rounds_before int default 0, loaded_rounds_after int default 0,
-                loaded_ammo_before text, loaded_ammo_after text, attachments_after text, first bool default false, run_id int default 1, related_id int, from_owner text default 'character')""")
+                loaded_ammo_before text, loaded_ammo_after text, attachments_after text, first bool default false, run_id int default 1, related_id int, from_owner text default 'character', at int default 0)""")
 
     @classmethod
     def tearDownClass(cls):
@@ -166,6 +168,16 @@ class Books(unittest.TestCase):
         self.assertEqual(self.ask(take % 1), set())
         self.assertIn("something made for another reason than loot, a new life or a part taken off", self.ask(take % "null"))  # out of nowhere
 
+    def test_loot_of_which_a_part_fills_a_stack_and_the_rest_comes_along_is_no_fault(self):
+        # Seen in the evening with published weapon numbers: 30 in the backpack, 60 on the ground; afterwards 60 and 30 in the backpack.
+        take = """insert into item_instances values (6, 'ammo.a', 7, null, null, 'backpack', 3, %d, 0, 0, null, null);
+            update item_instances set quantity = 45 where id = 1;
+            insert into item_audit (item_id, definition_id, reason, from_owner, from_id, to_id, quantity_before, quantity_after, first, related_id, at) values
+            (1, 'ammo.a', 'pickup', 'character', 7, 7, 15, 45, false, 6, 5), (6, 'ammo.a', 'pickup', 'world', 1, 7, 60, %d, true, 1, 5)"""
+        self.assertEqual(self.ask(take % (30, 30)), set())
+        for rest in (29, 31, 60):
+            self.assertEqual(self.ask(take % (rest, rest)), {"a kind that grew or shrank by being moved"})
+
     def test_every_question_finds_its_fault(self):
         spoils = [
             "insert into item_instances values (9, 'ammo.a', 7, null, null, 'backpack', 5, 1, 0, 0, null, null)",
@@ -181,6 +193,40 @@ class Books(unittest.TestCase):
         for spoil, what in zip(spoils, checks.BOOKS):
             with self.subTest(what):
                 self.assertIn(what, self.ask(spoil))
+
+
+@unittest.skipUnless(os.name == "nt", "needs Windows with WSL")
+class TheWay(unittest.TestCase):
+    """Programs that answer, refuse and keep silent, inside WSL: from there it looks the same as an API behind the firewall."""
+
+    def ask(self, answer):
+        serve = f"""
+import socket, time
+s = socket.create_server(("127.0.0.1", 0)); print(s.getsockname()[1], flush=True)
+c, _ = s.accept(); c.recv(9999); {answer}"""
+        program = subprocess.Popen(["wsl", "-u", "root", "-e", "timeout", "20", "python3", "-u", "-c", serve], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        try:
+            stack.check_the_way("127.0.0.1", int(program.stdout.readline()))
+        finally:
+            program.kill()
+            program.wait()
+            program.stdout.close()
+
+    def test_an_api_that_answers_is_enough(self):
+        self.ask('c.sendall(b"HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\nok"); c.close()')
+
+    def test_no_answer_names_the_program_and_the_firewall(self):
+        for answer in ("time.sleep(15)", "c.close()", 'c.sendall(b"HTTP/1.1 503 No\\r\\nContent-Length: 0\\r\\n\\r\\n"); c.close()'):
+            with self.subTest(answer), self.assertRaises(stack.CannotStart) as told:
+                begun = time.monotonic()
+                self.ask(answer)
+            self.assertLess(time.monotonic() - begun, 15)
+            self.assertIn(os.path.join(stack.API, "Api.exe"), str(told.exception))
+            self.assertIn("Windows Firewall", str(told.exception))
+
+    def test_nobody_listens(self):
+        with self.assertRaises(stack.CannotStart):
+            stack.check_the_way("127.0.0.1", 9)
 
 
 if __name__ == "__main__":

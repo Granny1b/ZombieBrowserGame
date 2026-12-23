@@ -23,11 +23,13 @@ BOOKS = {
         select count(*) from (select *, lag(quantity_after) over w q, lag(loaded_rounds_after) over w r, lag(to_id) over w o, lag(id) over w p
                               from item_audit window w as (partition by item_id order by id)) a
         where p is null and quantity_before <> 0 and from_owner <> 'world' or p is not null and (q <> quantity_before or r <> loaded_rounds_before or o is distinct from from_id)""",
-    # Handing over, splitting and stacking may neither make nor lose anything. Each run by itself, each kind by itself.
+    # Handing over, splitting and stacking may neither make nor lose anything. Each run by itself, each kind by itself. Left out is
+    # only what grew by loot that is not in the books at that moment either. When the rest of such a stack comes along (it goes from
+    # 60 to 30 while the own one goes from 30 to 60), both are there, and both count.
     "a kind that grew or shrank by being moved": """
         select count(*) from (select run_id, definition_id from item_audit a where reason in ('pickup', 'drop', 'move', 'split', 'trade', 'death')
                               and not (reason = 'pickup' and quantity_after > quantity_before
-                                       and not exists (select 1 from item_audit b where b.item_id = a.related_id and b.id < a.id))
+                                       and not exists (select 1 from item_audit b where b.item_id = a.related_id and (b.id < a.id or b.at = a.at)))
                               group by 1, 2 having sum(quantity_after - quantity_before) <> 0) a""",
     "rounds made or lost by loading": """
         select count(*) from (select run_id, ammo from (
