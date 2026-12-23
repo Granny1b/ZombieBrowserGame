@@ -86,6 +86,9 @@ namespace Game.Tests.Missions
         /// <summary>False: nothing is saved, or the API does not keep missions.</summary>
         public bool Saves = true;
 
+        /// <summary>False: tickets still bring missions, but the API takes no more of them (it was just rolled back).</summary>
+        public bool SavingWorks = true;
+
         /// <summary>The time of day when the server starts. It goes on with the ticks.</summary>
         public DateTime Started = new DateTime(2026, 12, 23, 23, 59, 0, DateTimeKind.Utc);
 
@@ -280,12 +283,12 @@ namespace Game.Tests.Missions
 
         bool IMissionWorld.Save(Guid who, MissionProgressDto progress)
         {
-            if (Saves)
+            if (Saves && SavingWorks)
             {
                 Saved[(who, progress.missionId)] = JsonUtility.FromJson<MissionProgressDto>(JsonUtility.ToJson(progress));
             }
 
-            return Saves;
+            return Saves && SavingWorks;
         }
 
         DateTime IMissionWorld.UtcNow => Started + TimeSpan.FromSeconds(Seconds);

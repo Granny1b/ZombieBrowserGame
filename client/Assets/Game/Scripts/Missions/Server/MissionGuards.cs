@@ -6,6 +6,74 @@ using UnityEngine;
 namespace Game.Missions.Server
 {
     /// <summary>
+    /// Which calls for guards a character has had (ADR 039). Every call has a number, and one call serves a character for one
+    /// run of the mission only: else a friend who called them once and never finishes would keep them away for good.
+    /// </summary>
+    internal sealed class GuardCalls
+    {
+        private struct Calls
+        {
+            /// <summary>The one that serves the present run, 0 = none.</summary>
+            public uint Now;
+
+            /// <summary>The newest one that an earlier run used up.</summary>
+            public uint Used;
+
+            /// <summary>The newest one of its party from before it began the mission. It counts as long as the two are together.</summary>
+            public uint Offered;
+            public Guid OfferedBy;
+        }
+
+        private readonly Dictionary<(int Mission, int Step), Calls> _calls = new Dictionary<(int, int), Calls>();
+
+        public bool IsEmpty => _calls.Count == 0;
+
+        public uint Now(int mission, int step) => _calls.TryGetValue((mission, step), out var calls) ? calls.Now : 0u;
+
+        public uint Offered(int mission, int step, out Guid by)
+        {
+            _calls.TryGetValue((mission, step), out var calls);
+            by = calls.OfferedBy;
+            return calls.Offered;
+        }
+
+        /// <summary>False when the present run has one already, or an earlier run used this one.</summary>
+        public bool Take(int mission, int step, uint call)
+        {
+            _calls.TryGetValue((mission, step), out var calls);
+            if (calls.Now != 0u || call <= calls.Used)
+            {
+                return false;
+            }
+
+            calls.Now = call;
+            _calls[(mission, step)] = calls;
+            return true;
+        }
+
+        public void Offer(int mission, int step, uint call, Guid by)
+        {
+            _calls.TryGetValue((mission, step), out var calls);
+            if (calls.Now == 0u && call > calls.Used && call >= calls.Offered)
+            {
+                (calls.Offered, calls.OfferedBy) = (call, by);
+                _calls[(mission, step)] = calls;
+            }
+        }
+
+        public void EndRun(int mission, int steps)
+        {
+            for (var step = 0; step < steps; step++)
+            {
+                if (_calls.TryGetValue((mission, step), out var calls))
+                {
+                    _calls[(mission, step)] = new Calls { Used = Math.Max(calls.Used, Math.Max(calls.Now, calls.Offered)) };
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// The zombies that come for a step (ADR 039). Who calls them, and how often, <see cref="MissionServer"/> says; here is
     /// where they stand. A step has one post, whoever does the mission: never more than its number live there, so several
     /// players, or the same one with several characters, cannot fill the place. No step ever waits for a guard.

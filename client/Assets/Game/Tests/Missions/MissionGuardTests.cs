@@ -273,6 +273,76 @@ namespace Game.Tests.Missions
             Assert.That(Came, Is.EqualTo(3));
         }
 
+        /// <summary>The other one only stands there and never begins it.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WhoDoesItAgain_GetsThemAgain_WithAFriendWhoNeverBegins(bool leavesInBetween)
+        {
+            Guard(Bell, 1, 1, MissionGuardWhen.OnArrival);
+            _world.Party.Add(_a.Who);
+            var friend = Come(inParty: true);
+            for (var run = 1; run <= 3; run++)
+            {
+                _world.DoAll(_a, Bell);
+                Assert.That(Came, Is.EqualTo(run));
+                _world.Guards.Clear();
+                if (leavesInBetween)
+                {
+                    _world.Reconnect(_a, isNewVisit: true);
+                    _world.Reconnect(friend, isNewVisit: true);
+                }
+            }
+        }
+
+        /// <summary>One call serves one run of each: a friend who stops half way must not keep them away for good.</summary>
+        [Test]
+        public void AFriendWhoCalledThem_AndNeverFinishes_TakesThemFromOneRunOnly()
+        {
+            Guard(Bell, 1, 1, MissionGuardWhen.OnArrival);
+            _world.Party.Add(_a.Who);
+            var friend = Come(inParty: true);
+            _world.Do(friend, Bell, 0);
+            Approach(friend, Bell, 1, 10f);
+            friend.Feet = FarAway;
+            Assert.That(Came, Is.EqualTo(1));
+            _world.Guards.Clear();
+            _world.DoAll(_a, Bell);
+            Assert.That(Came, Is.EqualTo(1), "it is one party");
+            for (var run = 2; run <= 4; run++)
+            {
+                _world.DoAll(_a, Bell);
+                Assert.That(Came, Is.EqualTo(run));
+                _world.Guards.Clear();
+            }
+
+            Approach(friend, Bell, 1, 10f);
+            Assert.That(Came, Is.EqualTo(4), "the friend is still in its first run");
+        }
+
+        /// <summary>The party got them before this one began: that counts while they are together, and no longer.</summary>
+        [TestCase(true, 1)]
+        [TestCase(false, 2)]
+        public void WhoHadNotBegun_GetsThem_OnceItLeftTheParty(bool staysInParty, int came)
+        {
+            Guard(Bell, 1, 1, MissionGuardWhen.OnArrival);
+            _world.Party.Add(_a.Who);
+            var b = Come(inParty: true);
+            _world.DoAll(_a, Bell);
+            _a.Feet = FarAway;
+            Assert.That(Came, Is.EqualTo(1));
+            _world.Guards.Clear();
+            if (!staysInParty)
+            {
+                _world.Party.Remove(b.Who);
+            }
+
+            _world.DoAll(b, Bell);
+            Assert.That(Came, Is.EqualTo(came));
+            _world.Guards.Clear();
+            _world.DoAll(b, Bell);
+            Assert.That(Came, Is.EqualTo(came + 1), "the next run has its own in any case");
+        }
+
         /// <summary>Strangers each have their own run, but the place never holds more than the number.</summary>
         [Test]
         public void ManyPlayers_NeverFillThePlace()

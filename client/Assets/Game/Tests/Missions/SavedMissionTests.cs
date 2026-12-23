@@ -134,6 +134,77 @@ namespace Game.Tests.Missions
             Assert.That(WaitOf(_a), Is.InRange(59, 60));
         }
 
+        /// <summary>The shorter time is saved: it goes on from visit to visit, and over a restart.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AShortenedWait_DoesNotBeginAgain_WithEveryVisit(bool isRestart)
+        {
+            void Return()
+            {
+                if (isRestart) _world.Restart();
+                else _world.Reconnect(_a, isNewVisit: true);
+            }
+
+            Save("mission.bell", -1, "2031-01-01T00:00:00.0000000Z");
+            Return();
+            Assert.That(WaitOf(_a), Is.InRange(59, 60));
+            _world.Run(20f);
+            Return();
+            Assert.That(WaitOf(_a), Is.InRange(38, 41));
+            _world.Run(20f);
+            Return();
+            Assert.That(WaitOf(_a), Is.InRange(18, 21));
+
+            _a.IsHere = false; // it is away when the time is over
+            _world.Run(25f);
+            _a.IsHere = true;
+            Return();
+            Assert.That(WaitOf(_a), Is.Zero);
+            _world.Do(_a, Bell, 0);
+            Assert.That(StepOf(_a), Is.EqualTo(1));
+        }
+
+        /// <summary>The ticket was made before the API had the shorter time.</summary>
+        [Test]
+        public void ATicketOlderThanTheShortenedWait_DoesNotMakeItLonger()
+        {
+            Save("mission.bell", -1, "2031-01-01T00:00:00.0000000Z");
+            _world.Reconnect(_a, isNewVisit: true);
+            _world.Run(20f);
+            Save("mission.bell", -1, "2031-01-01T00:00:00.0000000Z");
+            _world.Reconnect(_a, isNewVisit: true);
+            Assert.That(WaitOf(_a), Is.InRange(38, 41));
+        }
+
+        /// <summary>The API stopped keeping missions in between: then the server's memory counts.</summary>
+        [Test]
+        public void AShortenedWaitThatCannotBeSaved_StaysInMemory()
+        {
+            Save("mission.bell", -1, "2031-01-01T00:00:00.0000000Z");
+            _world.SavingWorks = false;
+            _world.Reconnect(_a, isNewVisit: true);
+            _world.Run(20f);
+            _world.Reconnect(_a, isNewVisit: true);
+            Assert.That(WaitOf(_a), Is.InRange(38, 41));
+            _world.Run(45f);
+            _world.Reconnect(_a, isNewVisit: true);
+            Assert.That(WaitOf(_a), Is.Zero);
+        }
+
+        /// <summary>The wait here was over, and it did the mission on another server since: that wait counts, not the old one.</summary>
+        [Test]
+        public void AWaitFromAnotherServer_Counts_WhenTheOwnOneIsOver()
+        {
+            _world.DoAll(_a, Bell);
+            _a.IsHere = false;
+            _world.Run(70f);
+            _a.IsHere = true;
+            var now = _world.Started.AddSeconds(_world.Seconds);
+            Save("mission.bell", -1, now.AddSeconds(50d).ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'"));
+            _world.Reconnect(_a, isNewVisit: true);
+            Assert.That(WaitOf(_a), Is.InRange(48, 50));
+        }
+
         // ------------------------------------------------------------------ who knows better
 
         /// <summary>It never left the world, so its ticket says nothing: what the server has in memory counts.</summary>

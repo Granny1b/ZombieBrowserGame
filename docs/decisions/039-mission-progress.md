@@ -23,7 +23,7 @@ The special zombies (`special-zombies`, the same round) need a way for a mission
 
 **G2. The seconds inside a step are not saved.** After a restart the step that was under way begins again. Saving them would mean writing all the time for at most 15 seconds of waiting.
 
-**G3. The waiting time is a time of day in UTC.** It goes on while the server is off. It is never longer than today's rule for that mission: the owner may have shortened it, or a clock was wrong.
+**G3. The waiting time is a time of day in UTC.** It goes on while the server is off. It is never longer than today's rule for that mission: the owner may have shortened it, or a clock was wrong. The shorter time is saved at once, or it would begin again with every visit.
 
 **G4. The end and the crate are one operation.** The line about the end is in the same group as the items of the crate, and a group is never cut in two. After a crash there are both or neither, so nobody is paid twice.
 
@@ -33,7 +33,7 @@ The special zombies (`special-zombies`, the same round) need a way for a mission
 
 **G7. A mission never refuses a batch.** What makes no sense (an id nobody can have, a step below 0, a time that is none, a character that is not here) is left out and counted in `skippedStates`. One lost step is better than a server that stops.
 
-**G8. Who knows better.** A character that comes to a new visit takes what the API has, also when that is less than this server remembers: it may have been on another server. A character that comes back to its body, within the 15 seconds after a lost connection, keeps what the server has. What the API could not be told, because it was an older one, stays in memory and counts there. A mission or a step that no longer exists starts anew.
+**G8. Who knows better.** A character that comes to a new visit takes what the API has, also when that is less than this server remembers: it may have been on another server. A character that comes back to its body, within the 15 seconds after a lost connection, keeps what the server has. What the API could not be told, because it was an older one, stays in memory and counts there. A wait that still runs here is never made longer by what a character brings. One that is over says nothing: the character may have done the mission elsewhere since. A mission or a step that no longer exists starts anew.
 
 **G9. A death changes nothing about missions,** as before.
 
@@ -51,7 +51,7 @@ They appear 20 to 60 m away, where nobody sees them, and walk to the place by th
 
 **G11. Never in the way.** No step waits for a guard. When there is no spot, the server tries again once a second, for half a minute at most and only while the step lasts. Who has not come by then stays away. A server without zombies has no guards.
 
-**G12. Once per run of the mission.** The server remembers per character which guards were called, over a lost connection and over leaving and coming back, until the mission ends. A party counts as one, wherever its members are and also while one of them is dead, or they could take turns. A mission cannot be given up, so there is no way to begin a run again without finishing it. A step never has more than its number alive, so strangers who do the same mission only replace the dead ones. After a restart of the server they can come again: the zombies went with it.
+**G12. Once per run of the mission.** The server remembers per character which guards were called, over a lost connection and over leaving and coming back, until the mission ends. A party counts as one, wherever its members are and also while one of them is dead, or they could take turns. Every call has a number, and one call serves each character for one run only: a friend who called them and never finishes takes them from one run of the others, not from all. Who had not begun the mission when the party had its guards goes without them only while it is with the one who called. A mission cannot be given up, so there is no way to begin a run again without finishing it. A step never has more than its number alive, so strangers who do the same mission only replace the dead ones. After a restart of the server they can come again: the zombies went with it.
 
 **G13. No mission has guards yet.** The owner's missions are unchanged and keep their hash.
 
@@ -73,7 +73,7 @@ API first, then the game server and the web page together, as always. The table 
 - **An API that is rolled back under a running server:** tests on both sides (`AfterTheApiWasRolledBack_NoMissionIsSent_FromItsNextAnswerOn`, `AnApiThatWasRolledBack_GetsNoMission_AfterItsFirstAnswer`).
 - **Backend:** the whole suite against PostgreSQL 16: 536 passed, 0 failed, 1 skipped (it needs Docker), before and after the merge of round 1.
 - **Game:** all EditMode tests, after the merges of round 1 (`06f1422`) and of the guards (`065e860`): 2627 run, 2622 passed, 4 skipped, 1 failed. The one that failed (`TheMenu_NamesTheParts_AndNoticesAnUnknownOne`) came with round 1 and fails on its own too: it needs `WeaponCatalog.Active`, which no EditMode test sets.
-- **Nobody can farm guards:** tests with a crowd that is made up: leaving and coming back, dying, walking away and back, a party that splits up or takes turns, strangers. And for real, with the API and a saved character: it called four guards, left the world before the step was done and came back four times. Still four guards had appeared, and it finished the mission.
+- **Nobody can farm guards:** tests with a crowd that is made up: leaving and coming back, dying, walking away and back, a party that splits up or takes turns, strangers. The other way round too: a friend who never begins or never finishes does not keep them away for good. And for real, with the API and a saved character: it called four guards, left the world before the step was done and came back four times. Still four guards had appeared, and it finished the mission.
 - **Guards on a server, 300 zombies, eight mission bots, 7 minutes each, the PC otherwise quiet.** Eight missions had 40 guards in all, in a local build only:
 
 | | Without guards | With guards |
@@ -99,7 +99,8 @@ API first, then the game server and the web page together, as always. The table 
 
 - How hard a mission with guards is: mission bots never shoot, so their deaths do not say.
 - A party with guards on a real server: only in tests.
-- The live runs with a killed server and with an older API were made before the merges of round 1 and of the guards.
+- What 24 players at once write to the journal. A mission writes one line per step, besides the crate's items.
+- The live runs with a killed server and with an older API were made before the merges of round 1 and of the guards. The runs with guards were made before two fixes of the review (a call serves one run, a shortened wait is saved); these have tests only.
 - The guard fields in the Mission Editor were not looked at on a screen; a test opens the window and checks its fields.
 - Nobody has played this by hand.
 
