@@ -37,7 +37,7 @@ namespace Game.Player
             _set = set;
             _animator = animator;
             _body = body;
-            _ownBody = body.sharedMesh;
+            _ownBody = body.sharedMesh = set.OwnBody != null ? set.OwnBody : body.sharedMesh;
             _layer = layer;
         }
 

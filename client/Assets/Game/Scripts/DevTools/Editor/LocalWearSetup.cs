@@ -56,10 +56,10 @@ namespace Game.DevTools.Editor
             Hang("backpack.small", "FittedBack_Small", null, HumanBodyBones.UpperChest, false);
             Hang("backpack.medium", "FittedBack_Medium", null, HumanBodyBones.UpperChest, false);
             Hang("backpack.large", "FittedBack_Large", null, HumanBodyBones.UpperChest, false);
-            var vest = Body("Hunter_VestLight_Intact", body.sharedMesh);
+            var vest = Body("Hunter_VestLight_Intact", body.sharedMesh, body.sharedMaterials);
             if (vest != null)
             {
-                pieces.Add(new WearSet.Piece { ItemId = "armor.vest_light", Body = vest, BrokenBody = Body("Hunter_VestLight_Broken", body.sharedMesh) });
+                pieces.Add(new WearSet.Piece { ItemId = "armor.vest_light", Body = vest, BrokenBody = Body("Hunter_VestLight_Broken", body.sharedMesh, body.sharedMaterials) });
             }
 
             if (pieces.Count == 0)
@@ -80,6 +80,7 @@ namespace Game.DevTools.Editor
             set.Harness = Prefab("FittedBack_Harness");
             set.Holster = Prefab("DropLeg");
             set.FitsBody = body.sharedMesh;
+            set.OwnBody = Slim(body.sharedMesh, body.sharedMaterials);
             set.StockPack = new[] { "SM_Chr_Attach_Backpack_01 (1)", "SM_Chr_Attach_Bedroll_01" };
             set.StockHat = new[] { "SM_Chr_Attach_Hunter_Male_Hat_01" };
             EditorUtility.SetDirty(set);
@@ -317,7 +318,7 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>A body mesh to wear: it must have the bones of the character's own.</summary>
-        private static Mesh Body(string name, Mesh own)
+        private static Mesh Body(string name, Mesh own, Material[] materials)
         {
             var mesh = LocalAssetRegistrySetup.FindByName<Mesh>(name, "t:Mesh", ".asset", Pack);
             if (mesh == null || mesh.bindposes.Length != own.bindposes.Length)
@@ -326,7 +327,37 @@ namespace Game.DevTools.Editor
                 return null;
             }
 
-            return mesh;
+            return Slim(mesh, materials);
+        }
+
+        private static int Bytes(Mesh mesh)
+        {
+            var sum = 0;
+            for (var i = 0; i < mesh.vertexBufferCount; i++)
+            {
+                sum += mesh.GetVertexBufferStride(i);
+            }
+
+            return sum;
+        }
+
+        /// <summary>The local copy the game wears; the artist's own file stays as it is.</summary>
+        private static Mesh Slim(Mesh source, Material[] materials)
+        {
+            var path = $"{LocalAssetRegistrySetup.LocalFolder}/Characters/slim.{source.name}.asset";
+            var slim = SlimMesh.Of(source, SlimMesh.NeedsTangents(source, materials));
+            Debug.Log($"{Tag} {source.name}: {Bytes(source)} bytes a vertex, now {Bytes(slim)}");
+            var old = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (old == null)
+            {
+                AssetDatabase.CreateAsset(slim, path);
+                return slim;
+            }
+
+            EditorUtility.CopySerialized(slim, old); // the same asset again: what refers to it stays
+            Object.DestroyImmediate(slim);
+            EditorUtility.SetDirty(old);
+            return old;
         }
     }
 }

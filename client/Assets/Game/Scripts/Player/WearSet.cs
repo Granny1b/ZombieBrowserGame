@@ -44,6 +44,9 @@ namespace Game.Player
         [Tooltip("The body mesh the vests were made from: another one keeps its own.")]
         public Mesh FitsBody;
 
+        [Tooltip("The same body, cheaper to bend (SlimMesh). None = the model's own.")]
+        public Mesh OwnBody;
+
         [Tooltip("Objects of the model that are never shown with this set: the pack it is built with.")]
         public string[] StockPack = Array.Empty<string>();
 
