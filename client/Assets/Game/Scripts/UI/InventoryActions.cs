@@ -154,13 +154,27 @@ namespace Game.UI
             return default;
         }
 
-        /// <summary>The items that go in a place of this weapon.</summary>
+        /// <summary>The part this weapon comes with in a place, as an item; -1 for none.</summary>
+        public static int OwnPart(ItemContent content, int weapon, int place)
+        {
+            for (var item = 0; item < content.Catalog.Count; item++)
+            {
+                if (content.Catalog[item].PartNumber > 0 && content.Catalog[item].PartPlace == place && content.Catalog.ComesWith(weapon, item))
+                {
+                    return item;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>The items that go in a place of this weapon, without the one it comes with.</summary>
         public static IEnumerable<int> PartsFor(ItemContent content, int weapon, int place)
         {
             for (var item = 0; item < content.Catalog.Count; item++)
             {
                 var settings = content.Catalog[item];
-                if (settings.PartNumber > 0 && (place < 0 || settings.PartPlace == place) && content.Catalog.PartFits(weapon, item))
+                if (settings.PartNumber > 0 && (place < 0 || settings.PartPlace == place) && content.Catalog.PartGoesOn(weapon, item))
                 {
                     yield return item;
                 }
@@ -183,7 +197,7 @@ namespace Game.UI
             {
                 var item = inventory.Backpack[i];
                 if (item.IsEmpty || !content.Catalog.IsItem(item.Item) || content.Catalog[item.Item].PartNumber == 0 ||
-                    content.Catalog[item.Item].PartPlace != place || !content.Catalog.PartFits(weapon.Item, item.Item))
+                    content.Catalog[item.Item].PartPlace != place || !content.Catalog.PartGoesOn(weapon.Item, item.Item))
                 {
                     continue;
                 }
@@ -198,23 +212,31 @@ namespace Game.UI
         private static uint WeaponFor(ClientInventory inventory, ItemContent content, int part, uint chosen)
         {
             var weapon = OwnWeapon(inventory, content, chosen);
-            if (!weapon.IsEmpty && content.Catalog.PartFits(weapon.Item, part))
+            if (!weapon.IsEmpty && content.Catalog.PartGoesOn(weapon.Item, part))
             {
                 return chosen;
             }
 
+            var own = 0u; // a weapon that comes with it: only so that the player reads why
             foreach (var items in new[] { inventory.Equipment, inventory.Backpack })
             {
                 for (var i = 0; i < items.Count; i++)
                 {
-                    if (!items[i].IsEmpty && content.Catalog.PartFits(items[i].Item, part))
+                    if (items[i].IsEmpty || !content.Catalog.PartFits(items[i].Item, part))
+                    {
+                        continue;
+                    }
+
+                    if (!content.Catalog.ComesWith(items[i].Item, part))
                     {
                         return items[i].Handle;
                     }
+
+                    own = own == 0u ? items[i].Handle : own;
                 }
             }
 
-            return 0u;
+            return own;
         }
 
         /// <summary>A part goes on a weapon; one that is there comes off and goes into the backpack.</summary>
@@ -224,6 +246,11 @@ namespace Game.UI
             if (part.IsEmpty || gun.IsEmpty || !content.Catalog.PartFits(gun.Item, part.Item))
             {
                 return ItemPlan.Refused(InventoryError.DoesNotFit);
+            }
+
+            if (content.Catalog.ComesWith(gun.Item, part.Item))
+            {
+                return new ItemPlan { Reason = InventoryError.NothingToDo, Weapon = weapon };
             }
 
             if (from.Area != ItemArea.Backpack)
@@ -244,6 +271,7 @@ namespace Game.UI
         public static string PartNotice(InventoryReply reply) => reply switch
         {
             (InventoryReply)InventoryError.DoesNotFit => "It does not fit on this weapon",
+            (InventoryReply)InventoryError.NothingToDo => "This weapon has one already",
             (InventoryReply)InventoryError.NoSpace => "No room in the backpack for what comes off",
             InventoryReply.WeaponBusy => "Not while the weapon is busy",
             InventoryReply.PartsOff => "Parts cannot be changed right now. Nothing is lost",
@@ -281,6 +309,24 @@ namespace Game.UI
 
             var line = $"{content.NameOf(weapon)}, {rounds} / {content.Catalog.MagazineSize(weapon, parts)} rounds";
             return parts.IsEmpty ? line : line + ", with " + PartNames(content, parts);
+        }
+
+        /// <summary>
+        /// Does this version know every part on a stored weapon (the API's ids with commas, null or empty for none)? If not, the
+        /// character cannot come in with it.
+        /// </summary>
+        public static bool KnowsParts(ItemContent content, string attachments)
+        {
+            foreach (var id in string.IsNullOrEmpty(attachments) ? System.Array.Empty<string>() : attachments.Split(','))
+            {
+                var item = content.Catalog.IndexOf(id);
+                if (item < 0 || content.Catalog[item].PartNumber == 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>What a part changes, in the player's words: "Heard 70 % less far, no flash, damage -8 %".</summary>
@@ -326,17 +372,19 @@ namespace Game.UI
         public static string FitsOn(ItemContent content, int part)
         {
             var names = new List<string>();
+            var own = new List<string>();
             var guns = 0;
             for (var item = 0; item < content.Catalog.Count; item++)
             {
                 guns += content.Catalog[item].MagazineSize > 0 ? 1 : 0;
                 if (content.Catalog.PartFits(item, part))
                 {
-                    names.Add(content.NameOf(item));
+                    (content.Catalog.ComesWith(item, part) ? own : names).Add(content.NameOf(item));
                 }
             }
 
-            return names.Count == guns ? "Fits every gun"
+            return names.Count == 0 && own.Count > 0 ? $"{string.Join(", ", own)}: has one already"
+                : names.Count == guns ? "Fits every gun"
                 : names.Count > 3 ? $"Fits {names[0]}, {names[1]} and {names.Count - 2} more"
                 : "Fits " + string.Join(", ", names);
         }

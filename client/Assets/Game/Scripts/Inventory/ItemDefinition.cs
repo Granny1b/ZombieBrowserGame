@@ -108,6 +108,8 @@ namespace Game.Inventory
                 settings.PartRounds = part.Effects.MagazineRounds;
                 settings.PartWeaponIds = Array.ConvertAll(
                     Array.FindAll(weapons != null ? weapons.Weapons : Array.Empty<WeaponDefinition>(), part.Fits), w => w.Id);
+                settings.PartStandardOnIds = Array.FindAll(settings.PartWeaponIds,
+                    id => parts.StandardOf(weapons.FindWeapon(id), part.Slot) == part);
             }
 
             return settings;

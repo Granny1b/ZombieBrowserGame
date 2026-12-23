@@ -403,7 +403,7 @@ namespace Game.Inventory.Server
                 return Refuse(InventoryError.DoesNotFit);
             }
 
-            if (gun.Parts[settings.PartPlace] == settings.PartNumber)
+            if (gun.Parts[settings.PartPlace] == settings.PartNumber || Catalog.ComesWith(gun.Item, item.Item))
             {
                 return Refuse(InventoryError.NothingToDo);
             }

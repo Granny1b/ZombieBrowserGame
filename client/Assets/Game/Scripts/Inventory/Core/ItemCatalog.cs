@@ -87,6 +87,13 @@ namespace Game.Inventory
         /// <summary>Does this item go on this weapon?</summary>
         public bool PartFits(int weapon, int part) => Array.IndexOf(_partWeapons[part], weapon) >= 0;
 
+        /// <summary>Does this weapon come with this part (the sniper's own scope)?</summary>
+        public bool ComesWith(int weapon, int part) =>
+            IsItem(weapon) && Array.IndexOf(_items[part].PartStandardOnIds, _items[weapon].Id) >= 0;
+
+        /// <summary>It fits, and it is not what the weapon has anyway: worth putting on.</summary>
+        public bool PartGoesOn(int weapon, int part) => PartFits(weapon, part) && !ComesWith(weapon, part);
+
         /// <summary>The first place with a part that does not belong there on this item, -1 when all is well.</summary>
         public int FirstWrongPart(int item, WeaponParts parts)
         {

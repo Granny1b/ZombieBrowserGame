@@ -511,7 +511,7 @@ namespace Game.Inventory
             {
                 foreach (var item in _inventory.Backpack)
                 {
-                    if (!item.IsEmpty && _content.Catalog.IsItem(item.Item) && _content.Catalog.PartFits(gun.Item, item.Item))
+                    if (!item.IsEmpty && _content.Catalog.IsItem(item.Item) && _content.Catalog.PartGoesOn(gun.Item, item.Item))
                     {
                         _inventory.RequestFit(item.Handle, gun.Handle);
                         return;

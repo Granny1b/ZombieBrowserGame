@@ -438,6 +438,9 @@ namespace Game.UI
                 {
                     var place = slot.Spot.Slot;
                     item = InventoryActions.PartOn(content, weapon, place);
+                    SetText(slot.Label, !weapon.IsEmpty && InventoryActions.OwnPart(content, weapon.Item, place) >= 0
+                        ? "Own " + InventoryActions.PlaceNames[place].ToLowerInvariant()
+                        : InventoryActions.PlaceNames[place]);
                     slot.InPack = item.IsEmpty ? InventoryActions.PartsInPack(_inventory, content, weapon, place, out _) : 0;
                     SetActive(slot.Root.gameObject, !weapon.IsEmpty && InventoryActions.PartsFor(content, weapon.Item, place).Any());
                 }
@@ -661,7 +664,7 @@ namespace Game.UI
 
             if (slot.Label != null)
             {
-                slot.Label.enabled = !isItem || slot.Spot.Slot < 4; // the number of a weapon slot stays
+                slot.Label.enabled = !isItem || slot.Spot.Area == ItemArea.Equipment && slot.Spot.Slot < 4; // the number of a weapon slot stays
             }
         }
 
@@ -899,7 +902,7 @@ namespace Game.UI
         {
             if (!plan.Send(_inventory) && plan.Reason != InventoryError.None)
             {
-                if (plan.Reason == InventoryError.DoesNotFit)
+                if (plan.Reason == InventoryError.DoesNotFit || plan.Reason == InventoryError.NothingToDo && plan.Weapon != 0u)
                 {
                     TellOfParts((InventoryReply)plan.Reason);
                     return;
@@ -1041,16 +1044,18 @@ namespace Game.UI
         private void ShowEmptyPlace(ItemContent content, int place)
         {
             var weapon = InventoryActions.OwnWeapon(_inventory, content, _shownWeapon);
+            var own = weapon.IsEmpty ? -1 : InventoryActions.OwnPart(content, weapon.Item, place);
+            var now = own >= 0 ? $"Its own: {content.NameOf(own)}" : "Nothing is on it";
             SetText(_tipName, InventoryActions.PlaceNames[place]);
             if (InventoryActions.PartsInPack(_inventory, content, weapon, place, out var part) > 0)
             {
-                SetText(_tipText, $"In your backpack: {content.NameOf(part.Item)}\nClick: put it on");
+                SetText(_tipText, $"{now}\nIn your backpack: {content.NameOf(part.Item)}\nClick: put it on");
                 return;
             }
 
             var fits = weapon.IsEmpty ? string.Empty
                 : string.Join(", ", InventoryActions.PartsFor(content, weapon.Item, place).Select(content.NameOf));
-            SetText(_tipText, $"Nothing is on it.\nWhat goes here: {fits}");
+            SetText(_tipText, $"{now}\nWhat goes here: {fits}");
         }
 
         private void Place(RectTransform rect, Vector2 at, bool inside)

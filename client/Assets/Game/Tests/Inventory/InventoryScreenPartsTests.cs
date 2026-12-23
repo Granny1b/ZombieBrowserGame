@@ -69,6 +69,7 @@ namespace Game.Inventory.Tests
             Assert.That(Content.Catalog.PartItem(Carbine(p).Parts[1]), Is.EqualTo(Item(Silencer)));
             Assert.That(Place(screen, 1).Item.Item, Is.EqualTo(Item(Silencer)));
             Assert.That(Place(screen, 1).Count.text, Is.Empty);
+            Assert.That(Place(screen, 1).Label.enabled, Is.False, "no place name over the part");
 
             // On its own place it goes on as well, on another one not.
             from = Centre(screen, PackSpotOf(p, LargeMagazine));
@@ -143,14 +144,53 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void TheSnipersOwnScope_IsNamed_AndAFoundOneIsNotUsedUpForIt()
+        {
+            const string scope = "attachment.scope_long";
+            var match = new TestMatch();
+            var p = WithCarbineAnd(match, scope, RedDot, "weapon.sniper_bolt");
+            Assert.That(p.Inventory.Equipment[(int)EquipSlot.Secondary].Item, Is.EqualTo(Item("weapon.sniper_bolt")), "a found gun goes into a free slot");
+            var screen = Screen(p.Inventory);
+            screen.Open(0f);
+            var sniper = Centre(screen, Worn(EquipSlot.Secondary));
+            StepWith(screen, p, 1f, Mouse(sniper, down: true, held: true));
+            StepWith(screen, p, 1.1f, Mouse(sniper, up: true));
+            StepWith(screen, p, 1.2f, Mouse(Centre(screen, PartSpot(0))));
+            Assert.That(Place(screen, 0).Label.text, Is.EqualTo("Own sight"));
+            Assert.That(Place(screen, 0).Count.text, Is.EqualTo("+1"), "the red dot, not the scope it has");
+            Assert.That(screen.Slots[0].Root.root.GetComponentsInChildren<UnityEngine.UI.Text>()
+                .Any(t => t.text.Contains("Its own: " + Content.NameOf(Item(scope)))));
+
+            StepWith(screen, p, 2f, Mouse(Centre(screen, PackSpotOf(p, scope)), right: true));
+            Assert.That(p.Inventory.Pending, Is.Zero);
+            StepWith(screen, p, 2.1f);
+            Assert.That(screen.Slots[0].Root.root.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t => t.text == "This weapon has one already"));
+
+            // A client that asks all the same.
+            var answers = new System.Collections.Generic.List<InventoryReply>();
+            p.Inventory.Answered += (_, reply, __) => answers.Add(reply);
+            Assert.That(p.Inventory.RequestFit(p.Inventory.Backpack.First(i => i.Item == Item(scope)).Handle, p.Inventory.Equipment[1].Handle));
+            match.Run(40);
+            Assert.That(answers, Is.EqualTo(new[] { (InventoryReply)InventoryError.NothingToDo }));
+            Assert.That(p.Inventory.Count(Item(scope)), Is.EqualTo(1));
+            match.AssertBooksBalance();
+            screen.Close(false);
+        }
+
+        [Test]
         public void TheTexts_NameThePartsAndWhatTheyDo()
         {
+            Assert.That(InventoryActions.KnowsParts(Content, null) && InventoryActions.KnowsParts(Content, string.Empty));
+            Assert.That(InventoryActions.KnowsParts(Content, $"{Silencer},{RedDot}"));
+            Assert.That(InventoryActions.KnowsParts(Content, $"{Silencer},attachment.not_yet_known"), Is.False);
+            Assert.That(InventoryActions.KnowsParts(Content, "weapon.ar_carbine"), Is.False, "not a part");
             var silencer = Content.PartOf(Content.Catalog[Item(Silencer)].PartNumber);
             Assert.That(InventoryActions.PartEffect(silencer), Does.StartWith("Heard ").And.Contain("less far").And.Contain("no flash"));
             foreach (var part in Content.Parts.Attachments)
             {
                 Assert.That(InventoryActions.PartEffect(part), Is.Not.Empty, part.Id);
-                Assert.That(InventoryActions.FitsOn(Content, Item(part.Id)), Does.StartWith("Fits "), part.Id);
+                Assert.That(InventoryActions.FitsOn(Content, Item(part.Id)),
+                    part.Id == "attachment.scope_long" ? Does.EndWith("has one already") : Does.StartWith("Fits "), part.Id);
             }
 
             var carbine = Item("weapon.ar_carbine");

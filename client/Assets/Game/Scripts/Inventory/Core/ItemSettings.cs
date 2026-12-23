@@ -40,6 +40,9 @@ namespace Game.Inventory
         /// <summary>The weapons it fits.</summary>
         public string[] PartWeaponIds = Array.Empty<string>();
 
+        /// <summary>Those of them that come with it: fitting a found one would use it up for nothing.</summary>
+        public string[] PartStandardOnIds = Array.Empty<string>();
+
         /// <summary>Rounds it adds to the weapon's magazine.</summary>
         public int PartRounds;
 
@@ -82,6 +85,7 @@ namespace Game.Inventory
             var copy = (ItemSettings)MemberwiseClone();
             copy.AmmoIds = AmmoIds != null ? (string[])AmmoIds.Clone() : Array.Empty<string>();
             copy.PartWeaponIds = PartWeaponIds != null ? (string[])PartWeaponIds.Clone() : Array.Empty<string>();
+            copy.PartStandardOnIds = PartStandardOnIds != null ? (string[])PartStandardOnIds.Clone() : Array.Empty<string>();
             return copy;
         }
     }
