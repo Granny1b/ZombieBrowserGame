@@ -29,7 +29,7 @@ namespace Game.Tests.EditMode
         {
             _totals.PacketsIn += messages;
             _totals.BytesIn += bytes;
-            return _rule.IsFlood(client, _totals, seconds, out _);
+            return _rule.IsFlood(client, _totals, seconds, out _, out _);
         }
 
         [Test]
@@ -90,11 +90,38 @@ namespace Game.Tests.EditMode
         [Test]
         public void AServerThatStoodStill_CountsOneSecondWithTheAverage()
         {
-            // 10 s of an honest player, read in one go; then the same three times, too fast on average: three bad checks.
-            Assert.That(Second(HonestMessages * 10, HonestBytes * 10, 10f), Is.False);
-            Assert.That(Second(3100, 0, 10f), Is.False);
-            Assert.That(Second(3100, 0, 10f), Is.False);
-            Assert.That(Second(3100, 0, 10f), Is.True);
+            // 7 s of an honest player, read in one go; then the same three times, too fast on average: three bad checks.
+            Assert.That(Second(HonestMessages * 7, HonestBytes * 7, 7f), Is.False);
+            Assert.That(Second(2170, 0, 7f), Is.False);
+            Assert.That(Second(2170, 0, 7f), Is.False);
+            Assert.That(Second(2170, 0, 7f), Is.True);
+        }
+
+        // Two bad seconds and a good one, again and again: never three in a row.
+        [TestCase(1000, 0)]
+        [TestCase(0, 200000)]
+        public void AFloodWithPauses_GoesToo(int messages, int bytes)
+        {
+            var cutAfter = 0;
+            for (var s = 1; s <= 20 && cutAfter == 0; s++)
+            {
+                cutAfter = Second(s % 3 == 0 ? 0 : messages, s % 3 == 0 ? 0 : bytes) ? s : 0;
+            }
+
+            Assert.That(cutAfter, Is.InRange(4, 12));
+        }
+
+        [Test]
+        public void AFlood_IsForgotten_AfterTwentyGoodSeconds()
+        {
+            for (var round = 0; round < 5; round++)
+            {
+                Assert.That(Second(5900, 0), Is.False);
+                for (var s = 0; s < 20; s++)
+                {
+                    Assert.That(Second(0, 0), Is.False);
+                }
+            }
         }
 
         [Test]
@@ -117,7 +144,7 @@ namespace Game.Tests.EditMode
                 gone += Second(5000, 100000) ? 1 : 0;
                 other.PacketsIn += HonestMessages;
                 other.BytesIn += HonestBytes;
-                Assert.That(_rule.IsFlood(8, other, 1f, out _), Is.False);
+                Assert.That(_rule.IsFlood(8, other, 1f, out _, out _), Is.False);
             }
 
             Assert.That(gone, Is.EqualTo(1));

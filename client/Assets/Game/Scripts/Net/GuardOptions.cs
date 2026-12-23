@@ -10,7 +10,7 @@ namespace Game.Net
     /// -maxPlayers 24       players at the same time (env GAMESERVER_MAX_PLAYERS)
     /// -guardMessages 300   messages a second from one client
     /// -guardKilobytes 64   kilobytes a second from one client
-    /// -guardSeconds 3      so many bad seconds in a row before a client goes
+    /// -guardSeconds 3      so many bad seconds in a row before a client goes (or its average over 20 s is above a limit)
     /// -guardPerAddress 10  connections from one public address
     /// </code>
     /// </summary>

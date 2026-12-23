@@ -196,11 +196,11 @@ namespace Game.Net.FishNet
             _cut.Clear();
             foreach (var pair in _multipass.PerClientTotals)
             {
-                if (_flood.IsFlood(pair.Key, pair.Value, seconds, out var rates))
+                if (_flood.IsFlood(pair.Key, pair.Value, seconds, out var rates, out var over))
                 {
                     _cut.Add(pair.Key);
                     Debug.Log($"{LogTag} client {pair.Key} cut off: {rates.PacketsInPerSecond:0} messages and " +
-                              $"{rates.BytesInPerSecond / 1024f:0} KB a second, for {_options.FloodSeconds} s");
+                              $"{rates.BytesInPerSecond / 1024f:0} KB a second, for {over} s");
                 }
             }
 
