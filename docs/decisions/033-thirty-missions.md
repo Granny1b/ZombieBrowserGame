@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted (the plan's brief 2, `docs/wave-3.md`; rewards and times are the owner's to change) |
 | **Date** | 2026-12-23 |
 | **Deciders** | Project owner (rewards, times). Design by Claude Code. |
 | **Roadmap item** | Phase 7 "Missions" |
