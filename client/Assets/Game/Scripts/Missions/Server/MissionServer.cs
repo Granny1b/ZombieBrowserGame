@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using Game.Contracts.Common;
+using Game.Contracts.GameServer;
 using Game.Net;
 using UnityEngine;
 
@@ -7,8 +10,8 @@ namespace Game.Missions.Server
 {
     /// <summary>
     /// The rules of the missions (ADR 013). A client only says that F is down at a mission; whether the character is there,
-    /// alive, at the right step and long enough is decided here, in server ticks. Progress belongs to the character and lives
-    /// as long as the server runs. A step that a member of a party completes counts for the members close by as well (ADR 019
+    /// alive, at the right step and long enough is decided here, in server ticks. Progress belongs to the character; the
+    /// steps and waiting times are saved with it (ADR 039), the time spent on a step is not. A step that a member of a party completes counts for the members close by as well (ADR 019
     /// G7).
     /// </summary>
     public sealed class MissionServer : IMissionServer
@@ -33,6 +36,12 @@ namespace Game.Missions.Server
             public uint WaitsUntil;
             public bool IsFinished;
             public bool IsDirty;
+
+            /// <summary>The steps whose guards were called in this run of the mission, one bit each.</summary>
+            public ushort Called;
+
+            /// <summary>The API was not told of the last change: what it has is older than this.</summary>
+            public bool IsUnsaved;
 
             public bool IsFresh => Step == 0 && Ticks == 0 && !Waits;
         }
@@ -60,6 +69,8 @@ namespace Game.Missions.Server
         private readonly Dictionary<Guid, Character> _characters = new Dictionary<Guid, Character>();
         private readonly List<Completion> _completed = new List<Completion>();
         private readonly HashSet<(Guid, int)> _finished = new HashSet<(Guid, int)>(); // who finished which mission in this tick
+        private readonly MissionGuards _guards = new MissionGuards();
+        private IReadOnlyList<MissionPlayer> _players = Array.Empty<MissionPlayer>();
         private MissionPlaces _places;
         private IMissionWorld _world;
         private float _waitSeconds;
@@ -71,9 +82,10 @@ namespace Game.Missions.Server
             _world = world;
             _waitSeconds = waitSeconds;
             _characters.Clear();
+            _guards.Begin(world);
         }
 
-        public void Join(Guid who)
+        public void Join(Guid who, IReadOnlyList<MissionProgressDto> saved = null)
         {
             if (!_characters.TryGetValue(who, out var character))
             {
@@ -83,7 +95,66 @@ namespace Game.Missions.Server
             character.Holds = -1;
             character.Reset = true;
             StopAll(character);
+            if (saved != null)
+            {
+                Restore(character, saved);
+            }
         }
+
+        /// <summary>
+        /// The character was somewhere else since this server saw it, or never here. What it has in memory only counts where
+        /// the API was not told of it.
+        /// </summary>
+        private void Restore(Character character, IReadOnlyList<MissionProgressDto> saved)
+        {
+            for (var i = 0; i < character.Missions.Length; i++)
+            {
+                ref var now = ref character.Missions[i];
+                if (now.IsUnsaved || !_places.Has(i))
+                {
+                    continue;
+                }
+
+                var found = Read(_places.Catalog.Missions[i], saved);
+                if (found.Waits || now.Waits || found.Step != now.Step)
+                {
+                    now = found; // else it is the same run: the time of a stay and the guards that came stay as they are
+                }
+            }
+        }
+
+        /// <summary>A mission or a step that no longer exists starts anew.</summary>
+        private Progress Read(MissionDefinition definition, IReadOnlyList<MissionProgressDto> saved)
+        {
+            var progress = new Progress();
+            foreach (var one in saved)
+            {
+                if (one == null || one.missionId != definition.Id)
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(one.openAgainAt) &&
+                    DateTime.TryParse(one.openAgainAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var openAgainAt))
+                {
+                    // Never longer than the rule of today: the owner may have made it shorter, or a clock was wrong.
+                    var left = Math.Min((openAgainAt.ToUniversalTime() - _world.UtcNow).TotalSeconds, WaitOf(definition));
+                    progress.Waits = left > 0d;
+                    progress.WaitsUntil = _tick + (uint)Math.Ceiling(Math.Max(0d, left) * NetworkTimings.ServerTickRate);
+                }
+
+                if (!progress.Waits && one.started && one.step > 0 && one.step < definition.Steps.Length)
+                {
+                    progress.Step = (byte)one.step;
+                }
+
+                break;
+            }
+
+            return progress;
+        }
+
+        private float WaitOf(MissionDefinition definition) => _waitSeconds >= 0f ? _waitSeconds : definition.RepeatMinutes * 60f;
 
         public void Leave(Guid who)
         {
@@ -94,7 +165,7 @@ namespace Game.Missions.Server
 
             character.Holds = -1;
             StopAll(character);
-            if (Array.TrueForAll(character.Missions, m => m.IsFresh))
+            if (Array.TrueForAll(character.Missions, m => m.IsFresh && m.Called == 0 && !m.IsUnsaved))
             {
                 _characters.Remove(who); // nothing to remember
             }
@@ -125,6 +196,7 @@ namespace Game.Missions.Server
         public void Tick(uint tick, IReadOnlyList<MissionPlayer> players)
         {
             _tick = tick;
+            _players = players;
             for (var i = 0; i < players.Count; i++)
             {
                 var player = players[i];
@@ -143,6 +215,7 @@ namespace Game.Missions.Server
             }
 
             Share(players);
+            _guards.Tick(tick);
             foreach (var character in _characters.Values)
             {
                 if (character.SeenTick != tick) // between two lives, or gone
@@ -171,6 +244,7 @@ namespace Game.Missions.Server
             var definition = _places.Catalog.Missions[mission];
             var step = definition.Steps[now.Step];
             var place = _places.Of(mission, now.Step);
+            CallGuards(character, mission, player);
             var hold = step.Kind == MissionStepKind.Hold;
             var works = player.IsAlive && (!hold || character.Holds == mission) &&
                         MissionReach.IsNear(player.Feet, place, step.RadiusM) && (!hold || _world.IsInSight(player.Eye, place));
@@ -194,6 +268,10 @@ namespace Game.Missions.Server
             if (step.NoiseM > 0f && now.Ticks % NoiseEveryTicks == 0)
             {
                 _world.MakeNoise(player, place, step.NoiseM);
+                if (step.Guard.IsSet && step.Guard.When == MissionGuardWhen.OnNoise)
+                {
+                    CallGuard(character, mission, now.Step, player);
+                }
             }
 
             if (++now.Ticks < step.Ticks)
@@ -209,6 +287,75 @@ namespace Game.Missions.Server
             }
         }
 
+        /// <summary>The guards that come at the noise are called where it is made.</summary>
+        private void CallGuards(Character character, int mission, in MissionPlayer player)
+        {
+            var steps = _places.Catalog.Missions[mission].Steps;
+            var at = character.Missions[mission].Step;
+            if (at == 0 || !player.IsAlive)
+            {
+                return; // the mission has not begun
+            }
+
+            if (steps[at].Guard.IsSet && steps[at].Guard.When == MissionGuardWhen.OnArrival &&
+                IsWithin(player.Feet, _places.Of(mission, at), MissionGuards.ArrivalM))
+            {
+                CallGuard(character, mission, at, player);
+            }
+
+            for (var step = 0; at == steps.Length - 1 && step < steps.Length; step++)
+            {
+                if (steps[step].Guard.IsSet && steps[step].Guard.When == MissionGuardWhen.AtLastStep)
+                {
+                    CallGuard(character, mission, step, player);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Once per run of the mission, and members of a party close to each other count as one: whoever is there when they
+        /// come has had them too, and they do not come again for somebody whose party had them.
+        /// </summary>
+        private void CallGuard(Character character, int mission, int step, in MissionPlayer player)
+        {
+            var bit = (ushort)(1 << step);
+            if ((character.Missions[mission].Called & bit) != 0)
+            {
+                return;
+            }
+
+            character.Missions[mission].Called |= bit;
+            var hadThem = false;
+            for (var i = 0; i < _players.Count; i++)
+            {
+                var other = _players[i];
+                if (other.Who == player.Who || !IsWithin(other.Feet, player.Feet, SharedWithinM) ||
+                    !_characters.TryGetValue(other.Who, out var member) || !_world.AreTogether(player.Who, other.Who))
+                {
+                    continue;
+                }
+
+                ref var theirs = ref member.Missions[mission];
+                hadThem |= (theirs.Called & bit) != 0;
+                if (!theirs.Waits)
+                {
+                    theirs.Called |= bit; // who waits is not in a run
+                }
+            }
+
+            if (!hadThem)
+            {
+                _guards.Call(mission, step, _places.Catalog.Missions[mission].Steps[step].Guard, _places.Of(mission, step), _tick);
+            }
+        }
+
+        /// <summary>Seen from above.</summary>
+        private static bool IsWithin(Vector3 a, Vector3 b, float metres)
+        {
+            var (x, z) = (a.x - b.x, a.z - b.z);
+            return x * x + z * z <= metres * metres;
+        }
+
         /// <summary>The step is done, whatever the character was doing. False: there was no crate, so the last step is not.</summary>
         private bool Complete(Character character, int mission, int step, in MissionPlayer player)
         {
@@ -220,16 +367,29 @@ namespace Game.Missions.Server
             if (step + 1 < definition.Steps.Length)
             {
                 now.Step = (byte)(step + 1);
+                now.IsUnsaved = !_world.Save(player.Who, new MissionProgressDto
+                {
+                    missionId = definition.Id, started = true, step = step + 1, openAgainAt = string.Empty,
+                });
                 return true;
             }
 
-            if (!_world.GiveReward(player, definition))
+            var wait = WaitOf(definition);
+            var after = new MissionProgressDto
+            {
+                missionId = definition.Id,
+                openAgainAt = wait > 0f
+                    ? _world.UtcNow.AddSeconds(wait).ToString(ContractFormats.DateTimeUtc, CultureInfo.InvariantCulture)
+                    : string.Empty,
+            };
+            if (!_world.GiveReward(player, definition, after, out var isSaved))
             {
                 Debug.LogError($"{LogTag} no reward crate for {definition.Id}; its last step can be done again.");
                 return false;
             }
 
-            var wait = _waitSeconds >= 0f ? _waitSeconds : definition.RepeatMinutes * 60f;
+            now.IsUnsaved = !isSaved;
+            now.Called = 0; // the next run has its own
             now.Step = 0;
             now.IsFinished = true;
             now.Waits = wait > 0f;
@@ -253,9 +413,8 @@ namespace Game.Missions.Server
                     for (var i = 0; i < players.Count; i++)
                     {
                         var player = players[i];
-                        var away = player.Feet - place;
                         if (player.Who == completion.Who || !player.IsAlive ||
-                            away.x * away.x + away.z * away.z > SharedWithinM * SharedWithinM ||
+                            !IsWithin(player.Feet, place, SharedWithinM) ||
                             _finished.Contains((player.Who, completion.Mission)) || // else it would begin again at once
                             !_characters.TryGetValue(player.Who, out var character) || !_world.AreTogether(completion.Who, player.Who))
                         {

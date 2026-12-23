@@ -124,6 +124,19 @@ namespace Game.Persistence
         /// </summary>
         public CharacterPlace? Place { get; internal set; }
 
+        internal MissionProgressDto[] Missions { get; set; }
+
+        /// <summary>
+        /// Its missions as the API had them when it came (ADR 039), once: after that this server knows better. Null then, and
+        /// from an API that does not keep missions.
+        /// </summary>
+        public MissionProgressDto[] TakeMissions()
+        {
+            var missions = Missions;
+            Missions = null;
+            return missions;
+        }
+
         internal ItemDto[] Items { get; set; }
 
         internal ItemDto[] Stash { get; set; }
@@ -205,7 +218,10 @@ namespace Game.Persistence
             // Still here, or an earlier answer opened it: what we have is newer than the API's.
             if (!_sessions.TryGetValue(character, out var session))
             {
-                session = new CharacterSession(character, answer);
+                session = new CharacterSession(character, answer)
+                {
+                    Missions = _link.KnowsKind(JournalKinds.Mission) ? answer.missions ?? Array.Empty<MissionProgressDto>() : null,
+                };
                 _sessions.Add(character, session);
             }
 
@@ -252,6 +268,9 @@ namespace Game.Persistence
 
             return null;
         }
+
+        /// <summary>The character is in this run's hands: the journal may speak of it.</summary>
+        public bool IsHere(Guid character) => _sessions.ContainsKey(character);
 
         /// <summary>The client disconnected, or is made to. Its character stays until its body goes.</summary>
         public void ClientGone(JoinAttempt client)

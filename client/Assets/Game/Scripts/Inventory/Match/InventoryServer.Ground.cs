@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Contracts.GameServer;
 using Game.Inventory.Server;
 using Game.Net;
 using UnityEngine;
@@ -211,8 +212,13 @@ namespace Game.Inventory.Match
             return thing;
         }
 
-        public bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items)
+        public bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items) =>
+            DropCrate(player, items, null, out _);
+
+        public bool DropCrate(
+            IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items, MissionProgressDto after, out bool isSaved)
         {
+            isSaved = false;
             var specs = new List<ItemSpec>();
             foreach (var (id, amount) in items)
             {
@@ -238,6 +244,8 @@ namespace Game.Inventory.Match
                 return false;
             }
 
+            // First of all: it goes into the operation that made the crate.
+            isSaved = after != null && _characters.TryGetValue(player, out var character) && SaveMission(character.Id, after, withCrate: true);
             OnCommitted(result);
             var thing = AddContainer(GroundKind.Crate, crate.Id, InFrontOf(player, 1.2f));
             thing.Expires = _tick + (uint)(BodySeconds * TickRate);

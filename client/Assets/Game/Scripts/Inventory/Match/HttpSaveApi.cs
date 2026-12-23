@@ -26,7 +26,7 @@ namespace Game.Inventory.Match
             Post(ApiRoutes.GameServerRuns, request, answer);
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer) =>
-            Post(ApiRoutes.WithId(ApiRoutes.GameServerJournal, runId), request, answer, valueWhenRefused: true);
+            Post(ApiRoutes.WithId(ApiRoutes.GameServerJournal, runId), PlainJournalRequest.Of(request), answer, valueWhenRefused: true);
 
         public void Redeem(string runId, RedeemTicketRequest request, Action<ApiAnswer<RedeemTicketResponse>> answer) =>
             Post(ApiRoutes.WithId(ApiRoutes.GameServerJoins, runId), request, answer);

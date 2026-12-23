@@ -69,6 +69,13 @@ internal static class Journal
 
     public static JournalEntryDto Left(string character) => new() { kind = JournalKinds.Left, characterId = character };
 
+    /// <summary>How far a character is with a mission (ADR 039). No step: not under way.</summary>
+    public static JournalEntryDto Mission(string character, string mission, int? step, string openAgainAt = "") => new()
+    {
+        kind = JournalKinds.Mission, characterId = character,
+        mission = new MissionProgressDto { missionId = mission, started = step is not null, step = step ?? 0, openAgainAt = openAgainAt },
+    };
+
     /// <summary>Something from the ground into a backpack: how a test gets an item into the database.</summary>
     public static JournalEntryDto Found(string id, string definition, string character, int slot, int quantity = 1, int durability = 0) =>
         Item(id, definition, ItemReasons.Pickup, Ground(quantity, durability), Pack(character, slot, quantity, durability));

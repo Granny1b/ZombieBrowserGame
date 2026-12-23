@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Game.Contracts.Common;
+using Game.Contracts.GameServer;
 using Game.Inventory.Server;
 using Game.Net;
 using Game.Persistence;
@@ -215,6 +216,13 @@ namespace Game.Inventory.Match
             (food, water, bleeding) = (place.Needs.Food, place.Needs.Water, place.Needs.Bleeding);
             return true;
         }
+
+        public MissionProgressDto[] TakeMissions(int clientId) => _link != null ? SessionOf(clientId)?.TakeMissions() : null;
+
+        public bool SaveMission(Guid character, MissionProgressDto progress) => SaveMission(character, progress, withCrate: false);
+
+        private bool SaveMission(Guid character, MissionProgressDto progress, bool withCrate) =>
+            _link != null && _sessions.IsHere(character) && _link.Mission(character, progress, withCrate);
 
         public SavedNeedsSource NeedsSource { get; set; }
 
