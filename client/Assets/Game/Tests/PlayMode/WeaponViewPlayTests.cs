@@ -233,13 +233,18 @@ namespace Game.Tests.PlayMode
                     continue;
                 }
 
-                foreach (var frames in new[] { 20, 50, 75, 92, 110, 137 })
+                // A shell takes 33 frames: the end falls on every part of one.
+                var most = 0f;
+                for (var frames = 20; frames < (_catalog.Weapons[index].PerShellReload ? 140 : 60); frames += 5)
                 {
                     yield return Run(frames, WeaponPhase.Reloading);
                     worst = 0f;
-                    yield return Run(40, WeaponPhase.Ready);
-                    Assert.Less(worst, 0.09f, $"{_catalog.Weapons[index].Id}, over after {frames} frames");
+                    yield return Run(30, WeaponPhase.Ready);
+                    most = Mathf.Max(most, worst);
                 }
+
+                Debug.Log($"[Reload End] {_catalog.Weapons[index].Id} {most * 1000f:0} mm in a frame");
+                Assert.Less(most, 0.09f, $"{_catalog.Weapons[index].Id}: a hand jumps when the reload is over");
 
                 foreach (var odd in new[] { 0f, 0.5f })
                 {
