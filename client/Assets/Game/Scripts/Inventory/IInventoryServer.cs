@@ -153,6 +153,9 @@ namespace Game.Inventory
 
         void ForgetClient(int clientId);
 
+        /// <summary>Journal entries the API has not stored yet (ADR 036); 0 when nothing is saved.</summary>
+        int SavesWaiting => 0;
+
         void AppendJson(StringBuilder json);
     }
 
