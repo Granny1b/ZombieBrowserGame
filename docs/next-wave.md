@@ -2,6 +2,8 @@
 
 Started 2026-12-22 by the lead session, which alone edits this file. Base branch for every thread: `test/next-wave` (= `main` at 5513145 plus this file and three helpers). It follows [the first master plan](master-plan.md); its closed files and common rules still count, except where this file says otherwise.
 
+**State on 2026-12-23:** all six threads are done and merged into `test/next-wave` on this PC. Next: the common tests and measurements (lead), then the owner's yes for `main` and for going online.
+
 ## Why
 
 1. The owner wants **more zombies** in the browser. A search on 2026-12-21 gave 36 checked findings: [next-wave-findings.md](next-wave-findings.md) (ids such as `render-1`). What limits us, in order: frame time in the browser, traffic per player, the download, and last the server's tick.

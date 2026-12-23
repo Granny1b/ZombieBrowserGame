@@ -166,7 +166,7 @@ services:
       GAMESERVER_PORT: "7770"
       # Server-owned load dummies (random-walking capsules) spawned at start.
       GAMESERVER_DUMMIES: ${GAMESERVER_DUMMIES:-0}
-      # Zombies in the test crowd (0 = none, at most 500).
+      # Zombies in the test crowd (0 = none, at most 1000).
       GAMESERVER_ZOMBIES: ${GAMESERVER_ZOMBIES:-0}
       # Seconds between the JSON stats lines on stdout (docker compose logs gameserver-1).
       GAMESERVER_STATS_INTERVAL: ${GAMESERVER_STATS_INTERVAL:-5}

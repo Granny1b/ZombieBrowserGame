@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted |
 | **Date** | 2026-12-22 |
 | **Deciders** | Project owner (more zombies while the browser stays smooth). Design and implementation by Claude Code |
 | **Roadmap item** | Next wave, plan steps 4 and 5 ([next-wave.md](../next-wave.md)) |

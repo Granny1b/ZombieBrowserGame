@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed: it is accepted when the lead merges it |
+| **Status** | Accepted |
 | **State** | Built on `claude/hunter-look-dcf231`, 2026-12-22 and 23, see "Slices" |
 | **Date** | 2026-12-22 |
 | **Deciders** | Project owner. Draft and build by Claude Code (thread `hunter-look`) |

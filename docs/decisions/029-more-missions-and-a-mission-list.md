@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted |
 | **Date** | 2026-12-22 |
 | **Deciders** | Project owner (rewards, times). Design by Claude Code. |
 | **Roadmap item** | Phase 7 "Missions" |

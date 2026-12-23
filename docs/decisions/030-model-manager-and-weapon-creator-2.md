@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted |
 | **Date** | 2026-12-22 |
 | **Roadmap item** | Phase 3 "Weapon Creator", Phase 8 content tools |
 | **Builds on** | ADR 012 (the tools), ADR 005 (weapons), root rule 4 (bought art stays local) |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted |
 | **State** | Built and measured 2026-12-22 and 2026-12-23 on `claude/web-speed-1972bb`. Not online |
 | **Date** | 2026-12-23 |
 | **Deciders** | Project owner. Draft by Claude Code |
