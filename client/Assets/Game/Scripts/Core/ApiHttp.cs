@@ -20,7 +20,8 @@ namespace Game.Core
     {
         void Get(string route, string bearer, Action<int, string> answer);
 
-        void Post(string route, string bearer, object body, Action<int, string> answer);
+        /// <param name="seconds">How long it may take, the body included: only something large needs more than usual.</param>
+        void Post(string route, string bearer, object body, Action<int, string> answer, float seconds = ApiHttp.TimeoutSeconds);
     }
 
     /// <summary>
@@ -38,10 +39,10 @@ namespace Game.Core
         /// <param name="origin">Scheme, host and port; the routes start with <c>/api</c>.</param>
         public ApiHttp(string origin) => _origin = origin.TrimEnd('/');
 
-        public void Get(string route, string bearer, Action<int, string> answer) => Send("GET", route, bearer, null, answer);
+        public void Get(string route, string bearer, Action<int, string> answer) => Send("GET", route, bearer, null, answer, TimeoutSeconds);
 
-        public void Post(string route, string bearer, object body, Action<int, string> answer) =>
-            Send("POST", route, bearer, body != null ? JsonUtility.ToJson(body) : null, answer);
+        public void Post(string route, string bearer, object body, Action<int, string> answer, float seconds = TimeoutSeconds) =>
+            Send("POST", route, bearer, body != null ? JsonUtility.ToJson(body) : null, answer, seconds);
 
         /// <summary>The body of an answer; null when it is none of ours (a proxy's error page, or nothing).</summary>
         public static T Read<T>(string body)
@@ -76,11 +77,11 @@ namespace Game.Core
         private readonly List<(UnityWebRequest Request, Action<int, string> Answer)> _calls =
             new List<(UnityWebRequest, Action<int, string>)>();
 
-        private void Send(string method, string route, string bearer, string json, Action<int, string> answer)
+        private void Send(string method, string route, string bearer, string json, Action<int, string> answer, float seconds)
         {
             var request = new UnityWebRequest(_origin + route, method)
             {
-                downloadHandler = new DownloadHandlerBuffer(), timeout = Mathf.CeilToInt(TimeoutSeconds), redirectLimit = 0,
+                downloadHandler = new DownloadHandlerBuffer(), timeout = Mathf.CeilToInt(seconds), redirectLimit = 0,
             };
             if (json != null)
             {
@@ -135,7 +136,7 @@ namespace Game.Core
             AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
         })
         {
-            Timeout = TimeSpan.FromSeconds(TimeoutSeconds), MaxResponseContentBufferSize = 8 * 1024 * 1024,
+            Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 8 * 1024 * 1024,
         };
 
         private readonly ConcurrentQueue<(int Status, string Body, Action<int, string> Answer)> _answers =
@@ -143,7 +144,7 @@ namespace Game.Core
 
         private readonly CancellationTokenSource _cancel = new CancellationTokenSource();
 
-        private void Send(string method, string route, string bearer, string json, Action<int, string> answer) =>
+        private void Send(string method, string route, string bearer, string json, Action<int, string> answer, float seconds) =>
             Task.Run(async () =>
             {
                 var status = 0;
@@ -161,7 +162,10 @@ namespace Game.Core
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                     }
 
-                    using var response = await _client.SendAsync(request, _cancel.Token).ConfigureAwait(false);
+                    // The client has one time limit for all its calls, so each call brings its own.
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(_cancel.Token);
+                    limit.CancelAfter(TimeSpan.FromSeconds(seconds));
+                    using var response = await _client.SendAsync(request, limit.Token).ConfigureAwait(false);
                     body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                     status = (int)response.StatusCode;
                 }

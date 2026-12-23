@@ -367,12 +367,13 @@ namespace Game.UI
 
         private void DrawPause()
         {
-            Box(0f, 0f, 460f, 410f);
-            Line("PAUSED", 145f, 40f, 30, Color.white);
-            Push("Resume", 0f, 75f, 340f, Main, Resume);
-            Push("Settings", 0f, 5f, 340f, Plain, SettingsScreen.Open);
-            Push("Leave to the menu", 0f, -65f, 340f, Plain, Leave);
-            Line("The world goes on. Your character stays\nin it for some seconds after you leave.", -145f, 60f, 18, Quiet);
+            Box(0f, 0f, 460f, 480f);
+            Line("PAUSED", 180f, 40f, 30, Color.white);
+            Push("Resume", 0f, 110f, 340f, Main, Resume);
+            Push("Settings", 0f, 40f, 340f, Plain, SettingsScreen.Open);
+            Push("Report a problem", 0f, -30f, 340f, Plain, () => Report?.Open(_canvasRoot), Report != null); // the game is in the picture, not this page
+            Push("Leave to the menu", 0f, -100f, 340f, Plain, Leave);
+            Line("The world goes on. Your character stays\nin it for some seconds after you leave.", -180f, 60f, 18, Quiet);
         }
 
         // ------------------------------------------------------------------ parts

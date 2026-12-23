@@ -185,7 +185,7 @@ namespace Game.Inventory.Tests
                 answer(Status, Body);
             }
 
-            public void Post(string route, string bearer, object body, Action<int, string> answer) => throw new NotSupportedException();
+            public void Post(string route, string bearer, object body, Action<int, string> answer, float seconds) => throw new NotSupportedException();
         }
 
         private static WeaponVersionResult Load(Api api, long version)
@@ -253,7 +253,7 @@ namespace Game.Inventory.Tests
 
             public void Get(string route, string bearer, Action<int, string> answer) => Answers.Add(answer);
 
-            public void Post(string route, string bearer, object body, Action<int, string> answer) => throw new NotSupportedException();
+            public void Post(string route, string bearer, object body, Action<int, string> answer, float seconds) => throw new NotSupportedException();
         }
 
         [Test]

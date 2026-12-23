@@ -74,7 +74,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .badge.ok { color: var(--ok); border-color: var(--ok); }
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-input[type="text"], input[type="password"] {
+input[type="text"], input[type="password"], input[type="datetime-local"] {
   background: #0f1114;
   color: var(--text);
   border: 1px solid var(--line);
@@ -107,6 +107,10 @@ pre {
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+.said { font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+.words { overflow-wrap: anywhere; }
+.picture { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
 
 .cmd { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .cmd code { flex: 1; background: #0f1114; border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; overflow-x: auto; white-space: nowrap; }

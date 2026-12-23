@@ -40,7 +40,7 @@ namespace Game.Tests.EditMode
 
         void IApiHttp.Get(string route, string bearer, Action<int, string> answer) => _open.Add((route, null, answer));
 
-        void IApiHttp.Post(string route, string bearer, object body, Action<int, string> answer) => _open.Add((route, body, answer));
+        void IApiHttp.Post(string route, string bearer, object body, Action<int, string> answer, float seconds) => _open.Add((route, body, answer));
 
         string ILoginStore.Read() => _token;
 

@@ -39,6 +39,19 @@ namespace Game.UI
         void GoIn(bool isCalled);
     }
 
+    /// <summary>The screen that sends a bug report (ADR 041), for the button of the pause page.</summary>
+    public interface IReportScreen
+    {
+        /// <summary>The keys and the Escape of this frame are for it, not for the page under it.</summary>
+        bool IsOpen { get; }
+
+        /// <summary>The player is logged in, and no other report is under way.</summary>
+        bool CanOpen { get; }
+
+        /// <param name="without">Is not to be in the picture; may be null.</param>
+        void Open(GameObject without);
+    }
+
     /// <summary>
     /// The menu (ADR 011 S8): log in, the characters, the stash, what happens while the game connects, and the pause menu.
     /// Only where there is an <see cref="AccountClient"/>. It is open whenever the player is not in the game, so it only ever
@@ -101,8 +114,11 @@ namespace Game.UI
         /// <summary>Makes what stands beside the characters. Set it in <c>BeforeSceneLoad</c>; null = nothing.</summary>
         public static Func<IMenuSide> Side { get; set; }
 
+        /// <summary>Null where nobody takes reports.</summary>
+        public static IReportScreen Report { get; set; }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => Side = null;
+        private static void ResetStatics() => (Side, Report) = (null, null);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -251,8 +267,9 @@ namespace Game.UI
         {
             var now = Time.unscaledTime;
             var keyboard = Keyboard.current;
-            var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame && !SettingsScreen.HasEscape;
-            if (SettingsScreen.IsOpen)
+            var isReporting = Report is { IsOpen: true };
+            var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame && !SettingsScreen.HasEscape && !isReporting;
+            if (SettingsScreen.IsOpen || isReporting)
             {
                 keyboard = null; // its keys are not for the page under it
             }
