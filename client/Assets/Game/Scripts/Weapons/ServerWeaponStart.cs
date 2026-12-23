@@ -4,12 +4,13 @@ namespace Game.Weapons
 {
     /// <summary>
     /// A server's way to its weapon numbers before it opens its port (ADR 040): asks until there is an answer, and gives up
-    /// after a while, because a game with the build's numbers is better than none. What it ends with is told to every client
-    /// (<see cref="RunningWeapons.Version"/>), so the two never differ.
+    /// after a while, because a game with the build's numbers is better than none; not soon, because after a restart of the
+    /// machine the API may need longer than the game, and nobody can join without it anyway. What it ends with is told to
+    /// every client (<see cref="RunningWeapons.Version"/>), so the two never differ.
     /// </summary>
     public sealed class ServerWeaponStart
     {
-        public const float PauseSeconds = 2f, GiveUpSeconds = 60f;
+        public const float PauseSeconds = 2f, GiveUpSeconds = 180f;
 
         private readonly WeaponVersionLoader _loader;
         private readonly long _version;
