@@ -243,5 +243,80 @@ namespace Game.Inventory.Tests
             Assert.That(Load(new Api { Status = 404, Body = "{\"error\":\"none\"}" }, WeaponVersionLoader.Latest), Is.EqualTo(WeaponVersionResult.Used));
             Assert.That(RunningWeapons.Version, Is.Zero);
         }
+
+        // ------------------------------------------------------------------ late answers, and a server's start
+
+        /// <summary>Answers when the test says so.</summary>
+        private sealed class SlowApi : IApiHttp
+        {
+            public readonly List<Action<int, string>> Answers = new List<Action<int, string>>();
+
+            public void Get(string route, string bearer, Action<int, string> answer) => Answers.Add(answer);
+
+            public void Post(string route, string bearer, object body, Action<int, string> answer) => throw new NotSupportedException();
+        }
+
+        [Test]
+        public void AnAnswerThatComesTooLate_ChangesNothing()
+        {
+            var api = new SlowApi();
+            var loader = new WeaponVersionLoader(api);
+            var said = new List<string>();
+            loader.Load(7, r => said.Add("7 " + r));
+            loader.Load(8, r => said.Add("8 " + r));
+            api.Answers[1](200, JsonUtility.ToJson(Changed(_build, OneMoreRound, id: 8)));
+            api.Answers[0](200, JsonUtility.ToJson(Changed(_build, OneMoreRound, id: 7)));
+            Assert.That((RunningWeapons.Version, string.Join(",", said)), Is.EqualTo((8L, "8 Used")));
+
+            loader.Load(7, r => said.Add("7 " + r));
+            loader.Cancel();
+            api.Answers[2](200, JsonUtility.ToJson(Changed(_build, OneMoreRound, id: 7)));
+            Assert.That((RunningWeapons.Version, said.Count), Is.EqualTo((8L, 1)));
+        }
+
+        [Test]
+        public void AServer_WaitsForItsVersion()
+        {
+            var api = new SlowApi();
+            var start = new ServerWeaponStart(new WeaponVersionLoader(api), 7);
+            Assert.That(start.Tick(100f), Is.False);
+            Assert.That(start.Tick(105f), Is.False);
+            Assert.That(api.Answers, Has.Count.EqualTo(1), "one question at a time");
+            api.Answers[0](0, string.Empty);
+            Assert.That(start.Tick(105.1f), Is.False);
+            Assert.That(api.Answers, Has.Count.EqualTo(2));
+            api.Answers[1](200, JsonUtility.ToJson(Changed(_build, OneMoreRound)));
+            Assert.That(start.Tick(106f), Is.True);
+            Assert.That(RunningWeapons.Version, Is.EqualTo(7));
+        }
+
+        [Test]
+        public void AServerWithoutAnAnswer_PlaysWithTheBuild_AndStaysWithIt()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            var api = new SlowApi();
+            var start = new ServerWeaponStart(new WeaponVersionLoader(api), 7);
+            start.Tick(0f);
+            Assert.That(start.Tick(ServerWeaponStart.GiveUpSeconds - 0.1f), Is.False);
+            Assert.That(start.Tick(ServerWeaponStart.GiveUpSeconds), Is.True);
+            api.Answers[0](200, JsonUtility.ToJson(Changed(_build, OneMoreRound)));
+            Assert.That(RunningWeapons.Version, Is.Zero, "the port is open: too late");
+            Assert.That(WeaponCatalog.Active, Is.SameAs(_build));
+        }
+
+        [Test]
+        public void AServerWithAVersionItCannotPlay_StartsAtOnceWithTheBuild()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            var api = new SlowApi();
+            var start = new ServerWeaponStart(new WeaponVersionLoader(api), 7);
+            start.Tick(0f);
+            api.Answers[0](404, "{\"error\":\"no\"}");
+            Assert.That(start.Tick(0.1f), Is.True);
+            Assert.That((RunningWeapons.Version, SharedContentOfTheBuild()), Is.EqualTo((0L, true)));
+        }
+
+        private bool SharedContentOfTheBuild() =>
+            SharedContent.Describe().Contains("weapons " + StableHash.Format(_build.ComputeHash()));
     }
 }

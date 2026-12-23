@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Game.Core;
 using Game.Net;
@@ -18,7 +19,7 @@ namespace Game.Inventory
 
         private readonly Dictionary<uint, GameObject> _views = new Dictionary<uint, GameObject>();
         private readonly List<uint> _gone = new List<uint>();
-        private ItemContent _content;
+        private Func<ItemContent> _source;
         private ClientInventory _inventory;
         private Material _material;
         private MaterialPropertyBlock _block;
@@ -33,14 +34,19 @@ namespace Game.Inventory
         private Quaternion _flyTurn;
         private float _flySince;
 
-        public void Begin(ItemContent content, ClientInventory inventory)
+        public void Begin(ItemContent content, ClientInventory inventory) => Begin(() => content, inventory);
+
+        /// <param name="source">Asked every time: the content changes when a server has other weapon numbers (ADR 040).</param>
+        public void Begin(Func<ItemContent> source, ClientInventory inventory)
         {
-            _content = content;
+            _source = source;
             _inventory = inventory;
-            _material = content.PlaceholderMaterial;
+            _material = _content.PlaceholderMaterial;
             _block = new MaterialPropertyBlock();
             inventory.Answered += OnAnswered;
         }
+
+        private ItemContent _content => _source();
 
         private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount)
         {

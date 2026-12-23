@@ -32,11 +32,13 @@ namespace Game.Weapons
         private const string LogTag = "[Content]";
 
         private readonly IApiHttp _http;
+        private int _question; // an answer to an earlier one is ignored
 
         public WeaponVersionLoader(IApiHttp http) => _http = http;
 
         public void Load(long version, Action<WeaponVersionResult> done)
         {
+            var question = ++_question;
             if (version == RunningWeapons.Version)
             {
                 done(WeaponVersionResult.Used); // a version never changes
@@ -52,8 +54,17 @@ namespace Game.Weapons
             }
 
             _http.Get(version == Latest ? ApiRoutes.ContentVersionsLatest : ApiRoutes.ContentVersionWeaponsFor(version), string.Empty,
-                (status, body) => done(Take(version, status, body)));
+                (status, body) =>
+                {
+                    if (question == _question)
+                    {
+                        done(Take(version, status, body));
+                    }
+                });
         }
+
+        /// <inheritdoc/>
+        public void Cancel() => _question++;
 
         void IJoinContent.Prepare(long version, Action<JoinRefusal> ready) => Load(version, result => ready(result switch
         {

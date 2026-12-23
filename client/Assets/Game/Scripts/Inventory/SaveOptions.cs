@@ -1,4 +1,5 @@
 using System;
+using Game.Weapons;
 
 namespace Game.Inventory
 {
@@ -23,7 +24,10 @@ namespace Game.Inventory
         public string MapId;
         public string Build;
 
-        /// <summary>The published version of the numbers this server plays with; 0 = those of its build.</summary>
+        /// <summary>
+        /// The published version of the weapon numbers (ADR 040): 0 = those of the build, <see cref="WeaponVersionLoader.Latest"/>
+        /// = whatever was published last. The run is told what the server really plays with (<see cref="RunningWeapons.Version"/>).
+        /// </summary>
         public long ContentVersion;
 
         /// <summary>
@@ -51,10 +55,14 @@ namespace Game.Inventory
 
             var pinned = variable(ContentVersionVariable)?.Trim();
             var version = 0L;
-            if (!string.IsNullOrEmpty(pinned)
+            if (string.Equals(pinned, "latest", StringComparison.OrdinalIgnoreCase))
+            {
+                version = WeaponVersionLoader.Latest;
+            }
+            else if (!string.IsNullOrEmpty(pinned)
                 && !long.TryParse(pinned, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out version))
             {
-                problem ??= $"{ContentVersionVariable} is not a version number (0 = the numbers of the build)";
+                problem ??= $"{ContentVersionVariable} is not a version number (0 = the numbers of the build, latest = the newest version)";
             }
 
             return new SaveOptions { ApiUrl = url.TrimEnd('/'), Token = token, ContentVersion = version };
