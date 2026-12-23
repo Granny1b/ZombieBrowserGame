@@ -25,7 +25,7 @@ The server packs helmet, armour and backpack into a `uint` (`WornItems.Pack`): 8
 
 The server builds the number from the equipment slots where it already says which weapons are carried (`InventoryServer.ShowOnBody`): it only reads. A hit that leaves a vest whole gives the same number, so nothing is sent; the hit that breaks it changes one bit. "Broken" is the same test as for the protection: there is an item, and its durability is 0. Who joins later gets the number with the player's spawn message. That message is 4 bytes longer, so server and web page must match: `SharedContent` part `worn`, and an old page is told to reload.
 
-**A dead player keeps the look it died in.** At death the items move to the body on the ground, so the server says "wears nothing" at once. The picture ignores that while the player is dead: else helmet and vest would vanish in the middle of the fall. The next life is a new player object and shows what it really has.
+**A dead player keeps the look it died in.** At death the items move to the body on the ground, so the server says "wears nothing" at once. The picture ignores that while the player is dead: else helmet and vest would vanish in the middle of the fall. The next life is a new player object and shows what it really has. The same holds for the harness and the holster. The limit: somebody who first comes near **after** the death never saw the look, and sees the body without gear.
 
 ### H2. One asset per character says what its gear looks like
 
@@ -66,7 +66,11 @@ The driver bends back, neck and head in the animation pass, the new motion bends
 
 ### H6. Nobody pays for what is not seen
 
-The new motion runs only for bodies that are drawn. Far away the gear drops its small parts with the model's own.
+The new motion runs only for bodies that are drawn, and only up to the last detail step of the weapon view: beyond 35 m (more through a scope) a player keeps the old pose model. Far away the gear drops its small parts with the model's own.
+
+### H7. The game draws slim copies of the body meshes
+
+A browser bends every vertex of a character on the processor. The artist's vest has half as many vertices again as the bare body (6562 against 4356), and that alone was all of the extra time (see "Measured"). `LocalWearSetup` therefore makes a local copy of the body and of both vests with only what the picture needs (`SlimMesh`): position, normal, one texture coordinate and the two strongest bones, 48 bytes a vertex instead of 88. Tangents go only when the material's normal map is flat everywhere on that mesh, which the setup looks up in the picture itself. Same triangles, same outline: in the animation review 0.03 % of the pixels differ visibly. The artist's files are not touched, and the wear set still recognises the body by the original mesh.
 
 ## Slices
 
@@ -101,7 +105,25 @@ All with helmet, vest and the large pack; the old motion was only ever checked w
 
 ## Measured
 
-At the end of the last slice.
+**Browser, 20 armed players 5 to 18 m away in the town, everybody with helmet, vest and large pack** (ADR 027's benchmark: ms of main-thread work per picture, 16.7 is what 60 pictures a second leave; one build with switches, so only the look differs; two runs of the same thing lie 1 to 2 % apart):
+
+| | Full speed, mean | 95 % | Slowed 4x, mean | 95 % |
+|---|---|---|---|---|
+| Old look, no gear | 6.35 | 6.86 | 29.9 | 34.5 |
+| All of this, artist's meshes as they are | 7.8 | | 36.0 | |
+| **All of this, slim copies (H7)** | **5.24** | 5.80 | **25.1** | 29.6 |
+
+So 20 players in full gear are now cheaper than 20 without were before. Where the time went, by piece (old motion, full speed): nothing worn 6.29, helmet 6.29, pack 6.37, **vest 7.55**, a slim vest 5.05. Draw calls 757 to 760, triangles 1156k to 1161k.
+
+**The same without players** (40 zombies): 6.97 to 6.94 ms, slowed 40.4 both: no change.
+
+**Script time of 20 players** (editor, ms per frame, old to new): near 0.45 to 0.61, far 0.445 to 0.49, not seen 0.095 to 0.097. Nothing is allocated.
+
+**Download** (WebGL, compressed): 91.06 to 91.42 million bytes, +0.36 MB. The limit was 4.
+
+**A reload that ends at any moment**: no hand moves more than 73 mm in a frame for any weapon (the test allows 90). Without the seam of H4 the shotgun of another player jumped 794 mm.
+
+**Real run** (2026-12-23, server and clients built for Windows, town, 40 zombies, four bots, 3.5 minutes, 18 deaths; the starting kit was given helmet, vest and large pack for this run only). A second client joined 25 s after the first two and photographed the others twice a second: it saw their gear at once; the dead kept theirs; every new life showed its own; a helmet taken off and a small backpack found on the way showed within the same second; weapons were in the hands. No errors in any log. Nobody was looking through a real browser in this run, and the picture was judged from stills, not from video.
 
 ## Left out
 
