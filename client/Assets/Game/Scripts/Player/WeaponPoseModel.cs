@@ -358,6 +358,17 @@ namespace Game.Player
         /// <summary>The recorded swing of this weapon, or null: then it goes through the three swing poses of its hold.</summary>
         public BodyMotion SwingMotion { get; set; }
 
+        /// <summary>
+        /// Somebody else moves the weapon between the body and the hands (<see cref="WeaponTransfer"/>): during a switch the pose
+        /// stays the hold it would have without one.
+        /// </summary>
+        public bool Transfers { get; set; }
+
+        /// <summary>How far the stage shown now has come, 0..1.</summary>
+        public float StageProgress => _duration > 0f ? Mathf.Clamp01(_time / _duration) : 1f;
+
+        public byte ShownStage => _stage;
+
         /// <summary>The newest result of <see cref="Update"/>.</summary>
         public WeaponPose Pose { get; private set; } = new WeaponPose { Rotation = Quaternion.identity, RightGrip = 1f };
 
@@ -527,7 +538,11 @@ namespace Game.Player
                     leftArm = 1f;
                     break;
                 case WeaponPhase.Switching:
-                    Switch(t, ref pose, ref hold, ref leftArm);
+                    if (!Transfers)
+                    {
+                        Switch(t, ref pose, ref hold, ref leftArm);
+                    }
+
                     break;
                 case WeaponPhase.Swing:
                     Swing(t, ref pose, ref hold);
@@ -651,7 +666,7 @@ namespace Game.Player
         }
 
         /// <summary>Put away from the hands, not from a draw that was broken off.</summary>
-        private bool FromTheHands => _phase == WeaponPhase.Switching && _stage == WeaponState.StageHolster && _looseFrom.Passing < 0.01f;
+        private bool FromTheHands => !Transfers && _phase == WeaponPhase.Switching && _stage == WeaponState.StageHolster && _looseFrom.Passing < 0.01f;
 
         private void Enter(WeaponPhase phase, byte stage, bool magazineEmpty)
         {

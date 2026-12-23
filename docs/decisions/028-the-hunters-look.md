@@ -1,0 +1,89 @@
+# ADR 028: The Hunter's look
+
+| | |
+|---|---|
+| **Status** | Proposed: it is accepted when the lead merges it |
+| **State** | Being built on `claude/hunter-look-dcf231` since 2026-12-22, see "Slices" |
+| **Date** | 2026-12-22 |
+| **Deciders** | Project owner. Draft and build by Claude Code (thread `hunter-look`) |
+| **Roadmap item** | Phase 7 look and feel |
+| **Supersedes / superseded by** | Adds to [ADR 005](005-weapons-and-combat.md) (the pose model stays and is the fallback) and [ADR 003](003-player-movement.md) (animation) |
+
+## Context
+
+ChatGPT, the project's artist, finished new art for the player character on 21 and 22 December 2026: worn helmet and vest (whole and broken), three fitted backpacks, a harness, a leg holster, and a reference for how the Hunter draws, holsters, aims, fires, reloads, looks up and down and steps to the side. The art is bought or made from bought art, so it stays in the git-ignored folders of the owner's PC. The game used none of it: a player in a helmet looked like one without, and weapons hung in the air beside the hip.
+
+## What does not change
+
+Everything here is a picture. Timings, fire permission, hit boxes, the motor state on the wire and prediction are as before. The stages of the weapon state (server) stay the clock; every motion is a share of the stage it belongs to. A clean clone without the art looks and works as before: the pose model of ADR 005 poses the weapons.
+
+## Decisions
+
+### H1. What is worn goes over the wire as one number, and only when it changes
+
+The server packs helmet, armour and backpack into a `uint` (`WornItems.Pack`): 8 bits per piece, the item's place in the shared item catalog (255 = nothing), and for helmet and armour one bit "broken" (durability 0). It is a `SyncVar` of the player next to `_carried`, so it costs 4 bytes when somebody changes clothes and nothing otherwise. Clients turn it back into item ids with the same catalog. A number that does not fit the catalog shows nothing, instead of the wrong thing.
+
+The server builds the number from the equipment slots where it already says which weapons are carried (`InventoryServer.ShowOnBody`): it only reads. A hit that leaves a vest whole gives the same number, so nothing is sent; the hit that breaks it changes one bit. "Broken" is the same test as for the protection: there is an item, and its durability is 0. Who joins later gets the number with the player's spawn message. That message is 4 bytes longer, so server and web page must match: `SharedContent` part `worn`, and an old page is told to reload.
+
+**A dead player keeps the look it died in.** At death the items move to the body on the ground, so the server says "wears nothing" at once. The picture ignores that while the player is dead: else helmet and vest would vanish in the middle of the fall. The next life is a new player object and shows what it really has.
+
+### H2. One asset per character says what its gear looks like
+
+`WearSet` (asset id `wear.<character id>`) holds the pieces by item id, whole and broken, with their bone; `TransferSet` (`moves.<character id>`) holds the paths of each weapon between body and hands. Both are made by `LocalWearSetup` from the art by name, and live only in the local registry override. Committed code knows ids, names and numbers. No `WearSet` = no gear shown, no `TransferSet` = the old motion. The pieces fit one body mesh only (`WearSet.FitsBody`): a player model with another body gets no gear and the old motion, and keeps its own hat and pack.
+
+The vest is another skinned mesh with the same bones in the place of the body's own, not a second mesh on top: no more draw calls and nothing pokes through.
+
+### H3. Weapons hang on fitted mounts
+
+Each backpack, the harness and the holster carry a point per weapon (`Stow_<weapon>`). The back has room for one long gun and the axe, as the art is fitted; the long gun shown is the last one that was in the hands, else the primary one. The harness is only shown without a backpack and with something to carry.
+
+### H4. Motion as numbers, not as clips
+
+The artist's arm motion comes as clips and as the formulas they were made with. The game uses the formulas (`WeaponHandling`, `WeaponTransfer`): our solver has to put the hands on the weapon in any case, so it would overwrite the arms of a clip, and a formula follows every look angle, crouch and server time. That also keeps the download small. The slow side and back steps are clips (`Hunter_Stand_*`, `Hunter_Crouch_*`), because there the feet are the point.
+
+Where two motions meet (a reload broken off, a weapon change in the middle of a shot, the end of a sprint) the weapon and both hands go on from where they were seen and join the new motion within 0.1 to 0.3 s ("seam"). A hand that stays on the weapon keeps its place on the weapon meanwhile.
+
+### H4b. The long guns take a way of their own past a vest
+
+The artist's path was checked against bones, not against the skin of a vest, and says so. Played as it is, the stock goes 55 to 75 mm into the chest. `TransferSet.LongGunWay` adds to it: off the back the rear hangs beside the forearm, then the gun crosses the chest with the muzzle low to the left, and comes up to the shoulder from there. The left hand turns about the fore-end meanwhile, as a hand does. Its numbers were found by trying some hundred ways against the animation review's own measurements (carbine, and the sniper with its longer stock). They are data of the local asset, set by `LocalWearSetup`, not code.
+
+A hand that holds nothing yet and goes to the next weapon blends its joints, not its palm in space: from the axe behind the back to the holster the wrist would have bent 102° sideways (a wrist can 25°).
+
+### H5. The back is bent once
+
+The driver bends back, neck and head in the animation pass, the new motion bends them after it. `LookShare` splits one look between the two, so a change from one to the other never counts twice.
+
+### H6. Nobody pays for what is not seen
+
+The new motion runs only for bodies that are drawn. Far away the gear drops its small parts with the model's own.
+
+## Slices
+
+| # | What | State |
+|---|---|---|
+| 1 | Helmet, vest and backpack are seen | Done |
+| 2 | Weapons on fitted mounts | Done |
+| 3 | Draw and holster | Done; what is not perfect: see "Draw and holster in numbers" |
+| 4 | Aim, fire, reload, look up and down | In work |
+| 5 | Side and back steps | Open |
+
+## Draw and holster in numbers
+
+The animation review now also looks at the way between body and hands: contact is measured against the place the hand is meant to have at that moment (`PlayerWeaponView.Holds`), and only while it holds. The limits are the same as for every other animation; they were not loosened, and some of these moves do not meet them for a few frames:
+
+| | Within the limits | Over them, for a few frames of a fast move |
+|---|---|---|
+| Pistols | Drawing; putting the light one away | The heavy one: two frames 32 mm (limit 30) |
+| Carbine, battle rifle, sniper, shotgun | Chest and vest on the way (55 to 75 mm before H4b), but for the battle rifle put away without a backpack: 41 mm in the upper back | 35 to 46 mm in the left upper arm or elbow while the left hand swings the gun round (limit 10), the left wrist up to 13° over, fingers up to 17 mm in the fore-end (limit 8) |
+| Fire axe | Body | The right hand on its way behind the back (jumps up to 99 mm against 30), thumb 18 mm in the handle |
+
+To the eye they look right from the front, the side and behind, see the pictures. A path drawn against the skin of the vest and the left arm would do better than more numbers: that is asked of the artist.
+
+## Measured
+
+At the end of the last slice.
+
+## Left out
+
+- **Planted quarter turns** (`TurnLeft90`, `TurnRight90`). The clips are made for a turn of exactly 90° over 0.93 s. A player with a mouse turns by any amount, at any speed, and back again. The feet go on stepping after the body as before (`FootPlanter`).
+- The recorded axe swing and the carry in a sprint stay as they were.

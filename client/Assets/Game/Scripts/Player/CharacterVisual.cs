@@ -23,6 +23,8 @@ namespace Game.Player
         [Tooltip("Asset ID of this character's visual.")]
         [SerializeField] private string _assetId = AssetRegistry.PlayerCharacterId;
 
+        public string CharacterId => _assetId;
+
         [Tooltip("Placeholder objects hidden when the ID resolves to a prefab (the capsule's Body and Visor).")]
         [SerializeField] private GameObject[] _placeholder = new GameObject[0];
 

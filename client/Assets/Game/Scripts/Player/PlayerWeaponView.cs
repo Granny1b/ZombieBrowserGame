@@ -69,6 +69,7 @@ namespace Game.Player
             public Transform Mount; // its place on the worn gear; null = the hold profile says where it hangs
             public HandRound Round;
             public BodyMotion Swing; // recorded, on the owner's PC only
+            public TransferSet.Moves Moves; // how it is drawn and put away, on the owner's PC only
         }
 
         /// <summary>The right hand on its way between two weapons rests here: in front of the body, below the shoulder.</summary>
@@ -131,6 +132,66 @@ namespace Game.Player
         private Vector3 _muzzleFrame; // the hold frame of the last frame shown
         private Quaternion _muzzleLook = Quaternion.identity, _muzzleOrbit = Quaternion.identity;
 
+        private WeaponTransfer _transfer; // null without the art
+        private TransferSet _moves;
+        private bool _moving; // last frame the weapon was between the body and the hands
+        private byte _movingStage;
+        private float _stance = 1f; // the share of the hold's stance the back has now
+        private float _crouch; // 0..1, smooth
+        private Seam _weaponSeam, _rightSeam, _leftSeam;
+        private ArmIk.Joints _leftJoints, _leftReleaseFrom;
+        private bool _releaseLeft;
+
+        /// <summary>
+        /// What was shown last of the weapon or of a hand, in the body's space: another way to pose it starts from there,
+        /// whatever was going on.
+        /// </summary>
+        private struct Seam
+        {
+            public Vector3 Position, Elbow;
+            public Quaternion Rotation;
+            public bool Known;
+            private Vector3 _position, _elbow;
+            private Quaternion _rotation;
+            private float _left, _seconds;
+
+            /// <summary>
+            /// The hand holds nothing yet: the arm comes from these joints. Both ends are arms as they can be, so all between
+            /// is too; a palm turned round in space from behind the back to the holster bends the wrist past what it can.
+            /// </summary>
+            public bool Free;
+
+            public ArmIk.Joints From;
+
+            /// <summary>1 right after a change, 0 when it is over.</summary>
+            public float Share => _left > 0f ? Mathf.SmoothStep(0f, 1f, _left / _seconds) : 0f;
+
+            public bool Open => _left > 0f;
+
+            public void Cut(float seconds)
+            {
+                if (Known)
+                {
+                    _left = _seconds = seconds;
+                    (_position, _rotation, _elbow) = (Position, Rotation, Elbow);
+                }
+            }
+
+            public void Step(float dt) => _left = Mathf.Max(0f, _left - dt);
+
+            /// <summary>What is posed now, with what is left of the last way; that is what counts as shown.</summary>
+            public void Sew(Vector3 position, Quaternion rotation, Vector3 elbow)
+            {
+                var share = Share;
+                Position = share > 0f ? Vector3.Lerp(position, _position, share) : position;
+                Rotation = share > 0f ? Quaternion.Slerp(rotation, _rotation, share) : rotation;
+                Elbow = share > 0f ? Vector3.Slerp(elbow, _elbow, share) : elbow;
+                Known = true;
+            }
+        }
+
+        private const float SeamIn = 0.1f, SeamOut = 0.18f, HandDown = 0.3f, HandOver = 0.16f; // seconds: into a move, out of it, for a hand that has let go, and for one that goes straight to the next weapon
+
         private const int NoWeapon = int.MinValue;
 
         /// <summary>From where the hand leaves a long gun to where it hangs, and from there to the second one (metres, the chest's space).</summary>
@@ -146,6 +207,18 @@ namespace Game.Player
 
         /// <summary>The numbers of the weapon shown now (for the animation review).</summary>
         public WeaponVisualDefinition.Entry ShownEntry => _current != null ? _current.Entry : default;
+
+        /// <summary>
+        /// Whether a hand is on the weapon as it is meant to be (on its way between body and hands it may not be yet), and
+        /// where, in the weapon's space. For the animation review.
+        /// </summary>
+        public bool Holds(bool left, out Vector3 position, out Quaternion rotation)
+        {
+            var e = ShownEntry;
+            (position, rotation) = left ? (e.SupportHandPosition, Quaternion.Euler(e.SupportHandEuler)) : (e.GripPosition, Quaternion.Euler(e.GripEuler));
+            var holds = !_moving || _transfer.Holds(left, out position, out rotation);
+            return holds && !_weaponSeam.Open && !(left ? _leftSeam : _rightSeam).Open;
+        }
 
         /// <summary>The arms that hold the weapon; null without a humanoid model.</summary>
         public ArmIk LeftArm => _left;
@@ -348,8 +421,34 @@ namespace Game.Player
             var anim = input.Anim;
             anim.Crouching = input.Posture == Posture.Crouch;
             Motion(ref anim, input.AimPitch, dt);
+            _model.Transfers = _transfer != null && _current.Moves != null && _current.Mount != null;
             var pose = _model.Update(anim, dt);
-            _driver?.SetStance(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch, pose.Steady, pose.HipShift, pose.HipYaw, pose.Aimed);
+            _crouch = Mathf.MoveTowards(_crouch, anim.Crouching ? 1f : 0f, dt / 0.25f);
+            var moving = _model.Transfers && _model.ShownPhase == WeaponPhase.Switching;
+            var key = moving ? TransferSet.At(_model.ShownStage == WeaponState.StageHolster ? _current.Moves.Holster : _current.Moves.Draw, _model.StageProgress, _current.Moves.Ease) : default;
+            if (moving != _moving || moving && _movingStage != _model.ShownStage)
+            {
+                var draws = moving && _model.ShownStage == WeaponState.StageEquip;
+                var rightLeads = !IsLong(_current);
+                _weaponSeam.Cut(moving ? SeamIn : SeamOut);
+                _rightSeam.Cut(!moving ? SeamOut : draws ? rightLeads ? HandOver : HandDown : SeamIn); // it may still come from the last weapon
+                _leftSeam.Cut(!moving ? SeamOut : draws ? rightLeads ? HandDown : HandOver : SeamIn);
+                (_rightSeam.Free, _rightSeam.From) = (draws, _rightJoints);
+                (_leftSeam.Free, _leftSeam.From) = (draws, _leftJoints);
+                _moving = moving;
+                _movingStage = _model.ShownStage;
+            }
+
+            _weaponSeam.Step(dt);
+            _rightSeam.Step(dt);
+            _leftSeam.Step(dt);
+            if (moving && _body.isVisible && !_hidden)
+            {
+                _transfer.Turn(key, _crouch, transform.rotation, pose.TorsoYaw * _stance, _stance);
+            }
+
+            _stance = moving ? key.ready : 1f; // the driver turns the back with it from the next frame on
+            _driver?.SetStance(pose.TorsoYaw * _stance, pose.HeadTilt * _stance, pose.TorsoPitch * _stance, pose.Steady, pose.HipShift, pose.HipYaw, pose.Aimed * _stance);
             _driver?.SetStep(pose.Step);
             var recorded = _upperChest != null && _driver != null ? pose.Recorded : 0f;
             if (recorded > 0f)
@@ -411,16 +510,82 @@ namespace Game.Player
             }
 
             var weapon = _current.Transform;
-            weapon.SetPositionAndRotation(InReach(place, turn, look, pose), turn);
+            place = InReach(place, turn, look, pose);
+            var feet = transform.position;
+            if (moving)
+            {
+                _transfer.Place(key, new WeaponTransfer.Hold { Entry = _current.Entry, Position = place, Rotation = turn, Crouch = _crouch },
+                    _current.Moves, _current.Mount, feet, body, out place, out turn);
+            }
+
+            if (_transfer != null)
+            {
+                _weaponSeam.Sew(Quaternion.Inverse(body) * (place - feet), Quaternion.Inverse(body) * turn, Vector3.zero);
+                place = feet + body * _weaponSeam.Position;
+                turn = body * _weaponSeam.Rotation;
+            }
+
+            weapon.SetPositionAndRotation(place, turn);
             Move(_current, pose);
             if (_right == null || _hidden || !_body.isVisible)
             {
                 _rightKnown = false;
+                _rightSeam = _leftSeam = default;
                 return; // nobody sees the arms; the weapon stays placed for the muzzle
             }
 
-            PlaceRightHand(pose, body, look);
-            PlaceLeftHand(pose, origin, body, look);
+            if (moving)
+            {
+                _transfer.Arms(key, _current.Entry, feet, body);
+                KeepHands(pose, origin, body);
+            }
+            else
+            {
+                PlaceRightHand(pose, body, look);
+                PlaceLeftHand(pose, origin, body, look);
+            }
+
+            if (_transfer != null)
+            {
+                Sew(_right, ref _rightSeam, feet, body);
+                Sew(_left, ref _leftSeam, feet, body);
+                _rightJoints = _right.Read();
+                _leftJoints = _left.Read();
+            }
+        }
+
+        /// <summary>What the hands' own motions start from when the weapon is in them.</summary>
+        private void KeepHands(in WeaponPose pose, Vector3 origin, Quaternion body)
+        {
+            var inverse = Quaternion.Inverse(body);
+            _leftLocal = inverse * (_left.PalmPosition - origin);
+            _leftLocalRotation = inverse * _left.PalmRotation;
+            _leftShape = _current.Entry.SupportShape;
+            _leftPole = LeftPole(HandAnchor.Hold);
+            _lastSettled = pose.Settled;
+            _rightJoints = _right.Read();
+            _rightKnown = true;
+            _rightHigh = false;
+            _rightShape = _current.Entry.GripShape;
+        }
+
+        /// <summary>Right after a change an arm is still partly where it was.</summary>
+        private static void Sew(ArmIk arm, ref Seam seam, Vector3 feet, Quaternion body)
+        {
+            var inverse = Quaternion.Inverse(body);
+            seam.Sew(inverse * (arm.PalmPosition - feet), inverse * arm.PalmRotation, inverse * arm.ElbowDirection);
+            if (seam.Open && seam.Free)
+            {
+                arm.Write(ArmIk.Joints.Mix(arm.Read(), seam.From, seam.Share));
+                (seam.Position, seam.Rotation, seam.Elbow) = (inverse * (arm.PalmPosition - feet), inverse * arm.PalmRotation, inverse * arm.ElbowDirection);
+            }
+            else if (seam.Open)
+            {
+                arm.Pushed = 0f;
+                arm.Loose = 0f;
+                arm.Solve(feet + body * seam.Position, body * seam.Rotation, body * seam.Elbow, 1f);
+                arm.Steer(body * seam.Elbow, 1f);
+            }
         }
 
         /// <summary>Puts the weapon of <paramref name="input"/> in the hands; a remote player's old one is put away first.</summary>
@@ -592,8 +757,13 @@ namespace Game.Player
             }
 
             _release -= dt / ReleaseSeconds;
-            _right.Write(ArmIk.Joints.Mix(_right.Read(), _rightFrom, Mathf.SmoothStep(0f, 1f, _release)));
-            _right.Shape(_rightShape, Mathf.SmoothStep(0f, 1f, _release));
+            var rest = Mathf.SmoothStep(0f, 1f, _release);
+            _right.Write(ArmIk.Joints.Mix(_right.Read(), _rightFrom, rest));
+            _right.Shape(_rightShape, rest);
+            if (_releaseLeft)
+            {
+                _left.Write(ArmIk.Joints.Mix(_left.Read(), _leftReleaseFrom, rest));
+            }
         }
 
         /// <summary>How the body moves and turns, for the weapon's own weight.</summary>
@@ -920,6 +1090,8 @@ namespace Game.Player
                 _rightFrom = _rightJoints;
                 _rightFromHigh = _rightHigh;
                 _release = _rightKnown ? 1f : 0f;
+                _releaseLeft = _model.Transfers && _rightKnown;
+                _leftReleaseFrom = _leftJoints;
                 Hang(_current);
                 if (_carryKnown && System.Array.IndexOf(_carried, old) < 0)
                 {
@@ -935,6 +1107,9 @@ namespace Game.Player
             _current = weapons != null ? Find(weapons, index) : null;
             if (_current == null)
             {
+                _moving = false;
+                _stance = 1f;
+                _weaponSeam = _rightSeam = _leftSeam = default;
                 Hide(_hidden, true);
                 return;
             }
@@ -948,6 +1123,20 @@ namespace Game.Player
             _current.StowedOn = null;
             _current.Transform.SetParent(transform, true);
             _current.Root.SetActive(true);
+            if (_gear != null)
+            {
+                Mounts(weapons); // it is drawn from its place in this very frame
+                if (_current.Mount != null)
+                {
+                    // Another weapon: it does not come from where the last one was.
+                    var inverse = Quaternion.Inverse(transform.rotation);
+                    _weaponSeam.Position = inverse * (_current.Mount.position - transform.position);
+                    _weaponSeam.Rotation = inverse * _current.Mount.rotation;
+                }
+
+                _moving = false;
+            }
+
             Shadow(_current, true);
             Hide(_hidden, true);
             _model.SwingMotion = _current.Swing;
@@ -977,6 +1166,7 @@ namespace Game.Player
             }
 
             model.Swing = string.IsNullOrEmpty(model.Hold.SwingMotion) ? null : AssetRegistry.Resolve(model.Hold.SwingMotion, _registry)?.Data as BodyMotion;
+            model.Moves = _moves != null ? _moves.Find(weapon.ModelId) : null;
             model.Root = prefab != null ? Instantiate(prefab) : PlaceholderWeapon.Create(model.Entry.Hold, _placeholderMaterial);
             model.Root.name = weapon.ModelId;
             model.Transform = model.Root.transform;
@@ -1161,6 +1351,8 @@ namespace Game.Player
                     _spineToBody = Quaternion.Inverse(_spine.rotation) * _animator.transform.rotation;
                     _chestToBody = Quaternion.Inverse(_upperChest.rotation) * _animator.transform.rotation;
                     _shoulderOnChest = _upperChest.InverseTransformPoint(right.Shoulder.position);
+                    _moves = _gear != null ? AssetRegistry.Resolve(TransferSet.IdOf(_visual.CharacterId), _registry)?.Data as TransferSet : null;
+                    _transfer = _moves != null ? WeaponTransfer.Create(_animator, right, left) : null;
                     _head = _animator.GetBoneTransform(HumanBodyBones.Head);
                     _headToShoulder = _head != null ? _animator.transform.InverseTransformVector(right.Shoulder.position - _head.position) : Vector3.zero;
                 }
