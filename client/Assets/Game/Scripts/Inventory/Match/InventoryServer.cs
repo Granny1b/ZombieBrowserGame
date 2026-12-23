@@ -79,6 +79,7 @@ namespace Game.Inventory.Match
         private int _problemCount;
         private int _mismatches;
         private int _announcements;
+        private long _roundsFired; // taken from the weapon items; equals the shots of the weapon step when every player has left
         private int _deaths;
 
         internal InventoryWorld World => _world;
@@ -888,9 +889,9 @@ namespace Game.Inventory.Match
 
             json.AppendFormat(CultureInfo.InvariantCulture,
                 "\"audits\":{0},\"problems\":{1},\"internalErrors\":{2},\"mismatches\":{3},\"loadoutChanges\":{4},\"onGround\":{5}," +
-                "\"containers\":{6},\"deaths\":{7},\"refills\":{8},\"journal\":{9},\"replies\":{{",
+                "\"containers\":{6},\"deaths\":{7},\"refills\":{8},\"journal\":{9},\"roundsFired\":{10},\"replies\":{{",
                 _audits, _problemCount, _world.InternalErrors, Mismatches, announcements, _onGround.Count, _containers.Count, _deaths,
-                _spots.Refills, _journal.Total);
+                _spots.Refills, _journal.Total, _roundsFired);
             var first = true;
             foreach (var pair in _replies)
             {

@@ -89,6 +89,12 @@ namespace Game.Inventory.Tests
         public int Reconciles { get; private set; }
         public int LateChanges { get; private set; }
         public int Changes { get; private set; }
+
+        /// <summary>Of the late ones, those with other parts on a weapon (ADR 034).</summary>
+        public int LateParts { get; private set; }
+
+        /// <summary>Shots of the server's weapon step, over all lives.</summary>
+        public int Shots { get; private set; }
         public long Bytes { get; private set; }
 
         /// <summary>Messages that told it what a body or crate holds.</summary>
@@ -196,6 +202,7 @@ namespace Game.Inventory.Tests
             var before = _state;
             var result = IsAlive ? WeaponSimulation.Step(ref _state, input, _loadout, default) : default;
             _loadout.Apply(result, before);
+            Shots += result.Fired ? 1 : 0;
             if (result.RoundsLoaded > 0 || result.Holstered)
             {
                 var slot = result.Holstered ? result.HolsteredSlot : before.Slot;
@@ -250,7 +257,9 @@ namespace Game.Inventory.Tests
             }
 
             Changes++;
-            LateChanges += _history.OnChange(change) ? 1 : 0;
+            var late = _history.OnChange(change);
+            LateChanges += late ? 1 : 0;
+            LateParts += late && LoadoutChangeWatch.KindOf(change) == LoadoutChangeWatch.Kind.Parts ? 1 : 0;
         }));
 
         void IInventoryPlayer.SendMagazine(uint tick, int slot, in WeaponSlotLoadout entry)

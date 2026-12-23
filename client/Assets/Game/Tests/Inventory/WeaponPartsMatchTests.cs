@@ -299,6 +299,26 @@ namespace Game.Inventory.Tests
             Assert.That(fits, Is.GreaterThan(10));
         }
 
+        /// <summary>
+        /// The same with every change arriving too late, as on a line that loses packets: both sides end in the same state (the
+        /// match checks that), and every shot of the server's weapon step took exactly one round from an item.
+        /// </summary>
+        [Test]
+        public void PartsThatComeTooLate_EndInTheServersState_AndEveryShotCostsOneRound([Values(1, 2, 3, 4, 5, 6)] int seed)
+        {
+            var match = InventoryMatchTests.RandomMatch(seed, 3, margin: -2, parts: true);
+            Assert.That(match.Players.Sum(p => p.LateParts), Is.GreaterThan(0));
+            foreach (var p in match.Players)
+            {
+                match.Server.RemovePlayer(p); // what was fired since the last reload is written down
+            }
+
+            var rounds = match.Server.Journal.Changes.Where(c => c.Reason == Server.ItemChangeReason.Fired)
+                .Sum(c => c.Before.LoadedRounds - c.After.LoadedRounds);
+            Assert.That(rounds, Is.GreaterThan(100));
+            Assert.That(rounds, Is.EqualTo(match.Players.Sum(p => p.Shots)));
+        }
+
         [Test]
         public void SwappingWithBodiesAndParts_KeepsTheBooks([Values(1, 2, 3, 4, 5, 6)] int seed) =>
             InventoryMatchTests.RandomMatch(seed, seed % 4, margin: 4 + 15 * (seed % 3), bodies: true, parts: true);

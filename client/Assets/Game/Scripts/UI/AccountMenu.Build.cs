@@ -498,11 +498,11 @@ namespace Game.UI
             watch.Left = () => ShowTip(null);
         }
 
-        private static string About(ItemContent content, int known, ItemDto item)
+        internal static string About(ItemContent content, int known, ItemDto item)
         {
             var settings = content.Catalog[known];
             var name = content.NameOf(known);
-            return settings.MagazineSize > 0 ? $"{name}, {item.loadedRounds} / {settings.MagazineSize} rounds"
+            return settings.MagazineSize > 0 ? InventoryActions.GunLine(content, known, item.loadedRounds, item.attachments)
                 : settings.MaxDurability > 0 ? $"{name}, {Mathf.CeilToInt(item.durability * 100f / settings.MaxDurability)}%"
                 : item.quantity > 1 ? $"{name}, {item.quantity}" : name;
         }
