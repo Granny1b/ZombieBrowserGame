@@ -10,6 +10,8 @@ internal static class Journal
     public const string Ammo = "ammo.556";
     public const string Rifle = "weapon.ar";
     public const string Vest = "armor.vest";
+    public const string Silencer = "attachment.silencer";
+    public const string LongMagazine = "attachment.magazine_large";
 
     public static ItemStateDto None => new() { owner = ItemOwners.None };
 
@@ -35,6 +37,13 @@ internal static class Journal
     {
         owner = ItemOwners.Stash, ownerId = account, slot = slot, quantity = quantity, durability = durability,
     };
+
+    /// <summary>The same with these parts on it (ADR 034).</summary>
+    public static ItemStateDto With(this ItemStateDto state, string parts)
+    {
+        state.attachments = parts;
+        return state;
+    }
 
     public static JournalEntryDto Item(string id, string definition, string reason, ItemStateDto before, ItemStateDto after) => new()
     {

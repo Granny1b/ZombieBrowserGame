@@ -59,13 +59,14 @@ public sealed class GameRulesWithoutDatabaseTests
 
 /// <summary>An item as both sides must see it.</summary>
 internal sealed record Seen(
-    string Definition, string Owner, string OwnerId, string Container, int Slot, int Quantity, int Durability, string Ammo, int Rounds)
+    string Definition, string Owner, string OwnerId, string Container, int Slot, int Quantity, int Durability, string Ammo, int Rounds, string Parts = "")
 {
     public static Seen Of(string definition, ItemStateDto s) => new(
-        definition, s.owner, s.ownerId ?? "", s.container ?? "", s.slot, s.quantity, s.durability, s.loadedAmmoId ?? "", s.loadedRounds);
+        definition, s.owner, s.ownerId ?? "", s.container ?? "", s.slot, s.quantity, s.durability, s.loadedAmmoId ?? "", s.loadedRounds,
+        s.attachments ?? "");
 
     public static Seen Of(ItemDto i, string owner, string ownerId) => new(
-        i.definitionId, owner, ownerId, i.container, i.slot, i.quantity, i.durability, i.loadedAmmoId, i.loadedRounds);
+        i.definitionId, owner, ownerId, i.container, i.slot, i.quantity, i.durability, i.loadedAmmoId, i.loadedRounds, i.attachments);
 }
 
 /// <summary>What the game knows of the API.</summary>
@@ -305,22 +306,22 @@ internal sealed class RandomGame(IStore store, Random random)
     }
 
     /// <summary>Not operations, but a game without them proves less.</summary>
-    private static readonly string[] Rare = ["repair", "held back: " + HeldBackReason.UnknownItem, "held back: " + HeldBackReason.NoRoomToRepair];
+    private static readonly string[] Rare = ["repair", "a part no longer fits", "held back: " + HeldBackReason.UnknownItem, "held back: " + HeldBackReason.NoRoomToRepair];
 
     /// <summary>The ones that are there more often are picked more often.</summary>
     public static readonly string[] Operations =
     [
         "pickup", "pickup", "pickup", "drop", "move", "move", "split", "equip", "use", "load", "load", "unload", "fire", "fire", "wear",
-        "spawn", "spawn", "refill", "death", "expire", "body gone", "state", "stash in", "stash in", "stash out", "stash tidy", "steal",
+        "fit", "fit", "fit", "unfit", "unfit", "spawn", "spawn", "refill", "death", "expire", "body gone", "state", "stash in", "stash in", "stash out", "stash tidy", "steal",
         "send", "send", "send", "send", "answer lost", "answer lost", "send again", "leave", "crash",
     ];
 
-    private static readonly ItemCatalog Catalog = Content(60, 30, 100, Ammo, "ammo.556_ap");
+    private static readonly ItemCatalog Catalog = Content(60, 30, 100, Rifle, Ammo, "ammo.556_ap");
 
     /// <summary>The same items after a designer was busy: what is stored breaks half of these limits.</summary>
-    private static readonly ItemCatalog Stricter = Content(25, 20, 60, Ammo);
+    private static readonly ItemCatalog Stricter = Content(25, 20, 60, "weapon.axe", Ammo);
 
-    private static ItemCatalog Content(int ammoStack, int magazine, int vest, params string[] ammo) => new(
+    private static ItemCatalog Content(int ammoStack, int magazine, int vest, string silencerFits, params string[] ammo) => new(
     [
         new ItemSettings { Id = Ammo, Category = ItemCategory.Ammo, MaxStack = ammoStack },
         new ItemSettings { Id = "ammo.556_ap", Category = ItemCategory.Ammo, MaxStack = ammoStack },
@@ -332,6 +333,8 @@ internal sealed class RandomGame(IStore store, Random random)
         new ItemSettings { Id = Vest, Category = ItemCategory.Armor, EquipSlots = EquipSlotFlags.Armor, MaxDurability = vest, ArmorPermille = 250 },
         new ItemSettings { Id = "backpack.small", Category = ItemCategory.Backpack, EquipSlots = EquipSlotFlags.Backpack, ExtraSlots = 4 },
         new ItemSettings { Id = "med.bandage", Category = ItemCategory.Medical, MaxStack = 5, Usable = true },
+        new ItemSettings { Id = Silencer, Category = ItemCategory.Attachment, PartNumber = 1, PartPlace = 1, PartWeaponIds = [silencerFits] },
+        new ItemSettings { Id = LongMagazine, Category = ItemCategory.Attachment, PartNumber = 2, PartPlace = 3, PartRounds = 10, PartWeaponIds = [Rifle] },
     ]);
 
     /// <summary>The limits the items were stored with.</summary>
@@ -412,6 +415,9 @@ internal sealed class RandomGame(IStore store, Random random)
             "move" => world.Move(actor, Some(ItemOwner.Character(actor)), Place(actor), Amount()),
             "split" => world.Split(actor, Some(ItemOwner.Character(actor), i => i.Quantity > 1), random.Next(1, 20)),
             "equip" => world.Equip(actor, Some(ItemOwner.Character(actor))),
+            "fit" => world.Fit(actor, Some(ItemOwner.Character(actor), i => Catalog[i.Item].PartNumber > 0),
+                Some(ItemOwner.Character(actor), i => Catalog[i.Item].Id == Rifle)),
+            "unfit" => Unfit(actor),
             "use" => world.Use(actor, Some(ItemOwner.Character(actor), i => Catalog[i.Item].Usable)),
             "load" => world.Load(actor, Some(ItemOwner.Character(actor), i => Catalog[i.Item].MagazineSize > 0), random.Next(2), Amount()),
             "unload" => world.Unload(actor, Some(ItemOwner.Character(actor), i => i.LoadedRounds > 0)),
@@ -423,6 +429,21 @@ internal sealed class RandomGame(IStore store, Random random)
             _ => RemoveBody(),
         };
         return Add(_recorder.Take()) || (result.Ok && result.Changes.Count > 0);
+    }
+
+    private InventoryResult Unfit(Guid actor)
+    {
+        var gun = Some(ItemOwner.Character(actor), i => !i.Parts.IsEmpty);
+        return gun == Guid.Empty || !_world.TryFind(gun, out _, out var item)
+            ? InventoryResult.Refused(InventoryError.ItemGone)
+            : _world.Unfit(actor, gun, Any(Enumerable.Range(0, WeaponParts.Places).Where(p => item.Parts[p] != 0).ToList()));
+    }
+
+    /// <summary>The contract's text for the parts of a weapon, written a second time on purpose.</summary>
+    private static string PartsOf(in GameItem item)
+    {
+        var parts = item.Parts;
+        return string.Join(',', Enumerable.Range(0, WeaponParts.Places).Where(p => parts[p] != 0).Select(p => Catalog[Catalog.PartItem(parts[p])].Id));
     }
 
     private InventoryResult RemoveBody()
@@ -731,7 +752,13 @@ internal sealed class RandomGame(IStore store, Random random)
         }
 
         Assert.Empty(_recorder.Take());
-        Assert.All(_world.Repair(id), step => Assert.True(step.Ok, step.ToString()));
+        var steps = _world.Repair(id);
+        Assert.All(steps, step => Assert.True(step.Ok, step.ToString()));
+        if (steps.Any(s => s.Changes.Any(c => c.Reason == ItemChangeReason.Unfit)))
+        {
+            Count("a part no longer fits");
+        }
+
         if (Add(_recorder.Take()))
         {
             Count("repair");
@@ -788,7 +815,7 @@ internal sealed class RandomGame(IStore store, Random random)
         var rows = await store.ItemsAsync();
         var database = rows.ToDictionary(r => r.Id.ToString(), r => new Seen(
             r.DefinitionId, r.CharacterId is not null ? ItemOwners.Character : r.StashAccountId is not null ? ItemOwners.Stash : ItemOwners.World,
-            (r.CharacterId ?? r.StashAccountId)?.ToString() ?? "", r.Container ?? "", r.Slot ?? 0, r.Quantity, r.Durability, r.LoadedAmmoId ?? "", r.LoadedRounds));
+            (r.CharacterId ?? r.StashAccountId)?.ToString() ?? "", r.Container ?? "", r.Slot ?? 0, r.Quantity, r.Durability, r.LoadedAmmoId ?? "", r.LoadedRounds, r.Attachments ?? ""));
 
         // Of the world it knows only what somebody had in their hands.
         Assert.All(database, item => Assert.Equal(_stored[item.Key], item.Value));
@@ -857,10 +884,13 @@ internal sealed class RandomGame(IStore store, Random random)
             var ammo = item.LoadedRounds > 0 ? Catalog[item.LoadedAmmo].Id : "";
             if (container.Owner.Kind == OwnerKind.World)
             {
-                return Ground(item.Quantity, item.Durability, ammo, item.LoadedRounds);
+                var lying = Ground(item.Quantity, item.Durability, ammo, item.LoadedRounds);
+                lying.attachments = PartsOf(item);
+                return lying;
             }
 
             var state = Pack(container.Owner.Id.ToString(), at.Slot, item.Quantity, item.Durability, ammo, item.LoadedRounds);
+            state.attachments = PartsOf(item);
             (state.owner, state.container) = container.Kind switch
             {
                 ContainerKind.Stash => (ItemOwners.Stash, ""),

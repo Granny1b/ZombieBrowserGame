@@ -308,8 +308,8 @@ internal sealed class TestApi : IAsyncDisposable
             foreach (var (one, next) in rows.Zip(rows.Skip(1)))
             {
                 Assert.Equal(
-                    (one.DefinitionId, one.ToOwner, one.ToId, one.QuantityAfter, one.DurabilityAfter, one.LoadedAmmoAfter, one.LoadedRoundsAfter),
-                    (next.DefinitionId, next.FromOwner, next.FromId, next.QuantityBefore, next.DurabilityBefore, next.LoadedAmmoBefore, next.LoadedRoundsBefore));
+                    (one.DefinitionId, one.ToOwner, one.ToId, one.QuantityAfter, one.DurabilityAfter, one.LoadedAmmoAfter, one.LoadedRoundsAfter, one.AttachmentsAfter),
+                    (next.DefinitionId, next.FromOwner, next.FromId, next.QuantityBefore, next.DurabilityBefore, next.LoadedAmmoBefore, next.LoadedRoundsBefore, next.AttachmentsBefore));
             }
         }
 
@@ -318,8 +318,8 @@ internal sealed class TestApi : IAsyncDisposable
             var last = stories[item.Id][^1];
             Assert.Equal(
                 (item.DefinitionId, item.CharacterId is not null ? ItemOwners.Character : item.StashAccountId is not null ? ItemOwners.Stash : ItemOwners.World,
-                    item.CharacterId ?? item.StashAccountId ?? item.WorldRunId, item.Quantity, item.Durability, item.LoadedAmmoId, item.LoadedRounds),
-                (last.DefinitionId, last.ToOwner, last.ToId, last.QuantityAfter, last.DurabilityAfter, last.LoadedAmmoAfter, last.LoadedRoundsAfter));
+                    item.CharacterId ?? item.StashAccountId ?? item.WorldRunId, item.Quantity, item.Durability, item.LoadedAmmoId, item.LoadedRounds, item.Attachments),
+                (last.DefinitionId, last.ToOwner, last.ToId, last.QuantityAfter, last.DurabilityAfter, last.LoadedAmmoAfter, last.LoadedRoundsAfter, last.AttachmentsAfter));
         }
 
         var living = items.Select(i => i.Id).ToHashSet();

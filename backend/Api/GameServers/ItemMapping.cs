@@ -16,6 +16,7 @@ internal static class ItemMapping
         durability = item.Durability,
         loadedAmmoId = item.LoadedAmmoId ?? "",
         loadedRounds = item.LoadedRounds,
+        attachments = item.Attachments ?? "",
     };
 
     /// <summary>In a fixed order: equipment, backpack; by slot.</summary>

@@ -9,8 +9,13 @@ namespace Game.Api.GameServers;
 /// An item at one moment, in the one form in which two can be compared. World items have no owner id here: it is always the
 /// run that sends the journal. "Does not exist" is null.
 /// </summary>
+/// <param name="Attachments">
+/// The parts on a weapon (ADR 034), ids with commas, empty for none. Null only in an entry of a game server that does not know
+/// of parts, until <see cref="JournalReplay"/> puts in what is stored.
+/// </param>
 internal sealed record ItemValue(
-    string Owner, Guid OwnerId, string? Container, int Slot, int Quantity, int Durability, string? Ammo, int Rounds)
+    string Owner, Guid OwnerId, string? Container, int Slot, int Quantity, int Durability, string? Ammo, int Rounds,
+    string? Attachments = "")
 {
     public bool SameOwner(ItemValue other) => Owner == other.Owner && OwnerId == other.OwnerId;
 
@@ -18,13 +23,15 @@ internal sealed record ItemValue(
 
     /// <summary>Equal apart from the place.</summary>
     public bool SameAmounts(ItemValue other) =>
-        Quantity == other.Quantity && Durability == other.Durability && Ammo == other.Ammo && Rounds == other.Rounds;
+        Quantity == other.Quantity && Durability == other.Durability && Ammo == other.Ammo && Rounds == other.Rounds
+        && Attachments == other.Attachments;
 
     /// <summary>A stored item as <paramref name="runId"/> sees it: what lies in another run's world never matches anything.</summary>
     public static ItemValue Of(ItemInstance item, Guid runId) => new(
         item.CharacterId is not null ? ItemOwners.Character : item.StashAccountId is not null ? ItemOwners.Stash : ItemOwners.World,
         item.CharacterId ?? item.StashAccountId ?? (item.WorldRunId == runId ? Guid.Empty : item.WorldRunId!.Value),
-        item.Container, item.Slot ?? 0, item.Quantity, item.Durability, item.LoadedAmmoId, item.LoadedRounds);
+        item.Container, item.Slot ?? 0, item.Quantity, item.Durability, item.LoadedAmmoId, item.LoadedRounds,
+        item.Attachments ?? "");
 
     public void WriteTo(ItemInstance item, Guid runId, DateTimeOffset now)
     {
@@ -37,6 +44,7 @@ internal sealed record ItemValue(
         item.Durability = Durability;
         item.LoadedAmmoId = Ammo;
         item.LoadedRounds = Rounds;
+        item.Attachments = string.IsNullOrEmpty(Attachments) ? null : Attachments;
         item.UpdatedAt = now;
     }
 }
@@ -51,6 +59,7 @@ internal sealed record JournalEntry(string Kind, ItemEntry? Item, Guid Character
     private const int MaxAmount = 1_000_000;
     private const int MaxSlot = 9_999;
     private const int LastEquipmentSlot = 6;
+    private const int MaxAttachments = 5;
 
     /// <summary>The entry, or what is wrong with it. Looks only at the entry itself, not at what is stored.</summary>
     public static (JournalEntry? Entry, string? Problem) Parse(JournalEntryDto? dto)
@@ -163,10 +172,19 @@ internal sealed record JournalEntry(string Kind, ItemEntry? Item, Guid Character
             return false;
         }
 
+        if (!string.IsNullOrEmpty(dto.attachments) && (dto.quantity != 1 || !AreAttachments(dto.attachments)))
+        {
+            problem = "attachments are not the parts of one weapon";
+            return false;
+        }
+
         value = new ItemValue(dto.owner, ownerId, container, slot, dto.quantity, dto.durability,
-            dto.loadedRounds > 0 ? dto.loadedAmmoId : null, dto.loadedRounds);
+            dto.loadedRounds > 0 ? dto.loadedAmmoId : null, dto.loadedRounds, dto.attachments);
         return true;
     }
+
+    private static bool AreAttachments(string text) =>
+        text.Split(',') is { Length: <= MaxAttachments } ids && ids.All(IsDefinitionId) && ids.Distinct().Count() == ids.Length;
 
     private static bool TryId(string? text, out Guid id) => Guid.TryParseExact(text, "D", out id) && id != Guid.Empty;
 

@@ -15,7 +15,7 @@ internal sealed class JournalReplay
     private static readonly HashSet<string> Balanced =
     [
         ItemReasons.Pickup, ItemReasons.Drop, ItemReasons.Move, ItemReasons.Split, ItemReasons.Loaded, ItemReasons.Unloaded,
-        ItemReasons.Death, ItemReasons.Trade,
+        ItemReasons.Death, ItemReasons.Trade, ItemReasons.Fit, ItemReasons.Unfit,
     ];
 
     private readonly Guid _runId;
@@ -216,6 +216,7 @@ internal sealed class JournalReplay
     private string? ApplyItem(ItemEntry entry, long seq)
     {
         var known = Items.GetValueOrDefault(entry.ItemId);
+        entry = WithKnownParts(entry, known?.Now);
         if (CheckAgainstStored(entry, known) is { } wrong)
         {
             return $"item {entry.ItemId}: {wrong}";
@@ -268,6 +269,16 @@ internal sealed class JournalReplay
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A game server from before the parts (ADR 034) does not mention them: they stay as they are stored, so it loses none.
+    /// </summary>
+    private static ItemEntry WithKnownParts(ItemEntry entry, ItemValue? stored)
+    {
+        var before = entry.Before is { Attachments: null } ? entry.Before with { Attachments = stored?.Attachments ?? "" } : entry.Before;
+        var after = entry.After is { Attachments: null } ? entry.After with { Attachments = before?.Attachments ?? "" } : entry.After;
+        return entry with { Before = before, After = after };
     }
 
     /// <summary>Is the item now what the entry says it was before?</summary>
@@ -369,6 +380,13 @@ internal sealed class JournalReplay
             }
         }
 
+        // Parts go on and come off one at a time, and only for these two reasons.
+        var isParts = entry.Reason is ItemReasons.Fit or ItemReasons.Unfit;
+        if (!isParts && before is not null && after is not null && before.Attachments != after.Attachments)
+        {
+            return "its parts changed, but nothing was fitted or taken off";
+        }
+
         var ok = entry.Reason switch
         {
             ItemReasons.LootSpawn => after is { Owner: ItemOwners.World }
@@ -385,6 +403,9 @@ internal sealed class JournalReplay
             ItemReasons.Trade => IsTraded(before, after) && before!.OwnerId != after!.OwnerId,
             ItemReasons.Worn => before is not null && after is not null && after.Durability < before.Durability
                 && after with { Durability = before.Durability } == before,
+            // Only on what somebody has. A part that has no room any more when a stored weapon is put right falls to the ground.
+            ItemReasons.Fit or ItemReasons.Unfit => before is not { Owner: ItemOwners.World }
+                && (after is not { Owner: ItemOwners.World } || (before is null && entry.Reason == ItemReasons.Unfit)),
             _ => Balanced.Contains(entry.Reason),
         };
         return ok ? null : "the reason does not allow this change";
@@ -414,7 +435,10 @@ internal sealed class JournalReplay
         }
     }
 
-    /// <summary>Wear counts as well: armor must not come out of a move as new.</summary>
+    /// <summary>
+    /// Wear counts as well: armor must not come out of a move as new. So do the parts on a weapon, each as one unit of its own
+    /// item: what is fitted is used up, and what comes off is that part again (ADR 034).
+    /// </summary>
     private void Count(string definition, ItemValue? value, int sign)
     {
         if (value is null)
@@ -431,6 +455,11 @@ internal sealed class JournalReplay
         if (value.Rounds > 0)
         {
             Add(value.Ammo!, sign * (long)value.Rounds);
+        }
+
+        foreach (var part in (value.Attachments ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Add(part, sign);
         }
     }
 
@@ -457,12 +486,16 @@ internal sealed class JournalReplay
             LoadedAmmoAfter = after?.Ammo,
             LoadedRoundsBefore = before?.Rounds ?? 0,
             LoadedRoundsAfter = after?.Rounds ?? 0,
+            AttachmentsBefore = PartsOf(before),
+            AttachmentsAfter = PartsOf(after),
             First = first,
             RunId = _runId,
             JournalSeq = seq,
             At = _now,
         });
     }
+
+    private static string? PartsOf(ItemValue? value) => string.IsNullOrEmpty(value?.Attachments) ? null : value.Attachments;
 
     private Guid? IdOf(ItemValue? value) =>
         value is null ? null : value.Owner == ItemOwners.World ? _runId : value.OwnerId;

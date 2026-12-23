@@ -103,6 +103,8 @@ internal sealed class StashService(
             LoadedAmmoAfter = item.LoadedAmmoId,
             LoadedRoundsBefore = item.LoadedRounds,
             LoadedRoundsAfter = item.LoadedRounds,
+            AttachmentsBefore = item.Attachments,
+            AttachmentsAfter = item.Attachments,
             At = now,
         });
         await db.SaveChangesAsync(cancellationToken);
