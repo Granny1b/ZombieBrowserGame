@@ -13,6 +13,9 @@ namespace Game.Zombies.Server
 
         /// <summary>The zone of the map's layout it was made for (ADR 032), -1 = none. It stays that zone's wherever it goes.</summary>
         public int Zone = -1;
+
+        /// <summary>Which life of all this server process gave: from 1 on, never the same again.</summary>
+        public uint Generation;
         public LimbLoss Loss;
         public readonly int[] Health = new int[ZombieAnatomy.Count];
         public ZombieState State;
