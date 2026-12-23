@@ -44,7 +44,7 @@ All on the owner's PC (Ryzen 9 7950X, RTX 3090, Chrome, 1920x1080), Alder Vale's
 | 40 | slowed 4x | 40.25 (24 pictures/s) | 40.16 (24) | **30.19** (32) (-25 %) |
 | 80 | slowed 4x | 104.98 (9 pictures/s) | 104.27 (9) | **71.95** (14) (-31 %) |
 
-So WebAssembly 2023 makes the same work 11 to 18 % faster. On a slow computer the player gains more, because the pictures then also share less leftover work.
+So WebAssembly 2023 makes the same work 8 to 20 % faster (this table and the one below). On a slow computer the player gains more, because the pictures then also share less leftover work.
 
 The jump from 40 to 80 zombies on the slowed processor (40 to 105 ms) is much steeper than at full speed (6.8 to 10.4 ms). Part of the reason is in the code: far zombies get new poses by the clock, so slow pictures carry more of them and get slower still. How big that part is was not measured. `zombie-looks` works on it.
 
@@ -55,7 +55,18 @@ The jump from 40 to 80 zombies on the slowed processor (40 to 105 ms) is much st
 | Build time, one run each | 13.5 min | 16 min | 13 min |
 
 - **Runtime Speed** compiles our code exactly as today (`-O3`); only the last step over the finished program gets a stronger setting (`-O3` instead of `-O2`). It is not faster, takes longer and is bigger. So `BuildTools` keeps "Shorter Build Time". `-code <name>` chooses another one for a trial.
-- **WebAssembly 2023** draws the same picture (an empty town is the same to the last pixel; with zombies under 1 % of the pixels differ). Build it with `-wasm2023`; it goes to its own folder. It was measured together with Runtime Speed, not with today's compiler setting.
+- **WebAssembly 2023** draws the same picture (an empty town is the same to the last pixel; with zombies under 1 % of the pixels differ). Build it with `-wasm2023`; it goes to its own folder.
+
+  The table above has it together with Runtime Speed. This is the final code of this branch, with the new render settings and Unity's default compiler setting, without and with WebAssembly 2023 (two runs each; 84.05 and 83.71 MB). So this is what switching it on would bring:
+
+  | Case | Full: without | with | Slowed 4x: without | with |
+  |---|---|---|---|---|
+  | Town, 0 zombies | 2.37 ms | **2.19** (-8 %) | 11.82 ms, 60 pictures/s | **10.92**, 60 |
+  | Town, 40 zombies | 6.74 ms | **5.59** (-17 %) | 39.62 ms, 25 | **29.65**, 33 |
+  | Mall, 40 zombies | 7.05 ms | **5.91** (-16 %) | 40.59 ms, 24 | **30.94**, 31 |
+  | Town, 40 zombies and 4 players | 8.26 ms | **6.63** (-20 %) | 45.31 ms, 22 | **34.72**, 28 |
+
+  It also joined the local server with bots and played without an error in the browser.
 - **Link-time optimisation** was not tried: an earlier trial was stopped after 34 minutes with memory nearly full (`MAP_PERFORMANCE.md`).
 
 **What WebAssembly 2023 costs.** [Unity's list](https://docs.unity.com/en-us/engine/6000.3/manual/platform-specific/webgl/develop/webassembly-2023/wasm-2023-prereq) (checked 2026-12-22) asks for these browsers. In an older one the game does not start.
@@ -129,4 +140,4 @@ The map draws its walls in big joined pieces, so little can be left out, and the
 - Every session can say what a change costs in the browser, with the same places and the same crowd.
 - The browser's render settings can be tuned without touching Windows, and a fresh clone has them.
 - "Web" must stay the last quality level, and a new level goes behind it, not before it.
-- Nothing here has run on a real laptop. The benchmark's README says how; it takes a few minutes.
+- Nothing here has run on a real laptop. The benchmark's README says how; its network mode was tried on the same PC only.
