@@ -134,7 +134,9 @@ namespace Game.UI
         /// <summary>A line to type in, 480 x 58 units in the middle of its parent: <see cref="Place"/> it.</summary>
         /// <param name="hint">Shown while it is empty.</param>
         /// <param name="limit">The most characters it takes.</param>
-        public static UiTextField Field(string name, Transform parent, string hint, string text, int limit, Font font, bool secret = false)
+        /// <param name="isTall">Several lines from the top on; Enter begins a new one.</param>
+        public static UiTextField Field(string name, Transform parent, string hint, string text, int limit, Font font, bool secret = false,
+            bool isTall = false)
         {
             var back = Img(name, parent, Raised);
             back.raycastTarget = true;
@@ -147,6 +149,11 @@ namespace Game.UI
             empty.text = hint;
             field.placeholder = empty;
             field.contentType = secret ? InputField.ContentType.Password : InputField.ContentType.Standard;
+            if (isTall)
+            {
+                field.lineType = InputField.LineType.MultiLineNewline;
+            }
+
             field.characterLimit = limit;
             field.customCaretColor = true;
             field.caretColor = Color.white;
@@ -156,7 +163,7 @@ namespace Game.UI
 
             Text Inner(string part, Color colour)
             {
-                var label = Label(part, back.transform, 24, TextAnchor.MiddleLeft, colour, font);
+                var label = Label(part, back.transform, 24, isTall ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft, colour, font);
                 Stretch(label.rectTransform, 8f);
                 label.rectTransform.offsetMin = new Vector2(16f, 8f);
                 label.horizontalOverflow = HorizontalWrapMode.Wrap;

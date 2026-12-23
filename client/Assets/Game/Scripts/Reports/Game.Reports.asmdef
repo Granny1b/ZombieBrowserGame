@@ -1,0 +1,24 @@
+{
+    "name": "Game.Reports",
+    "rootNamespace": "Game.Reports",
+    "references": [
+        "Game.Account",
+        "Game.Chat.UI",
+        "Game.Contracts",
+        "Game.Core",
+        "Game.Net",
+        "Game.Player",
+        "Game.UI",
+        "Unity.InputSystem",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

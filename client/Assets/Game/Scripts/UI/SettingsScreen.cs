@@ -41,6 +41,7 @@ namespace Game.UI
             "P", "Friends and party",
             "Enter", "Chat",
             "Y / N", "Answer a trade",
+            "F8", "Report a problem",
             "Esc", "Free the mouse, pause",
         };
 
