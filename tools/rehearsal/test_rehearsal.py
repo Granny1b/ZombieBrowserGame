@@ -164,7 +164,7 @@ class Books(unittest.TestCase):
             insert into item_audit (item_id, definition_id, reason, from_owner, from_id, to_id, quantity_before, quantity_after, first, related_id) values
             (6, 'ammo.a', 'pickup', 'none', null, 7, 0, 8, true, %s), (1, 'ammo.a', 'pickup', 'character', 7, 7, 15, 7, false, 6)"""
         self.assertEqual(self.ask(take % 1), set())
-        self.assertEqual(len(self.ask(take % "null")), 1)  # out of nowhere
+        self.assertIn("something made for another reason than loot, a new life or a part taken off", self.ask(take % "null"))  # out of nowhere
 
     def test_every_question_finds_its_fault(self):
         spoils = [
