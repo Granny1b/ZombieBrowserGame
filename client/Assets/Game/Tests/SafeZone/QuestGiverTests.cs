@@ -129,9 +129,9 @@ namespace Game.Tests.SafeZone
             Assert.That(Texts("Title"), Has.Length.EqualTo(QuestGiverScreen.RowsPerPage));
             _screen.NextPage();
             _screen.Refresh(0f);
-            Assert.That(Texts("Title"), Is.EqualTo(new[] { "Mission 5   (Town 5)", "Mission 6   (Town 6)" }));
+            Assert.That(Texts("Title"), Is.EqualTo(new[] { "Mission 8   (Town 8)", "Mission 9   (Town 9)" }));
             _screen.Choose(1);
-            Assert.That(_missions.Tracked, Is.EqualTo(6));
+            Assert.That(_missions.Tracked, Is.EqualTo(9));
             _screen.NextPage();
             _screen.Refresh(0f);
             Assert.That(_screen.Page, Is.Zero);
@@ -142,6 +142,35 @@ namespace Game.Tests.SafeZone
             Assert.That(Texts("Says"), Is.EqualTo(new[] { QuestWords.Nothing }));
             _screen.Choose(0);
             Assert.That(_missions.Tracked, Is.EqualTo(-1));
+        }
+
+        /// <summary>The panel is on a screen 1080 high, and nothing the owner wrote is cut off in a row.</summary>
+        [Test]
+        public void AllMissionsOfTheGame_FitIntoTheRows()
+        {
+            var catalog = MissionCatalog.Load();
+            _missions.Begin(new MissionPlaces(catalog, catalog.Missions.SelectMany(m => m.Steps).ToDictionary(s => s.StationId, _ => Vector3.zero)));
+            _screen.Open(Giver(Vector3.zero), 0f, 0f);
+            var panel = (RectTransform)_over.GetComponentsInChildren<Transform>().Single(t => t.name == "Panel");
+            Assert.That(panel.rect.height, Is.LessThan(1040f));
+            var seen = 0;
+            do
+            {
+                foreach (var label in _over.GetComponentsInChildren<Text>().Where(t => t.name is "Title" or "State"))
+                {
+                    var made = new TextGenerator();
+                    made.Populate(label.text, label.GetGenerationSettings(label.rectTransform.rect.size));
+                    Assert.That(made.lineCount, Is.EqualTo(1), label.text);
+                    Assert.That(made.characterCountVisible, Is.EqualTo(label.text.Length), label.text);
+                    seen++;
+                }
+
+                _screen.NextPage();
+                _screen.Refresh(0f);
+            }
+            while (_screen.Page > 0);
+
+            Assert.That(seen, Is.EqualTo(2 * catalog.Missions.Length));
         }
 
         [Test]
@@ -155,9 +184,9 @@ namespace Game.Tests.SafeZone
             Game.Net.MapInfo.Active = map;
             try
             {
-                _missions.Begin(Places(6, 0));
+                _missions.Begin(Places(QuestGiverScreen.RowsPerPage + 1, 0)); // from number 6 on nobody knows the risk
                 _screen.Open(Giver(Vector3.zero), 0f, 0f);
-                Assert.That(Texts("Title").Select(t => t.Substring(0, 9)), Is.EqualTo(new[] { "Mission 4", "Mission 3", "Mission 5", "Mission 2", "Mission 1" }));
+                Assert.That(Texts("Title").Take(6).Select(t => t.Substring(0, 9)), Is.EqualTo(new[] { "Mission 4", "Mission 3", "Mission 5", "Mission 2", "Mission 1", "Mission 0" }));
                 Assert.That(Texts("Risk")[0], Is.EqualTo("RISK 1   LOW"));
                 Assert.That(Texts("Text"), Does.Contain("More   (1 / 2)"));
                 _screen.Choose(0);

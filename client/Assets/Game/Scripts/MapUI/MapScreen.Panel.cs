@@ -109,7 +109,7 @@ namespace Game.MapUI
                 Edge = Box("Edge", root, MapWords.Gold),
                 Mark = Box("Mark", root, Color.white),
                 Title = Part("Title", _bold, 25, 1f, 30f, TextAnchor.UpperLeft),
-                Step = Part("Step", _regular, 20, 26f, 34f, TextAnchor.UpperLeft), // a line that is higher than this is not drawn at all
+                Step = Part("Step", _regular, 18, 27f, 34f, TextAnchor.UpperLeft), // a line that is higher than this is not drawn at all
                 Distance = Part("Distance", _bold, 23, 3f, 28f, TextAnchor.UpperRight),
                 Followed = Part("Followed", _bold, 18, 29f, 22f, TextAnchor.UpperRight),
                 Mission = -1,
@@ -121,6 +121,8 @@ namespace Game.MapUI
             Stretch(row.Risk.rectTransform, 0f);
             row.Step.horizontalOverflow = HorizontalWrapMode.Wrap; // what does not fit is left out, a word at a time
             row.Step.verticalOverflow = VerticalWrapMode.Truncate;
+            row.Step.resizeTextForBestFit = true; // the few long ones a little smaller
+            (row.Step.resizeTextMinSize, row.Step.resizeTextMaxSize) = (15, 18);
             row.Followed.color = MapWords.Gold;
             row.Followed.text = "Following";
             _missionRows[index] = row;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Missions;
 using Game.UI;
@@ -298,7 +299,7 @@ namespace Game.MapUI.Tests
                 var mission = catalog.Missions[i] = ScriptableObject.CreateInstance<MissionDefinition>();
                 (mission.Id, mission.Title, mission.Place) = ("mission." + i, "Mission " + i, "Place " + i);
                 mission.Steps = new[] { new MissionStep { StationId = i + "a", Text = "Find it" }, new MissionStep { StationId = i + "b", Text = "Bring it" } };
-                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i == 1 ? new Vector3(-300f, 0f, 200f) : new Vector3(-470f + i * 60f, 0f, -300f);
+                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i == 1 ? new Vector3(-300f, 0f, 200f) : new Vector3(-470f + i % 16 * 60f, 0f, -300f - i / 16 * 60f);
                 places[i + "b"] = places[i + "a"] + new Vector3(0f, 0f, 20f);
             }
 
@@ -384,6 +385,68 @@ namespace Game.MapUI.Tests
             }
 
             Assert.That(seen, Is.EqualTo(4 * MapScreen.MissionRows + 1));
+        }
+
+        /// <summary>Nothing the owner wrote is cut off in a row, in the wide panel and in the narrow one.</summary>
+        [TestCase(1920f)]
+        [TestCase(1620f)]
+        [TestCase(1080f)]
+        public void AllMissionsOfTheGame_FitIntoTheRows(float width)
+        {
+            var catalog = MissionCatalog.Load();
+            var places = new Dictionary<string, Vector3>();
+            var most = 0;
+            foreach (var mission in catalog.Missions)
+            {
+                most = Mathf.Max(most, mission.Steps.Length);
+                foreach (var step in mission.Steps)
+                {
+                    places[step.StationId] = new Vector3(-300f, 0f, 200f);
+                }
+            }
+
+            _world.Missions.Begin(new MissionPlaces(catalog, places));
+            _world.Size(width, 1080f);
+            Open();
+            if (width < 1500f)
+            {
+                Click(Button("Missions"));
+            }
+
+            var cut = new HashSet<string>();
+            var seen = new HashSet<string>();
+            for (var page = 0; page < most * (catalog.Missions.Length / MapScreen.MissionRows + 1); page++)
+            {
+                if (page % (catalog.Missions.Length / MapScreen.MissionRows + 1) == 0)
+                {
+                    var at = page / (catalog.Missions.Length / MapScreen.MissionRows + 1);
+                    Hear(Enumerable.Range(0, catalog.Missions.Length).Select(i => new MissionState
+                    {
+                        Mission = (byte)i, Step = (byte)Mathf.Min(at, catalog.Missions[i].Steps.Length - 1),
+                    }).ToArray());
+                    Step();
+                }
+
+                foreach (var label in _world.Find("Panel").GetComponentsInChildren<Text>())
+                {
+                    if (label.transform.parent.name == "MissionRow" && label.name is "Title" or "Step")
+                    {
+                        var made = new TextGenerator();
+                        made.Populate(label.text, label.GetGenerationSettings(label.rectTransform.rect.size));
+                        if (made.characterCountVisible < label.text.Length || made.lineCount != 1)
+                        {
+                            cut.Add($"{label.text} ({label.preferredWidth:0} in {label.rectTransform.rect.width:0})");
+                        }
+
+                        seen.Add(label.text);
+                    }
+                }
+
+                Click(Button("More"));
+            }
+
+            Assert.That(seen, Has.Count.EqualTo(catalog.Missions.Length + catalog.Missions.Sum(m => m.Steps.Length)));
+            Assert.That(cut, Is.Empty, string.Join("\n", cut));
         }
 
         [Test]
@@ -488,7 +551,8 @@ namespace Game.MapUI.Tests
         [Test]
         public void AllSignsFit_AndOnlyTheOneThatMattersIsNamed()
         {
-            BeginMissions(12);
+            var count = MissionCatalog.Load().Missions.Length;
+            BeginMissions(count);
             _world.Markers.Add(Vector3.zero, onCompass: false, shape: HudMarkerShape.Npc);
             for (var i = 0; i < 3; i++)
             {
@@ -498,11 +562,11 @@ namespace Game.MapUI.Tests
             var source = new MissionMarkers(_world.Missions);
             source.Build(_world.Context);
             source.Update(_world.Frame());
-            Assert.That(MissionCatalog.Load().Missions.Length + 4, Is.LessThanOrEqualTo(MapScreen.MostSigns), "raise it before there are more missions");
+            Assert.That(count + 4, Is.LessThanOrEqualTo(MapScreen.MostSigns), "raise it before there are more missions");
             _world.Missions.Track(5);
             Open();
             Step();
-            Assert.That(Signs(), Is.EqualTo(16));
+            Assert.That(Signs(), Is.EqualTo(count + 4));
             Assert.That(Names(), Is.EqualTo("Mission 5|here|here|here|here"));
             Step(Mouse(Row("Mission 3")));
             Step(Mouse(Row("Mission 3")));
@@ -516,13 +580,13 @@ namespace Game.MapUI.Tests
 
             int Signs()
             {
-                var count = 0;
+                var shown = 0;
                 foreach (Transform sign in _world.Find("Signs"))
                 {
-                    count += sign.name == "Sign" && sign.gameObject.activeSelf ? 1 : 0;
+                    shown += sign.name == "Sign" && sign.gameObject.activeSelf ? 1 : 0;
                 }
 
-                return count;
+                return shown;
             }
 
             string Names()
