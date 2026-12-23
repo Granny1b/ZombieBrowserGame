@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """The PC half of tools/alpha-rehearsal.sh (ADR 043): a throw-away PostgreSQL, the API as a program, then evening.py in WSL, and the verdicts.
 
-It stops only what it started itself, by its own process handles, and deletes only the folder it made.
+It stops only what it started itself, by its own process handles, and deletes only the folder it made. When it is ended hard, Windows
+ends what it started (all_end_with_me); then only its folder in the temp folder stays.
 """
 import argparse
+import ctypes
 import gzip
 import json
 import os
@@ -43,6 +45,18 @@ def options():
     p.add_argument("--postgres", default=os.path.join(tempfile.gettempdir(), "pg16", "pgsql", "bin"), help="folder with initdb, pg_ctl and psql")
     p.add_argument("--server-args", default="-spawnNear -20,-60,60", help="more options for the game server (default: all in one town)")
     return p.parse_args()
+
+
+def all_end_with_me():
+    """Puts this program in a Windows job that is closed with it: whatever it starts, and only that, cannot outlive it."""
+    limits = (ctypes.c_uint64 * 18)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 144 bytes; the flags are the third field
+    limits[2] = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    job = ctypes.c_void_p(kernel.CreateJobObjectW(None, None))
+    if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)) or \
+            not kernel.AssignProcessToJobObject(job, ctypes.c_void_p(kernel.GetCurrentProcess())):
+        print(f"(Windows refused the job object, error {ctypes.get_last_error()}: do not end this hard)")
 
 
 def wsl_path(path):
@@ -190,6 +204,7 @@ def main():
     stack = Stack(o, out, host)
     evening = facts = None
     ok = False
+    all_end_with_me()
     print(f"The evening with {o.players} players, {o.zombies} zombies. Results: {out}", flush=True)
     try:
         stack.open_database()

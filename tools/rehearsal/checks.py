@@ -127,8 +127,9 @@ def judge(facts, books, others):
     slow = [s for s in quiet if s["ticksPerS"] < TICKS]
     check("30 ticks a second", quiet and not slow, f"at least {min(s['ticksPerS'] for s in quiet)} in {len(quiet)} windows of 5 s" if quiet else "never got there")
     worst = max((s["p99"] for s in quiet), default=0)
+    over = [f"{s['p99']:.1f} ms at {s['at']:.0f} s ({part_of(facts, s['at'] - s['seconds'])})" for s in quiet if s["p99"] >= P99_MS]
     check(f"p99 of a tick below {P99_MS:.0f} ms", quiet and worst < P99_MS, f"worst window {worst:.1f} ms, middle {sorted(s['p99'] for s in quiet)[len(quiet) // 2]:.1f} ms, "
-          f"longest single tick {max(s['max'] for s in quiet):.0f} ms" if quiet else "never got there")
+          f"longest single tick {max(s['max'] for s in quiet):.0f} ms" + (f"; too slow: {', '.join(over)} of {len(quiet)} windows" if over else "") if quiet else "never got there")
     trouble = [text for _, kind, text in facts["events"] if kind == "trouble"]
     check("no error in the server's log", not trouble, trouble[0] if trouble else "none")
     return found
