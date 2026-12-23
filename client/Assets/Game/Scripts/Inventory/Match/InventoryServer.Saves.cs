@@ -33,6 +33,8 @@ namespace Game.Inventory.Match
         internal Func<double> Clock { get; set; } = () => Time.realtimeSinceStartupAsDouble;
 
         internal SaveLink Link => _link;
+
+        public int SavesWaiting => _link != null ? (int)(_link.LastSeq - _link.StoredSeq) : 0;
         internal SaveSessions Sessions => _sessions;
 
         public Action<int, JoinRefusal> SendAway { get; set; }
