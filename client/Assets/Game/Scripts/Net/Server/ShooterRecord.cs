@@ -14,11 +14,10 @@ namespace Game.Net.Server
         public const uint WindowTicks = 600 * NetworkTimings.ServerTickRate;
 
         // The limits (ADR 042 has the measurements). Far above what a player on a bad connection or an ordinary bot reaches in
-        // ten minutes: a line that comes too often is not read. Two of them also need a share, because they grow with the shots.
+        // ten minutes: a line that comes too often is not read. Late views have none: on a poor line nearly every honest shot is
+        // late, so they are only a number to read.
         public const int MaxWrongDirection = 8;
         public const int MaxNotFired = 30;
-        public const int MaxLateView = 60;
-        public const int LateViewPercent = 60; // a line that loses packets makes a third of all shots late
         public const int MaxThrottled = 200 * NetworkTimings.ServerTickRate;
         public const int MinHeadshotHits = 30;
         public const int HeadshotPercent = 70;
@@ -89,7 +88,6 @@ namespace Game.Net.Server
         public static OddSigns Signs(in ShooterNumbers n) =>
             (n.WrongDirection >= MaxWrongDirection ? OddSigns.WrongDirection : 0) |
             (n.NotFired >= MaxNotFired ? OddSigns.NotFired : 0) |
-            (n.LateView >= MaxLateView && n.LateView * 100L >= n.Shots * (long)LateViewPercent ? OddSigns.LateView : 0) |
             (n.Throttled >= MaxThrottled ? OddSigns.Throttled : 0) |
             (n.PlayerHits >= MinHeadshotHits && n.Headshots * 100L >= n.PlayerHits * (long)HeadshotPercent ? OddSigns.Headshots : 0);
     }

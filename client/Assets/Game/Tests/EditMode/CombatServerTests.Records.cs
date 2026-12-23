@@ -156,10 +156,9 @@ namespace Game.Tests.EditMode
             At(new ShooterNumbers { WrongDirection = ShooterRecord.MaxWrongDirection - 1 }, new ShooterNumbers { WrongDirection = ShooterRecord.MaxWrongDirection }, OddSigns.WrongDirection);
             At(new ShooterNumbers { NotFired = ShooterRecord.MaxNotFired - 1 }, new ShooterNumbers { NotFired = ShooterRecord.MaxNotFired }, OddSigns.NotFired);
             At(new ShooterNumbers { Throttled = ShooterRecord.MaxThrottled - 1 }, new ShooterNumbers { Throttled = ShooterRecord.MaxThrottled }, OddSigns.Throttled);
-            At(new ShooterNumbers { Shots = 1000, LateView = 599 }, new ShooterNumbers { Shots = 1000, LateView = 600 }, OddSigns.LateView);
-            At(new ShooterNumbers { Shots = 59, LateView = 59 }, new ShooterNumbers { Shots = 60, LateView = 60 }, OddSigns.LateView);
             At(new ShooterNumbers { PlayerHits = 29, Headshots = 29 }, new ShooterNumbers { PlayerHits = 30, Headshots = 21 }, OddSigns.Headshots);
             Assert.That(ShooterRecord.Signs(new ShooterNumbers { PlayerHits = 100, Headshots = 69 }), Is.EqualTo(OddSigns.None));
+            Assert.That(ShooterRecord.Signs(new ShooterNumbers { Shots = 400, Refused = 398, LateView = 398 }), Is.EqualTo(OddSigns.None), "an honest player on a very poor line");
         }
 
         [Test]
