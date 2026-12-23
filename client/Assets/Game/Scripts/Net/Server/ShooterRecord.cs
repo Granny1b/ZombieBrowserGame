@@ -17,8 +17,8 @@ namespace Game.Net.Server
         // ten minutes: a line that comes too often is not read. Two of them also need a share, because they grow with the shots.
         public const int MaxWrongDirection = 8;
         public const int MaxNotFired = 30;
-        public const int MaxLateView = 30;
-        public const int LateViewPercent = 20;
+        public const int MaxLateView = 60;
+        public const int LateViewPercent = 60; // a line that loses packets makes a third of all shots late
         public const int MaxThrottled = 200 * NetworkTimings.ServerTickRate;
         public const int MinHeadshotHits = 30;
         public const int HeadshotPercent = 70;
