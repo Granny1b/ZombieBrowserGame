@@ -71,8 +71,8 @@ API first, then the game server and the web page together, as always. The table 
 - **A killed server, for real:** a Linux server on Alder Vale, the API and PostgreSQL 16, one bot with an account. After step 1 of "mission.t03" the server was killed (`kill -9`) and started again: the bot went on at step 2 and got its crate. Then the server was killed once more: the mission stayed closed, and the database has the opening time 300 s after the end, as the server was told to wait. No refused batch.
 - **An older API, for real:** the same new server with an API built from the commit before the hooks (`7a76fd2`, its contract does not mention missions). The bot did the whole mission, all 173 lines were stored, none refused, and no mission was written.
 - **An API that is rolled back under a running server:** tests on both sides (`AfterTheApiWasRolledBack_NoMissionIsSent_FromItsNextAnswerOn`, `AnApiThatWasRolledBack_GetsNoMission_AfterItsFirstAnswer`).
-- **Backend:** the whole suite against PostgreSQL 16: 536 passed, 0 failed, 1 skipped (it needs Docker).
-- **Game:** all EditMode tests: 2609 run, 2604 passed, 4 skipped, 1 failed. The one that failed (`WeaponDto_WireNames_AreTheFieldNames`) expects a starter weapon without places for parts, which it has since `a399e98` (ADR 031); nothing here touches it.
+- **Backend:** the whole suite against PostgreSQL 16: 536 passed, 0 failed, 1 skipped (it needs Docker), before and after the merge of round 1.
+- **Game:** all EditMode tests, after the merge of round 1 (`06f1422`): 2618 run, 2613 passed, 4 skipped, 1 failed. The one that failed (`TheMenu_NamesTheParts_AndNoticesAnUnknownOne`) came with that merge and fails on its own too: it needs `WeaponCatalog.Active`, which no EditMode test sets.
 - **Nobody can farm guards:** tests with a crowd that is made up: leaving and coming back, dying, walking away and back, a party that splits up, strangers.
 - **Bots, no saving, 300 zombies:** 8 bots, 8 different missions, 8 of 8 finished within 446 s, no errors. A server tick took 0.8 to 0.9 ms on average at the end.
 
