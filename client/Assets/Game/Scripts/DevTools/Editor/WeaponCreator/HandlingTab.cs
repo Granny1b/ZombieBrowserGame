@@ -70,8 +70,9 @@ namespace Game.DevTools.WeaponCreator
         {
             var box = ToolUi.Section("Ammo and reload");
             var ammo = Window.Catalog.Ammo.Where(a => a != null).ToList();
-            box.Add(Choice("Ammo", ammo, a => string.IsNullOrWhiteSpace(a.DisplayName) ? a.Id : a.DisplayName, () => Window.Catalog.FindAmmo(Weapon.AmmoId),
+            box.Add(Choice("Ammo", ammo, AmmoCreation.Name, () => Window.Catalog.FindAmmo(Weapon.AmmoId),
                 a => WeaponEdits.SetAmmo(Window.Catalog, Weapon, a)));
+            box.Add(ToolUi.Row(ToolUi.Button("Kinds of ammo...", () => AmmoWindow.Open(Weapon.AmmoId), "Change what the ammo does, or make a new kind.")));
             box.Add(Whole("Magazine", "rounds", 1, WeaponDefinition.MaxMagazine, () => Weapon.MagazineSize, n => Weapon.MagazineSize = n,
                 "If you make it smaller, rounds that no longer fit are lost from guns players already have."));
             box.Add(Check("Round by round", () => Weapon.PerShellReload, on => WeaponEdits.SetPerRound(Weapon, on),

@@ -11,6 +11,8 @@ using UnityEngine.Rendering;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Game.ModelManager.Editor")]
+
 namespace Game.DevTools.Editor
 {
     /// <summary>
@@ -190,6 +192,18 @@ namespace Game.DevTools.Editor
                     return null;
                 });
 
+        /// <summary>The setup draws this icon from the tables above; it does not belong to one weapon alone.</summary>
+        public static bool IsFixedIcon(string iconId) => WeaponIcons.Concat(ItemIcons).Any(i => i.IconId == iconId);
+
+        /// <summary>
+        /// Makes an icon from a picture of the packs beside the ones in the tables, and returns it for the caller to put in the
+        /// registry (the Model Manager's choices). <paramref name="name"/> is the name of its files.
+        /// </summary>
+        public static GameObject MakeSpareIcon(string name, Sprite sprite) => SaveIcon(name, SmallCopy(name, sprite, true));
+
+        /// <summary>The file <see cref="MakeSpareIcon"/> makes.</summary>
+        public static string SpareIconPath(string name) => $"{HudFolder}/{name}.prefab";
+
         private static bool CanRead(byte[] png)
         {
             var picture = new Texture2D(2, 2);
@@ -222,7 +236,7 @@ namespace Game.DevTools.Editor
 
         private static string Change(string iconId, Func<AssetRegistry, string> change) => Try(() =>
         {
-            if (WeaponIcons.Concat(ItemIcons).Any(i => i.IconId == iconId))
+            if (IsFixedIcon(iconId))
             {
                 return "This icon belongs to another weapon or item. Give this weapon its own icon first.";
             }

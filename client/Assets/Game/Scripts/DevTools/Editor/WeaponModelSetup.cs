@@ -496,11 +496,6 @@ namespace Game.DevTools.Editor
                 return problems;
             }
 
-            if (WeaponVisualsGenerator.IsStarter(weapon.Id))
-            {
-                problems.Add($"{weapon.DisplayName} is one of the game's first weapons and keeps its model. Make a copy of it and choose a model for the copy.");
-            }
-
             if (weapon.IsMelee != templateWeapon.IsMelee)
             {
                 problems.Add($"{weapon.DisplayName} cannot be held like {templateWeapon.DisplayName}: one is a gun, the other is not.");
@@ -539,14 +534,65 @@ namespace Game.DevTools.Editor
 
             var visuals = WeaponVisualsGenerator.Ensure();
             TryFindEntries(visuals, templateWeapon.ModelId, out var model, out var placeholder);
-            var entry = Adapt(model, weapon.Id, prefab, LocalAssetRegistrySetup.PackOf(AssetDatabase.GetAssetPath(prefab)), GuessParts(prefab), result.Notes);
-            placeholder.ModelId = weapon.Id;
+            var entry = Adapt(model, OwnModelId(weapon), prefab, LocalAssetRegistrySetup.PackOf(AssetDatabase.GetAssetPath(prefab)), GuessParts(prefab), result.Notes);
+            return Put(weapon, entry, placeholder, result);
+        }
+
+        /// <summary>
+        /// Gives <paramref name="weapon"/> a model it had before, with the hands and places as they were tuned then
+        /// (<see cref="Numbers"/>).
+        /// </summary>
+        public static Result ChooseAgain(WeaponDefinition weapon, string numbers)
+        {
+            var result = new Result();
+            var entry = JsonUtility.FromJson<Remembered>(numbers)?.Entry ?? default;
+            entry.ModelId = OwnModelId(weapon);
+            if (string.IsNullOrEmpty(entry.PrefabName) || !TryFindEntries(WeaponVisualsGenerator.Ensure(), weapon.ModelId, out _, out var placeholder))
+            {
+                result.Problems.Add("Nobody knows any more how this model was held. Choose it from the packs again.");
+                return result;
+            }
+
+            return Put(weapon, entry, placeholder, result);
+        }
+
+        [Serializable]
+        private sealed class Remembered
+        {
+            public Entry Entry;
+        }
+
+        /// <summary>How the weapon's model is held, as text to keep; empty when it has none of its own.</summary>
+        public static string Numbers(WeaponDefinition weapon) =>
+            TryFindOwn(weapon, out var entry) ? JsonUtility.ToJson(new Remembered { Entry = entry }) : string.Empty;
+
+        /// <summary>The numbers of the model that was chosen for this weapon.</summary>
+        public static bool TryFindOwn(WeaponDefinition weapon, out Entry entry)
+        {
+            entry = default;
+            return HasOwnModel(weapon) && TryFindEntries(WeaponVisualsGenerator.Ensure(), weapon.ModelId, out entry, out _) && !string.IsNullOrEmpty(entry.PrefabName);
+        }
+
+        /// <summary>
+        /// The model id that belongs to this weapon alone. The entries of the game's first weapons are written by the generator, so
+        /// another model for one of them gets an id beside it. No new weapon can have a second dot in its id.
+        /// </summary>
+        public static string OwnModelId(WeaponDefinition weapon) => WeaponVisualsGenerator.IsStarter(weapon.Id) ? weapon.Id + ".own" : weapon.Id;
+
+        /// <summary>It has a model that was chosen for it.</summary>
+        public static bool HasOwnModel(WeaponDefinition weapon) => weapon.ModelId == OwnModelId(weapon);
+
+        private static Result Put(WeaponDefinition weapon, Entry entry, Entry placeholder, Result result)
+        {
+            var visuals = WeaponVisualsGenerator.Ensure();
+            var ownId = entry.ModelId;
+            placeholder.ModelId = ownId;
 
             var (oldEntries, oldModel, oldIcon) = (visuals.Entries, weapon.ModelId, weapon.IconId);
             Undo.RecordObject(visuals, "Choose weapon model");
             Undo.RecordObject(weapon, "Choose weapon model");
-            visuals.Entries = oldEntries.Where(e => e.ModelId != weapon.Id).Append(entry).Append(placeholder).ToArray();
-            weapon.ModelId = weapon.Id;
+            visuals.Entries = oldEntries.Where(e => e.ModelId != ownId).Append(entry).Append(placeholder).ToArray();
+            weapon.ModelId = ownId;
             weapon.IconId = OwnIconId(weapon);
             EditorUtility.SetDirty(visuals);
             EditorUtility.SetDirty(weapon);
@@ -583,7 +629,22 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>The id of an icon that only this weapon has.</summary>
-        public static string OwnIconId(WeaponDefinition weapon) => "icon." + weapon.Id;
+        public static string OwnIconId(WeaponDefinition weapon) => "icon." + OwnModelId(weapon);
+
+        /// <summary>
+        /// Gives one of the game's first weapons the model and icon it came with. Returns null when it worked, else why not, in
+        /// plain words. With Undo.
+        /// </summary>
+        public static string UseFirstLook(WeaponDefinition weapon)
+        {
+            if (weapon == null || !WeaponVisualsGenerator.IsStarter(weapon.Id))
+            {
+                return "Only the game's first weapons have a look of their own to go back to.";
+            }
+
+            SetLook(weapon, weapon.Id, "icon." + weapon.Id);
+            return null;
+        }
 
         /// <summary>
         /// Makes <paramref name="weapon"/> look like <paramref name="otherWeapon"/> again: model and icon are shared, its own
@@ -598,7 +659,7 @@ namespace Game.DevTools.Editor
 
             if (WeaponVisualsGenerator.IsStarter(weapon.Id))
             {
-                return $"{weapon.DisplayName} is one of the game's first weapons and keeps its model.";
+                return $"{weapon.DisplayName} is one of the game's first weapons. Choose a model for it, or go back to its first look.";
             }
 
             if (weapon.IsMelee != otherWeapon.IsMelee)
@@ -606,26 +667,33 @@ namespace Game.DevTools.Editor
                 return $"{weapon.DisplayName} cannot look like {otherWeapon.DisplayName}: one is a gun, the other is not.";
             }
 
-            if (otherWeapon.ModelId == weapon.Id)
+            if (otherWeapon.ModelId == OwnModelId(weapon))
             {
                 return $"{otherWeapon.DisplayName} looks like {weapon.DisplayName}, so this would change nothing.";
             }
 
-            Undo.RecordObject(weapon, "Use the look of another weapon");
-            weapon.ModelId = otherWeapon.ModelId;
-            weapon.IconId = otherWeapon.IconId;
+            SetLook(weapon, otherWeapon.ModelId, otherWeapon.IconId);
+            return null;
+        }
+
+        /// <summary>The weapon's own numbers go when no other weapon looks like it.</summary>
+        private static void SetLook(WeaponDefinition weapon, string modelId, string iconId)
+        {
+            var ownId = OwnModelId(weapon);
+            Undo.RecordObject(weapon, "Use another look");
+            weapon.ModelId = modelId;
+            weapon.IconId = iconId;
             EditorUtility.SetDirty(weapon);
             var catalog = AssetDatabase.LoadAssetAtPath<WeaponCatalog>(StarterWeaponsGenerator.CatalogPath);
-            if (catalog == null || !Array.Exists(catalog.Weapons, w => w != null && w != weapon && w.ModelId == weapon.Id))
+            if (catalog == null || !Array.Exists(catalog.Weapons, w => w != null && w != weapon && w.ModelId == ownId))
             {
                 var visuals = WeaponVisualsGenerator.Ensure();
-                Undo.RecordObject(visuals, "Use the look of another weapon");
-                visuals.Entries = visuals.Entries.Where(e => e.ModelId != weapon.Id).ToArray();
+                Undo.RecordObject(visuals, "Use another look");
+                visuals.Entries = visuals.Entries.Where(e => e.ModelId != ownId).ToArray();
                 EditorUtility.SetDirty(visuals);
             }
 
             AssetDatabase.SaveAssets();
-            return null;
         }
 
         /// <summary>The entry of the model and of the stand-in; a weapon without a model gives its stand-in for both.</summary>

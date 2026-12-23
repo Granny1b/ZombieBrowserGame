@@ -76,9 +76,10 @@ namespace Game.DevTools.WeaponCreator
 
         /// <summary>
         /// Makes a weapon from a copy of <paramref name="source"/> and saves it. Throws with a message for the owner when the
-        /// name cannot be used. There is no Undo: <see cref="Delete"/> takes it away.
+        /// name cannot be used. Files have no Undo of their own; see <see cref="MadeWeapons"/>.
         /// </summary>
-        public static WeaponDefinition Create(string name, WeaponDefinition source)
+        /// <param name="start">Numbers to begin with instead of the source's, or null.</param>
+        public static WeaponDefinition Create(string name, WeaponDefinition source, WeaponStart start = null)
         {
             var (items, weapons) = ItemContentGenerator.LoadItems();
             if (items == null || weapons == null)
@@ -87,10 +88,28 @@ namespace Game.DevTools.WeaponCreator
             }
 
             var weapon = Make(weapons, items, TakenIds(weapons, items), name, source, AssetDatabase.CreateAsset);
+            if (start != null)
+            {
+                Begin(weapons, items, weapon, start);
+            }
+
             WeaponSounds.BorrowFrom(weapon, source); // what the source sounds like now, also when that is its own
             Undo.ClearUndo(weapon);
             AssetDatabase.SaveAssets();
             return weapon;
+        }
+
+        /// <summary>Gives a new weapon the numbers of a start, and its item the weight.</summary>
+        public static void Begin(WeaponCatalog weapons, ItemCatalogDefinition items, WeaponDefinition weapon, WeaponStart start)
+        {
+            WeaponStarts.Apply(weapons, start, weapon);
+            EditorUtility.SetDirty(weapon);
+            var item = WeaponItemSync.Find(items, weapon.Id);
+            if (item != null && start.Grams > 0)
+            {
+                item.WeightGrams = start.Grams;
+                EditorUtility.SetDirty(item);
+            }
         }
 
         /// <summary>The same for any catalogs, without sounds; <paramref name="store"/> gets each new asset and its path.</summary>
@@ -176,7 +195,7 @@ namespace Game.DevTools.WeaponCreator
         private static bool Uses(WeaponDefinition user, WeaponDefinition weapon)
         {
             var sounds = PlayerAudio.OwnSoundId(weapon, string.Empty);
-            return user.ModelId == weapon.Id || user.IconId == WeaponModelSetup.OwnIconId(weapon) ||
+            return user.ModelId == WeaponModelSetup.OwnModelId(weapon) || user.IconId == WeaponModelSetup.OwnIconId(weapon) ||
                    new[] { user.FireSoundId, user.DryFireSoundId, user.ReloadSoundId }.Any(s => s != null && s.StartsWith(sounds, StringComparison.Ordinal));
         }
 
@@ -234,7 +253,7 @@ namespace Game.DevTools.WeaponCreator
                 parts.Add("its lines in the loot lists: " + string.Join(", ", tables.Select(t => LootWords.Table(t.Id))));
             }
 
-            if (weapon.ModelId == weapon.Id)
+            if (WeaponModelSetup.HasOwnModel(weapon))
             {
                 parts.Add("how its model is held, and the copy of the model (the bought pack stays)");
             }
@@ -254,7 +273,8 @@ namespace Game.DevTools.WeaponCreator
         }
 
         /// <summary>Takes everything of a weapon away; the files go to the recycle bin. Ask first, there is no Undo.</summary>
-        public static void Delete(WeaponDefinition weapon)
+        /// <param name="forget">Undo and Redo of making it do nothing any more.</param>
+        public static void Delete(WeaponDefinition weapon, bool forget = true)
         {
             var why = WhyNotDelete(weapon);
             if (why != null)
@@ -264,6 +284,12 @@ namespace Game.DevTools.WeaponCreator
 
             var id = weapon.Id;
             var (items, weapons) = ItemContentGenerator.LoadItems();
+            WeaponChecklist.SetTried(id, false);
+            if (forget)
+            {
+                MadeWeapons.instance.Forget(id);
+            }
+
             TakeOutOfLoot(id);
             foreach (var table in ItemContentGenerator.FindTables())
             {

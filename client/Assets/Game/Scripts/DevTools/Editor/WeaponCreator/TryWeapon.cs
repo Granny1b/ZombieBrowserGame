@@ -89,6 +89,7 @@ namespace Game.DevTools.WeaponCreator
                 if (session.ServerState == NetConnectionState.Stopped && session.ClientState == NetConnectionState.Stopped)
                 {
                     session.StartHost(NetServices.Launch?.Server ?? new ServerStartOptions());
+                    WeaponChecklist.SetTried(Wanted, true);
                 }
             }
             else if (EditorApplication.timeSinceStartup - _started > GiveUpSeconds)

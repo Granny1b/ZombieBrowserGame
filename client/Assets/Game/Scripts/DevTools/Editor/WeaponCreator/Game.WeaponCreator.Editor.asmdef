@@ -13,6 +13,7 @@
         "Game.Inventory.Editor",
         "Game.DevTools.Editor",
         "Game.DevTools.AnimationReview",
+        "Game.ModelManager.Editor",
         "UnityEngine.UI"
     ],
     "includePlatforms": [

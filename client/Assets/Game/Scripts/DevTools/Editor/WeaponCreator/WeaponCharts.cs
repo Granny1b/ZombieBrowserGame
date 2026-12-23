@@ -13,6 +13,10 @@ namespace Game.DevTools.WeaponCreator
     {
         public static Color Weapon => EditorGUIUtility.isProSkin ? new Color32(0x33, 0x8c, 0xed, 255) : new Color32(0x1c, 0x69, 0xc4, 255);
         public static Color Other => EditorGUIUtility.isProSkin ? new Color32(0xe7, 0x66, 0x24, 255) : new Color32(0xc2, 0x50, 0x0f, 255);
+        public static Color Third => EditorGUIUtility.isProSkin ? new Color32(0x1b, 0xaf, 0x7a, 255) : new Color32(0x0b, 0x7f, 0x63, 255);
+
+        /// <summary>The colour of a weapon by its place: the open one, the one it is compared with, the other one.</summary>
+        public static Color Of(int place) => place == 0 ? Weapon : place == 1 ? Other : Third;
 
         /// <summary>1, 2 or 5 times a power of ten, so that about <paramref name="count"/> steps fill the scale.</summary>
         public static float Step(float most, int count)
@@ -69,7 +73,7 @@ namespace Game.DevTools.WeaponCreator
         }
     }
 
-    /// <summary>One value of a weapon over the distance, with a second weapon to compare. The mouse reads exact values.</summary>
+    /// <summary>One value over the distance, for one weapon or up to three to compare. The mouse reads exact values.</summary>
     internal sealed class DistanceChart : VisualElement
     {
         private const int Samples = 160;
@@ -83,8 +87,7 @@ namespace Game.DevTools.WeaponCreator
         private readonly string _nothing;
         private readonly float _leastTop;
 
-        private Func<int, float> _value, _other;
-        private string _name, _otherName;
+        private (string Name, Func<int, float> Value)[] _series = Array.Empty<(string, Func<int, float>)>();
         private int _maxCm = 1000, _markCm;
         private float _top = 1f, _yStep = 1f, _xStep = 1f;
         private float _hover = -1f;
@@ -120,13 +123,12 @@ namespace Game.DevTools.WeaponCreator
             style.marginRight = 12;
         }
 
-        /// <param name="value">The value at a distance in centimetres; NaN where there is none.</param>
-        /// <param name="other">The same for the weapon to compare with, or null.</param>
+        /// <param name="series">Each weapon's name and its value at a distance in centimetres, NaN where there is none. The open weapon is the first.</param>
         /// <param name="markCm">A distance to mark with a thin line (the good range), 0 = none.</param>
-        public void Show(int maxCm, string name, Func<int, float> value, string otherName, Func<int, float> other, int markCm)
+        public void Show(int maxCm, int markCm, params (string Name, Func<int, float> Value)[] series)
         {
-            (_maxCm, _name, _value, _otherName, _other, _markCm) = (maxCm, name, value, otherName, other, markCm);
-            var most = Enumerable.Range(0, Samples + 1).Select(i => At(i)).SelectMany(cm => new[] { value(cm), other?.Invoke(cm) ?? float.NaN })
+            (_maxCm, _markCm, _series) = (maxCm, markCm, series);
+            var most = Enumerable.Range(0, Samples + 1).Select(At).SelectMany(cm => series.Select(s => s.Value(cm)))
                 .Where(v => !float.IsNaN(v)).DefaultIfEmpty(0f).Max();
             most = Mathf.Max(most, _leastTop);
             _yStep = ChartLook.Step(most, 4);
@@ -134,10 +136,9 @@ namespace Game.DevTools.WeaponCreator
             _xStep = ChartLook.Step(_maxCm / 100f, 6);
 
             _keys.Clear();
-            if (other != null)
+            for (var i = 0; i < series.Length && series.Length > 1; i++)
             {
-                _keys.Add(ChartLook.Key(ChartLook.Weapon, name));
-                _keys.Add(ChartLook.Key(ChartLook.Other, otherName));
+                _keys.Add(ChartLook.Key(ChartLook.Of(i), series[i].Name));
             }
 
             PlaceTicks();
@@ -186,14 +187,15 @@ namespace Game.DevTools.WeaponCreator
         {
             _hover = x;
             var area = Area();
-            if (_value == null || x < area.x || x > area.xMax)
+            if (_series.Length == 0 || x < area.x || x > area.xMax)
             {
                 _read.text = "Point at the chart to read it.";
             }
             else
             {
                 var cm = Mathf.RoundToInt((x - area.x) / area.width * _maxCm);
-                _read.text = $"At {cm / 100f:0.#} m: {Say(_value(cm))}" + (_other != null ? $"   ({_otherName}: {Say(_other(cm))})" : string.Empty);
+                _read.text = $"At {cm / 100f:0.#} m: " + (_series.Length == 1 ? Say(_series[0].Value(cm))
+                    : string.Join("   ", _series.Select(s => $"{s.Name}: {Say(s.Value(cm))}")));
             }
 
             _plot.MarkDirtyRepaint();
@@ -203,7 +205,7 @@ namespace Game.DevTools.WeaponCreator
 
         private void Draw(MeshGenerationContext context)
         {
-            if (_value == null)
+            if (_series.Length == 0)
             {
                 return;
             }
@@ -225,12 +227,11 @@ namespace Game.DevTools.WeaponCreator
                 }
             }
 
-            if (_other != null)
+            for (var i = _series.Length - 1; i >= 0; i--)
             {
-                Curve(painter, area, _other, ChartLook.Other);
+                Curve(painter, area, _series[i].Value, ChartLook.Of(i)); // the open weapon on top
             }
 
-            Curve(painter, area, _value, ChartLook.Weapon);
             if (_hover < area.x || _hover > area.xMax)
             {
                 return;
@@ -238,13 +239,13 @@ namespace Game.DevTools.WeaponCreator
 
             ChartLook.Line(painter, ToolUi.Muted, 1f, new Vector2(_hover, area.y), new Vector2(_hover, area.yMax));
             var cm = Mathf.RoundToInt((_hover - area.x) / area.width * _maxCm);
-            foreach (var (values, colour) in new[] { (_other, ChartLook.Other), (_value, ChartLook.Weapon) })
+            for (var i = _series.Length - 1; i >= 0; i--)
             {
-                var value = values != null ? values(cm) : float.NaN;
+                var value = _series[i].Value(cm);
                 if (!float.IsNaN(value))
                 {
                     ChartLook.Dot(painter, ToolUi.Panel, Point(area, cm, value), 6f);
-                    ChartLook.Dot(painter, colour, Point(area, cm, value), 4f);
+                    ChartLook.Dot(painter, ChartLook.Of(i), Point(area, cm, value), 4f);
                 }
             }
         }
@@ -302,9 +303,16 @@ namespace Game.DevTools.WeaponCreator
         private readonly Label _last = ChartLook.Tick(string.Empty);
         private IReadOnlyList<Vector2> _points = new[] { Vector2.zero };
         private float _degrees = 1f;
+        private readonly Color _colour;
 
         public RecoilDrawing()
+            : this(ChartLook.Weapon)
         {
+        }
+
+        public RecoilDrawing(Color colour)
+        {
+            _colour = colour;
             _plot.style.width = 220;
             _plot.style.height = 240;
             _plot.style.backgroundColor = EditorGUIUtility.isProSkin ? new Color(0.15f, 0.15f, 0.15f) : new Color(0.9f, 0.9f, 0.9f);
@@ -318,17 +326,20 @@ namespace Game.DevTools.WeaponCreator
         }
 
         /// <param name="points">Degrees from where one aims: x right, y up.</param>
-        public void Show(IReadOnlyList<Vector2> points)
+        /// <param name="degrees">What the picture spans, so that several can be compared; 0 = as large as the points need.</param>
+        public void Show(IReadOnlyList<Vector2> points, float degrees = 0f)
         {
             _points = points;
             var up = points.Max(p => p.y);
-            var side = points.Max(p => Mathf.Abs(p.x));
-            _degrees = Mathf.Max(1f, up, side * 2f);
+            _degrees = Mathf.Max(degrees, Span(points));
             _last.text = points.Count > 1 ? points.Count.ToString() : string.Empty;
             _size.text = $"{points.Count} shots climb {up:0.#} degrees. At 20 m that is {Mathf.Tan(Mathf.Min(up, 80f) * Mathf.Deg2Rad) * 20f:0.#} m.";
             PlaceNumbers();
             _plot.MarkDirtyRepaint();
         }
+
+        /// <summary>The degrees a picture of these points needs.</summary>
+        public static float Span(IReadOnlyList<Vector2> points) => Mathf.Max(1f, points.Max(p => p.y), points.Max(p => Mathf.Abs(p.x)) * 2f);
 
         private Vector2 Place(Vector2 degrees)
         {
@@ -353,7 +364,7 @@ namespace Game.DevTools.WeaponCreator
             var aim = Place(Vector2.zero);
             ChartLook.Line(painter, ToolUi.Muted, 1f, aim + Vector2.left * 9f, aim + Vector2.right * 9f);
             ChartLook.Line(painter, ToolUi.Muted, 1f, aim + Vector2.down * 9f, aim + Vector2.up * 9f);
-            var faint = ChartLook.Weapon;
+            var faint = _colour;
             faint.a = 0.35f;
             for (var i = 1; i < _points.Count; i++)
             {
@@ -362,7 +373,7 @@ namespace Game.DevTools.WeaponCreator
 
             foreach (var point in _points)
             {
-                ChartLook.Dot(painter, ChartLook.Weapon, Place(point), 4f);
+                ChartLook.Dot(painter, _colour, Place(point), 4f);
             }
         }
     }
