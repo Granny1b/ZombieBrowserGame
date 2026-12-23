@@ -179,16 +179,25 @@ namespace Game.DevTools.Editor
                     continue;
                 }
 
-                var model = Array.Find(catalog.Visuals.Models, m => m.ModelId == part.ModelId);
-                var problem = string.IsNullOrEmpty(model.PrefabName)
-                    ? "it has no model"
-                    : Try(() => AddIcon(registry, part.IconId, model.PrefabName, model.PackName));
+                var problem = Try(() => AddIconOfPart(registry, catalog, part));
                 if (problem != null)
                 {
                     Debug.LogWarning($"{Tag} {part.IconId}: {problem}");
                 }
             }
         }
+
+        private static string AddIconOfPart(AssetRegistry registry, AttachmentCatalog catalog, AttachmentDefinition part)
+        {
+            var model = catalog.Visuals != null ? Array.Find(catalog.Visuals.Models, m => m.ModelId == part.ModelId) : default;
+            return string.IsNullOrEmpty(model.PrefabName)
+                ? "This part has no model to make a picture of."
+                : AddIcon(registry, part.IconId, model.PrefabName, model.PackName);
+        }
+
+        /// <summary>Makes the icon of a weapon part from its model again. Returns null when it worked, else why not, in plain words.</summary>
+        public static string MakeIconOfPart(AttachmentDefinition part) =>
+            Change(part.IconId, registry => AddIconOfPart(registry, AttachmentCatalog.Load(), part));
 
         /// <summary>
         /// Uses a picture from the project as an icon. Returns null when it worked, else why not, in plain words. The icons in the

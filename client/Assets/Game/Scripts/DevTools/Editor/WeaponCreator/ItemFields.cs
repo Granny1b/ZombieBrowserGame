@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Game.Inventory;
 using Game.Net;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.DevTools.WeaponCreator
@@ -41,7 +42,8 @@ namespace Game.DevTools.WeaponCreator
     {
         public static readonly ItemCategory[] Kinds =
         {
-            ItemCategory.Medical, ItemCategory.Food, ItemCategory.Drink, ItemCategory.Armor, ItemCategory.Helmet, ItemCategory.Backpack, ItemCategory.Misc,
+            ItemCategory.Medical, ItemCategory.Food, ItemCategory.Drink, ItemCategory.Armor, ItemCategory.Helmet, ItemCategory.Backpack,
+            ItemCategory.Attachment, ItemCategory.Misc,
         };
 
         private static readonly ItemCategory[] Used = { ItemCategory.Medical, ItemCategory.Food, ItemCategory.Drink };
@@ -79,6 +81,7 @@ namespace Game.DevTools.WeaponCreator
             ItemCategory.Armor => "Vests",
             ItemCategory.Helmet => "Helmets",
             ItemCategory.Backpack => "Backpacks",
+            ItemCategory.Attachment => "Weapon parts",
             ItemCategory.Weapon => "Weapons",
             ItemCategory.Ammo => "Ammo",
             _ => "Other things",
@@ -93,6 +96,7 @@ namespace Game.DevTools.WeaponCreator
             ItemCategory.Armor => "armor.",
             ItemCategory.Helmet => "helmet.",
             ItemCategory.Backpack => "backpack.",
+            ItemCategory.Attachment => AttachmentDefinition.IdPrefix,
             ItemCategory.Weapon => "weapon.",
             ItemCategory.Ammo => "ammo.",
             _ => "misc.",

@@ -13,6 +13,7 @@ using FishNet.Transporting;
 using Game.Core;
 using Game.Inventory;
 using Game.Net.Combat;
+using Game.Weapons;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -109,7 +110,9 @@ namespace Game.Net.FishNet
         private readonly List<Leaving> _leaving = new List<Leaving>();
         private ClientManager _client;
         private ServerManager _serverManager;
-        private ItemContent _content;
+
+        /// <summary>Never keep it: a server with other weapon numbers (ADR 040) brings another one.</summary>
+        private static ItemContent _content => ItemContent.Active;
         private InventoryLaunchOptions _options;
         private float _leaveSeconds = LeaveSeconds;
         private IInventoryServer _server;
@@ -148,7 +151,6 @@ namespace Game.Net.FishNet
             _instance = this;
             _client = GetComponent<ClientManager>();
             _serverManager = GetComponent<ServerManager>();
-            _content = ItemContent.Active;
             SharedContent.Set("items", _content != null ? _content.Hash : 0u);
             SharedContent.Set("itemMessages", InventoryCodec.Version);
             SharedContent.Set("attachments", _content != null ? _content.PartsHash : 0u);
@@ -196,7 +198,7 @@ namespace Game.Net.FishNet
             ClientInventory.Local.Link = this;
             if (!GameInfo.IsDedicatedServer && !Application.isBatchMode)
             {
-                gameObject.AddComponent<GroundViews>().Begin(_content, ClientInventory.Local);
+                gameObject.AddComponent<GroundViews>().Begin(() => ItemContent.Active, ClientInventory.Local);
             }
         }
 
@@ -322,6 +324,7 @@ namespace Game.Net.FishNet
             saving.ServerId = (NetServices.Launch?.Server.ServerId ?? 1).ToString(CultureInfo.InvariantCulture);
             saving.MapId = MapInfo.Active != null && !string.IsNullOrEmpty(MapInfo.Active.MapId) ? MapInfo.Active.MapId : "greybox";
             saving.Build = GameInfo.Version;
+            saving.ContentVersion = RunningWeapons.Version; // not what was asked for: the page takes the numbers named here
             return saving;
         }
 

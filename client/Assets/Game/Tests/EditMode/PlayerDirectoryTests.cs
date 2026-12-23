@@ -75,6 +75,49 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void ABlock_CountsBothWays_FromEitherList_AndOnlyWhileItIsThere()
+        {
+            _players.Join(1, Person("Asa"));
+            _players.Join(2, Person("Bo"));
+            _players.Join(3, Person("Cia"));
+            var (asa, bo, cia) = (Client(1), Client(2), Client(3));
+            Assert.That(_players.AreApart(asa, bo), Is.False);
+
+            _players.SetStanding(bo.Character, new PlayerStanding { ApartFrom = new[] { Guid.NewGuid(), asa.Character } });
+            Assert.That(_players.AreApart(asa, bo) && _players.AreApart(bo, asa), "only one of the two lists has arrived");
+            Assert.That(_players.AreApart(asa, cia) || _players.AreApart(cia, bo) || _players.AreApart(bo, bo), Is.False);
+            Assert.That(_players.AreApart(asa, null) || _players.AreApart(null, asa), Is.False);
+
+            _players.SetStanding(bo.Character, default);
+            Assert.That(_players.AreApart(asa, bo), Is.False);
+        }
+
+        [Test]
+        public void TheSameBlocksAgain_InANewListAndAnotherOrder_AreNoChange()
+        {
+            _players.Join(1, Person("Asa"));
+            var asa = Client(1);
+            var changes = 0;
+            _players.Changed += _ => changes++;
+            var (bo, cia) = (Guid.NewGuid(), Guid.NewGuid());
+            void Hears(params Guid[] apart) => _players.SetStanding(asa.Character, new PlayerStanding { ApartFrom = apart });
+
+            Hears();
+            Assert.That(changes, Is.Zero, "nobody is nobody, with and without a list");
+            Hears(bo, cia);
+            Hears(cia, bo);
+            Hears(bo, cia);
+            Assert.That(changes, Is.EqualTo(1));
+            Hears(bo);
+            Hears(cia);
+            Assert.That(changes, Is.EqualTo(3));
+            Hears(null);
+            Assert.That(changes, Is.EqualTo(4));
+            Assert.That(new PlayerStanding { ApartFrom = new[] { bo, cia } }.GetHashCode(),
+                Is.EqualTo(new PlayerStanding { ApartFrom = new[] { cia, bo } }.GetHashCode()));
+        }
+
+        [Test]
         public void ANewLife_HasANewEntity_AndTheSameRecord()
         {
             _players.Join(1, Person("Asa"));

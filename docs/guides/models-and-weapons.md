@@ -61,10 +61,30 @@ There is no internet delay on the range, so real fights are a little harder. The
 
 ## When do players see it?
 
-Not at once. They get it with the next build:
+Not at once.
 
-- another model: a new **web page**;
-- a weapon, ammo or item: a new **server and web page**, put online together.
+- **Only numbers of weapons, ammo or the rules** (damage, range, recoil, magazine): publish them, see below. No build is needed.
+- Another model: a new **web page**.
+- A new weapon, ammo or item, a name, weapon parts, or numbers of other items: a new **server and web page**, put online together.
+
+## Publish weapon numbers
+
+1. **Tools > Publish Weapon Numbers**, or **Publish...** in the Weapon Creator.
+2. Open the tunnel to the game's computer (`infra/README.md`). The address is then `http://localhost:8001`.
+3. Type the password once and press **Remember it**. It is `CONTENT_ADMIN_TOKEN` in `infra/.env` on the game's computer. It stays on this computer.
+4. **Compare** shows what is different. Nothing is sent yet.
+5. Write what you changed and press **Publish these numbers**. You get a version number.
+6. On the game's computer, put that number into `GAMESERVER_CONTENT_VERSION` in `infra/.env` and start the game server again: `docker compose up -d gameserver-1`. Players come back by themselves and have the new numbers; they do not have to load the page again.
+
+**Go back:** put the older number there and start the server again. `0` means the numbers of the build.
+
+**Work with an older version:** *Older versions > What is different? > Put the numbers of version ... into my weapons*. Ctrl+Z takes that back.
+
+After a build with a **new weapon**, publish once. Older versions do not know that weapon, so the new server refuses them and plays with the numbers of its build.
+
+## Look at the parts of a weapon
+
+The page **Attachments** in the Weapon Creator shows the weapon with its places. Tick *Parts can go here* to allow parts in a place, and choose a part to see how it sits. What a part does is in **Tools > Item Editor** under *Weapon parts*.
 
 ## Good to know
 

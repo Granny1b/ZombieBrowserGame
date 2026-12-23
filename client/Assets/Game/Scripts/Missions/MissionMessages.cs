@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Contracts.GameServer;
 using Game.Net;
 using UnityEngine;
 
@@ -190,11 +191,27 @@ namespace Game.Missions
     {
         bool IsInSight(Vector3 eye, Vector3 place);
 
-        /// <summary>Puts the crate beside the player. False = it did not work, and the mission is not over.</summary>
-        bool GiveReward(in MissionPlayer player, MissionDefinition mission);
+        /// <summary>
+        /// Puts the crate beside the player and saves <paramref name="after"/> together with it, so that nobody is paid twice
+        /// (ADR 039). False = there is no crate, nothing was saved and the mission is not over.
+        /// </summary>
+        /// <param name="isSaved">The same as the answer of <see cref="Save"/>.</param>
+        bool GiveReward(in MissionPlayer player, MissionDefinition mission, MissionProgressDto after, out bool isSaved);
+
+        /// <summary>Tells the API how far a character is now. False = nothing is saved here, or not by this API.</summary>
+        bool Save(Guid who, MissionProgressDto progress);
+
+        /// <summary>Waiting times are saved as a time of day, because server ticks start again with the server.</summary>
+        DateTime UtcNow => DateTime.UtcNow;
 
         /// <summary>Zombies within <paramref name="metres"/> hear it.</summary>
         void MakeNoise(in MissionPlayer player, Vector3 place, float metres);
+
+        /// <summary>One guard somewhere near a place, where nobody sees it appear. False = not now.</summary>
+        bool TryPlaceGuard(string zombieId, Vector3 place, float nearest, float farthest, out CrowdHandle guard);
+
+        /// <summary>Whether that very guard still lives.</summary>
+        bool Lives(CrowdHandle guard);
 
         /// <summary>Two different characters of the same party: a step that one of them does counts for the other too.</summary>
         bool AreTogether(Guid a, Guid b) => false;
@@ -207,7 +224,10 @@ namespace Game.Missions
         void Begin(MissionPlaces places, IMissionWorld world, float waitSeconds = -1f);
 
         /// <summary>A character is played over a new connection: it gets to know everything again.</summary>
-        void Join(Guid who);
+        /// <param name="saved">
+        /// Its missions as the API has them. Null = this server knows better: the character never left it, or nothing is saved.
+        /// </param>
+        void Join(Guid who, IReadOnlyList<MissionProgressDto> saved = null);
 
         /// <summary>Nobody plays it any more. Its progress stays.</summary>
         void Leave(Guid who);

@@ -2,6 +2,7 @@ using System;
 using Game.Contracts.Common;
 using Game.Core;
 using Game.Net;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Account
@@ -49,6 +50,7 @@ namespace Game.Account
             NetServices.Join.Tickets = isBot
                 ? new BotAccount(Active, launch.Account, Environment.GetEnvironmentVariable(BotPasswordVariable) ?? string.Empty)
                 : (IJoinTickets)Active;
+            NetServices.Join.Content = new WeaponVersionLoader(host._http);
             if (!isBot)
             {
                 Active.Check();

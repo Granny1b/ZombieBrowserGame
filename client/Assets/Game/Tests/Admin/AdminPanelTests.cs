@@ -120,6 +120,46 @@ namespace Game.Tests.Admin
             Assert.That(ButtonOf("Mute").interactable, Is.False, "an admin");
         }
 
+        private string Shown() => string.Join("\n", _over.GetComponentsInChildren<Text>().Select(t => t.text));
+
+        /// <summary>ADR 042: of whom the panel shows, and of nobody else.</summary>
+        [Test]
+        public void TheNumbers_AreShownForTheChosenPlayer_AndFit()
+        {
+            MakeAdmin(true);
+            _panel.Open();
+            var (bob, cora) = (Player("Bob", AdminPlayerFlags.Alive | AdminPlayerFlags.Odd), Player("Cora", AdminPlayerFlags.Alive));
+            var message = new AdminMessage { HasPlayers = true };
+            message.Players.AddRange(new[] { bob, cora });
+            ClientAdmin.Local.Apply(message);
+            Frame();
+            Assert.That(Shown(), Does.Contain("80 %, look").And.Not.Contain("Since the server started"));
+
+            ButtonOf("Bob").onClick.Invoke();
+            Assert.That((_link.Last.Action, _link.Last.Player), Is.EqualTo((AdminAction.Look, bob.Character)));
+            message.NumbersOf = bob.Character;
+            message.Numbers = new ShooterNumbers
+            {
+                Shots = 1234567, Refused = 123456, WrongDirection = 12345, NotFired = 12345, LateView = 12345, Throttled = 12345 * 30, PlayerHits = 123456,
+                Headshots = 123456, HitCentimetres = 123456L * 29900, Kills = 12345,
+            };
+            ClientAdmin.Local.Apply(message);
+            Frame();
+            Assert.That(Shown(), Does.Contain("Since the server started: 1,234,567 shots").And.Contain("Look at this player"));
+            foreach (var text in _over.GetComponentsInChildren<Text>().Where(t => t.fontSize == 19 && t.text.Length > 0))
+            {
+                Assert.That(text.preferredWidth, Is.InRange(100f, 980f), text.text);
+            }
+
+            ButtonOf("Cora").onClick.Invoke();
+            Assert.That(Shown(), Does.Not.Contain("Since the server started"), "those were Bob's");
+            _panel.OnClosed();
+            var sent = _link.Count;
+            _panel.Open();
+            Assert.That(_link.Count - sent, Is.EqualTo(2));
+            Assert.That((_link.Last.Action, _link.Last.Player), Is.EqualTo((AdminAction.Look, cora.Character)));
+        }
+
         [Test]
         public void NoLineMovesUnderTheMouse_WhenSomebodyComes()
         {

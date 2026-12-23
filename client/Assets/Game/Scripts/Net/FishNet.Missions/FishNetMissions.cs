@@ -5,6 +5,7 @@ using FishNet.Managing.Client;
 using FishNet.Managing.Server;
 using FishNet.Managing.Timing;
 using FishNet.Transporting;
+using Game.Contracts.GameServer;
 using Game.Inventory;
 using Game.Missions;
 using UnityEngine;
@@ -260,22 +261,41 @@ namespace Game.Net.FishNet.Missions
 
             who = playing != Guid.Empty ? playing : Guid.NewGuid();
             _characters[clientId] = who;
-            _server.Join(who);
+            var saved = playing != Guid.Empty ? FishNetInventory.Server?.TakeMissions(clientId) : null;
+            if (saved != null && saved.Length > 0)
+            {
+                Debug.Log($"{LogTag} client {clientId} comes with {saved.Length} saved mission(s)");
+            }
+
+            _server.Join(who, saved);
             return who;
         }
 
         bool IMissionWorld.IsInSight(Vector3 eye, Vector3 place) => MissionReach.IsInSight(eye, place);
 
-        bool IMissionWorld.GiveReward(in MissionPlayer player, MissionDefinition mission)
+        bool IMissionWorld.GiveReward(in MissionPlayer player, MissionDefinition mission, MissionProgressDto after, out bool isSaved)
         {
+            isSaved = false;
             var items = new List<(string, int)>();
             foreach (var reward in mission.Rewards)
             {
                 items.Add((reward.ItemId, reward.Amount));
             }
 
-            return FishNetInventory.Server != null && FishNetInventory.Server.DropCrate((FishNetPredictedMotor)player.Body, items);
+            return FishNetInventory.Server != null &&
+                   FishNetInventory.Server.DropCrate((FishNetPredictedMotor)player.Body, items, after, out isSaved);
         }
+
+        bool IMissionWorld.Save(Guid who, MissionProgressDto progress) =>
+            FishNetInventory.Server != null && FishNetInventory.Server.SaveMission(who, progress);
+
+        bool IMissionWorld.TryPlaceGuard(string zombieId, Vector3 place, float nearest, float farthest, out CrowdHandle guard)
+        {
+            guard = default;
+            return CrowdServices.Server != null && CrowdServices.Server.TrySpawnGuard(zombieId, place, nearest, farthest, out guard);
+        }
+
+        bool IMissionWorld.Lives(CrowdHandle guard) => CrowdServices.Server != null && CrowdServices.Server.Lives(guard);
 
         void IMissionWorld.MakeNoise(in MissionPlayer player, Vector3 place, float metres) =>
             CrowdServices.Server?.MakeNoise(player.EntityId, place, metres);

@@ -59,6 +59,7 @@ namespace Game.Net.FishNet.Zombies
         /// <summary>The map's painted zones (ADR 032); null = zombies appear at the map's own places, in proportion to their number.</summary>
         private ZombieZones _zones;
         private ZombieZones.Spawner _spawnInZone;
+        private ZombieGuards _guards = new ZombieGuards();
         private uint _zonesAtTick; // when the stats line may list them again
 
         /// <summary>Crowd bytes to one client.</summary>
@@ -215,6 +216,7 @@ namespace Game.Net.FishNet.Zombies
             _bytesPerSecond.Clear();
             _lineTick = 0u;
             _spawnsFailed = 0;
+            _guards = new ZombieGuards();
             _zonesAtTick = 0u;
             _zones = LoadZones();
             var spawned = _zones != null ? FillZones(_time.Tick) : 0;
@@ -554,12 +556,39 @@ namespace Game.Net.FishNet.Zombies
             return true;
         }
 
+        /// <summary>
+        /// A mission's guard (ADR 038): in a ring around the station, where nobody sees it appear, and it walks to the station. It
+        /// belongs to no zone, so nobody refills it, and it may come on top of a full crowd: the zones then get fewer new ones.
+        /// </summary>
+        bool ICrowdServer.TrySpawnGuard(string zombieId, Vector3 place, float nearest, float farthest, out CrowdHandle guard)
+        {
+            guard = default;
+            var type = _server != null ? _catalog.IndexOf(zombieId) : -1;
+            if (type < 0 || _server.Alive >= _options.Count + ZombieGuards.MaxExtra ||
+                !_guards.TryFind(_server, _time.Tick, place, nearest, farthest, Random01, at => NoticedAt(at, ZombieGuards.FromPlayersM, true), out var feet, out var home) ||
+                !_server.TrySpawn(type, feet, ZombieLook(home - feet), _time.Tick, out var index))
+            {
+                return false;
+            }
+
+            _server.SetHome(index, home);
+            _guards.Spawned++;
+            guard = new CrowdHandle(CrowdIds.ToEntity(index), _server.GenerationOf(index));
+            return true;
+        }
+
+        private static float ZombieLook(Vector3 way) => Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg;
+
+        bool ICrowdServer.Lives(CrowdHandle member) =>
+            _server != null && !member.IsNobody && _server.GenerationOf(CrowdIds.ToIndex(member.EntityId)) == member.Generation;
+
         void ICrowdServer.AppendJson(StringBuilder json)
         {
             var s = _server.Stats;
             string F(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
             var tick = _server.Timings[ZombiePhase.Tick];
             json.Append("{\"alive\":").Append(s.Alive).Append(",\"awake\":").Append(s.Awake).Append(",\"target\":").Append(_options.Count).Append(",\"spawnsFailed\":").Append(_spawnsFailed)
+                .Append(",\"guards\":").Append(_guards.Spawned).Append(",\"guardsNoPlace\":").Append(_guards.NoPlace)
                 .Append(",\"corpses\":").Append(s.Corpses).Append(",\"spawned\":").Append(s.Spawned)
                 .Append(",\"deaths\":").Append(s.Deaths).Append(",\"hits\":").Append(s.Hits).Append(",\"severed\":").Append(s.Severed)
                 .Append(",\"helmetHits\":").Append(s.HelmetHits).Append(",\"helmetsLost\":").Append(s.HelmetsLost)

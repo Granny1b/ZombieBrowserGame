@@ -28,7 +28,7 @@ A 10-agent inspection checked the combined branch `test/master-plan`: nothing cr
 
 Tasks 1-16 are fixed on `test/master-plan`, except the code part of task 6 (blocks in the game: waits for the owner, question 2) and two small leftovers: the extra safety in `AccountMenu.Resume` for task 3 (no cursor lock while a game screen is open; the trade screen no longer opens under the menu, which is the fix) and a `MapActions` clean-up for task 7 (it has no `Remove`).
 
-**Blocks** (finding of the inspection): a block set in the menu has no effect in the game yet. The game server is not told about blocks, so a blocked player's chat lines still arrive and their trade questions can still be asked. No package had this work; if the owner says yes (question 2 below), the lead session owns it, contract and API in one branch with the game server (ADR 016, "Not in this round").
+**Blocks** (finding of the inspection): a block set in the menu has no effect in the game yet. The game server is not told about blocks, so a blocked player's chat lines still arrive and their trade questions can still be asked. No package had this work; if the owner says yes (question 2 below), the lead session owns it, contract and API in one branch with the game server (ADR 016, "Not in this round"). **Done 2026-12-23** with [ADR 042](decisions/042-fair-play.md), both ways, not in the party chat and not towards admins; the owner may still change it.
 
 **Questions for the owner** (the game goes on with today's behaviour until answered):
 

@@ -88,6 +88,13 @@ namespace Game.Inventory
             }
         }
 
+        /// <summary>What the game's items make of other weapon numbers (ADR 040); empty = they work together.</summary>
+        public static IEnumerable<string> ProblemsWith(WeaponCatalog weapons)
+        {
+            var definition = ItemCatalogDefinition.Load();
+            return definition != null ? definition.Validate(weapons) : new List<string>();
+        }
+
         public ItemCatalog Catalog { get; }
         public CarrySettings Carry { get; }
         public WeaponCatalog Weapons { get; }

@@ -11,8 +11,10 @@ using Game.Contracts.Items;
 using Game.Contracts.Servers;
 using Game.Contracts.Stash;
 using Game.Core;
+using Game.DevTools.Editor;
 using Game.Net;
 using Game.UI;
+using Game.Weapons;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -122,6 +124,54 @@ namespace Game.Tests.EditMode
             Assert.That(_hidden, Is.GreaterThan(0), "a call has to come through here too");
         }
 
+        private sealed class Numbers : IJoinContent
+        {
+            public void Prepare(long version, Action<JoinRefusal> ready) => ready(JoinRefusal.None);
+
+            public void Cancel()
+            {
+            }
+        }
+
+        /// <summary>ADR 040: the server plays with published numbers, and the API starts again just when the page opens.</summary>
+        [TestCase("")]
+        [TestCase("stored")]
+        public void APageOpenedWhileTheAccountsAreAway_IsNotStuck(string login)
+        {
+            _account.LogOut();
+            _menu.Step();
+            while (_open.Count > 0)
+            {
+                Refuse(_open[0].Route, 0, string.Empty); // the menu waits for each of its calls
+            }
+
+            _token = login;
+            var route = login.Length > 0 ? ApiRoutes.AuthRefresh : ApiRoutes.Characters;
+            _account.Check();
+            _join.Content = new Numbers();
+            _join.Play(default);
+            Refuse(route, 503, string.Empty);
+            Assert.That(_join.Step, Is.EqualTo(JoinStep.Connecting), "a server that saves nothing lets everybody in");
+            _join.OnRefused(JoinRefusal.OtherVersion);
+            _join.OnStopped();
+            _menu.Step();
+            Assert.That(Says("The accounts do not answer."), Is.True);
+            Assert.That(Says("There is a new version"), Is.False);
+
+            if (login.Length > 0)
+            {
+                Answer(route, new AuthResponse { accountId = "a1", name = "Sam", accessToken = "x", refreshToken = "z" });
+                _menu.Step();
+                Characters("c1", null, "c1");
+                Assert.That(Says("Namec1"), Is.True, "in again, without loading the page");
+                return;
+            }
+
+            Refuse(route, 401, string.Empty);
+            Assert.That(Says("The accounts do not answer."), Is.False);
+            Assert.That(_menu.GetComponentsInChildren<InputField>(), Is.Not.Empty, "the login");
+        }
+
         [Test]
         public void ARow_SelectsWhoGoesInWithTheParty()
         {
@@ -201,6 +251,39 @@ namespace Game.Tests.EditMode
             Assert.That(AccountMenu.StashCells(5, new List<ItemDto>()), Is.EqualTo(5));
             Assert.That(AccountMenu.StashCells(5, new List<ItemDto> { new ItemDto { slot = int.MaxValue } }), Is.EqualTo(10000));
         }
+
+        /// <summary>ADR 040: until a server let the page in, nobody knows how many rounds its magazines hold.</summary>
+        [Test]
+        public void TheSizeOfAMagazine_IsSaidOnlyAfterTheFirstJoin()
+        {
+            var before = WeaponCatalog.Active;
+            WeaponCatalog.SetActive(UnityEditor.AssetDatabase.LoadAssetAtPath<WeaponCatalog>(StarterWeaponsGenerator.CatalogPath));
+            try
+            {
+                var gun = new ItemDto { itemId = "i1", definitionId = "weapon.ar_carbine", slot = 0, quantity = 1, loadedRounds = 7 };
+                Characters("c1", null, "c1");
+                OpenStash(5, gun);
+                PointAtTheGun();
+                Assert.That(Says(", 7 rounds"), Is.True);
+
+                _door.GoIn(false);
+                Answer(ApiRoutes.WithId(ApiRoutes.CharacterJoin, "c1"), new JoinTicketResponse { ticket = "t" });
+                _join.OnAccepted();
+                _join.Leave();
+                _menu.Step();
+                Characters("c1", null, "c1");
+                OpenStash(5, gun);
+                PointAtTheGun();
+                Assert.That(Says(", 7 / "), Is.True);
+            }
+            finally
+            {
+                WeaponCatalog.SetActive(before);
+            }
+        }
+
+        private void PointAtTheGun() => _menu.GetComponentsInChildren<IPointerEnterHandler>()
+            .First(h => h is MonoBehaviour m && m.name == "Cell" && !(h is Selectable)).OnPointerEnter(new PointerEventData(EventSystem.current));
 
         private void Refuse(string route, int status, string body)
         {

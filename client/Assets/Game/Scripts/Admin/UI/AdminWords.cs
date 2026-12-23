@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Game.Net;
 
 namespace Game.Admin.UI
 {
@@ -46,9 +47,31 @@ namespace Game.Admin.UI
                 : player.Health.ToString(CultureInfo.InvariantCulture) + " %";
             if (player.Has(AdminPlayerFlags.Muted)) text += ", muted";
             if (player.Has(AdminPlayerFlags.GodMode)) text += ", god";
+            if (player.Has(AdminPlayerFlags.Odd)) text += ", look";
             if (player.Has(AdminPlayerFlags.Self)) return text + ", you";
             return player.Has(AdminPlayerFlags.Admin) ? text + ", admin" : text;
         }
+
+        /// <summary>
+        /// What the server counted about the chosen player (ADR 042), one line each. It never says what the numbers mean: a bad
+        /// connection makes odd ones too, and only a person who watches can tell.
+        /// </summary>
+        public static string[] Of(in ShooterNumbers n, bool isOdd)
+        {
+            var hits = n.PlayerHits == 0 ? "none hit a player"
+                : $"{Count(n.PlayerHits)} hit players ({Percent(n.Headshots, n.PlayerHits)} in the head, {n.HitMetres} m away)";
+            return new[]
+            {
+                $"Since the server started: {Count(n.Shots)} shots, {hits}, {Count(n.Kills)} killed.",
+                $"Shots refused: {Count(n.Refused)}. Not where it looked: {Count(n.WrongDirection)}. Its gun did not fire: {Count(n.NotFired)}.",
+                $"Aimed too far back in time: {Count(n.LateView)}. Too much movement sent: {Count(n.Throttled / NetworkTimings.ServerTickRate)} s.",
+                isOdd ? "Look at this player: something was unusual in the last 10 minutes. A bad connection can do that too." : string.Empty,
+            };
+        }
+
+        private static string Count(int value) => value.ToString("N0", CultureInfo.InvariantCulture);
+
+        private static string Percent(int part, int of) => (100L * part / of).ToString(CultureInfo.InvariantCulture) + " %";
 
         public static int ByName(AdminPlayerInfo a, AdminPlayerInfo b)
         {
