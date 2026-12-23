@@ -101,6 +101,43 @@ namespace Game.Zombies.Editor
                 s.RunCmPerS = 270;
                 s.HearingPermille = 600;
             });
+            Add("zombie.cordon_marshal", "Infected Cordon Marshal", s =>
+            {
+                s.BodyArmorPermille = 250;
+                s.BodyHealthCentiHp = 12000;
+                s.RunCmPerS = 270;
+            });
+            Add("zombie.floor_manager", "Infected Floor Manager", s =>
+            {
+                s.BodyHealthCentiHp = 14000;
+                s.RunCmPerS = 280;
+                s.HearingPermille = 600;
+            });
+            Add("zombie.freight_auditor", "Infected Freight Auditor", s =>
+            {
+                s.BodyHealthCentiHp = 12000;
+                s.HearingPermille = 600;
+            });
+            Add("zombie.bridge_guard", "Infected Bridge Guard", s =>
+            {
+                s.BodyArmorPermille = 200;
+                s.BodyHealthCentiHp = 12000;
+            });
+            Add("zombie.isolation_orderly", "Infected Isolation Orderly", s =>
+            {
+                s.BodyHealthCentiHp = 12000;
+                s.RunCmPerS = 280;
+            });
+            Add("zombie.flashover", "Infected Flashover", s =>
+            {
+                s.BodyArmorPermille = 150;
+                s.BodyHealthCentiHp = 13000;
+            });
+            Add("zombie.salvage_diver", "Infected Salvage Diver", s =>
+            {
+                s.BodyHealthCentiHp = 16000;
+                s.RunCmPerS = 220;
+            });
 
             void Add(string id, string displayName, System.Action<ZombieSettings> configure) =>
                 AddType(catalog, id, displayName, ZombieStyle.Breakwater, definition =>

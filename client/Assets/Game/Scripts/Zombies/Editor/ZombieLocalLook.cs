@@ -29,6 +29,13 @@ namespace Game.Zombies.Editor
         private static readonly (string Id, string Prefab)[] Guards =
         {
             ("zombie.watch_commander", "Infected_T01_WatchCommander"),
+            ("zombie.cordon_marshal", "Infected_07_CordonMarshal"),
+            ("zombie.floor_manager", "Infected_24_FloorManager"),
+            ("zombie.freight_auditor", "Infected_06_FreightAuditor"),
+            ("zombie.bridge_guard", "Infected_14_BridgeGuard"),
+            ("zombie.isolation_orderly", "Infected_18_IsolationOrderly"),
+            ("zombie.flashover", "Infected_23_Flashover"),
+            ("zombie.salvage_diver", "Infected_25_SalvageDiver"),
         };
 
         [MenuItem("Tools/Setup/Map Local Zombie Look", priority = 5)]

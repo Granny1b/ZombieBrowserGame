@@ -165,3 +165,59 @@ MonoBehaviour:
     Offset: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0}
     Scale: 1
+  - Id: zombie.cordon_marshal
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Data: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.floor_manager
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Data: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.freight_auditor
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Data: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.bridge_guard
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Data: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.isolation_orderly
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Data: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.flashover
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Data: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
+  - Id: zombie.salvage_diver
+    Prefab: {fileID: 0}
+    Controller: {fileID: 0}
+    Avatar: {fileID: 0}
+    Data: {fileID: 0}
+    Offset: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0}
+    Scale: 1
