@@ -50,6 +50,7 @@ An ADR records one significant architecture decision: its context, the options w
 | [041](041-bug-reports.md) | Bug reports from players: F8, a sentence, picture and log, read on the dashboard | Accepted | 2026-12-23 |
 | [042](042-fair-play.md) | Who plays oddly, and blocks that count in the game | Accepted | 2026-12-23 |
 | [043](043-the-evening-rehearsed-by-bots.md) | The evening with 20 players is played by bots first | Accepted | 2026-12-23 |
+| [044](044-weather.md) | Weather, the same for everybody on a server: state and schedule on the server, light, fog and our own shaders, a World page for admins | Stage 1 built, off by default | 2026-12-23 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 

@@ -2,7 +2,7 @@
 
 Planned 2026-12-23 by the lead session, which alone edits this file. Base branch for every thread: `test/wave-3` (= `main` at 4638c3c plus this file and the hooks below). It follows [the next wave](next-wave.md); the closed files of [the master plan](master-plan.md) still count, except where this file says otherwise.
 
-**State (2026-12-23, evening):** all six threads of round 1 are done and combined with the hooks of round 2. Of round 2, fair-play (ADR 042), publish (ADR 040), mission-progress (ADR 039), reports (ADR 041), rehearsal (ADR 043) and special-zombies (ADR 038) are combined too, so all of round 2 is in; weather (ADR 044) is at work on its first stage. What the rehearsal found is fixed: after an outage `SaveLink` sends what waited in batches of 250. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
+**State (2026-12-23, evening):** all six threads of round 1 are done and combined with the hooks of round 2. Of round 2, fair-play (ADR 042), publish (ADR 040), mission-progress (ADR 039), reports (ADR 041), rehearsal (ADR 043) and special-zombies (ADR 038) are combined too, so all of round 2 is in, and so is the first stage of weather (ADR 044, off by default). What the rehearsal found is fixed: after an outage `SaveLink` sends what waited in batches of 250. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
 
 ## What the owner asked for
 
@@ -246,7 +246,7 @@ Backup, then the API with its migration, then game server and page together. Rou
 
 | What | Why |
 |---|---|
-| Moods of the evening light, weather, a real night | Optional. The artist's sky, leaves and sea have fixed colours, and darkness is unfair between players. After both rounds, if wanted |
+| Moods of the evening light, weather, a real night | Optional. The artist's sky, leaves and sea have fixed colours, and darkness is unfair between players. After both rounds, if wanted. Stage 1 of [ADR 044](decisions/044-weather.md) (clear, overcast, mist) is built and off by default; stages 2 to 4 are not ordered |
 | Publishing items and loot | Needs its own contract and a route only servers can read; first see weapons work |
 | A second game server | Needs a proxy route, room on the machine and a decision; the list is ready for it |
 | Mission 21; guns as rewards | No risk where it lies; balance is unplayed |
@@ -277,4 +277,4 @@ Nobody waits for these: the default is used until he answers.
 | 12 | Is the picture "Low" still good enough? | Today's picture for everybody, Low by choice |
 | 13 | May the rehearsal run once against the live server, and when is the test? | Local only, no date |
 | 14 | His Unity shows an older checkout without the new tools. Update it, or open another worktree? | It is not touched |
-| 15 | Moods of the evening light? | Not built |
+| 15 | Moods of the evening light? | Not built. Would use the same message and admin page as weather (ADR 044, setting 1 = time of day) |
