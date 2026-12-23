@@ -172,7 +172,7 @@ namespace Game.UI
             var settings = GameSettings.Active;
             var isDesktop = Application.platform != RuntimePlatform.WebGLPlayer;
 
-            Place(Img("Box", _content, Panel).rectTransform, 0f, 0f, 1640f, 940f);
+            Place(Img("Box", _content, new Color(Panel.r, Panel.g, Panel.b, 1f)).rectTransform, 0f, 0f, 1640f, 940f); // the pause menu is behind it
             Say("SETTINGS", Left, 415f, 700f, 34, Color.white);
             var y = 345f;
             Bar("Mouse speed", 1, 40, Mathf.RoundToInt(settings.mouseSpeed * 10f), v => (v * 0.1f).ToString("0.0"), v => GameSettings.Change(s => s.mouseSpeed = v * 0.1f));
@@ -187,8 +187,8 @@ namespace Game.UI
             y -= 44f;
             Say(settings.Picture switch
             {
-                PictureLevel.Low => "For slow computers: softer, and far things have less detail.",
-                PictureLevel.High => "For fast computers: sharper, with more detail far away.",
+                PictureLevel.Low => "For slow computers: softer, less detail far away.",
+                PictureLevel.High => "For fast computers: sharper, more detail far away.",
                 _ => "The picture the game was made with.",
             }, Left + 165f, y, 440f, 18, Quiet);
             y -= 48f;

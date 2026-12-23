@@ -34,7 +34,7 @@ namespace Game.UI
             ApiErrorCodes.Unauthorized => "Please log in again.",
             ApiErrorCodes.Banned => "This account is banned.",
             ApiErrorCodes.RegistrationClosed => "New accounts are closed right now.",
-            ApiErrorCodes.InviteNeeded => "A new account needs an invite code. Type it in and try again.",
+            ApiErrorCodes.InviteNeeded => "A new account needs an invite code. Type it in.",
             ApiErrorCodes.InviteWrong => "That invite code is not right.",
             ApiErrorCodes.NameTaken => "That name is taken.",
             ApiErrorCodes.WrongLogin => "Wrong name or password.",

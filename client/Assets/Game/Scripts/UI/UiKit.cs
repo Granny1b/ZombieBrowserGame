@@ -106,7 +106,9 @@ namespace Game.UI
             var slider = back.gameObject.AddComponent<Slider>();
             slider.transition = Selectable.Transition.None;
             slider.navigation = new Navigation { mode = Navigation.Mode.None };
-            slider.fillRect = Bar("Fill", Main, way);
+            var full = Bar("Full", Color.clear, way); // the slider stretches the fill over its parent's whole height
+            slider.fillRect = Img("Fill", full, Main).rectTransform;
+            slider.fillRect.sizeDelta = Vector2.zero;
             var handle = Img("Knob", way, Color.white);
             handle.raycastTarget = true;
             handle.rectTransform.sizeDelta = new Vector2(knob, -4f);
