@@ -65,6 +65,14 @@ namespace Game.MapUI
             public Text Text;
         }
 
+        /// <summary>Where a sign belongs, and the pin it is close to (-1 = none).</summary>
+        private struct Spot
+        {
+            public Vector2 At;
+            public int Pin;
+            public float Distance;
+        }
+
         private readonly MapLayout _layout = new MapLayout();
         private readonly RectTransform[] _upright = new RectTransform[MapArea.Squares], _level = new RectTransform[MapArea.Squares];
         private readonly RectTransform[] _columns = new RectTransform[MapArea.Squares], _rows = new RectTransform[MapArea.Squares];
@@ -80,7 +88,8 @@ namespace Game.MapUI
         private int _pointed = -1;
         private Pin[] _pins = Array.Empty<Pin>();
         private Vector2[] _exact, _spread, _nameSizes;
-        private bool[] _hasMission = Array.Empty<bool>();
+        private readonly Spot[] _spots = new Spot[MostSigns];
+        private int _placed;
         private float[] _nameAt;
         private int[] _order;
         private Vector2 _window;
@@ -142,7 +151,6 @@ namespace Game.MapUI
             var zones = _builtFor != null ? _builtFor.Zones : Array.Empty<MapZone>();
             var count = zones.Length;
             _pins = new Pin[count];
-            _hasMission = new bool[count];
             (_exact, _spread, _nameSizes) = (new Vector2[count], new Vector2[count], new Vector2[count]);
             (_nameAt, _order) = (new float[count], new int[count]);
             var rings = Layer("Rings");

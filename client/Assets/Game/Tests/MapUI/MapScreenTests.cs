@@ -289,7 +289,7 @@ namespace Game.MapUI.Tests
         // ---- the list of missions (ADR 029) ----
 
         /// <summary>One mission every 60 m from west to east; the first two lie in the fort (risk 5) and the town (risk 3).</summary>
-        private void BeginMissions(int count, bool twins = false)
+        private void BeginMissions(int count, params Vector3[] atTown)
         {
             var catalog = ScriptableObject.CreateInstance<MissionCatalog>();
             catalog.Missions = new MissionDefinition[count];
@@ -299,7 +299,7 @@ namespace Game.MapUI.Tests
                 var mission = catalog.Missions[i] = ScriptableObject.CreateInstance<MissionDefinition>();
                 (mission.Id, mission.Title, mission.Place) = ("mission." + i, "Mission " + i, "Place " + i);
                 mission.Steps = new[] { new MissionStep { StationId = i + "a", Text = "Find it" }, new MissionStep { StationId = i + "b", Text = "Bring it" } };
-                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i == 1 ? new Vector3(-300f, 0f, 200f) : i == 2 && twins ? new Vector3(-290f, 0f, 205f) : new Vector3(-470f + i % 16 * 60f, 0f, -300f - i / 16 * 60f);
+                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i <= atTown.Length ? atTown[i - 1] : i == 1 ? new Vector3(-300f, 0f, 200f) : new Vector3(-470f + i % 16 * 60f, 0f, -300f - i / 16 * 60f);
                 places[i + "b"] = places[i + "a"] + new Vector3(0f, 0f, 20f);
             }
 
@@ -589,7 +589,7 @@ namespace Game.MapUI.Tests
             Open();
             Step();
             Assert.That(Signs(), Is.EqualTo(count + 4));
-            Assert.That(Names(), Is.EqualTo("Mission 5|here|here|here"));
+            Assert.That(Names(), Is.EqualTo("Mission 5|here|here|here|here"), "with a group the legend does not tell who the quest giver is");
             Step(Mouse(Row("Mission 3")));
             Step(Mouse(Row("Mission 3")));
             Assert.That(Names(), Does.Contain("Mission 3").And.Contain("Mission 5"), "where is it?");
@@ -631,22 +631,14 @@ namespace Game.MapUI.Tests
         [Test]
         public void AMissionAtAPlace_SitsAtTheCornerOfItsSign_AndHidesNeitherSignNorName()
         {
-            BeginMissions(4, twins: true);
+            BeginMissions(4, new Vector3(-300f, 0f, 200f), new Vector3(-290f, 0f, 205f));
             var source = new MissionMarkers(_world.Missions);
             source.Build(_world.Context);
             _world.Missions.Track(3);
             source.Update(_world.Frame());
             Open();
             Step();
-            var signs = new List<Vector2>();
-            foreach (Transform sign in _world.Find("Signs"))
-            {
-                if (sign.name == "Sign" && sign.gameObject.activeSelf)
-                {
-                    signs.Add(((RectTransform)sign).anchoredPosition);
-                }
-            }
-
+            var signs = SignPlaces();
             Assert.That(signs, Has.Count.EqualTo(4));
             var names = _world.Find("Names");
             var pins = _world.Find("Pins");
@@ -658,9 +650,84 @@ namespace Game.MapUI.Tests
                 Assert.That((signs[mission].y - pin.y) * (name.y - pin.y), Is.Negative, "on the other side than the name");
             }
 
-            Assert.That((signs[2] - signs[1]).magnitude, Is.GreaterThan(5f), "two at one place are two signs");
+            Assert.That((signs[2] - signs[1]).magnitude, Is.GreaterThan(35f), "two at one place: the other corner");
             var far = At(-470f + 3 * 60f, -300f) - Centre;
             Assert.That((signs[3] - far).magnitude, Is.LessThan(0.5f), "away from every place it is where it is");
+        }
+
+        /// <summary>At Western pasture a mission of the next place comes first in the catalog, 22 units away (review of ADR 033).</summary>
+        [TestCase(23f, -1)]
+        [TestCase(34f, 0)]
+        public void TheNearestMission_GetsTheCorner_WhateverTheOrder(float metres, int cornerOfTheOther)
+        {
+            BeginMissions(3, new Vector3(-300f + metres, 0f, 200f), new Vector3(-298f, 0f, 200f));
+            var source = new MissionMarkers(_world.Missions);
+            source.Build(_world.Context);
+            source.Update(_world.Frame());
+            Open();
+            Step();
+            var pin = ((RectTransform)_world.Find("Pins").GetChild(0)).anchoredPosition;
+            var signs = SignPlaces(); // in the order of the catalog
+            Assert.That(signs[2].x - pin.x, Is.EqualTo(20f).Within(0.5f), "the nearest");
+            Assert.That(Mathf.Abs(signs[2].y - pin.y), Is.EqualTo(16f).Within(0.5f));
+            Assert.That(signs[1].x - pin.x, Is.EqualTo(cornerOfTheOther < 0 ? -20f : metres * _screen.View.Scale / 1000f).Within(0.5f));
+        }
+
+        private List<Vector2> SignPlaces()
+        {
+            var signs = new List<Vector2>();
+            foreach (RectTransform sign in _world.Find("Signs"))
+            {
+                if (sign.name == "Sign" && sign.gameObject.activeSelf)
+                {
+                    signs.Add(sign.anchoredPosition);
+                }
+            }
+
+            return signs;
+        }
+
+        [TestCase(1920f, false)]
+        [TestCase(1920f, true)]
+        [TestCase(1080f, false)]
+        public void TheQuestGiversName_IsHiddenOnlyWhereTheLegendTellsWhoItIs(float width, bool inAGroup)
+        {
+            _world.Markers.Add(Vector3.zero, onCompass: false, shape: HudMarkerShape.Npc);
+            if (inAGroup)
+            {
+                _world.Markers.Add(new Vector3(200f, 0f, 0f), shape: HudMarkerShape.Person);
+            }
+
+            _world.Size(width, 1080f);
+            Open();
+            Step();
+            Step();
+            var label = _world.Find("Signs").Find("Sign").Find("Label").GetComponent<Text>();
+            Assert.That(label.text, Is.EqualTo(width > 1500f && !inAGroup ? string.Empty : "here"));
+        }
+
+        [Test]
+        public void ANameBesideTheButtons_StandsToTheLeft_SoTheyDoNotCoverIt()
+        {
+            _world.Markers.Add(new Vector3(-100f, 0f, 300f));
+            _world.Markers.Add(new Vector3(400f, 0f, -300f));
+            _world.Markers.Add(new Vector3(400f, 0f, 300f));
+            Open();
+            Step();
+            var names = new List<Text>();
+            foreach (var label in _world.Find("Signs").GetComponentsInChildren<Text>())
+            {
+                if (label.text == "here")
+                {
+                    names.Add(label);
+                }
+            }
+
+            Assert.That(names, Has.Count.EqualTo(3));
+            Assert.That(names[0].rectTransform.anchoredPosition.x, Is.Positive);
+            Assert.That(names[1].rectTransform.anchoredPosition.x, Is.Positive, "below the buttons there is nothing in the way");
+            Assert.That(names[2].rectTransform.anchoredPosition.x, Is.Negative);
+            Assert.That(names[2].alignment, Is.EqualTo(TextAnchor.MiddleRight));
         }
 
         // ---- the menu ----

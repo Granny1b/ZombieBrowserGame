@@ -24,7 +24,8 @@ namespace Game.MapUI
         private const float NotchSeconds = 0.05f;
         private const float TurnDegrees = 0.2f;
         private const float MissionNamesFrom = 2f;
-        private const float MissionBesidePin = 40f, OtherMissions = 0.8f;
+        private const float MissionBesidePin = 40f, SecondBesidePin = 25f, OtherMissions = 0.8f;
+        private const float ButtonsWidth = 88f, ButtonsBottom = 80f, NameRoom = 180f;
         private static readonly Vector2 MissionCorner = new Vector2(20f, 16f);
 
         private static readonly float[] RoundMetres = { 5f, 10f, 20f, 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f };
@@ -486,7 +487,7 @@ namespace Game.MapUI
         private void DrawMarkers()
         {
             var shown = 0;
-            Array.Clear(_hasMission, 0, _hasMission.Length);
+            PlaceSigns();
             var pointed = MissionAt(_pointed);
             var pointedPlace = pointed >= 0 ? _missions.CurrentPlace(pointed) : default;
             for (var i = 0; i < _markers.Count && shown < _signs.Length; i++)
@@ -500,8 +501,10 @@ namespace Game.MapUI
                 var sign = _signs[shown++];
                 Show(sign.Root.gameObject, true);
                 var isMission = marker.Shape == HudMarkerShape.Diamond;
-                var at = _view.ToView(_area.ToUv(marker.Place));
-                Move(sign.Root, isMission ? BesidePin(at) : at);
+                var spot = _spots[shown - 1];
+                var corner = CornerOf(shown - 1);
+                Move(sign.Root, corner == 0 ? spot.At : _pins[spot.Pin].At +
+                    new Vector2(corner * MissionCorner.x, _pins[spot.Pin].NameAt > 0f ? -MissionCorner.y : MissionCorner.y));
                 var size = isMission && !marker.OnCompass ? OtherMissions : 1f;
                 if (sign.Image.rectTransform.localScale.x != size)
                 {
@@ -517,14 +520,25 @@ namespace Game.MapUI
                 sign.Image.color = sign.Text.color = marker.Colour;
 
                 // Thirty names of missions would cover the names of the places: the followed one, the one pointed at in the
-                // list, and all of them from close by. The quest giver's covers a place too, and the legend tells who it is.
+                // list, and all of them from close by. The quest giver's covers a place too: only where no legend tells who it is.
                 var isNamed = marker.Shape == HudMarkerShape.Person || marker.OnCompass || _view.Zoom >= MissionNamesFrom ||
+                              marker.Shape == HudMarkerShape.Npc && !_npcLegend.activeInHierarchy ||
                               isMission && pointed >= 0 && marker.Place == pointedPlace;
                 var label = isNamed ? marker.Label ?? string.Empty : string.Empty;
                 if (sign.Text.text != label)
                 {
                     sign.Text.text = label;
                     sign.Back.sizeDelta = new Vector2(label.Length > 0 ? sign.Text.preferredWidth + 26f : 0f, 24f);
+                }
+
+                var place = sign.Root.anchoredPosition;
+                var isUnderButtons = place.y > ButtonsBottom && place.x + sign.Back.sizeDelta.x > ChartSize * 0.5f - ButtonsWidth;
+                var side = corner < 0 || isUnderButtons ? 1f : 0f;
+                if (sign.Back.pivot.x != side) // to the left, or it lies over the pin or under the buttons at the right edge
+                {
+                    sign.Back.pivot = new Vector2(side, 0.5f);
+                    UiKit.Place(sign.Text.rectTransform, side > 0f ? -68f : 68f, 0f, 100f, 24f);
+                    sign.Text.alignment = side > 0f ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
                 }
             }
 
@@ -535,29 +549,60 @@ namespace Game.MapUI
         }
 
         /// <summary>
-        /// Nearly every place has a mission, and its sign would hide the place's own: close to a pin it sits at the pin's right
-        /// corner, away from the name of the place. One for each pin; a second one stays where it is.
+        /// Nearly every place has a mission, and its sign would hide the place's own. Which pin each mission is close to, before
+        /// any is drawn: the nearest one gets the corner, whatever its place in the catalog.
         /// </summary>
-        private Vector2 BesidePin(Vector2 at)
+        private void PlaceSigns()
         {
-            var nearest = -1;
-            var best = MissionBesidePin * MissionBesidePin;
-            for (var i = 0; i < _pins.Length; i++)
+            _placed = 0;
+            for (var i = 0; i < _markers.Count && _placed < _spots.Length; i++)
             {
-                var distance = (_pins[i].At - at).sqrMagnitude;
-                if (distance < best)
+                if (!_markers[i].OnMap)
                 {
-                    (nearest, best) = (i, distance);
+                    continue;
                 }
-            }
 
-            if (nearest < 0 || _hasMission[nearest])
+                var spot = new Spot { At = _view.ToView(_area.ToUv(_markers[i].Place)), Pin = -1, Distance = MissionBesidePin };
+                for (var pin = 0; pin < _pins.Length && _markers[i].Shape == HudMarkerShape.Diamond; pin++)
+                {
+                    var distance = (_pins[pin].At - spot.At).magnitude;
+                    if (distance < spot.Distance)
+                    {
+                        (spot.Pin, spot.Distance) = (pin, distance);
+                    }
+                }
+
+                _spots[_placed++] = spot;
+            }
+        }
+
+        /// <summary>
+        /// Which corner of its pin a sign gets: 1 = right, -1 = left, 0 = none, it stays where it is. The right one, and the left
+        /// one for a second mission that would cover the pin. Beside the buttons the other way round, because names go to the left there.
+        /// </summary>
+        private int CornerOf(int sign)
+        {
+            var spot = _spots[sign];
+            if (spot.Pin < 0)
             {
-                return at;
+                return 0;
             }
 
-            _hasMission[nearest] = true;
-            return _pins[nearest].At + new Vector2(MissionCorner.x, _pins[nearest].NameAt > 0f ? -MissionCorner.y : MissionCorner.y);
+            var nearer = 0;
+            for (var i = 0; i < _placed; i++)
+            {
+                var other = _spots[i];
+                nearer += other.Pin == spot.Pin && (other.Distance < spot.Distance || other.Distance == spot.Distance && i < sign) ? 1 : 0;
+            }
+
+            if (nearer > 1 || nearer == 1 && spot.Distance >= SecondBesidePin)
+            {
+                return 0;
+            }
+
+            var pin = _pins[spot.Pin].At;
+            var isBesideButtons = pin.y > ButtonsBottom && pin.x > ChartSize * 0.5f - ButtonsWidth - NameRoom;
+            return nearer == 0 != isBesideButtons ? 1 : -1;
         }
 
         /// <summary>Nothing is drawn again for less than a tenth of a unit.</summary>
