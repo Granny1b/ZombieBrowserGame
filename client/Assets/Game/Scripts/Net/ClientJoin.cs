@@ -17,6 +17,25 @@ namespace Game.Net
         /// server then wants one, it is just not ready yet.
         /// </summary>
         public bool IsProbe;
+
+        /// <summary>The published numbers the server of the ticket plays with (ADR 040); 0 = those of the build.</summary>
+        public long ContentVersion;
+
+        /// <summary>
+        /// There is no ticket because nobody is logged in, or because the accounts do not answer. A server that saves will
+        /// want one, so what it says about versions before that is worth nothing.
+        /// </summary>
+        public bool HasNoLogin;
+    }
+
+    /// <summary>Makes the client play with the numbers of the server before it connects (ADR 040).</summary>
+    public interface IJoinContent
+    {
+        /// <summary>Answers once: None = this version is in use now. Version 0 = the numbers of the build.</summary>
+        void Prepare(long version, Action<JoinRefusal> ready);
+
+        /// <summary>What is still on its way is not wanted any more: it changes nothing and is not answered.</summary>
+        void Cancel();
     }
 
     /// <summary>Who gets the tickets (the menu, with the player's login). Null in a game without accounts.</summary>
@@ -51,11 +70,22 @@ namespace Game.Net
         /// </summary>
         public const float FullServerSeconds = 15f;
 
+        /// <summary>
+        /// Without a ticket the client cannot know the server's numbers (ADR 040): a server that starts again says "another
+        /// version" until the API knows it. Tries before that is believed, about 40 seconds.
+        /// </summary>
+        public const int ProbesOfAnotherVersion = 10;
+
+        /// <summary>The same with a ticket: it may have been for the server before the restart, the next one is not.</summary>
+        public const int TicketsOfAnotherVersion = 2;
+
         private readonly ReconnectBackoff _pauses;
         private readonly Func<NetEndpoint, bool> _connect;
         private readonly Func<float> _now;
         private int _attempt; // an answer to an earlier one is ignored
         private bool _isProbe;
+        private bool _hasNoLogin;
+        private int _otherVersions;
         private JoinRefusal _refusal;
 
         /// <param name="connect">Starts the connection; false = it could not.</param>
@@ -78,6 +108,9 @@ namespace Game.Net
         public NetEndpoint Target { get; private set; }
 
         public IJoinTickets Tickets { get; set; }
+
+        /// <summary>Gets the server's numbers between the ticket and the connection; null = everybody plays with the build's.</summary>
+        public IJoinContent Content { get; set; }
 
         public JoinStep Step { get; private set; }
 
@@ -115,6 +148,7 @@ namespace Game.Net
             IsAutomatic = automatic;
             WasIn = false;
             LastRefusal = JoinRefusal.None;
+            _otherVersions = 0;
             Begin();
         }
 
@@ -131,10 +165,10 @@ namespace Game.Net
 
         private void Begin()
         {
-            var attempt = ++_attempt;
+            var attempt = NextAttempt();
             _refusal = JoinRefusal.None;
             Ticket = string.Empty;
-            _isProbe = false;
+            _isProbe = _hasNoLogin = false;
             if (Tickets == null)
             {
                 Connect();
@@ -157,8 +191,35 @@ namespace Game.Net
 
                 Ticket = answer.Ticket ?? string.Empty;
                 _isProbe = answer.IsProbe;
-                Connect();
+                _hasNoLogin = answer.HasNoLogin;
+                if (Content == null || Ticket.Length == 0)
+                {
+                    Connect(); // with the numbers in use: nobody said which ones the server has
+                    return;
+                }
+
+                Content.Prepare(answer.ContentVersion, why =>
+                {
+                    if (attempt != _attempt)
+                    {
+                        return;
+                    }
+
+                    if (why != JoinRefusal.None)
+                    {
+                        Fail(why);
+                        return;
+                    }
+
+                    Connect();
+                });
             });
+        }
+
+        private int NextAttempt()
+        {
+            Content?.Cancel(); // numbers that arrive late must not change a game that is running
+            return ++_attempt;
         }
 
         private void Connect()
@@ -184,13 +245,34 @@ namespace Game.Net
             Ticket = string.Empty;
             IsAutomatic = WasIn = true; // from now on
             LastRefusal = JoinRefusal.None;
+            _otherVersions = 0;
             Joined?.Invoke();
             _pauses.Reset();
         }
 
         /// <summary>The server says why it sends this client away; the connection ends right after.</summary>
-        public void OnRefused(JoinRefusal why) =>
-            _refusal = why == JoinRefusal.LoginNeeded && _isProbe ? JoinRefusal.NotReady : why;
+        public void OnRefused(JoinRefusal why) => _refusal = Meaning(why);
+
+        private JoinRefusal Meaning(JoinRefusal why)
+        {
+            if (why == JoinRefusal.LoginNeeded && _isProbe)
+            {
+                return JoinRefusal.NotReady;
+            }
+
+            if (why != JoinRefusal.OtherVersion || Content == null || Tickets == null)
+            {
+                return why;
+            }
+
+            // The server compares the versions before it looks at the ticket, so it says this also when only the numbers differ.
+            if (_hasNoLogin)
+            {
+                return JoinRefusal.LoginNeeded; // the menu gets a login first: with a ticket the client learns the numbers, or that it really is old
+            }
+
+            return ++_otherVersions < (_isProbe ? ProbesOfAnotherVersion : TicketsOfAnotherVersion) ? JoinRefusal.NotReady : why;
+        }
 
         /// <summary>The connection is gone, or never came to be.</summary>
         public void OnStopped()
@@ -209,7 +291,7 @@ namespace Game.Net
                 return;
             }
 
-            _attempt++;
+            NextAttempt();
             Ticket = string.Empty;
             LastRefusal = why;
             Step = JoinStep.Waiting;
@@ -218,7 +300,7 @@ namespace Game.Net
 
         private void End(JoinRefusal why)
         {
-            _attempt++;
+            NextAttempt();
             Ticket = string.Empty;
             LastRefusal = why;
             _pauses.Reset();

@@ -22,20 +22,13 @@ namespace Game.DevTools.WeaponCreator
     /// </summary>
     internal sealed class ModelTab : WeaponTab
     {
-        private const float PreviewWidth = 400f;
         private const string NoPart = "none";
 
         private delegate void EntryEdit(ref Entry entry);
 
         private static readonly WeaponHold[] GunHolds = { WeaponHold.Rifle, WeaponHold.Stockless, WeaponHold.Pistol };
 
-        private WeaponHoldPreview _preview;
-        private Image _picture;
-        private Label _message;
-        private bool _isDrawingAsked;
-        private float _yaw = 60f, _pitch = 10f, _zoom = 1f;
-        private WeaponHoldPreview.Pose _pose = WeaponHoldPreview.Pose.Ready;
-        private bool _showMarks = true;
+        private readonly WeaponPicture _view;
 
         /// <summary>The weapon whose hands a new model starts with.</summary>
         private string _exampleId;
@@ -46,9 +39,7 @@ namespace Game.DevTools.WeaponCreator
         private List<string> _notes = new List<string>();
 
         public ModelTab(WeaponCreatorWindow window)
-            : base(window)
-        {
-        }
+            : base(window) => _view = new WeaponPicture(() => Weapon);
 
         private bool IsStarter => WeaponVisualsGenerator.IsStarter(Weapon.Id);
 
@@ -57,8 +48,7 @@ namespace Game.DevTools.WeaponCreator
 
         public override void Leave()
         {
-            _preview?.Dispose();
-            _preview = null;
+            _view.Dispose();
         }
 
         protected override void Build()
@@ -93,7 +83,8 @@ namespace Game.DevTools.WeaponCreator
             }
 
             page.Add(IconSection());
-            Root.Add(Preview());
+            Root.Add(_view.Build());
+            OnShow(_view.Draw);
         }
 
         // ------------------------------------------------------------------ what it looks like
@@ -425,17 +416,6 @@ namespace Game.DevTools.WeaponCreator
             return Explained(name, row, unit == "cm" ? "Right, up, forward." : "Up and down, left and right, over to the side.");
         }
 
-        /// <summary>A field with its hint on a line of its own: beside the picture there is no room for both in one row.</summary>
-        private static VisualElement Explained(string name, VisualElement control, string hint)
-        {
-            var note = ToolUi.Note(hint);
-            note.style.marginLeft = 173; // under the control
-            var field = new VisualElement();
-            field.Add(ToolUi.Field(name, control));
-            field.Add(note);
-            return field;
-        }
-
         // ------------------------------------------------------------------ the icon
 
         private VisualElement IconSection()
@@ -492,169 +472,6 @@ namespace Game.DevTools.WeaponCreator
             }
 
             Window.Change("Change Icon", () => Weapon.IconId = WeaponModelSetup.OwnIconId(Weapon));
-        }
-
-        // ------------------------------------------------------------------ the picture
-
-        private VisualElement Preview()
-        {
-            var column = new VisualElement();
-            column.style.width = PreviewWidth;
-            column.style.flexShrink = 0;
-            column.style.marginLeft = 8;
-
-            _isDrawingAsked = false; // what was asked of the old picture never happens
-            _preview = new WeaponHoldPreview(Weapon.ModelId) { Weapon = Weapon };
-            _picture = new Image { scaleMode = ScaleMode.StretchToFill };
-            _picture.style.flexGrow = 1;
-            _picture.style.flexBasis = 0; // the size of the drawing must not change the size of the picture
-            _picture.style.minHeight = 200;
-            _picture.RegisterCallback<AttachToPanelEvent>(_ =>
-            {
-                _isDrawingAsked = false;
-                AskForDrawing();
-            });
-            _picture.RegisterCallback<GeometryChangedEvent>(_ => AskForDrawing());
-            _picture.RegisterCallback<PointerDownEvent>(e => _picture.CapturePointer(e.pointerId));
-            _picture.RegisterCallback<PointerUpEvent>(e => _picture.ReleasePointer(e.pointerId));
-            _picture.RegisterCallback<PointerMoveEvent>(e =>
-            {
-                if (_picture.HasPointerCapture(e.pointerId))
-                {
-                    _yaw = Mathf.Repeat(_yaw + e.deltaPosition.x * 0.5f, 360f);
-                    _pitch = Mathf.Clamp(_pitch + e.deltaPosition.y * 0.5f, -80f, 80f);
-                    AskForDrawing();
-                }
-            });
-            _picture.RegisterCallback<WheelEvent>(e =>
-            {
-                _zoom = Mathf.Clamp(_zoom * Mathf.Pow(1.1f, -Mathf.Sign(e.delta.y)), 0.5f, 8f);
-                e.StopPropagation();
-                AskForDrawing();
-            });
-
-            _message = new Label("The picture is being made...");
-            _message.style.color = ToolUi.Muted;
-            _message.style.whiteSpace = WhiteSpace.Normal;
-            column.Add(Views());
-            column.Add(_picture);
-            column.Add(_message);
-            column.Add(Marks());
-            column.Add(ToolUi.Note("Drag to turn, use the wheel to come closer. Without the packs on this computer you see a simple stand-in."));
-            OnShow(AskForDrawing);
-            return column;
-        }
-
-        private VisualElement Views()
-        {
-            var views = new[] { (Name: "Ready", Pose: WeaponHoldPreview.Pose.Ready), (Name: "Aiming", Pose: WeaponHoldPreview.Pose.Aim),
-                (Name: "Model only", Pose: WeaponHoldPreview.Pose.ModelOnly) };
-            var row = ToolUi.Row();
-            row.style.marginBottom = 4;
-            var buttons = new List<Button>();
-            foreach (var view in views)
-            {
-                var button = ToolUi.Button(view.Name, () =>
-                {
-                    _pose = view.Pose;
-                    MarkPose();
-                    AskForDrawing();
-                });
-                buttons.Add(button);
-                row.Add(button);
-            }
-
-            MarkPose();
-
-            row.Add(ToolUi.Button("Look from the left", () =>
-            {
-                (_yaw, _pitch, _zoom) = (90f, 5f, 1f);
-                AskForDrawing();
-            }));
-            return row;
-
-            void MarkPose()
-            {
-                for (var i = 0; i < buttons.Count; i++)
-                {
-                    WeaponCreatorWindow.MarkChosen(buttons[i], views[i].Pose == _pose);
-                }
-            }
-        }
-
-        private VisualElement Marks()
-        {
-            var show = new Toggle { text = "Show dots", value = _showMarks };
-            show.RegisterValueChangedCallback(e =>
-            {
-                _showMarks = e.newValue;
-                AskForDrawing();
-            });
-            var row = ToolUi.Row(show, Mark(WeaponHoldPreview.GripColour, "right hand"), Mark(WeaponHoldPreview.LeftHandColour, "left hand"),
-                Mark(WeaponHoldPreview.MuzzleColour, "end of the barrel"));
-            row.style.flexWrap = Wrap.Wrap;
-            row.style.flexShrink = 0;
-            return row;
-        }
-
-        private static VisualElement Mark(Color colour, string name)
-        {
-            var dot = new VisualElement();
-            dot.style.width = dot.style.height = 10;
-            dot.style.flexShrink = 0;
-            dot.style.marginLeft = 8;
-            dot.style.marginRight = 3;
-            dot.style.backgroundColor = colour;
-            ToolUi.Round(dot, 5);
-            ToolUi.Border(dot, Color.white);
-            var mark = ToolUi.Row(dot, new Label(name));
-            mark.style.flexShrink = 0;
-            return mark;
-        }
-
-        /// <summary>One picture per frame, however many values changed.</summary>
-        private void AskForDrawing()
-        {
-            if (!_isDrawingAsked)
-            {
-                _isDrawingAsked = true;
-                _picture.schedule.Execute(Draw);
-            }
-        }
-
-        private void Draw()
-        {
-            _isDrawingAsked = false;
-            if (_preview == null)
-            {
-                return; // the page is closed
-            }
-
-            _message.style.color = ToolUi.Bad;
-
-            var size = _picture.contentRect.size;
-            if (!(size.x > 1f) || !(size.y > 1f))
-            {
-                _message.text = "There is no room for the picture. Make the window larger."; // drawn when the size changes
-                return;
-            }
-
-            try
-            {
-                (_preview.ModelId, _preview.Weapon) = (Weapon.ModelId, Weapon);
-                _preview.ShowMarkers = _showMarks;
-                var scale = EditorGUIUtility.pixelsPerPoint;
-                _picture.image = _preview.Render(Mathf.RoundToInt(size.x * scale), Mathf.RoundToInt(size.y * scale), _yaw, _pitch, _zoom, _pose);
-                _message.text = _picture.image == null ? "Unity has no graphics now, so there is no picture." : _preview.Message ?? string.Empty;
-            }
-            catch (Exception e)
-            {
-                Debug.LogException(e);
-                _picture.image = null;
-                _message.text = "The picture could not be made: " + e.Message;
-            }
-
-            _picture.MarkDirtyRepaint();
         }
     }
 }
