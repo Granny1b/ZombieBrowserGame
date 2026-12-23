@@ -476,6 +476,11 @@ It would refuse their next batch, and a refused batch stops a game server on pur
 4. Start the game servers again: `docker compose up -d gameserver-1`. A new run asks the API what it takes, and
    trading stays off until an API that knows it is back.
 
+**To an API from before the parts on weapons (ADR 034, migration `WeaponParts`): roll the game server back too**, in
+step 4, to a release of the same time (`deploy-gameserver.ps1 -Rollback` for the last one). The newer game server names
+the parts in every item change, and an older API refuses fields it does not know, so nothing would be saved. The
+database keeps its new columns: never undo a migration. While the older pair runs, parts stay on their weapons unseen.
+
 A running game server also reads the list in every journal answer, so an API rolled back under it turns trading off at
 its next stored batch. Only trades still waiting in its queue would be refused, which is why step 1 comes first.
 

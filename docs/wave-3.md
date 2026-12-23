@@ -240,6 +240,8 @@ Merge order: `fair-play`, `reports`, `special-zombies`, `mission-progress`, `pub
 
 Backup, then the API with its migration, then game server and page together. Round 1 can go online without round 2.
 
+**Going back:** the journal refuses fields it does not know, and from round 1 on every item entry has `attachments`. An API from before this wave therefore refuses everything the new game server saves: API and game server go back together, never the API alone. The database stays as it is.
+
 ## Left out, and why
 
 | What | Why |
