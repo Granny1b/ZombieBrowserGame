@@ -114,5 +114,8 @@ namespace Game.Contracts.Characters
 
         /// <summary>The server it is for.</summary>
         public string serverId;
+
+        /// <summary>The published content that server plays with (ADR 040): load it before connecting. 0 = what the build has.</summary>
+        public long contentVersion;
     }
 }

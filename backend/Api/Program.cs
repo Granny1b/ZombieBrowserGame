@@ -8,6 +8,7 @@ using Game.Api.Health;
 using Game.Api.Http;
 using Game.Api.Moderation;
 using Game.Api.Ops;
+using Game.Api.Reports;
 using Game.Api.Social;
 using Game.Api.Stash;
 using Microsoft.AspNetCore.Mvc;
@@ -45,6 +46,7 @@ builder.Services.AddScoped<JournalService>();
 builder.Services.AddSocial(); // friends, party, roles and moderation (ADR 019)
 builder.Services.AddOps(); // the developer dashboard, read only (ADR 022)
 builder.Services.AddServerStatus(); // what game servers say about themselves (ADR 036)
+builder.Services.AddReports(); // bug reports (ADR 041)
 
 var app = builder.Build();
 
@@ -71,6 +73,10 @@ player.MapCharacterEndpoints();
 player.MapStashEndpoints();
 player.MapSocialEndpoints();
 player.MapServerListEndpoints();
+api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayersEnabledFilter>()
+    .WithMetadata(new RequestSizeLimitAttribute(Game.Contracts.Reports.ReportRules.MaxBodyBytes)) // a picture is in it
+    .MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayerFilter>()
+    .MapReportEndpoints();
 var servers = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>();
 servers.MapGameServerEndpoints();
 servers.MapModerationEndpoints();

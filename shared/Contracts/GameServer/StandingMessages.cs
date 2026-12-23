@@ -36,6 +36,11 @@ namespace Game.Contracts.GameServer
 
         /// <summary>It may not play until then, ISO-8601 UTC; empty, or a time that has passed, when it may.</summary>
         public string bannedUntil;
+
+        /// <summary>
+        /// Characters in the same run that it blocked or that blocked it (ADR 042). An older API sends none.
+        /// </summary>
+        public string[] apartFrom;
     }
 
     /// <summary>Answer of <c>GET</c> <see cref="Api.ApiRoutes.GameServerPlayers"/>.</summary>

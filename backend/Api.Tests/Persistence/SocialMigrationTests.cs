@@ -39,7 +39,7 @@ public sealed class SocialMigrationTests(PostgresFixture postgres)
              yaw, state_at, map_id) FROM characters
          UNION ALL SELECT 'i' || (to_jsonb(t) - 'attachments')::text FROM item_instances t
          UNION ALL SELECT 'w' || t::text FROM world_sessions t UNION ALL SELECT 'l' || t::text FROM login_sessions t
-         UNION ALL SELECT 'r' || t::text FROM game_server_runs t ORDER BY 1
+         UNION ALL SELECT 'r' || (to_jsonb(t) - 'content_version')::text FROM game_server_runs t ORDER BY 1
          """).ToListAsync(Ct)));
 
     private static Task<int> SqlAsync(TestApi api, string sql) => api.DbAsync(db => db.Database.ExecuteSqlRawAsync(sql, Ct));
