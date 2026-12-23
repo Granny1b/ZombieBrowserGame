@@ -132,7 +132,7 @@ class Books(unittest.TestCase):
                 durability int, loaded_rounds int, loaded_ammo_id text, attachments text);
             create table item_audit (id serial, item_id int, definition_id text, reason text, from_id int, to_id int, quantity_before int default 0, quantity_after int default 0,
                 durability_before int default 0, durability_after int default 0, loaded_rounds_before int default 0, loaded_rounds_after int default 0,
-                loaded_ammo_before text, loaded_ammo_after text, attachments_after text, first bool default false, run_id int default 1, related_id int, from_owner text default 'character')""")
+                loaded_ammo_before text, loaded_ammo_after text, attachments_after text, first bool default false, run_id int default 1, related_id int, from_owner text default 'character', at int default 0)""")
 
     @classmethod
     def tearDownClass(cls):
@@ -167,6 +167,16 @@ class Books(unittest.TestCase):
             (6, 'ammo.a', 'pickup', 'none', null, 7, 0, 8, true, %s), (1, 'ammo.a', 'pickup', 'character', 7, 7, 15, 7, false, 6)"""
         self.assertEqual(self.ask(take % 1), set())
         self.assertIn("something made for another reason than loot, a new life or a part taken off", self.ask(take % "null"))  # out of nowhere
+
+    def test_loot_of_which_a_part_fills_a_stack_and_the_rest_comes_along_is_no_fault(self):
+        # Seen in the evening with published weapon numbers: 30 in the backpack, 60 on the ground; afterwards 60 and 30 in the backpack.
+        take = """insert into item_instances values (6, 'ammo.a', 7, null, null, 'backpack', 3, %d, 0, 0, null, null);
+            update item_instances set quantity = 45 where id = 1;
+            insert into item_audit (item_id, definition_id, reason, from_owner, from_id, to_id, quantity_before, quantity_after, first, related_id, at) values
+            (1, 'ammo.a', 'pickup', 'character', 7, 7, 15, 45, false, 6, 5), (6, 'ammo.a', 'pickup', 'world', 1, 7, 60, %d, true, 1, 5)"""
+        self.assertEqual(self.ask(take % (30, 30)), set())
+        for rest in (29, 31, 60):
+            self.assertEqual(self.ask(take % (rest, rest)), {"a kind that grew or shrank by being moved"})
 
     def test_every_question_finds_its_fault(self):
         spoils = [

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The evening with 20 players, played by bots before (ADR 043). One command, about seven minutes, ends by itself:
+# The evening with 20 players, played by bots before (ADR 043). One command, about six minutes, ends by itself:
 #   tools/alpha-rehearsal.sh                 [--players 20] [--zombies 500] [--keep] [--help for the rest]
 # All join at once; the server restarts; the API is away for a minute; a bad line; a kick, a ban and a flood. Then a verdict for
 # each check; the exit code is 0 only when all are well. When something failed, the logs and the database are kept.
