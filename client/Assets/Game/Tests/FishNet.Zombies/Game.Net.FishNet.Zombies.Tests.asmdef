@@ -8,6 +8,8 @@
         "Game.Net.FishNet",
         "Game.Net.FishNet.Zombies",
         "Game.Zombies",
+        "Game.Inventory",
+        "Game.Weapons",
         "FishNet.Runtime"
     ],
     "includePlatforms": [

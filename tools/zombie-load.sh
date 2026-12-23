@@ -3,6 +3,7 @@
 #   tools/zombie-load.sh <build folder> <output folder> <zombies> <bots> <seconds> [server options...]
 # Ports: ws 7900, udp 7901 (PORT, UDP). BOT_ARGS: options for every bot. SPAWN=x,z,radius: where they start; default
 # Alder Crossing on the island; SPAWN=none: the map's own places. Then: tools/zombie-load.py <output folder>...
+# SNIPERS=5: the first 5 bots stand still and look for somebody to shoot through a scope (ADR 038). TARGETS=1: the others only strafe.
 # From the PC, with the PC quiet:  tools/unity-slot.sh --alone wsl -e bash tools/zombie-load.sh ...
 set -u
 build=$1 out=$2 zombies=$3 bots=$4 seconds=$5; shift 5
@@ -22,8 +23,10 @@ $game -port "$port" -udpPort "$udp" -serverId 1 -statsInterval 5 -allowDevLoadou
 server=$!
 for _ in $(seq 60); do grep -q 'server-stats' "$out/server.log" && break; sleep 0.5; done
 for i in $(seq "$bots"); do
+  weapon=${weapons[$((i % ${#weapons[@]}))]} kind=()
+  if [ "$i" -le "${SNIPERS:-0}" ]; then weapon=sniper_bolt; kind=(-botSniper -botLoot off); elif [ -n "${TARGETS:-}" ]; then kind=(-strafe); fi
   # shellcheck disable=SC2086
-  $game -bot -connect "ws://127.0.0.1:$port" -botWeapon "weapon.${weapons[$((i % ${#weapons[@]}))]}" -statsInterval 10 ${BOT_ARGS:-} \
+  $game -bot -connect "ws://127.0.0.1:$port" -botWeapon "weapon.$weapon" ${kind[@]+"${kind[@]}"} -statsInterval 10 ${BOT_ARGS:-} \
     -logFile - > "$out/bot$i.log" 2>&1 &
   pids+=($!); sleep 0.3
 done

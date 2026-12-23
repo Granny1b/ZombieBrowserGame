@@ -56,7 +56,7 @@ namespace Game.Net.FishNet
             base.Deinitialize(destroyed);
         }
 
-        /// <summary>Server: what this player sees through the scope now.</summary>
+        /// <summary>Server: what this player sees through the scope now, from the server's own state of the weapon, its parts and the aim.</summary>
         public static ScopeSight Of(FishNetPredictedMotor player)
         {
             var state = player.State;
@@ -66,7 +66,7 @@ namespace Game.Net.FishNet
             }
 
             var weapon = player.Loadout.Get(state.Weapon.Slot);
-            var zoom = weapon.HasWeapon ? FishNetBootstrap.SightZoom(weapon.WeaponIndex, weapon.Parts) : 0f;
+            var zoom = weapon.HasWeapon ? SightZoom.Of(weapon.WeaponIndex, weapon.Parts) : 0f;
             return ScopeSight.Of(player.Combat == null || !player.Combat.ServerDead, true, zoom, state.Position, state.Yaw);
         }
     }
