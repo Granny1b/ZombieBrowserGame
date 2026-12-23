@@ -131,7 +131,7 @@ The difference in kbit/s is as large as that between two runs of the same kind (
 
 - Walls do not count: a changed client that aims gets who stands behind a hill or a house in front of it, up to 160 m away, as it always got everybody within 80 m. It can turn that at 60 degrees per second like anybody, so in 3 s it has looked at up to 150 degrees, with at most 4 players it no longer looks at. Jumping from one direction to the next shows it one cone at most. It cannot shoot through walls with that.
 - Idle zombies beyond 80 m move in long steps (ADR 025). One that is hit from afar shows the hit at once, but turns or runs up to 0.4 s later.
-- **No mission asks for a guard yet.** The table in G2 says which mission each character was made for; that is set per step in the Mission Editor (ADR 039). Until then the characters cost download and are never met.
+- Each of the eight missions in G2 calls its own guard once, when only its last step is left (ADR 039 G13), so that it can be at the last place before the player. It walks 34 s in the middle and up to 110 s, so a quick player may be done first.
 - Nobody has played it: how strong each guard is, and whether 160 m is right, is for the owner to say.
 - The sniper's bullet needs a third of a second for 150 m. The run above has targets that stand still; bots do not aim ahead of a moving one, so nothing was measured for that. In the load runs most shots of the bots at walking players missed.
 - With 1000 zombies in the open country a scope brought two or three more, so the 20 places were never needed there; a test fills them.

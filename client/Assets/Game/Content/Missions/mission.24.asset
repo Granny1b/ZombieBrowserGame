@@ -41,6 +41,10 @@ MonoBehaviour:
     Seconds: 6
     RadiusM: 2
     NoiseM: 130
+    Guard:
+      ZombieId: zombie.floor_manager
+      Number: 1
+      When: 2
   Rewards:
   - ItemId: ammo.9mm
     Amount: 60

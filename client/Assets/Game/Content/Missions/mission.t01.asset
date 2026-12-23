@@ -41,6 +41,10 @@ MonoBehaviour:
     Seconds: 12
     RadiusM: 4
     NoiseM: 120
+    Guard:
+      ZombieId: zombie.watch_commander
+      Number: 1
+      When: 2
   Rewards:
   - ItemId: ammo.9mm
     Amount: 60

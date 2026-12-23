@@ -261,6 +261,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players. 500 alive with 20 bots: tick p99 2.9 to 3.6 ms on the PC ([ADR 025](decisions/025-more-zombies.md)); in the browser: resting zombies, limits per frame, lighter meshes far away ([ADR 026](decisions/026-zombie-crowd-cost.md)). Not online yet
 - [x] Network: compressed zombie state, relevancy-filtered (ADR 025, wire version 3). Not online yet
 - [x] **Zombie Spawn Editor** (Tools > Zombie Spawn Editor): paint zones on the map, number / kinds / refill per zone, heat map; the server fills each zone at its own rate ([ADR 032](decisions/032-zombie-zones.md)). Not played by a person yet, not online
+- [x] **Guards for missions and far sight** ([ADR 038](decisions/038-mission-guards-and-far-sight.md)): the eight missions with risk 4 and 5 outside Fort Kestrel each call a guard of their own, one of the artist's characters, for the last step; and through a scope of 4x or more players and zombies up to 160 m away are there. Not played by a person yet
 - **Milestone:** gunfire draws hordes; zombies make PvP fights risky.
 
 ### Phase 7 — Survival layer & world

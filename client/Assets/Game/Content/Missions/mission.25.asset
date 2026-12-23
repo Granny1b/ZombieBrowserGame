@@ -41,6 +41,10 @@ MonoBehaviour:
     Seconds: 4
     RadiusM: 2
     NoiseM: 0
+    Guard:
+      ZombieId: zombie.salvage_diver
+      Number: 1
+      When: 2
   Rewards:
   - ItemId: ammo.556
     Amount: 60

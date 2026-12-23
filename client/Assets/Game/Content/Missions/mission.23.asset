@@ -35,6 +35,10 @@ MonoBehaviour:
     Seconds: 5
     RadiusM: 2
     NoiseM: 110
+    Guard:
+      ZombieId: zombie.flashover
+      Number: 1
+      When: 2
   Rewards:
   - ItemId: ammo.556
     Amount: 45

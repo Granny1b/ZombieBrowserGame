@@ -53,7 +53,7 @@ They appear 20 to 60 m away, where nobody sees them, and walk to the place by th
 
 **G12. Once per run of the mission.** The server remembers per character which guards were called, over a lost connection and over leaving and coming back, until the mission ends. A party counts as one, wherever its members are and also while one of them is dead, or they could take turns. Every call has a number, and one call serves each character for one run only: a friend who called them and never finishes takes them from one run of the others, not from all. Who had not begun the mission when the party had its guards goes without them only while it is with the one who called. A mission cannot be given up, so there is no way to begin a run again without finishing it. A step never has more than its number alive, so strangers who do the same mission only replace the dead ones. After a restart of the server they can come again: the zombies went with it.
 
-**G13. No mission has guards yet.** The owner's missions are unchanged and keep their hash.
+**G13. Eight missions have a guard.** The two threads that built this left the missions as they were. When they were joined (2026-12-23) each mission with risk 4 or 5 except Fort Kestrel's got the one character that was made for it (ADR 038 G2): one guard, on the last step, called when only that step is left. The other missions have none and keep their hash. More, or fewer, is the owner's choice in the Mission Editor.
 
 ## Known gaps, accepted
 
@@ -106,4 +106,4 @@ API first, then the game server and the web page together, as always. The table 
 
 ## Owner later
 
-Nothing but the yes for the live update. Which missions get guards is the owner's choice in the Mission Editor.
+Nothing but the yes for the live update. The guards of G13 are a first proposal; the owner changes them in the Mission Editor.

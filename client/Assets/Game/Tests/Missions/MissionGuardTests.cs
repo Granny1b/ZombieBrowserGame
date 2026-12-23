@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Game.Missions;
 using Game.Missions.Editor;
+using Game.Zombies;
 using NUnit.Framework;
 using UnityEngine;
 using static Game.Tests.Missions.MissionWorld;
@@ -404,6 +405,20 @@ namespace Game.Tests.Missions
             var one = mission.ComputeHash();
             Guard(Bell, 1, 2, MissionGuardWhen.OnArrival);
             Assert.That(new[] { before, one, mission.ComputeHash() }, Is.Unique);
+        }
+
+        /// <summary>A character with a look of its own costs every player half a megabyte: it must be met somewhere (ADR 038).</summary>
+        [Test]
+        public void EveryGuardWithALookOfItsOwn_GuardsTheLastStepOfOneMission()
+        {
+            var steps = MissionEdits.LoadCatalog().Missions.SelectMany(m => m.Steps.Select((step, i) => (Mission: m, step.Guard, IsLast: i == m.Steps.Length - 1)))
+                .Where(s => s.Guard.IsSet).ToList();
+            var own = ZombieCatalog.Active.Definitions.Where(d => d.SpawnWeight == 0).Select(d => d.Id).ToList();
+            Assert.That(own, Has.Count.EqualTo(8));
+            Assert.That(steps.Select(s => s.Guard.ZombieId), Is.EquivalentTo(own));
+            Assert.That(steps, Has.All.Matches<(MissionDefinition Mission, MissionGuard Guard, bool IsLast)>(
+                s => s.IsLast && s.Guard.Number == 1 && s.Guard.When == MissionGuardWhen.AtLastStep));
+            Assert.That(steps.SelectMany(s => MissionEdits.Problems(s.Mission, MissionEdits.Items())), Is.Empty);
         }
 
         [Test]

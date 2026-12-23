@@ -191,7 +191,7 @@ namespace Game.Missions.Editor
                     {
                         Step("06-1", "Trace the missing seal", MissionStepKind.Hold, 3f, 2f),
                         Step("06-2", "Take the bolt cutters", MissionStepKind.Hold, 2f, 2f),
-                        Step("06-3", "Open the bonded freight", MissionStepKind.Hold, 6f, 2f, 100f),
+                        Step("06-3", "Open the bonded freight", MissionStepKind.Hold, 6f, 2f, 100f, guard: "zombie.freight_auditor"),
                     },
                     ("ammo.556", 45), ("ammo.9mm", 30), ("ammo.12g", 15), ("med.medkit", 1)),
                 Mission("mission.14", "No Through Road", "Broken Narrows",
@@ -199,7 +199,7 @@ namespace Game.Missions.Editor
                     {
                         Step("14-1", "Find the jumper leads", MissionStepKind.Hold, 2f, 2f),
                         Step("14-2", "Charge the warning circuit", MissionStepKind.Stay, 12f, 4f, 80f),
-                        Step("14-3", "Mark the broken span", MissionStepKind.Hold, 4f, 2f),
+                        Step("14-3", "Mark the broken span", MissionStepKind.Hold, 4f, 2f, guard: "zombie.bridge_guard"),
                     },
                     ("ammo.556", 60), ("ammo.762", 15), ("med.medkit", 1), ("med.bandage", 3)),
                 Mission("mission.18", "Cold Chain", "Birch triage",
@@ -207,7 +207,7 @@ namespace Game.Missions.Editor
                     {
                         Step("18-1", "Identify the patient code", MissionStepKind.Hold, 3f, 2f),
                         Step("18-2", "Seal a specimen", MissionStepKind.Hold, 4f, 2f),
-                        Step("18-3", "Pack the cold case", MissionStepKind.Hold, 5f, 2f, 70f),
+                        Step("18-3", "Pack the cold case", MissionStepKind.Hold, 5f, 2f, 70f, guard: "zombie.isolation_orderly"),
                     },
                     ("med.medkit", 3), ("med.bandage", 6), ("ammo.45acp", 30)),
                 Mission("mission.23", "Black Start", "Power exchange",
@@ -215,7 +215,7 @@ namespace Game.Missions.Editor
                     {
                         Step("23-1", "Collect the insulated tools", MissionStepKind.Hold, 2f, 2f),
                         Step("23-2", "Isolate the damaged feed", MissionStepKind.Hold, 4f, 2f, 60f),
-                        Step("23-3", "Close the main breaker", MissionStepKind.Hold, 5f, 2f, 110f),
+                        Step("23-3", "Close the main breaker", MissionStepKind.Hold, 5f, 2f, 110f, guard: "zombie.flashover"),
                     },
                     ("ammo.556", 45), ("ammo.762", 20), ("ammo.45acp", 30), ("med.medkit", 1)),
                 Mission("mission.25", "Salvage Rights", "West Harbour",
@@ -224,7 +224,7 @@ namespace Game.Missions.Editor
                         Step("25-1", "Collect the berth permit", MissionStepKind.Hold, 3f, 2f),
                         Step("25-2", "Power the reefer bank", MissionStepKind.Hold, 4f, 2f, 80f),
                         Step("25-3", "Winch the cargo clear", MissionStepKind.Stay, 12f, 4f, 100f),
-                        Step("25-4", "Claim the sealed salvage", MissionStepKind.Hold, 4f, 2f),
+                        Step("25-4", "Claim the sealed salvage", MissionStepKind.Hold, 4f, 2f, guard: "zombie.salvage_diver"),
                     },
                     ("ammo.556", 60), ("ammo.762", 20), ("ammo.12g", 20), ("med.medkit", 2), ("food.beans", 3)),
                 Mission("mission.t01", "Last Dispatch", "Alder Crossing",
@@ -233,7 +233,7 @@ namespace Game.Missions.Editor
                         Step("T01-1", "Find the missing patrols", MissionStepKind.Hold, 3f, 2f),
                         Step("T01-2", "Match the incident reports", MissionStepKind.Hold, 3f, 2f),
                         Step("T01-3", "Collect the clinic tags", MissionStepKind.Hold, 2f, 2f),
-                        Step("T01-4", "Broadcast the names", MissionStepKind.Stay, 12f, 4f, 120f),
+                        Step("T01-4", "Broadcast the names", MissionStepKind.Stay, 12f, 4f, 120f, guard: "zombie.watch_commander"),
                     },
                     ("ammo.9mm", 60), ("ammo.556", 60), ("ammo.12g", 20), ("med.medkit", 2)),
                 Mission("mission.07", "The Wrong Lane", "East evacuation",
@@ -241,7 +241,7 @@ namespace Game.Missions.Editor
                     {
                         Step("07-1", "Check the clearance list", MissionStepKind.Hold, 3f, 2f),
                         Step("07-2", "Switch the intake lane", MissionStepKind.Hold, 4f, 2f, 80f),
-                        Step("07-3", "Call the convoy", MissionStepKind.Stay, 15f, 5f, 120f),
+                        Step("07-3", "Call the convoy", MissionStepKind.Stay, 15f, 5f, 120f, guard: "zombie.cordon_marshal"),
                     },
                     ("ammo.556", 75), ("ammo.762", 25), ("med.medkit", 2), ("med.bandage", 4)),
                 Mission("mission.24", "Shutter Time", "Pacific Mall",
@@ -250,7 +250,7 @@ namespace Game.Missions.Editor
                         Step("24-1", "Read the van log", MissionStepKind.Hold, 3f, 2f),
                         Step("24-2", "Find the staff code", MissionStepKind.Hold, 3f, 2f),
                         Step("24-3", "Reset the shutters", MissionStepKind.Hold, 5f, 2f, 90f),
-                        Step("24-4", "Cancel the mall alarm", MissionStepKind.Hold, 6f, 2f, 130f),
+                        Step("24-4", "Cancel the mall alarm", MissionStepKind.Hold, 6f, 2f, 130f, guard: "zombie.floor_manager"),
                     },
                     ("ammo.9mm", 60), ("ammo.45acp", 60), ("ammo.762", 20), ("med.medkit", 2), ("food.beans", 4), ("drink.water", 4)),
             };
@@ -284,8 +284,14 @@ namespace Game.Missions.Editor
             }
         });
 
-        private static MissionStep Step(string station, string text, MissionStepKind kind, float seconds, float radius, float noise = 0f) =>
-            new MissionStep { StationId = station, Text = text, Kind = kind, Seconds = seconds, RadiusM = radius, NoiseM = noise };
+        private static MissionStep Step(string station, string text, MissionStepKind kind, float seconds, float radius, float noise = 0f, string guard = null) =>
+            new MissionStep
+            {
+                StationId = station, Text = text, Kind = kind, Seconds = seconds, RadiusM = radius, NoiseM = noise,
+
+                // One of its own (ADR 038). It is called when only the last step is left, so that it can be there first.
+                Guard = guard == null ? new MissionGuard() : new MissionGuard { ZombieId = guard, Number = 1, When = MissionGuardWhen.AtLastStep },
+            };
 
         private static MissionDefinition Mission(string id, string title, string place, MissionStep[] steps, params (string Item, int Amount)[] rewards)
         {

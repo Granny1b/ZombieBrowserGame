@@ -35,6 +35,10 @@ MonoBehaviour:
     Seconds: 6
     RadiusM: 2
     NoiseM: 100
+    Guard:
+      ZombieId: zombie.freight_auditor
+      Number: 1
+      When: 2
   Rewards:
   - ItemId: ammo.556
     Amount: 45
