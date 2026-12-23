@@ -100,6 +100,22 @@ public sealed class OpsCurveTests
         Assert.Empty(store.Read());
     }
 
+    /// <summary>A route takes "gEt" too: counted by what the caller typed, every spelling would be a new entry.</summary>
+    [Fact]
+    public async Task AnotherSpellingOfTheMethod_IsTheSameRoute()
+    {
+        await using var api = new TestApi(ContentTestClient.NoDatabase);
+        foreach (var method in new[] { "GET", "gEt", "geT" })
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), ApiRoutes.HealthLive);
+            using var response = await api.Http.SendAsync(request, TestContext.Current.CancellationToken);
+            Assert.True(response.IsSuccessStatusCode, $"{method}: {response.StatusCode}");
+        }
+
+        var route = Assert.Single(api.Factory.Services.GetRequiredService<RequestTimeStore>().Read());
+        Assert.Equal(("GET " + ApiRoutes.HealthLive, 3L), (route.Route, route.Day.Answers));
+    }
+
     [Fact]
     public async Task TheHostAnswer_HasTheCurvesAndTheTimes_WithoutADatabaseOrAnAddress()
     {

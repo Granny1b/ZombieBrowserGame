@@ -24,15 +24,20 @@ internal static class RequestTimes
                 // A caller that hung up says nothing about how fast the answer would have been.
                 if (!http.RequestAborted.IsCancellationRequested)
                 {
-                    // The route as it is written, never the address that was asked for: that one has ids in it, and a
-                    // stranger could fill the memory with new ones.
-                    var route = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
-                    store.Add(route is null ? RequestTimeStore.NoRoute : $"{http.Request.Method} {route}",
-                        Stopwatch.GetElapsedTime(start), failed);
+                    store.Add(NameOf(http.GetEndpoint()), Stopwatch.GetElapsedTime(start), failed);
                 }
             }
         });
     }
+
+    /// <summary>
+    /// The method and the route as they are written in the code, never as they were asked for: an address has ids in it, "gEt"
+    /// reaches a GET route too, and a stranger could fill the memory with new ones.
+    /// </summary>
+    private static string NameOf(Endpoint? endpoint) =>
+        endpoint is RouteEndpoint { RoutePattern.RawText: { } route }
+            ? $"{(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is [var method, ..] ? method : "any")} {route}"
+            : RequestTimeStore.NoRoute;
 }
 
 /// <summary>What the dashboard shows of one route: the last 24 hours, and the last hour or two of them.</summary>
