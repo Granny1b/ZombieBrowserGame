@@ -37,6 +37,7 @@ namespace Game.DevTools
             {
                 Requested = BenchPlan.Parse(Application.absoluteURL, out var problem);
                 if (problem != null) Debug.LogError($"[Bench] {problem}");
+                if (Requested != null) GameSettings.UseUnsaved(new GameSettings { picture = (int)Requested.Picture });
             }
         }
 
@@ -139,7 +140,7 @@ namespace Game.DevTools
         private static string Describe()
         {
             var pipeline = QualitySettings.renderPipeline as UniversalRenderPipelineAsset;
-            return $"pipeline {(pipeline != null ? pipeline.name : "none")}, shadows to {(pipeline != null ? pipeline.shadowDistance : 0f):0} m, " +
+            return $"picture {GameSettings.Active.Picture}, pipeline {(pipeline != null ? pipeline.name : "none")}, scale {(pipeline != null ? pipeline.renderScale : 1f):0.##}, shadows to {(pipeline != null ? pipeline.shadowDistance : 0f):0} m, " +
                    $"detail bias {QualitySettings.lodBias:0.##}, {(Debug.isDebugBuild ? "development" : "release")} build";
         }
 

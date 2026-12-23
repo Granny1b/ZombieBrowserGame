@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Game.Core;
 
 namespace Game.DevTools
 {
@@ -43,6 +44,9 @@ namespace Game.DevTools
         /// <summary>Overrides for one page load, to compare without a new build. Null = as the build has it.</summary>
         public float? ShadowDistance, DetailBias;
 
+        /// <summary><c>picture=low</c>, <c>medium</c> or <c>high</c>: the player's setting (ADR 035). What is stored in the browser never counts.</summary>
+        public PictureLevel Picture = PictureLevel.Medium;
+
         /// <summary><c>physics=1</c>: also what a physics step costs.</summary>
         public bool Physics;
 
@@ -75,6 +79,14 @@ namespace Game.DevTools
             plan.ShadowDistance = Number(url, "shadow", 0f, 500f, ref problem);
             plan.DetailBias = Number(url, "lod", 0.1f, 10f, ref problem);
             plan.Physics = Value(url, "physics") == "1";
+            var picture = Value(url, "picture");
+            if (!string.IsNullOrEmpty(picture))
+            {
+                var at = Array.FindIndex(Enum.GetNames(typeof(PictureLevel)), n => n.Equals(picture, StringComparison.OrdinalIgnoreCase));
+                if (at >= 0) plan.Picture = (PictureLevel)at;
+                else problem = $"picture={picture} is not low, medium or high";
+            }
+
             return plan;
         }
 

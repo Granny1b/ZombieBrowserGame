@@ -236,12 +236,19 @@ namespace Game.Player
         /// Mouse look tuning, set by the camera rig every frame: degrees per pixel (already scaled for the zoom) and the
         /// pitch limits of the player's posture (from the movement definition; the server clamps to the same values).
         /// </summary>
-        public void SetLook(float degreesPerPixel, PitchLimits pitchLimits)
+        /// <param name="invert">The player's setting: the mouse away from the player looks down.</param>
+        public void SetLook(float degreesPerPixel, PitchLimits pitchLimits, bool invert = false)
         {
             _mouseDegreesPerPixel = degreesPerPixel;
+            _invert = invert;
             _pitchLimits = pitchLimits;
             Pitch = _pitchLimits.Clamp(Pitch);
         }
+
+        private bool _invert;
+
+        /// <summary>What the pitch (positive = down) gets from the mouse, which counts away from the player as positive.</summary>
+        public static float PitchFrom(float mouseUp, bool invert) => invert ? mouseUp : -mouseUp;
 
         private bool _waitLeft = true;
         private bool _waitRight = true;
@@ -283,7 +290,7 @@ namespace Game.Player
 
             var delta = mouse.delta.ReadValue() * _mouseDegreesPerPixel;
             Yaw = Mathf.Repeat(Yaw + delta.x, 360f);
-            Pitch = _pitchLimits.Clamp(Pitch - delta.y);
+            Pitch = _pitchLimits.Clamp(Pitch + PitchFrom(delta.y, _invert));
 
             if (keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
             {

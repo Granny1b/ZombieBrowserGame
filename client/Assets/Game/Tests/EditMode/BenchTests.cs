@@ -1,4 +1,5 @@
 using System.Linq;
+using Game.Core;
 using Game.DevTools;
 using Game.DevTools.Editor;
 using NUnit.Framework;
@@ -44,10 +45,20 @@ namespace Game.Tests.EditMode
         [TestCase("settle=90")]
         [TestCase("shadow=far")]
         [TestCase("lod=0")]
+        [TestCase("picture=pretty")]
         public void AWrongNumber_IsNamed_AndNotReplacedInSilence(string asked)
         {
             BenchPlan.Parse("http://localhost/?bench=town&" + asked, out var problem);
             Assert.That(problem, Does.StartWith(asked + " "));
+        }
+
+        [TestCase("", PictureLevel.Medium)]
+        [TestCase("&picture=low", PictureLevel.Low)]
+        [TestCase("&picture=High", PictureLevel.High)]
+        public void ThePicture_IsWhatTheAddressSays(string asked, PictureLevel expected)
+        {
+            Assert.That(BenchPlan.Parse("http://localhost/?bench=town" + asked, out var problem).Picture, Is.EqualTo(expected));
+            Assert.That(problem, Is.Null);
         }
 
         [Test]

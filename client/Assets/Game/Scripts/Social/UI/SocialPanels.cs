@@ -280,7 +280,11 @@ namespace Game.Social.UI
                 var canGo = _door.HasCharacter && !_client.IsBusy && !_client.IsCalled;
                 if (_client.IsPartyPlaying)
                 {
-                    Push("Go with them", _buttons, 0f, -212f, 390f, Main, () => _door.GoIn(false), canGo && _door.IsFree);
+                    Push("Go with them", _buttons, 0f, -212f, 390f, Main, () =>
+                    {
+                        _client.GoToParty();
+                        _door.GoIn(false);
+                    }, canGo && _door.IsFree);
                 }
                 else if (_client.IsLeader)
                 {

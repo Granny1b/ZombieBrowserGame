@@ -7,6 +7,7 @@
         "Game.Account",
         "Game.Core",
         "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime",
         "Game.Net",
         "Game.Net.Server",
         "Game.Player",

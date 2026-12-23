@@ -4,6 +4,7 @@ using Game.Contracts.Accounts;
 using Game.Contracts.Api;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
+using Game.Contracts.Servers;
 using Game.Contracts.Stash;
 using Game.Core;
 using Game.Net;
@@ -33,7 +34,6 @@ namespace Game.Account
 
         private readonly IApiHttp _http;
         private readonly ILoginStore _store;
-        private readonly string _serverId;
         private readonly List<Action<string>> _renewing = new List<Action<string>>();
         private string _access = string.Empty;
         private int _login; // counts the player's own logging in and out, so a late answer does not undo it
@@ -44,11 +44,37 @@ namespace Game.Account
         {
             _http = http;
             _store = store;
-            _serverId = serverId;
+            ServerId = serverId;
         }
 
         /// <summary>The game server that the tickets are for.</summary>
-        public string ServerId => _serverId;
+        public string ServerId { get; private set; }
+
+        /// <summary>The game servers that run, as the menu last heard (<see cref="ServerChoice"/>); null = not known.</summary>
+        public ServerDto[] Servers { get; internal set; }
+
+        /// <summary>The player or the party has said which one; before that it is the page's.</summary>
+        public bool ServerIsChosen { get; private set; }
+
+        /// <summary>
+        /// Another game server from now on; the caller connects to it (<see cref="ApiAddress.To"/>). Not while a character is
+        /// playing: it has to come back to where it is.
+        /// </summary>
+        /// <returns>The tickets are for this server now.</returns>
+        public bool UseServer(string serverId)
+        {
+            if (Playing.Length == 0 && ApiAddress.IsServerId(serverId))
+            {
+                ServerIsChosen = true;
+                if (serverId != ServerId)
+                {
+                    ServerId = serverId;
+                    Changed?.Invoke();
+                }
+            }
+
+            return serverId == ServerId;
+        }
 
         public AccountState State { get; private set; }
 
@@ -101,12 +127,14 @@ namespace Game.Account
         }
 
         /// <param name="done">Gets an <see cref="ApiErrorCodes"/> value, <see cref="NoAnswer"/>, or empty when it worked.</param>
-        public void LogIn(string name, string password, Action<string> done) => Enter(ApiRoutes.AuthLogin, name, password, done);
+        public void LogIn(string name, string password, Action<string> done) => Enter(ApiRoutes.AuthLogin, name, password, string.Empty, done);
 
-        public void Register(string name, string password, Action<string> done) => Enter(ApiRoutes.Accounts, name, password, done);
+        /// <param name="invite">The invite code; empty until the API asks for one (<see cref="ApiErrorCodes.InviteNeeded"/>).</param>
+        public void Register(string name, string password, string invite, Action<string> done) =>
+            Enter(ApiRoutes.Accounts, name, password, invite, done);
 
-        private void Enter(string route, string name, string password, Action<string> done) =>
-            _http.Post(route, null, new CredentialsRequest { name = name, password = password }, (status, body) =>
+        private void Enter(string route, string name, string password, string invite, Action<string> done) =>
+            _http.Post(route, null, new CredentialsRequest { name = name, password = password, invite = invite }, (status, body) =>
             {
                 if (TryRead<AuthResponse>(status, body, out var answer, out var code))
                 {
@@ -412,7 +440,7 @@ namespace Game.Account
             }
 
             var character = Playing;
-            Call<JoinTicketResponse>(true, ApiRoutes.WithId(ApiRoutes.CharacterJoin, character), new JoinTicketRequest { serverId = _serverId },
+            Call<JoinTicketResponse>(true, ApiRoutes.WithId(ApiRoutes.CharacterJoin, character), new JoinTicketRequest { serverId = ServerId },
                 (ticket, code) => answer(character == Playing || ticket == null
                     ? AnswerOf(ticket, code)
                     : new TicketAnswer { Why = JoinRefusal.LoginNeeded }));
