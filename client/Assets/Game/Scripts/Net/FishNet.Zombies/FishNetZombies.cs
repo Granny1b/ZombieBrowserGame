@@ -328,9 +328,10 @@ namespace Game.Net.FishNet.Zombies
                 if ((feet - at).sqrMagnitude < distance * distance) return true;
             }
 
-            foreach (var feet in _lastPositions.Values)
+            foreach (var (client, feet) in _lastPositions)
             {
-                if (ZombieSpawnRules.InView(feet, at, GameLayers.LevelMask)) return true;
+                _sights.TryGetValue(client, out var sight);
+                if (ZombieSpawnRules.InView(feet, at, GameLayers.LevelMask, sight)) return true;
             }
 
             return false;

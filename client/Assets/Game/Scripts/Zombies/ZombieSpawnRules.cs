@@ -1,3 +1,4 @@
+using Game.Net;
 using UnityEngine;
 
 namespace Game.Zombies
@@ -40,11 +41,11 @@ namespace Game.Zombies
 
         /// <summary>
         /// Whether somebody standing at <paramref name="feet"/> could see a zombie appear at <paramref name="at"/>: near enough for
-        /// a client to be sent it, and nothing solid between the eyes and its chest or head (ADR 025).
+        /// a client to be sent it, also through the scope (ADR 038), and nothing solid between the eyes and its chest or head (ADR 025).
         /// </summary>
-        public static bool InView(Vector3 feet, Vector3 at, int solid)
+        public static bool InView(Vector3 feet, Vector3 at, int solid, in ScopeSight sight = default)
         {
-            if ((at - feet).sqrMagnitude > ViewM * ViewM)
+            if ((at - feet).sqrMagnitude > ViewM * ViewM && !sight.Sees(at))
             {
                 return false;
             }
