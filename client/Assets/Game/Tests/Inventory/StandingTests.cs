@@ -161,6 +161,35 @@ namespace Game.Inventory.Tests
             Assert.That(player.Standing, Is.EqualTo(new PlayerStanding()));
         }
 
+        /// <summary>ADR 042: known at the join, new ones within the poll's two seconds, and kept while the API is away.</summary>
+        [Test]
+        public void Blocks_ComeWithTheJoin_AndChangeWhileItPlays()
+        {
+            var (asa, bo) = (_api.NewCharacter(), _api.NewCharacter());
+            StartMatch();
+            var first = LetIn(3, asa);
+            _api.Standing = Says(bo);
+            _api.Standing.apartFrom = new[] { asa, "nonsense" };
+            _run.IsSilent = true;
+            var second = LetIn(4, bo);
+            var players = PlayerServices.Directory;
+            Assert.That(players.AreApart(first, second), "the one who was there first has not heard of it yet");
+
+            var match = StandingPoll.Seconds + 0.2d;
+            var (one, two) = (Says(asa), Says(bo));
+            var poll = new StandingPoll(_run, players, _ => Assert.Fail("nobody is banned"));
+            (_run.IsSilent, _run.Players) = (false, new[] { one, two });
+            poll.Tick(100d);
+            Assert.That(players.AreApart(first, second), Is.False, "the block was taken back");
+
+            (one.apartFrom, two.apartFrom) = (new[] { bo }, new[] { asa });
+            poll.Tick(100d + match);
+            Assert.That(players.AreApart(second, first));
+            _run.Status = 0;
+            poll.Tick(200d);
+            Assert.That(players.AreApart(second, first), "no answer: the last word counts");
+        }
+
         [Test]
         public void ABannedPlayer_IsSentAway()
         {
@@ -228,7 +257,7 @@ namespace Game.Inventory.Tests
         {
             Assert.That(StandingPoll.Read(null), Is.EqualTo(new PlayerStanding()));
             Assert.That(StandingPoll.Read(new PlayerStandingDto()), Is.EqualTo(new PlayerStanding()));
-            Assert.That(StandingPoll.Read(new PlayerStandingDto { role = "king", partyId = "?", mutedUntil = "soon", bannedUntil = "" }),
+            Assert.That(StandingPoll.Read(new PlayerStandingDto { role = "king", partyId = "?", mutedUntil = "soon", bannedUntil = "", apartFrom = new[] { "", "x" } }),
                 Is.EqualTo(new PlayerStanding()));
 
             var read = StandingPoll.Read(new PlayerStandingDto { mutedUntil = "2030-01-02T03:04:05Z", bannedUntil = "2030-01-02T05:04:05+02:00" });

@@ -84,6 +84,21 @@ namespace Game.Net.FishNet.Chat.Tests
         }
 
         [Test]
+        public void ABlock_IsTheOneOfThisMoment_AndCountsBothWays()
+        {
+            Join(1);
+            Join(2);
+            Assert.That(_people.AreApart(1, 2), Is.False);
+            Assert.That(_players.TryGetClient(1, out var one));
+            Assert.That(_players.TryGetClient(2, out var two));
+            _players.SetStanding(one.Character, new PlayerStanding { ApartFrom = new[] { two.Character } });
+            Assert.That(_people.AreApart(1, 2) && _people.AreApart(2, 1));
+            Assert.That(_people.AreApart(1, 9) || _people.AreApart(9, 1), Is.False);
+            _players.SetStanding(one.Character, default);
+            Assert.That(_people.AreApart(1, 2), Is.False);
+        }
+
+        [Test]
         public void WithoutABody_ThereIsNoPlace()
         {
             Join(1);

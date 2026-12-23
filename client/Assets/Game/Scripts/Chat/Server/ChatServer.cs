@@ -126,16 +126,20 @@ namespace Game.Chat.Server
             return ChatNotice.None;
         }
 
+        /// <summary>
+        /// Who has blocked the writer, or was blocked by it, reads it only in the party. The writer is not told: that would
+        /// tell who blocked whom (ADR 042).
+        /// </summary>
         private static bool Reads(int reader, int writer, ChatChannel channel, in ChatPlace from, IChatPeople people)
         {
             switch (channel)
             {
                 case ChatChannel.All:
-                    return true;
+                    return !people.AreApart(writer, reader);
                 case ChatChannel.Party:
                     return people.AreTogether(writer, reader);
                 case ChatChannel.Near:
-                    if (!people.TryGetPlace(reader, out var place))
+                    if (people.AreApart(writer, reader) || !people.TryGetPlace(reader, out var place))
                     {
                         return false;
                     }

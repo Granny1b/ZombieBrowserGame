@@ -25,11 +25,37 @@ namespace Game.Net
         /// <summary>In the past = not banned.</summary>
         public DateTime BannedUntilUtc;
 
+        /// <summary>Characters here that it blocked or that blocked it (ADR 042); null = none. Never written to.</summary>
+        public Guid[] ApartFrom;
+
+        /// <summary>The list by what is in it: every answer of the API brings a new one.</summary>
         public bool Equals(PlayerStanding other) =>
-            Role == other.Role && Party == other.Party && MutedUntilUtc == other.MutedUntilUtc && BannedUntilUtc == other.BannedUntilUtc;
+            Role == other.Role && Party == other.Party && MutedUntilUtc == other.MutedUntilUtc && BannedUntilUtc == other.BannedUntilUtc &&
+            HasAll(ApartFrom, other.ApartFrom) && HasAll(other.ApartFrom, ApartFrom);
+
+        internal bool IsApartFrom(Guid character) => ApartFrom != null && Array.IndexOf(ApartFrom, character) >= 0;
+
+        private static bool HasAll(Guid[] these, Guid[] of)
+        {
+            if (these == null || these == of)
+            {
+                return true;
+            }
+
+            foreach (var one in these)
+            {
+                if (of == null || Array.IndexOf(of, one) < 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         public override bool Equals(object obj) => obj is PlayerStanding other && Equals(other);
 
+        /// <summary>Without the list: equal ones may have it in another order.</summary>
         public override int GetHashCode() => HashCode.Combine(Role, Party, MutedUntilUtc, BannedUntilUtc);
     }
 
@@ -115,6 +141,13 @@ namespace Game.Net
         /// <summary>Two different players in the same party.</summary>
         public bool AreTogether(PlayerRecord a, PlayerRecord b) =>
             a != null && b != null && a != b && a.Standing.Party != Guid.Empty && a.Standing.Party == b.Standing.Party;
+
+        /// <summary>
+        /// One of these two has blocked the other (ADR 042): they do not read each other in the open chat and are not asked to
+        /// trade. One list is enough: that of somebody who is already here learns of a new player only a moment later.
+        /// </summary>
+        public bool AreApart(PlayerRecord a, PlayerRecord b) =>
+            a != null && b != null && a != b && (a.Standing.IsApartFrom(b.Character) || b.Standing.IsApartFrom(a.Character));
 
         /// <summary>The server lets this client in.</summary>
         public void Join(int clientId, in PlayerIdentity who)

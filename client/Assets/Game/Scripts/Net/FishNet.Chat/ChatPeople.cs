@@ -32,6 +32,10 @@ namespace Game.Net.FishNet.Chat
             _players.TryGetClient(clientId, out var player) && _players.TryGetClient(otherClientId, out var other) &&
             _players.AreTogether(player, other);
 
+        public bool AreApart(int clientId, int otherClientId) =>
+            _players.TryGetClient(clientId, out var player) && _players.TryGetClient(otherClientId, out var other) &&
+            _players.AreApart(player, other);
+
         public bool TryGetPlace(int clientId, out ChatPlace place)
         {
             if (!_players.TryGetClient(clientId, out var player) || player.EntityId < 0 ||
