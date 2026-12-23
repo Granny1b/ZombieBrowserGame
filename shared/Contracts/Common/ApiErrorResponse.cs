@@ -37,6 +37,12 @@ namespace Game.Contracts.Common
         /// <summary>403. New accounts are switched off.</summary>
         public const string RegistrationClosed = "registration_closed";
 
+        /// <summary>403. A new account needs an invite code and none was sent.</summary>
+        public const string InviteNeeded = "invite_needed";
+
+        /// <summary>403. The invite code is wrong.</summary>
+        public const string InviteWrong = "invite_wrong";
+
         /// <summary>409. Another account or character has this name, or it belongs to the game.</summary>
         public const string NameTaken = "name_taken";
 

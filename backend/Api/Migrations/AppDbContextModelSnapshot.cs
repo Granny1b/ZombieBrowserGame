@@ -355,6 +355,16 @@ namespace Game.Api.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("at");
 
+                    b.Property<string>("AttachmentsAfter")
+                        .HasMaxLength(324)
+                        .HasColumnType("character varying(324)")
+                        .HasColumnName("attachments_after");
+
+                    b.Property<string>("AttachmentsBefore")
+                        .HasMaxLength(324)
+                        .HasColumnType("character varying(324)")
+                        .HasColumnName("attachments_before");
+
                     b.Property<string>("DefinitionId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -492,6 +502,11 @@ namespace Game.Api.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("Attachments")
+                        .HasMaxLength(324)
+                        .HasColumnType("character varying(324)")
+                        .HasColumnName("attachments");
 
                     b.Property<Guid?>("CharacterId")
                         .HasColumnType("uuid")

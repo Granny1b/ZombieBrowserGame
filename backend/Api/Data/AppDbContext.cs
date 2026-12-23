@@ -198,6 +198,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.DefinitionId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
             entity.Property(e => e.LoadedAmmoId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
             entity.Property(e => e.Container).HasMaxLength(ItemInstance.ContainerMaxLength);
+            entity.Property(e => e.Attachments).HasMaxLength(ItemInstance.AttachmentsMaxLength);
             entity.HasOne<Character>().WithMany().HasForeignKey(e => e.CharacterId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Account>().WithMany().HasForeignKey(e => e.StashAccountId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<GameServerRun>().WithMany().HasForeignKey(e => e.WorldRunId).OnDelete(DeleteBehavior.Restrict);
@@ -210,6 +211,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.DefinitionId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
             entity.Property(e => e.LoadedAmmoBefore).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
             entity.Property(e => e.LoadedAmmoAfter).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
+            entity.Property(e => e.AttachmentsBefore).HasMaxLength(ItemInstance.AttachmentsMaxLength);
+            entity.Property(e => e.AttachmentsAfter).HasMaxLength(ItemInstance.AttachmentsMaxLength);
             entity.Property(e => e.Reason).HasMaxLength(ItemAuditEntry.ReasonMaxLength);
             entity.Property(e => e.FromOwner).HasMaxLength(ItemAuditEntry.OwnerMaxLength);
             entity.Property(e => e.ToOwner).HasMaxLength(ItemAuditEntry.OwnerMaxLength);

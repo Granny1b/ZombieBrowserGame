@@ -76,7 +76,7 @@ namespace Game.Tests.Admin
         public void AKickedPlayer_DoesNotComeBackByItself()
         {
             Assert.That(JoinRefusal.Kicked.TryAgain(), Is.False);
-            Assert.That(((JoinRefusal)10).TryAgain(), "one this build does not know yet");
+            Assert.That(((JoinRefusal)11).TryAgain(), "one this build does not know yet");
             Assert.That((byte)JoinRefusal.Kicked, Is.EqualTo(9));
         }
     }

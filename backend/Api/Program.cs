@@ -44,6 +44,7 @@ builder.Services.AddScoped<JoinService>();
 builder.Services.AddScoped<JournalService>();
 builder.Services.AddSocial(); // friends, party, roles and moderation (ADR 019)
 builder.Services.AddOps(); // the developer dashboard, read only (ADR 022)
+builder.Services.AddServerStatus(); // what game servers say about themselves (ADR 036)
 
 var app = builder.Build();
 
@@ -52,6 +53,8 @@ if (AccountCommands.IsCommand(args))
 {
     return await AccountCommands.RunAsync(app.Services, args, Console.Out);
 }
+
+app.UseRequestTimes();
 
 // Every route lives under /api: the reverse proxy forwards /api/* to this service unchanged.
 var api = app.MapGroup(Game.Contracts.Api.ApiRoutes.Prefix);
@@ -67,9 +70,11 @@ open.MapAccountEndpoints(player);
 player.MapCharacterEndpoints();
 player.MapStashEndpoints();
 player.MapSocialEndpoints();
+player.MapServerListEndpoints();
 var servers = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>();
 servers.MapGameServerEndpoints();
 servers.MapModerationEndpoints();
+servers.MapServerStatusEndpoints();
 
 // The developer dashboard (ADR 022): its page, and read-only data behind the dashboard key. Never through the public site.
 api.MapOpsEndpoints();

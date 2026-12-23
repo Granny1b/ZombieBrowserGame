@@ -7,6 +7,7 @@ using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
 using Game.Contracts.Items;
+using Game.Contracts.Servers;
 using Game.Contracts.Social;
 using Game.Contracts.Stash;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,7 +24,7 @@ public sealed class ContractTests
     public static TheoryData<Type, string> Messages => new()
     {
         { typeof(ApiErrorResponse), "code error" },
-        { typeof(CredentialsRequest), "name password" },
+        { typeof(CredentialsRequest), "name password invite" },
         { typeof(RefreshRequest), "refreshToken" },
         { typeof(AuthResponse), "accountId name accessToken accessTokenExpiresAt refreshToken refreshTokenExpiresAt" },
         { typeof(CharacterDto), "id name createdAt deaths inWorld" },
@@ -36,8 +37,8 @@ public sealed class ContractTests
         { typeof(StashResponse), "slots items" },
         { typeof(StashMoveRequest), "characterId itemId" },
         { typeof(StashMoveResponse), "item" },
-        { typeof(ItemDto), "itemId definitionId container slot quantity durability loadedAmmoId loadedRounds" },
-        { typeof(ItemStateDto), "owner ownerId container slot quantity durability loadedAmmoId loadedRounds" },
+        { typeof(ItemDto), "itemId definitionId container slot quantity durability loadedAmmoId loadedRounds attachments" },
+        { typeof(ItemStateDto), "owner ownerId container slot quantity durability loadedAmmoId loadedRounds attachments" },
         { typeof(StartRunRequest), "serverId mapId build" },
         { typeof(StartRunResponse), "runId reasons" },
         { typeof(RedeemTicketRequest), "ticket requestId journalSeq" },
@@ -63,6 +64,9 @@ public sealed class ContractTests
         { typeof(PartyAnswerRequest), "partyId accept" },
         { typeof(PartyReadyRequest), "ready" },
         { typeof(PartyStartRequest), "serverId" },
+        { typeof(ServerListResponse), "servers" },
+        { typeof(ServerDto), "id name mapId players places" },
+        { typeof(ServerStatusRequest), "players places zombies seconds ticksPerSecond tickP50Ms tickP99Ms tickMaxMs kilobytesInPerSecond kilobytesOutPerSecond memoryMb journalWaiting" },
     };
 
     [Theory]

@@ -28,6 +28,9 @@ namespace Game.Net
         /// </summary>
         void Tick(uint serverTick);
 
+        /// <summary>How many live now. New members of this interface get a body here, so other crowds keep compiling.</summary>
+        int Alive => 0;
+
         /// <summary>
         /// Puts one more of a type somewhere, e.g. <c>zombie.infected</c>. False when there is no room in the crowd, no ground,
         /// no such type, or the place is in a safe zone. It counts like any other, so the server replaces fewer dead ones meanwhile.

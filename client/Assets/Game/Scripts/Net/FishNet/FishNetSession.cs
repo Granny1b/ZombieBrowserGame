@@ -72,6 +72,9 @@ namespace Game.Net.FishNet
         public event Action<NetConnectionState> ClientStateChanged;
         public event Action<NetConnectionState> ServerStateChanged;
 
+        /// <summary>In <see cref="StartServer"/>, after the ports are set and before anybody can connect: the last moment to set up the transports.</summary>
+        public event Action<ServerStartOptions> ServerStarting;
+
         /// <summary>
         /// Server, once per tick: after every player moved and the damage and items of the tick are done, before any player
         /// state is sent or recorded. The place to move a player by hand: what is sent and what shots rewind to stay the same.
@@ -209,6 +212,7 @@ namespace Game.Net.FishNet
 
             Debug.Log($"{LogTag} starting server {options.ServerId}: WebSocket port {options.Port}, UDP port {options.UdpPort} " +
                       $"({GameInfo.Describe()}, tick rate {_networkManager.TimeManager.TickRate})");
+            ServerStarting?.Invoke(options);
             var started = _serverManager.StartConnection();
             if (!started)
             {

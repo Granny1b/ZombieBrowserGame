@@ -97,6 +97,12 @@ namespace Game.Contracts.Api
         /// <summary>POST. Saves everything that happened, in order. <see cref="GameServer.JournalRequest"/>, <see cref="GameServer.JournalResponse"/>.</summary>
         public const string GameServerJournal = GameServerRuns + "/{id}/journal";
 
+        /// <summary>POST. How the server is doing, every 15 s (ADR 036). <see cref="GameServer.ServerStatusRequest"/>, 204.</summary>
+        public const string GameServerStatus = GameServerRuns + "/{id}/status";
+
+        /// <summary>GET. The game servers one can join. Player token. <see cref="Servers.ServerListResponse"/>. An older API answers 404.</summary>
+        public const string Servers = Prefix + "/servers";
+
         /// <summary>A route with <c>{id}</c> filled in.</summary>
         public static string WithId(string route, string id) => route.Replace("{id}", id);
 
