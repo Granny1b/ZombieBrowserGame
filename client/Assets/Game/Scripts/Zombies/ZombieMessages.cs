@@ -210,6 +210,21 @@ namespace Game.Zombies
         /// <summary>Whether the level has ground and room for a body there and, where it has paths, one can walk there. After <see cref="Begin"/>.</summary>
         bool CanStand(Vector3 feet);
 
+        /// <summary>The place nearest to one, within a few metres or on the ground above or below it, where a zombie can stand.</summary>
+        bool TryStandNear(Vector3 wanted, out Vector3 feet);
+
+        /// <summary>
+        /// Whether a zombie can walk from one place to another in at most <paramref name="longest"/> metres. The way ends as near to
+        /// it as one can walk. On a level without paths nobody knows, and the answer is yes.
+        /// </summary>
+        bool TryWay(Vector3 from, Vector3 to, float longest, out Vector3 end);
+
+        /// <summary>Where it walks to and about when it has nothing else to do. A new one stays where it appeared.</summary>
+        void SetHome(int index, Vector3 home);
+
+        /// <summary>Tells the lives of one index apart (<see cref="CrowdHandle"/>); 0 when nobody lives there.</summary>
+        uint GenerationOf(int index);
+
         /// <summary>Says which zone of the map's layout one belongs to (ADR 032). A new one belongs to none.</summary>
         void SetZone(int index, int zone);
 

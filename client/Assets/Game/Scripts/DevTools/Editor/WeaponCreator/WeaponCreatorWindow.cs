@@ -27,6 +27,7 @@ namespace Game.DevTools.WeaponCreator
             DamageAndFire,
             Handling,
             Model,
+            Attachments,
             Sounds,
             WhereToFindIt,
             Compare,
@@ -41,7 +42,7 @@ namespace Game.DevTools.WeaponCreator
 
         private static readonly string[] TabNames =
         {
-            "Basics", "Damage and fire", "Handling", "Model", "Sounds", "Where to find it", "Compare", "All values",
+            "Basics", "Damage and fire", "Handling", "Model", "Attachments", "Sounds", "Where to find it", "Compare", "All values",
         };
 
         [SerializeField] private string _weaponId = string.Empty;
@@ -262,18 +263,19 @@ namespace Game.DevTools.WeaponCreator
             _body.Add(_right);
             root.Add(_body);
 
-            var note = ToolUi.Note("Players get changes after a new build of the server and the game.");
+            var note = ToolUi.Note("Players get numbers when you publish them. New weapons, models and sounds need a new build of the server and the game.");
             note.style.flexGrow = 1;
             note.style.marginBottom = 0;
             _save = ToolUi.Button("Save", Save);
-            var footer = ToolUi.Row(note, _save);
+            var publish = ToolUi.Button("Publish...", () => PublishWindow.Open(), "Sends the numbers of all weapons to the game, or gets older ones back.");
+            var footer = ToolUi.Row(note, publish, _save);
             footer.style.flexShrink = 0;
             footer.style.marginTop = footer.style.marginBottom = 6;
             root.Add(footer);
 
             _tabs = new WeaponTab[]
             {
-                new BasicsTab(this), new DamageTab(this), new HandlingTab(this), new ModelTab(this), new SoundsTab(this), new LootTab(this),
+                new BasicsTab(this), new DamageTab(this), new HandlingTab(this), new ModelTab(this), new AttachmentsTab(this), new SoundsTab(this), new LootTab(this),
                 new CompareTab(this), new AllValuesTab(this),
             };
             _check = root.schedule.Execute(Check);
@@ -855,7 +857,8 @@ namespace Game.DevTools.WeaponCreator
             var (items, weapons) = ItemContentGenerator.LoadItems();
             var item = items != null ? WeaponItemSync.Find(items, Weapon.Id) : null;
             var kit = weapons != null ? weapons.StarterKit : null; // follows a change of ammo
-            var all = new UnityEngine.Object[] { Weapon, item, items, weapons, kit, WeaponVisualsGenerator.Ensure() };
+            var parts = AttachmentCatalog.Load();
+            var all = new UnityEngine.Object[] { Weapon, item, items, weapons, kit, WeaponVisualsGenerator.Ensure(), parts != null ? parts.Visuals : null };
             var unsaved = WeaponSounds.IsUnsaved || all.Any(o => o != null && EditorUtility.IsDirty(o));
             _save.text = unsaved ? "Save" : "Saved";
             _save.SetEnabled(unsaved);

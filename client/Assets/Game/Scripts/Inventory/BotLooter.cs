@@ -136,6 +136,9 @@ namespace Game.Inventory
         /// <summary>False in tests that watch the treating alone: no random chores (a chore can be a use too).</summary>
         internal bool DoesChores { get; set; } = true;
 
+        /// <summary>It is for these items and weapon numbers only.</summary>
+        public ItemContent Content => _content;
+
         public BotLooter(ClientInventory inventory, ItemContent content, int seed)
         {
             _inventory = inventory;

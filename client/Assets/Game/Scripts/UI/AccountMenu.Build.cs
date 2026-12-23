@@ -495,15 +495,15 @@ namespace Game.UI
             }
 
             var watch = back.gameObject.AddComponent<PointerWatch>();
-            watch.Entered = () => ShowTip(known >= 0 ? About(content, known, item) : item.definitionId);
+            watch.Entered = () => ShowTip(known >= 0 ? About(content, known, item, _knowsNumbers) : item.definitionId);
             watch.Left = () => ShowTip(null);
         }
 
-        internal static string About(ItemContent content, int known, ItemDto item)
+        internal static string About(ItemContent content, int known, ItemDto item, bool knowsNumbers = true)
         {
             var settings = content.Catalog[known];
             var name = content.NameOf(known);
-            return settings.MagazineSize > 0 ? InventoryActions.GunLine(content, known, item.loadedRounds, item.attachments)
+            return settings.MagazineSize > 0 ? InventoryActions.GunLine(content, known, item.loadedRounds, item.attachments, knowsNumbers)
                 : settings.MaxDurability > 0 ? $"{name}, {Mathf.CeilToInt(item.durability * 100f / settings.MaxDurability)}%"
                 : item.quantity > 1 ? $"{name}, {item.quantity}" : name;
         }

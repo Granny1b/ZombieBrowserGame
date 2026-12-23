@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Game.Contracts.GameServer;
 using Game.Net;
 using Game.Net.Combat;
 using UnityEngine;
@@ -97,6 +98,29 @@ namespace Game.Inventory
         /// ten minutes. False and no crate when one of the items does not exist.
         /// </summary>
         bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items);
+
+        /// <summary>
+        /// The same, for the end of a mission (ADR 039): how far the player's character is after it is saved in one operation
+        /// with the crate, so after a crash there are both or neither.
+        /// </summary>
+        /// <param name="isSaved">The same as the answer of <see cref="SaveMission"/>.</param>
+        bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items, MissionProgressDto after, out bool isSaved)
+        {
+            isSaved = false;
+            return DropCrate(player, items);
+        }
+
+        /// <summary>
+        /// How far a saved character is with a mission now (ADR 039). False when it is not saved: this server saves nothing, or
+        /// its API does not keep missions.
+        /// </summary>
+        bool SaveMission(Guid character, MissionProgressDto progress) => false;
+
+        /// <summary>
+        /// The missions this client's character came with (ADR 039), once per visit. Null when they were taken already, or
+        /// when nobody knows them: then what the server remembers counts.
+        /// </summary>
+        MissionProgressDto[] TakeMissions(int clientId) => null;
 
         /// <summary>Where its character was and how it did. False: a new life, at a spawn point.</summary>
         bool TryGetPlace(int clientId, out Vector3 feet, out float yaw, out int healthCentiHp);

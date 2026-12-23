@@ -186,6 +186,31 @@ namespace Game.Persistence
             _urgent = true;
         }
 
+        /// <summary>
+        /// A mission went on or ended (ADR 039). False, and nothing is sent, when the API does not take such entries.
+        /// </summary>
+        /// <param name="withItems">It belongs to the items that changed a moment ago, as in <see cref="Died"/>.</param>
+        public bool Mission(Guid character, MissionProgressDto progress, bool withItems)
+        {
+            if (State == SaveState.Failed || !KnowsKind(JournalKinds.Mission))
+            {
+                return false;
+            }
+
+            var entry = JournalEntries.Mission(character, progress);
+            if (withItems && _newest != null)
+            {
+                _newest.Add(entry);
+                LastSeq++;
+            }
+            else
+            {
+                Add(new List<JournalEntryDto> { entry });
+            }
+
+            return true;
+        }
+
         /// <summary>The last entry about this character until it joins again.</summary>
         public void Left(Guid character)
         {

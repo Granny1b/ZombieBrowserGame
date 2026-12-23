@@ -141,7 +141,14 @@ namespace Game.Admin.UI
             GameScreens.Open(this);
             UiEvents.Need(this, true);
             _admin.Send(new AdminRequest { Action = AdminAction.Watch, On = true });
+            if (_chosen != Guid.Empty)
+            {
+                Look(); // the server forgets it with every connection
+            }
         }
+
+        /// <summary>The numbers of the chosen player come with every list from now on.</summary>
+        private void Look() => _admin.Send(new AdminRequest { Action = AdminAction.Look, Player = _chosen });
 
         public void OnClosed()
         {

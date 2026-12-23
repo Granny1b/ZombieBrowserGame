@@ -4,6 +4,7 @@ using Game.Core;
 using Game.DevTools.Editor;
 using Game.DevTools.ModelManager;
 using Game.Inventory.Editor;
+using Game.Weapons;
 using Game.Zombies;
 using NUnit.Framework;
 using UnityEditor;
@@ -251,6 +252,24 @@ namespace Game.Inventory.Tests
                     Assert.That(slot.Name, Is.Not.EqualTo(slot.Id), "a name for people, not an id");
                 }
             }
+        }
+
+        [Test]
+        public void EveryWeaponPart_HasItsModelAndItsPicture_WithItsName()
+        {
+            var slots = ModelSlots.All();
+            var parts = AttachmentCatalog.Load().Attachments;
+
+            Assert.That(parts, Is.Not.Empty);
+            foreach (var part in parts)
+            {
+                var model = slots.Single(s => s.Id == part.ModelId);
+                Assert.That((model.Group, model.Name, model.Need), Is.EqualTo((ModelSlots.WeaponParts, part.DisplayName, ModelNeed.LookOnly)));
+                var picture = slots.Single(s => s.Id == part.IconId);
+                Assert.That((picture.Group, picture.Need), Is.EqualTo((ModelSlots.Icons, ModelNeed.Icon)), part.Id);
+            }
+
+            Assert.That(slots.Where(s => s.Group == ModelSlots.Other).Select(s => s.Id), Has.None.Contains("attachment."));
         }
 
         [Test]

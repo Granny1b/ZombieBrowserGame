@@ -49,6 +49,10 @@ namespace Game.Persistence
         public static JournalEntryDto Left(Guid character) =>
             new JournalEntryDto { kind = JournalKinds.Left, characterId = IdOf(character) };
 
+        /// <summary>Only for an API that lists the kind (<see cref="SaveLink.KnowsKind"/>).</summary>
+        public static JournalEntryDto Mission(Guid character, MissionProgressDto progress) =>
+            new JournalEntryDto { kind = JournalKinds.Mission, characterId = IdOf(character), mission = progress };
+
         /// <summary>
         /// The items of a redeemed ticket, for <see cref="InventoryWorld.LoadCharacter"/>. False, with the reason, when this
         /// build does not know one of them or the answer makes no sense.

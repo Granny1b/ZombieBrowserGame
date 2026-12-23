@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using FishNet.Managing.Client;
 using FishNet.Transporting;
 using Game.Chat;
@@ -17,6 +19,7 @@ namespace Game.Net.FishNet.Chat
         private const double SecondsPerReport = 10d;
 
         private readonly int[] _received = new int[ChatRules.Channels];
+        private readonly SortedDictionary<int, (int Lines, double Last)> _writers = new SortedDictionary<int, (int, double)>();
         private readonly ChatMessage _line = new ChatMessage();
         private ClientManager _client;
         private double _interval; // 0 = flood
@@ -72,6 +75,8 @@ namespace Game.Net.FishNet.Chat
             else
             {
                 _received[(int)message.Message.Channel]++;
+                _writers.TryGetValue(message.Message.Writer, out var writer);
+                _writers[message.Message.Writer] = (writer.Lines + 1, Time.realtimeSinceStartupAsDouble);
             }
         }
 
@@ -81,7 +86,8 @@ namespace Game.Net.FishNet.Chat
             if (now >= _nextReport)
             {
                 _nextReport = now + SecondsPerReport;
-                Debug.Log($"[ChatBot] sent {_sent} | received all {_received[0]}, near {_received[1]}, party {_received[2]}, answers {_answers}");
+                Debug.Log($"[ChatBot] sent {_sent} | received all {_received[0]}, near {_received[1]}, party {_received[2]}, answers {_answers}" +
+                          string.Concat(_writers.Select(w => FormattableString.Invariant($" | from {w.Key}: {w.Value.Lines}, {now - w.Value.Last:0.0} s ago"))));
             }
 
             if (_interval > 0d)
