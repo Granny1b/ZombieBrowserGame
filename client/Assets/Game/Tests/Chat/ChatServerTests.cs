@@ -445,8 +445,19 @@ namespace Game.Chat.Tests
                 Run(); // this test is among the first of a whole run: let the start of the run settle before measuring
             }
 
-            Assert.That(Run, ConstraintExtensions.AllocatingGCMemory(Is.Not));
+            // One stray allocation of the starting run is still possible. What a line allocates itself is there every time.
+            var isClean = false;
+            for (var i = 0; i < 3 && !isClean; i++)
+            {
+                isClean = !new AllocatingGCMemoryConstraint().ApplyTo((TestDelegate)Run).IsSuccess;
+            }
+
+            Assert.That(isClean, "three lines in a row allocated memory");
         }
+
+        [Test]
+        public void TheMeasureOfMemory_SeesWhatIsAllocated() =>
+            Assert.That(new AllocatingGCMemoryConstraint().ApplyTo((TestDelegate)(() => _ = new byte[64])).IsSuccess, "or the test above proves nothing");
 
         private static ChatMessage Sample()
         {

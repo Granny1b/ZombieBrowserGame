@@ -2,7 +2,7 @@
 
 Planned 2026-12-23 by the lead session, which alone edits this file. Base branch for every thread: `test/wave-3` (= `main` at 4638c3c plus this file and the hooks below). It follows [the next wave](next-wave.md); the closed files of [the master plan](master-plan.md) still count, except where this file says otherwise.
 
-**State (2026-12-23, evening):** all six threads of round 1 are done and combined with the hooks of round 2. Of round 2, fair-play (ADR 042), publish (ADR 040), mission-progress (ADR 039), reports (ADR 041), rehearsal (ADR 043) and special-zombies (ADR 038) are combined too, so all of round 2 is in, and so is the first stage of weather (ADR 044, off by default). What the rehearsal found is fixed: after an outage `SaveLink` sends what waited in batches of 250. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
+**State (2026-12-23, evening):** all six threads of round 1 are done and combined with the hooks of round 2. Of round 2, fair-play (ADR 042), publish (ADR 040), mission-progress (ADR 039), reports (ADR 041), rehearsal (ADR 043) and special-zombies (ADR 038) are combined too, so all of round 2 is in, and so is the first stage of weather (ADR 044, off by default). See [Result](#result) at the end. What the rehearsal found is fixed: after an outage `SaveLink` sends what waited in batches of 250. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
 
 ## What the owner asked for
 
@@ -185,7 +185,7 @@ Merge order: `fair-play`, `reports`, `special-zombies`, `mission-progress`, `pub
 - **Safety:** ids keep their order and are never removed. The admin token lives in the editor's own settings or an environment variable, never in a file. Going back = pin the older version.
 - **Watch out:** everything reads the catalog in `Awake`, and `FishNetInventory` keeps what it read. One missed copy gives a server with two sets of numbers.
 - **Done:** a round trip with the same hash for every starter weapon; a reordered or missing id is refused; a run against a local API: publish, restart, join with an old build, see the new damage, pin back.
-- **Owner later:** he sets the admin token on the live machine himself.
+- **Owner later:** sets the admin token on the live machine himself.
 
 ### 10. `reports` (M)
 
@@ -259,7 +259,7 @@ Backup, then the API with its migration, then game server and page together. Rou
 
 ## Open questions for the owner
 
-Nobody waits for these: the default is used until he answers.
+Nobody waits for these: the default is used until the owner answers.
 
 | # | Question | Default meanwhile |
 |---|---|---|
@@ -276,5 +276,31 @@ Nobody waits for these: the default is used until he answers.
 | 11 | May testers send pictures, and how long do they stay? | Yes, 30 days, and up to 14 more in the backups |
 | 12 | Is the picture "Low" still good enough? | Today's picture for everybody, Low by choice |
 | 13 | May the rehearsal run once against the live server, and when is the test? | Local only, no date |
-| 14 | His Unity shows an older checkout without the new tools. Update it, or open another worktree? | It is not touched |
+| 14 | The owner's Unity shows an older checkout without the new tools. Update it, or open another worktree? | It is not touched |
 | 15 | Moods of the evening light? | Not built. Would use the same message and admin page as weather (ADR 044, setting 1 = time of day) |
+
+## Result
+
+All threads are joined (2026-12-23). Everything below was checked by tests, bots and scripts in a browser. **Nobody has played it yet.** It is on one PC only: not pushed, not in `main`, not online.
+
+| What | Result |
+|---|---|
+| Speed in the browser, this morning's version against this one, 5 places, 3 turns each | The same: the differences are smaller than those between two turns. Same draw calls |
+| Download | 92.9 MB, before 89.4 MB, limit 100 MB |
+| An evening with 20 bots and 500 zombies (ADR 043) | 16 of 16 checks, no item lost or doubled, longest tick 7.7 ms in ordinary play |
+| Weather (ADR 044) | No measurable cost while it is steady, about 0.04 ms per picture while it changes |
+
+## To try by hand
+
+What no test can say. In this order the first evening is enough for most of it.
+
+1. **The mouse in a normal Chrome window**: click into the game, Escape, F8, F10, Tab, M, and back each time. The scripts used a stand-in for the captured mouse.
+2. **Fun and difficulty**: one mission with risk 4 or 5 and its guard. How strong a guard is stands in its zombie definition, which guard comes and when in the Mission Editor.
+3. **The new missions**: times, rewards, the walk between the steps.
+4. **Weapon parts**: are they found too often or too seldom? How does a silenced shot sound? (Today the normal shot, quieter and lower.)
+5. **The scope at 160 m**, and being shot from there without seeing who it was.
+6. **Danger by district**, and zombies that come back after five minutes.
+7. **Picture level Low**: does it still look good enough?
+8. **Weather**: overcast and mist on the World page (F10), with the server started with `-weather auto`.
+9. **The tools in Unity**: Zombie Spawn Editor, firing range, `Tools > Weather`, `Tools > Publish Weapon Numbers`.
+10. **Other computers**: a weak laptop, Firefox, Safari.
