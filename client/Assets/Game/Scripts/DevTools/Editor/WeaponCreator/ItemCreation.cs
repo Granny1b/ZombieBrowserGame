@@ -128,6 +128,11 @@ namespace Game.DevTools.WeaponCreator
                 return $"{name} came with the game.";
             }
 
+            if (item.Category == ItemCategory.Attachment)
+            {
+                return "Weapon parts cannot be deleted. Take it out of the loot instead.";
+            }
+
             var user = UsedBy(item.Id, path);
             return user != null ? $"{user} still gives or uses {name}." : WhyPlayersMayHaveIt(name, path);
         }

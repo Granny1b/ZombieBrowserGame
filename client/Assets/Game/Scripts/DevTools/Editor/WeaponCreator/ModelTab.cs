@@ -416,17 +416,6 @@ namespace Game.DevTools.WeaponCreator
             return Explained(name, row, unit == "cm" ? "Right, up, forward." : "Up and down, left and right, over to the side.");
         }
 
-        /// <summary>A field with its hint on a line of its own: beside the picture there is no room for both in one row.</summary>
-        private static VisualElement Explained(string name, VisualElement control, string hint)
-        {
-            var note = ToolUi.Note(hint);
-            note.style.marginLeft = 173; // under the control
-            var field = new VisualElement();
-            field.Add(ToolUi.Field(name, control));
-            field.Add(note);
-            return field;
-        }
-
         // ------------------------------------------------------------------ the icon
 
         private VisualElement IconSection()

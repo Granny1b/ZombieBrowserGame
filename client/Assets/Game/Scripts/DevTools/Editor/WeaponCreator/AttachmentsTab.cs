@@ -69,15 +69,11 @@ namespace Game.DevTools.WeaponCreator
                 page.Add(Place(catalog, place));
             }
 
-            var hidden = WeaponPlaces.All.Where(p => WeaponPlaces.Has(Weapon, p)).SelectMany(p => WeaponPlaces.Fitting(catalog, Weapon, p)).Where(IsNotInTheGame).ToList();
+            var hidden = WeaponPlaces.All.Where(p => WeaponPlaces.Has(Weapon, p)).SelectMany(p => WeaponPlaces.Fitting(catalog, Weapon, p))
+                .Where(p => AssetRegistry.Resolve(p.ModelId, null)?.Prefab == null).ToList();
             if (hidden.Count > 0)
             {
-                page.Add(ToolUi.Note($"Players could not see these parts yet: {string.Join(", ", hidden.Select(p => p.DisplayName))}."));
-                page.Add(ToolUi.Row(ToolUi.Button("Put their models into the game", () =>
-                {
-                    WeaponCreatorWindow.Busy("The models of the parts are being made ready...", AttachmentLocalLook.Create);
-                    Window.Reload();
-                }, "Makes the copies for the next build. Needs the packs on this computer.")));
+                page.Insert(0, Hidden(hidden));
             }
 
             Root.Add(_view.Build());
@@ -88,9 +84,17 @@ namespace Game.DevTools.WeaponCreator
             });
         }
 
-        /// <summary>This PC has its model, but the next build would not take it along.</summary>
-        private static bool IsNotInTheGame(AttachmentDefinition part) =>
-            AssetRegistry.Resolve(part.ModelId, null)?.Prefab == null && AttachmentLocalLook.CopyOf(part.ModelId) != null;
+        /// <summary>Their models are not among those the next build takes from this PC.</summary>
+        private VisualElement Hidden(List<AttachmentDefinition> parts)
+        {
+            var box = ToolUi.Section("Models that are missing", $"The next build would not show these parts: {string.Join(", ", parts.Select(p => p.DisplayName))}. They work, but nobody sees them.");
+            box.Add(ToolUi.Row(ToolUi.Button("Put their models into the game", () =>
+                {
+                    WeaponCreatorWindow.Busy("The models of the parts are being made ready...", AttachmentLocalLook.Create);
+                    Window.Reload();
+                }, "Needs the packs on this computer.")));
+            return box;
+        }
 
         private VisualElement Place(AttachmentCatalog catalog, AttachmentSlotFlags place)
         {
@@ -122,12 +126,12 @@ namespace Game.DevTools.WeaponCreator
 
             var options = new List<AttachmentDefinition> { null };
             options.AddRange(parts);
-            box.Add(ToolUi.Field("Show on the picture", ChoiceField(options, p => p != null ? p.DisplayName : Nothing,
+            box.Add(Explained("Show on the picture", ChoiceField(options, p => p != null ? p.DisplayName : Nothing,
                 () => _shown.TryGetValue(place, out var part) ? part : null, p =>
                 {
                     _shown[place] = p;
                     Show();
-                }), "Only here. What fits: " + string.Join(", ", parts.Select(p => p.DisplayName)) + "."));
+                }), "To look at it here; it changes nothing."));
             if (WeaponPlaces.IndexOf(catalog.Visuals, Weapon.ModelId, place) < 0)
             {
                 box.Add(ToolUi.Note("The model has no spot for it yet: a part works, but nobody sees it."));
@@ -147,7 +151,7 @@ namespace Game.DevTools.WeaponCreator
                     v => Move(catalog.Visuals, place, (ref AttachmentVisualDefinition.Mount m) => m.Position[axis] = v / 100f)), Unit("cm"))));
             }
 
-            box.Add(ToolUi.Field("Size", ToolUi.Row(SlideField(30f, 200f, () => Spot(catalog.Visuals, place).Scale is var s && s > 0f ? s * 100f : 100f,
+            box.Add(Explained("Size", ToolUi.Row(SlideField(30f, 200f, () => Spot(catalog.Visuals, place).Scale is var s && s > 0f ? s * 100f : 100f,
                 v => Move(catalog.Visuals, place, (ref AttachmentVisualDefinition.Mount m) => m.Scale = Mathf.Approximately(v, 100f) ? 0f : v / 100f)), Unit("%")),
                 "Of every part in this place."));
             return box;
