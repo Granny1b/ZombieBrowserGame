@@ -141,6 +141,21 @@ namespace Game.Tests.Missions
             Assert.That(Came, Is.EqualTo(3));
         }
 
+        /// <summary>Who was not there in time stays away: the crate is not the moment for new ones.</summary>
+        [Test]
+        public void WhenTheStepIsOver_NobodyAsksForThemAnyMore()
+        {
+            Guard(Bell, 1, 5, MissionGuardWhen.OnArrival);
+            _world.RoomForGuards = () => _world.Guards.Count < 2;
+            _world.Do(_a, Bell, 0);
+            _world.Do(_a, Bell, 1);
+            Assert.That(Came, Is.EqualTo(2));
+            var asked = _world.GuardsAskedFor;
+            _world.RoomForGuards = () => true;
+            _world.Run(5f);
+            Assert.That((Came, _world.GuardsAskedFor), Is.EqualTo((2, asked)));
+        }
+
         // ------------------------------------------------------------------ nobody can farm them
 
         [TestCase(false)]
@@ -227,6 +242,34 @@ namespace Game.Tests.Missions
             var late = Come(inParty: true);
             _world.Do(late, Bell, 0);
             Approach(late, Bell, 1, 5f);
+            Assert.That(Came, Is.EqualTo(3));
+        }
+
+        /// <summary>One after the other, far apart or just dead: it is one party and one run.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void APartyThatTakesTurns_GetsThemOnce(bool isDeadMeanwhile)
+        {
+            Guard(Bell, 1, 3, MissionGuardWhen.OnArrival);
+            _world.Party.Add(_a.Who);
+            var b = Come(inParty: true);
+            _world.Do(b, Bell, 0);
+            b.Feet = FarAway;
+            b.IsAlive = !isDeadMeanwhile;
+            _world.Do(_a, Bell, 0);
+            Approach(_a, Bell, 1, 10f);
+            Assert.That(Came, Is.EqualTo(3));
+            _a.Feet = FarAway + new Vector3(500f, 0f, 0f);
+            b.IsAlive = true;
+            for (var turn = 0; turn < 3; turn++)
+            {
+                _world.Guards.Clear();
+                Approach(b, Bell, 1, 10f);
+                Approach(b, Bell, 1, 300f);
+                Approach(_a, Bell, 1, 10f);
+                Approach(_a, Bell, 1, 300f);
+            }
+
             Assert.That(Came, Is.EqualTo(3));
         }
 

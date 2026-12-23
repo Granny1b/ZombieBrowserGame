@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Game.Net;
 using UnityEngine;
@@ -15,14 +16,15 @@ namespace Game.Missions.Server
         public const float ArrivalM = 30f;
 
         /// <summary>They come from between these distances.</summary>
-        public const float NearestM = 20f, FarthestM = 45f;
+        public const float NearestM = 20f, FarthestM = 60f;
 
-        /// <summary>No spot now: ask again after a second, and give up after half a minute.</summary>
+        /// <summary>No spot now: ask again after a second, and give up after half a minute or when the step is over.</summary>
         public const int RetryTicks = NetworkTimings.ServerTickRate, GiveUpTicks = 30 * NetworkTimings.ServerTickRate;
 
         private sealed class Post
         {
             public readonly List<CrowdHandle> Guards = new List<CrowdHandle>();
+            public Func<bool> IsWanted;
             public string ZombieId;
             public Vector3 Place;
             public int Missing;
@@ -40,7 +42,9 @@ namespace Game.Missions.Server
             _waiting.Clear();
         }
 
-        public void Call(int mission, int step, MissionGuard guard, Vector3 place, uint tick)
+        /// <param name="isWanted">False once the step that called them is over: who has not come by then stays away.</param>
+        /// <returns>How many are to come: fewer than asked for when some still live there.</returns>
+        public int Call(int mission, int step, MissionGuard guard, Vector3 place, uint tick, Func<bool> isWanted)
         {
             if (!_posts.TryGetValue((mission, step), out var post))
             {
@@ -48,13 +52,15 @@ namespace Game.Missions.Server
             }
 
             post.Guards.RemoveAll(g => !_world.Lives(g));
-            (post.ZombieId, post.Place) = (guard.ZombieId, place);
+            (post.ZombieId, post.Place, post.IsWanted) = (guard.ZombieId, place, isWanted);
             post.Missing = guard.Number - post.Guards.Count;
             (post.NextTry, post.Until) = (tick, tick + GiveUpTicks);
             if (post.Missing > 0 && !_waiting.Contains(post))
             {
                 _waiting.Add(post);
             }
+
+            return Math.Max(0, post.Missing);
         }
 
         /// <summary>At most one is placed or looked for in a tick: finding a spot costs something.</summary>
@@ -63,7 +69,7 @@ namespace Game.Missions.Server
             for (var i = 0; i < _waiting.Count; i++)
             {
                 var post = _waiting[i];
-                if (post.Missing <= 0 || (int)(tick - post.Until) >= 0)
+                if (post.Missing <= 0 || (int)(tick - post.Until) >= 0 || !post.IsWanted())
                 {
                     _waiting.RemoveAt(i--);
                     continue;

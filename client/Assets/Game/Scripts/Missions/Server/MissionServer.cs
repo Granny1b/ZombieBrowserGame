@@ -70,7 +70,6 @@ namespace Game.Missions.Server
         private readonly List<Completion> _completed = new List<Completion>();
         private readonly HashSet<(Guid, int)> _finished = new HashSet<(Guid, int)>(); // who finished which mission in this tick
         private readonly MissionGuards _guards = new MissionGuards();
-        private IReadOnlyList<MissionPlayer> _players = Array.Empty<MissionPlayer>();
         private MissionPlaces _places;
         private IMissionWorld _world;
         private float _waitSeconds;
@@ -118,6 +117,7 @@ namespace Game.Missions.Server
                 var found = Read(_places.Catalog.Missions[i], saved);
                 if (found.Waits || now.Waits || found.Step != now.Step)
                 {
+                    found.Called = !found.Waits && !now.Waits && found.Step > now.Step ? now.Called : (ushort)0; // went on elsewhere
                     now = found; // else it is the same run: the time of a stay and the guards that came stay as they are
                 }
             }
@@ -196,7 +196,6 @@ namespace Game.Missions.Server
         public void Tick(uint tick, IReadOnlyList<MissionPlayer> players)
         {
             _tick = tick;
-            _players = players;
             for (var i = 0; i < players.Count; i++)
             {
                 var player = players[i];
@@ -313,8 +312,8 @@ namespace Game.Missions.Server
         }
 
         /// <summary>
-        /// Once per run of the mission, and members of a party close to each other count as one: whoever is there when they
-        /// come has had them too, and they do not come again for somebody whose party had them.
+        /// Once per run of the mission, and a party counts as one, wherever its members are and also while one is dead: else
+        /// they could take turns. Who had them keeps that until its own run ends, also after leaving the party.
         /// </summary>
         private void CallGuard(Character character, int mission, int step, in MissionPlayer player)
         {
@@ -326,16 +325,14 @@ namespace Game.Missions.Server
 
             character.Missions[mission].Called |= bit;
             var hadThem = false;
-            for (var i = 0; i < _players.Count; i++)
+            foreach (var other in _characters)
             {
-                var other = _players[i];
-                if (other.Who == player.Who || !IsWithin(other.Feet, player.Feet, SharedWithinM) ||
-                    !_characters.TryGetValue(other.Who, out var member) || !_world.AreTogether(player.Who, other.Who))
+                if (other.Key == player.Who || !_world.AreTogether(player.Who, other.Key))
                 {
                     continue;
                 }
 
-                ref var theirs = ref member.Missions[mission];
+                ref var theirs = ref other.Value.Missions[mission];
                 hadThem |= (theirs.Called & bit) != 0;
                 if (!theirs.Waits)
                 {
@@ -343,10 +340,17 @@ namespace Game.Missions.Server
                 }
             }
 
-            if (!hadThem)
+            if (hadThem)
             {
-                _guards.Call(mission, step, _places.Catalog.Missions[mission].Steps[step].Guard, _places.Of(mission, step), _tick);
+                return;
             }
+
+            var definition = _places.Catalog.Missions[mission];
+            var guard = definition.Steps[step].Guard;
+            var at = character.Missions[mission].Step;
+            var coming = _guards.Call(mission, step, guard, _places.Of(mission, step), _tick,
+                () => character.Missions[mission].Step == at && (character.Missions[mission].Called & bit) != 0);
+            Debug.Log($"{LogTag} {coming} guard(s) {guard.ZombieId} called to {definition.Id} step {step + 1} by {player.Who}");
         }
 
         /// <summary>Seen from above.</summary>
