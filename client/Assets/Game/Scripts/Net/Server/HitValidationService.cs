@@ -37,8 +37,11 @@ namespace Game.Net.Server
     /// checks a waiting request can pass are done when it arrives, and so is its target filter
     /// (<see cref="HitboxHistory.CollectTargets"/>): a despawn report or despawn while it waits does not change it.
     /// </para>
+    /// <para>
+    /// Counts what each account does (<see cref="ShooterRecord"/>, ADR 042). The numbers change nothing about a shot.
+    /// </para>
     /// </summary>
-    public sealed class HitValidationService : IHitValidationService
+    public sealed class HitValidationService : IHitValidationService, IShooterRecords
     {
         /// <summary>
         /// Ticks allowed on top of the shooter's measured round trip and the interpolation delay: the view clock
@@ -90,6 +93,8 @@ namespace Game.Net.Server
         private readonly ServerProjectiles _projectiles;
         private readonly ServerMelee _melee;
         private readonly Action<IHitTargetFilter> _releaseTargets;
+        private readonly ShooterRecords _records = new ShooterRecords();
+        private readonly CountingSink _countingSink;
         private FireStats _stats;
         private bool _hasClaimedPose;
         private HitboxPose _claimedPose;
@@ -128,6 +133,7 @@ namespace Game.Net.Server
             _history = new HitboxHistory(historyCapacity);
             _level = level ?? PhysicsLevelRaycaster.Instance;
             _releaseTargets = ReleaseTargets;
+            _countingSink = new CountingSink(this);
             _projectiles = new ServerProjectiles(_history, _level, _releaseTargets);
             _melee = new ServerMelee(_history, _level, _releaseTargets);
             MatchSecret = NewSecret();
@@ -171,7 +177,61 @@ namespace Game.Net.Server
         /// <summary>Melee swings waiting for (or in) their active ticks (tests).</summary>
         public int SwingsActive => _melee.Active;
 
-        public void Tick(uint serverTick) => _projectiles.Tick(serverTick, ResultSink);
+        public void Tick(uint serverTick) => _projectiles.Tick(serverTick, _countingSink);
+
+        /// <summary>For hits that come later than their shot (bullets in flight, swings): counts and hands on.</summary>
+        private sealed class CountingSink : IShotResultSink
+        {
+            private readonly HitValidationService _service;
+
+            public CountingSink(HitValidationService service) => _service = service;
+
+            public void OnShotResolved(in FireSubmission submission, in FireResult result) =>
+                _service.ResultSink?.OnShotResolved(submission, result);
+
+            public void OnHit(in ShotHit hit, in WeaponSettings weapon)
+            {
+                if (!CrowdIds.IsCrowd(hit.VictimId))
+                {
+                    _service._records.Find(hit.AttackerId)?.CountHit(hit.Region, hit.DistanceCm);
+                }
+
+                _service.ResultSink?.OnHit(hit, weapon);
+            }
+        }
+
+        // ------------------------------------------------------------------ numbers per account (IShooterRecords)
+
+        public bool TryGetNumbers(Guid account, out ShooterNumbers numbers)
+        {
+            var known = _records.TryGet(account, out var record);
+            numbers = known ? record.Numbers : default;
+            return known;
+        }
+
+        public void CountKill(int entityId)
+        {
+            if (_records.Find(entityId) is { } record)
+            {
+                record.Numbers.Kills++;
+            }
+        }
+
+        public void CountThrottled(int entityId, int ticks)
+        {
+            if (_records.Find(entityId) is { } record)
+            {
+                record.Numbers.Throttled += ticks;
+            }
+        }
+
+        public OddSigns Judge(Guid account, uint tick, out ShooterNumbers recent)
+        {
+            recent = default;
+            return _records.TryGet(account, out var record) ? record.Judge(tick, out recent) : OddSigns.None;
+        }
+
+        // ------------------------------------------------------------------
 
         public void MarkDead(int shooterId, uint serverTick)
         {
@@ -324,6 +384,7 @@ namespace Game.Net.Server
             _melee.Clear();
             _history.Clear();
             _shooters.Clear();
+            _records.Clear();
             _stats = default;
             _targetsRetained = false;
             MatchSecret = NewSecret();
@@ -382,13 +443,14 @@ namespace Game.Net.Server
             }
 
             // A validated swing sweeps its active inputs as they run (ADR 005 W7).
-            _melee.OnInput(shooterId, snapshot, shooter, ResultSink);
+            _melee.OnInput(shooterId, snapshot, shooter, _countingSink);
         }
 
         public FireSubmitStatus SubmitFire(in FireSubmission submission, out FireResult result)
         {
             var rules = Rules;
             var shooter = Shooter(submission.ShooterId);
+            _records.Of(submission.ShooterId); // while its body is there: it may be gone when a waiting shot is decided
             var inputTick = submission.Request.InputTick;
             FireVerdict verdict;
             if (inputTick > submission.SenderTick)
@@ -491,18 +553,18 @@ namespace Game.Net.Server
         {
             _projectiles.Forget(shooterId);
             _melee.Forget(shooterId);
-            if (!_shooters.TryGetValue(shooterId, out var shooter))
+            if (_shooters.TryGetValue(shooterId, out var shooter))
             {
-                return;
+                foreach (var submission in shooter.Waiting)
+                {
+                    Reject(submission, FireVerdict.TimedOut, submission.ArrivalTick);
+                    Release(submission);
+                }
+
+                _shooters.Remove(shooterId);
             }
 
-            foreach (var submission in shooter.Waiting)
-            {
-                Reject(submission, FireVerdict.TimedOut, submission.ArrivalTick);
-                Release(submission);
-            }
-
-            _shooters.Remove(shooterId);
+            _records.ForgetBody(shooterId);
         }
 
         private static int Elapsed(uint from, uint to) => to > from ? (int)Math.Min(to - from, int.MaxValue) : 0;
@@ -710,7 +772,7 @@ namespace Game.Net.Server
                     WeaponIndex = shooter.WeaponIndex,
                     AmmoKey = shooter.AmmoKey,
                     Targets = targets,
-                }, inputs, ResultSink);
+                }, inputs, _countingSink);
                 return result;
             }
 
@@ -868,7 +930,7 @@ namespace Game.Net.Server
                     WeaponIndex = shooter.WeaponIndex,
                     AmmoKey = shooter.AmmoKey,
                     Targets = targets,
-                }, nowTick, ResultSink);
+                }, nowTick, _countingSink);
                 return result;
             }
 
@@ -882,10 +944,17 @@ namespace Game.Net.Server
 
             _passCount = 0;
             var sink = ResultSink;
+            var isCounted = false; // a shot is one hit, however many pellets: the first one on a player tells where
             for (var i = 0; i < _pendingCount; i++)
             {
                 ref readonly var pending = ref _pendingHits[i];
                 _stats.SinkHits++;
+                if (!isCounted && !CrowdIds.IsCrowd(pending.Hit.EntityId))
+                {
+                    isCounted = true;
+                    _records.Of(shooterId)?.CountHit(pending.Hit.Region, Mathf.RoundToInt(pending.Hit.Distance * 100f));
+                }
+
                 sink?.OnHit(new ShotHit
                 {
                     AttackerId = shooterId,
@@ -913,6 +982,7 @@ namespace Game.Net.Server
         {
             var index = _stats.Shots;
             Count(result, submission.Claim, submission.HasClaim);
+            _records.Of(submission.ShooterId)?.Count(result);
             if (LogPolicy.ShouldLog(result.Verdict != FireVerdict.Evaluated, index))
             {
                 Log(submission, result);

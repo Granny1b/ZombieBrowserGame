@@ -1,0 +1,56 @@
+# ADR 042: Who plays oddly, and blocks that count in the game
+
+| | |
+|---|---|
+| **Status** | Accepted (the plan's brief 11, `docs/wave-3.md`) |
+| **State** | Built on `wave3/fair-play`. Not online |
+| **Date** | 2026-12-23 |
+| **Deciders** | Project owner. Draft by Claude Code |
+| **Roadmap item** | Phase 9: anti-cheat |
+| **Supersedes / superseded by** | Adds to [ADR 005](005-weapons-and-combat.md), [ADR 017](017-admin.md) and [ADR 021](021-trade.md). Ends "blocked players" under "Not in this round" of [ADR 016](016-chat.md) |
+
+## Context
+
+The server has always refused shots that break its rules, but it only counted them for everybody together: nobody could see who they came from. And a block set in the menu did nothing in the game: the blocked player's lines still arrived.
+
+## Decision
+
+1. **The server counts per account**, in memory, from its start: shots, refused shots by kind, hits on players, how many in the head and from how far, kills, and how long it was sent more movement than there was time for.
+2. **It asks a person to look, and does nothing else.** A `[Suspect] look at this player` line in the log, at most once in ten minutes per account, and "look" beside the name in the admin panel. Nobody is thrown out, slowed down or told.
+3. **An admin reads the numbers** of the player chosen in the panel.
+4. **A block counts both ways** in the All and Near chat and for trade questions. Not in the party chat, not in fights, not on the map, not for names. Nobody is told.
+
+## 1. The numbers
+
+`ShooterRecord` (server only), kept by the hit validation; `IShooterRecords` is how the admin panel's server reads them. The rules for a hit did not change.
+
+- **By account.** The first shot of a body looks up whose it is, and that is kept until the body is gone. So a shot that is decided after its player left still lands on the right one, and never on whoever gets its number next. A reconnect, a death or another character starts nothing over; only a restart of the server does.
+- **A shot is one hit**, however many pellets arrive. Bullets in flight and swings count when they land. Zombies do not count.
+- **A shot refused because its shooter had just died** is no refused shot here: that happens to everybody.
+
+| Sign | Limit within ten minutes | Why it can be innocent |
+|---|---|---|
+| Would have hit where it was not looking | 8 shots | None known; honest programs never do it |
+| Its gun did not fire, or had fired that shot already | 30 shots | Lost messages |
+| Aimed at where the others were too long ago | 30 shots and a fifth of all | A connection that gets much slower at once |
+| More movement than there was time for | 200 seconds | A bad connection: seconds at a time |
+| Hits in the head | 30 hits on players, 70 % of them | A good player with a slow gun |
+
+## 2. Blocks
+
+- **The way:** the API adds the characters of the same run that are apart from this one (`apartFrom`) to what the game server reads every two seconds and at a join, with one question to the database for everybody. `PlayerDirectory.AreApart` answers for two players; one list of the two is enough. Without the API the last known blocks count.
+- **Chat:** the server leaves the reader out. The writer sees its own line as always.
+- **Trade:** the one who asks reads "waiting for an answer", and the question runs out after the usual time. The other one is shown nothing. So nobody learns of a block by asking. An open question disappears when a block comes. A trade that is under way goes on: both can cancel it.
+- **Admins are players here too:** an admin who has blocked somebody, or was blocked, does not read their lines in the open chat.
+
+## 3. What goes over the wire
+
+Only the admin messages changed (`AdminCodec.Version` 2): a request "I look at this one", and 60 more bytes a second to an admin whose panel is open. Server and web page go online together, the API first.
+
+## Measured
+
+TO FILL
+
+## Not in this round
+
+Blocking a stranger from the chat or from a trade question, hiding who is behind a wall, any judgement of how somebody aims, numbers that outlive a restart.
