@@ -1,0 +1,94 @@
+# ADR 039: Mission progress is saved, and missions can ask for guards
+
+| | |
+|---|---|
+| **Status** | Accepted (the plan's brief 8, `docs/wave-3.md`) |
+| **State** | Built on `wave3/mission-progress`, not online |
+| **Date** | 2026-12-23 |
+| **Deciders** | Project owner (the wave). Design by Claude Code. |
+| **Roadmap item** | Phase 7 "Missions" |
+| **Builds on** | [ADR 010](010-persistence.md) and [ADR 011](011-saved-characters-in-the-game.md) (the journal), [ADR 013](013-missions.md), [ADR 023](023-survival-layer.md) (hunger and thirst are saved the same way), [ADR 033](033-thirty-missions.md) |
+
+## Context
+
+What a player had done of a mission, and how long a mission stayed closed after its reward, lived in the game server's memory. Every restart, so every update, threw it away: a mission of four steps began again, and a mission that had just paid could be done again at once.
+
+The special zombies (`special-zombies`, the same round) need a way for a mission to ask for guards.
+
+## Decisions
+
+### Saving
+
+**G1. A line in the journal, of the kind `mission`.** The server writes one when a step is done, also a step shared with the party, and when a mission ends. It says the mission's id, the step to do next, or when the mission opens again. The API keeps the last one per character and mission (`character_missions`) and gives them all back with the join ticket.
+
+**G2. The seconds inside a step are not saved.** After a restart the step that was under way begins again. Saving them would mean writing all the time for at most 15 seconds of waiting.
+
+**G3. The waiting time is a time of day in UTC.** It goes on while the server is off. It is never longer than today's rule for that mission: the owner may have shortened it, or a clock was wrong.
+
+**G4. The end and the crate are one operation.** The line about the end is in the same group as the items of the crate, and a group is never cut in two. After a crash there are both or neither, so nobody is paid twice.
+
+**G5. The game server sends the kind only to an API that lists it.** An API that does not know a kind refuses the whole batch, and a refused batch stops the server for everybody. The list comes with the start of a run and with every stored batch, and the last answer counts, so an API that is rolled back under a running server gets no more of them after its first answer.
+
+**G6. A batch without a mission looks exactly as before.** Unity's JSON writes every field of a class, so every ordinary line would have carried an empty mission, and an API that does not know that field refuses it. `PlainJournalRequest` is the old form. A test compares the fields of both, so a new field cannot get lost there.
+
+**G7. A mission never refuses a batch.** What makes no sense (an id nobody can have, a step below 0, a time that is none, a character that is not here) is left out and counted in `skippedStates`. One lost step is better than a server that stops.
+
+**G8. Who knows better.** A character that comes to a new visit takes what the API has, also when that is less than this server remembers: it may have been on another server. A character that comes back to its body, within the 15 seconds after a lost connection, keeps what the server has. What the API could not be told, because it was an older one, stays in memory and counts there. A mission or a step that no longer exists starts anew.
+
+**G9. A death changes nothing about missions,** as before.
+
+### Guards
+
+**G10. A step can ask for guards: what kind, how many (up to 10), and when.** In the Mission Editor, under each step, in plain words:
+
+| They come when | Means |
+|---|---|
+| A player on this step comes near | within 30 m of its place. Not for step 1, or everybody who walks past would call them |
+| The work is heard | at the first noise of this step. Only for a step that makes some |
+| Only the last step is left | to the place of the step they are set on |
+
+They come from 20 to 45 m away, where nobody sees them appear (`ICrowdServer.TrySpawnGuard`).
+
+**G11. Never in the way.** No step waits for a guard. When there is no spot, the server tries again once a second for half a minute and then lets it be.
+
+**G12. Once per run of the mission.** The server remembers per character which guards were called, over a lost connection and over leaving and coming back, until the mission ends. A party within 60 m counts as one. A step never has more than its number alive, so strangers who do the same mission only replace the dead ones. After a restart of the server they can come again: the zombies went with it.
+
+**G13. No mission has guards yet.** The owner's missions are unchanged and keep their hash.
+
+## Known gaps, accepted
+
+- **A crate nobody took anything from is not stored** (ADR 010: what lies on the ground is not). If the server dies within the ten minutes such a crate lies there, the reward is gone and the mission still waits.
+- **An older API.** While an API without missions runs, steps are not saved. When the newer one comes back, a player may have to do the last steps again.
+- **Rolling the API back** still means stopping the game servers first (`infra/README.md`). A mission line that waits in the queue at that moment would be refused.
+- **To an API from before the parts on weapons** the game server has to be rolled back too (ADR 034). That stays as it is.
+
+## Deploying
+
+API first, then the game server and the web page together, as always. The table `character_missions` came with the hooks of round 2; this adds no migration and nothing to the messages between server and client.
+
+## Checked (2026-12-23)
+
+- **A killed server, for real:** a Linux server on Alder Vale, the API and PostgreSQL 16, one bot with an account. After step 1 of "mission.t03" the server was killed (`kill -9`) and started again: the bot went on at step 2 and got its crate. Then the server was killed once more: the mission stayed closed, and the database has the opening time 300 s after the end, as the server was told to wait. No refused batch.
+- **An older API, for real:** the same new server with an API built from the commit before the hooks (`7a76fd2`, its contract does not mention missions). The bot did the whole mission, all 173 lines were stored, none refused, and no mission was written.
+- **An API that is rolled back under a running server:** tests on both sides (`AfterTheApiWasRolledBack_NoMissionIsSent_FromItsNextAnswerOn`, `AnApiThatWasRolledBack_GetsNoMission_AfterItsFirstAnswer`).
+- **Backend:** the whole suite against PostgreSQL 16: 536 passed, 0 failed, 1 skipped (it needs Docker).
+- **Game:** all EditMode tests: 2609 run, 2604 passed, 4 skipped, 1 failed. The one that failed (`WeaponDto_WireNames_AreTheFieldNames`) expects a starter weapon without places for parts, which it has since `a399e98` (ADR 031); nothing here touches it.
+- **Nobody can farm guards:** tests with a crowd that is made up: leaving and coming back, dying, walking away and back, a party that splits up, strangers.
+- **Bots, no saving, 300 zombies:** 8 bots, 8 different missions, 8 of 8 finished within 446 s, no errors. A server tick took 0.8 to 0.9 ms on average at the end.
+
+| | Before | Now |
+|---|---|---|
+| Steps after a restart | gone | kept |
+| Waiting time after a restart | gone, the mission could be done again at once | goes on |
+| Lines in the journal per mission | 0 besides the crate | one per step |
+| Messages between server and client | | unchanged |
+
+## Not checked
+
+- **Guards with real zombies.** `TrySpawnGuard` does nothing until `special-zombies` is merged. After that: one mission with guards on a real server.
+- The guard fields in the Mission Editor were not looked at on a screen; a test opens the window and checks its fields.
+- Nobody has played this by hand.
+
+## Owner later
+
+Nothing but the yes for the live update. Which missions get guards is the owner's choice in the Mission Editor.
