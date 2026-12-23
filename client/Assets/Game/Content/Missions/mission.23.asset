@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9d25406f689e944694dd97999dd6d44, type: 3}
+  m_Name: mission.23
+  m_EditorClassIdentifier: Game.Missions::Game.Missions.MissionDefinition
+  Id: mission.23
+  Title: Black Start
+  Place: Power exchange
+  RepeatMinutes: 60
+  Steps:
+  - StationId: 23-1
+    Text: Collect the insulated tools
+    Kind: 0
+    Seconds: 2
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: 23-2
+    Text: Isolate the damaged feed
+    Kind: 0
+    Seconds: 4
+    RadiusM: 2
+    NoiseM: 60
+  - StationId: 23-3
+    Text: Close the main breaker
+    Kind: 0
+    Seconds: 5
+    RadiusM: 2
+    NoiseM: 110
+  Rewards:
+  - ItemId: ammo.556
+    Amount: 45
+  - ItemId: ammo.762
+    Amount: 20
+  - ItemId: ammo.45acp
+    Amount: 30
+  - ItemId: med.medkit
+    Amount: 1

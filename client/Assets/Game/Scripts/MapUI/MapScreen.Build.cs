@@ -14,7 +14,7 @@ namespace Game.MapUI
         private const float PanelLeast = 560f, PanelMost = 680f;
         private const float MenuWidth = 300f, MenuRow = 46f;
         private const int ListButton = 5, MoreButton = 6, FirstMission = 7, FirstRow = FirstMission + MissionRows, MenuRows = 6; // the menu last: it lies on top
-        internal const int MostSigns = 32;
+        internal const int MostSigns = 40;
 
         private static readonly Color Shade = new Color(0.02f, 0.03f, 0.035f, 0.82f);
         private static readonly Color RimTint = new Color32(0x9C, 0x95, 0x88, 0xFF);
@@ -52,7 +52,7 @@ namespace Game.MapUI
         {
             public MapZone Zone;
             public string Title;
-            public Vector2 Uv, Shift;
+            public Vector2 Uv, Shift, At;
             public RectTransform Root, Ring;
             public Text Name;
             public float NameAt;
@@ -63,6 +63,14 @@ namespace Game.MapUI
             public RectTransform Root, Back;
             public Image Image;
             public Text Text;
+        }
+
+        /// <summary>Where a sign belongs, and the pin it is close to (-1 = none).</summary>
+        private struct Spot
+        {
+            public Vector2 At;
+            public int Pin;
+            public float Distance;
         }
 
         private readonly MapLayout _layout = new MapLayout();
@@ -80,6 +88,8 @@ namespace Game.MapUI
         private int _pointed = -1;
         private Pin[] _pins = Array.Empty<Pin>();
         private Vector2[] _exact, _spread, _nameSizes;
+        private readonly Spot[] _spots = new Spot[MostSigns];
+        private int _placed;
         private float[] _nameAt;
         private int[] _order;
         private Vector2 _window;
