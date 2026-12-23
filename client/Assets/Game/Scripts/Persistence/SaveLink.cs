@@ -48,6 +48,7 @@ namespace Game.Persistence
         private StartRunRequest _start;
         private string _runId;
         private string[] _reasons;
+        private string[] _kinds = Array.Empty<string>();
         private double _now;
         private double _lastGood;
         private double _oldestWaiting = -1d;
@@ -80,6 +81,12 @@ namespace Game.Persistence
         /// </summary>
         public bool Knows(string reason) => _reasons != null && Array.IndexOf(_reasons, reason) >= 0;
 
+        /// <summary>
+        /// Whether the API accepts journal entries of this kind beyond the first ones (<see cref="JournalKinds"/>): only what it
+        /// listed in its last answer. Ask before every entry of such a kind: one the API does not know refuses the whole batch.
+        /// </summary>
+        public bool KnowsKind(string kind) => Array.IndexOf(_kinds, kind) >= 0;
+
         /// <summary>Why it <see cref="SaveState.Failed"/>, for the log.</summary>
         public string Failure { get; private set; } = string.Empty;
 
@@ -108,9 +115,13 @@ namespace Game.Persistence
         public event Action<string> Log;
 
         /// <summary>Registers the run; repeated until it works.</summary>
-        public void Begin(string serverId, string mapId, string build, double now)
+        /// <param name="contentVersion">The published numbers this server plays with; 0 = those of its build.</param>
+        public void Begin(string serverId, string mapId, string build, double now, long contentVersion = 0)
         {
-            _start = new StartRunRequest { serverId = serverId, mapId = mapId, build = build ?? string.Empty };
+            _start = new StartRunRequest
+            {
+                serverId = serverId, mapId = mapId, build = build ?? string.Empty, contentVersion = contentVersion,
+            };
             _now = _lastGood = now;
         }
 
@@ -339,6 +350,7 @@ namespace Game.Persistence
             {
                 _runId = answer.Value.runId;
                 _reasons = answer.Value.reasons ?? Array.Empty<string>();
+                _kinds = answer.Value.kinds ?? Array.Empty<string>();
                 if (!Knows(ItemReasons.Fit) && !Knows(ItemReasons.Unfit))
                 {
                     // Every item entry has the field "attachments", and an older API refuses fields it does not know: the first
@@ -387,6 +399,7 @@ namespace Game.Persistence
                 }
 
                 _reasons = reasons;
+                _kinds = answer.Value.kinds ?? Array.Empty<string>();
                 _batchGroups = 0;
                 _journalFailures = 0;
                 _journalNotBefore = 0d;

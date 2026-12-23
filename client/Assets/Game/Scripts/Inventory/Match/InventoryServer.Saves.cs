@@ -101,7 +101,7 @@ namespace Game.Inventory.Match
                     clientId => SendAway?.Invoke(clientId, JoinRefusal.Banned));
             }
 
-            _link.Begin(saving.ServerId, saving.MapId, saving.Build, Clock());
+            _link.Begin(saving.ServerId, saving.MapId, saving.Build, Clock(), saving.ContentVersion);
             Debug.Log($"{SaveTag} characters are saved at {saving.ApiUrl} (server {saving.ServerId}, map {saving.MapId})");
         }
 

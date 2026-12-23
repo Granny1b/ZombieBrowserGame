@@ -13,6 +13,12 @@ namespace Game.Api.GameServers;
 internal sealed partial class JournalService(AppDbContext db, RunService runs, TimeProvider time, ILogger<JournalService> logger)
 {
     /// <summary>
+    /// The kinds of entry this API takes beyond the first ones, sent when a run starts and with every answer to a batch. A game
+    /// server sends such a kind only after it was listed here, so list one in the same change that stores it.
+    /// </summary>
+    public static readonly string[] ExtraKinds = [];
+
+    /// <summary>
     /// Null: there is no such run. Otherwise <see cref="JournalResponse.code"/> tells whether it was refused. Every answer
     /// lists the reasons this API takes beyond the first ones (ADR 021 T6), so a game server learns at its next batch that an
     /// API was rolled back, not only when its run starts again.
@@ -25,6 +31,7 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
         }
 
         answer.reasons = RunService.ExtraReasons;
+        answer.kinds = ExtraKinds;
         return answer;
     }
 

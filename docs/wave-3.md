@@ -2,7 +2,7 @@
 
 Planned 2026-12-23 by the lead session, which alone edits this file. Base branch for every thread: `test/wave-3` (= `main` at 4638c3c plus this file and the hooks below). It follows [the next wave](next-wave.md); the closed files of [the master plan](master-plan.md) still count, except where this file says otherwise.
 
-**State (2026-12-23):** the hooks of round 1 are in and tested; its six threads are at work. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
+**State (2026-12-23, afternoon):** `missions-3`, `firing-range` and `server-ops` are done and in `test/wave-3`; the other three are finishing. The hooks of round 2 are in `wave3/round-2-base`, which also holds those three as they were at 14:10, so the threads that are free start from there. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
 
 ## What the owner asked for
 
@@ -126,7 +126,7 @@ Not needed: `GameHud` (it reads the magazine from the loadout's settings, which 
 
 ## Round 2
 
-Starts when round 1 is merged and measured. Again six threads and no shared file. Owned paths that round 1 had and nobody has here go back to the lead.
+Planned to start when round 1 is merged and measured. Changed on 2026-12-23: 8, 9 and 11 start early from `wave3/round-2-base`, because their threads are free and writing code does not need the machine the last runs of round 1 wait for. They touch files round 1 still owns last. Again six threads and no shared file. Owned paths that round 1 had and nobody has here go back to the lead.
 
 | # | Thread | Work | ADR | Ports ws/udp | API / database | Owns |
 |---|---|---|---|---|---|---|

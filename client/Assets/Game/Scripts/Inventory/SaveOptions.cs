@@ -3,13 +3,14 @@ using System;
 namespace Game.Inventory
 {
     /// <summary>
-    /// Where a game server saves its characters (ADR 011 S1). Both values come from the environment only: a command line is
+    /// Where a game server saves its characters (ADR 011 S1). Address and token come from the environment only: a command line is
     /// visible to everybody on the machine, and it is logged.
     /// </summary>
     public sealed class SaveOptions
     {
         public const string UrlVariable = "GAMESERVER_API_URL";
         public const string TokenVariable = "GAMESERVER_SERVICE_TOKEN";
+        public const string ContentVersionVariable = "GAMESERVER_CONTENT_VERSION";
         private const int ShortestToken = 32; // as the API demands
 
         /// <summary>For example <c>http://api:8080</c>, without <c>/api</c>.</summary>
@@ -21,6 +22,9 @@ namespace Game.Inventory
         public string ServerId;
         public string MapId;
         public string Build;
+
+        /// <summary>The published version of the numbers this server plays with; 0 = those of its build.</summary>
+        public long ContentVersion;
 
         /// <summary>
         /// Null without an address: nothing is saved. An address that cannot work is a <paramref name="problem"/>, and then
@@ -45,7 +49,15 @@ namespace Game.Inventory
                 problem = $"{UrlVariable} is set, but {TokenVariable} is missing, shorter than {ShortestToken} characters or the example";
             }
 
-            return new SaveOptions { ApiUrl = url.TrimEnd('/'), Token = token };
+            var pinned = variable(ContentVersionVariable)?.Trim();
+            var version = 0L;
+            if (!string.IsNullOrEmpty(pinned)
+                && !long.TryParse(pinned, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out version))
+            {
+                problem ??= $"{ContentVersionVariable} is not a version number (0 = the numbers of the build)";
+            }
+
+            return new SaveOptions { ApiUrl = url.TrimEnd('/'), Token = token, ContentVersion = version };
         }
     }
 

@@ -18,6 +18,32 @@ namespace Game.Net
         public static int ToIndex(int entityId) => entityId - First;
     }
 
+    /// <summary>
+    /// One crowd member for as long as it lives. Places in the crowd are used again, so an entity id alone may mean another one a
+    /// minute later: <see cref="Generation"/> tells them apart. The default value is nobody.
+    /// </summary>
+    public readonly struct CrowdHandle : System.IEquatable<CrowdHandle>
+    {
+        public readonly int EntityId;
+
+        /// <summary>From 1 on; 0 is nobody.</summary>
+        public readonly uint Generation;
+
+        public CrowdHandle(int entityId, uint generation)
+        {
+            EntityId = entityId;
+            Generation = generation;
+        }
+
+        public bool IsNobody => Generation == 0;
+
+        public bool Equals(CrowdHandle other) => EntityId == other.EntityId && Generation == other.Generation;
+
+        public override bool Equals(object obj) => obj is CrowdHandle other && Equals(other);
+
+        public override int GetHashCode() => unchecked(EntityId * 397 ^ (int)Generation);
+    }
+
     /// <summary>Server: the crowd as the shared combat code and the session's tick loop see it. Implemented by the adapter.</summary>
     public interface ICrowdServer
     {
@@ -36,6 +62,20 @@ namespace Game.Net
         /// no such type, or the place is in a safe zone. It counts like any other, so the server replaces fewer dead ones meanwhile.
         /// </summary>
         bool TrySpawn(string zombieId, Vector3 feet, float yaw, out int entityId);
+
+        /// <summary>
+        /// Puts one more of a type on walkable ground between <paramref name="nearest"/> and <paramref name="farthest"/> metres
+        /// from a place, where no player sees it appear and outside safe zones. It counts in the total, and no zone refills it when
+        /// it is dead. False, with nobody as the handle, when there is no such spot or no room now: ask again later.
+        /// </summary>
+        bool TrySpawnGuard(string zombieId, Vector3 place, float nearest, float farthest, out CrowdHandle guard)
+        {
+            guard = default;
+            return false;
+        }
+
+        /// <summary>Whether this very crowd member still lives; false for nobody and when its place was given to another one.</summary>
+        bool Lives(CrowdHandle member) => false;
 
         /// <summary>Whether a living crowd member is within <paramref name="metres"/> of a place.</summary>
         bool AnyNear(Vector3 place, float metres);

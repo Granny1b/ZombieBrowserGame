@@ -175,6 +175,8 @@ services:
       GAMESERVER_ZOMBIES: ${GAMESERVER_ZOMBIES:-0}
       # Players at the same time (ADR 036; 0 = no limit).
       GAMESERVER_MAX_PLAYERS: ${GAMESERVER_MAX_PLAYERS:-24}
+      # The published version of the weapon numbers this server plays with (0 = those of its build).
+      GAMESERVER_CONTENT_VERSION: ${GAMESERVER_CONTENT_VERSION:-0}
       # Seconds between the JSON stats lines on stdout (docker compose logs gameserver-1).
       GAMESERVER_STATS_INTERVAL: ${GAMESERVER_STATS_INTERVAL:-5}
       # Extra command-line arguments for the server, split on spaces.

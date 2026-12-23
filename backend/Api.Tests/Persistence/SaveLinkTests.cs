@@ -300,6 +300,21 @@ public sealed class SaveLinkWithoutDatabaseTests
         public void Append(IReadOnlyList<ItemChange> changes) => into.AddRange(changes);
     }
 
+    [Fact]
+    public void AKindOfEntry_IsKnownOnlyWhileTheLastAnswerListsIt()
+    {
+        var api = new HandApi { Kinds = ["mission"], ContentVersionSeen = -1 };
+        var link = api.Started();
+        Assert.True(link.KnowsKind("mission"));
+        Assert.False(link.KnowsKind("weather"));
+        Assert.Equal(7, api.ContentVersionSeen);
+
+        link.Died(Guid.NewGuid(), itemsFell: false);
+        link.Tick(SaveLink.BatchSeconds);
+        HandApi.Store(Assert.Single(api.Batches)); // an older API: it lists no kinds
+        Assert.False(link.KnowsKind("mission"));
+    }
+
     /// <summary>An API whose answers the test gives by hand.</summary>
     private sealed class HandApi : ISaveApi
     {
@@ -307,12 +322,16 @@ public sealed class SaveLinkWithoutDatabaseTests
 
         public List<(RedeemTicketRequest Request, Action<ApiAnswer<RedeemTicketResponse>> Answer)> Redeems { get; } = [];
 
+        public string[]? Kinds { get; init; }
+
+        public long ContentVersionSeen { get; set; }
+
         public SaveLink Started()
         {
             var link = new SaveLink(this);
             link.World = new InventoryWorld(
                 new ItemCatalog([new ItemSettings { Id = "ammo.a", Category = ItemCategory.Ammo }]), new CarrySettings(4, 1000), link);
-            link.Begin("1", "map", "", 0);
+            link.Begin("1", "map", "", 0, contentVersion: 7);
             link.Tick(0);
             return link;
         }
@@ -320,8 +339,12 @@ public sealed class SaveLinkWithoutDatabaseTests
         public static void Store((JournalRequest Request, Action<ApiAnswer<JournalResponse>> Answer) batch) => batch.Answer(
             new ApiAnswer<JournalResponse>(200, new JournalResponse { lastSeq = batch.Request.firstSeq + batch.Request.entries.Length - 1, code = "" }));
 
-        public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer) =>
-            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString(), reasons = RunService.ExtraReasons }));
+        public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer)
+        {
+            ContentVersionSeen = request.contentVersion;
+            answer(new ApiAnswer<StartRunResponse>(
+                201, new StartRunResponse { runId = Guid.NewGuid().ToString(), reasons = RunService.ExtraReasons, kinds = Kinds }));
+        }
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer) => Batches.Add((request, answer));
 

@@ -29,7 +29,7 @@ internal sealed partial class RunService(
     public static readonly string[] ExtraReasons = [ItemReasons.Trade, ItemReasons.Fit, ItemReasons.Unfit];
 
     /// <summary>Starts a run; the server's previous one, if it is still open, ends in the same transaction.</summary>
-    public async Task<Guid> StartAsync(string serverId, string mapId, string build, CancellationToken cancellationToken)
+    public async Task<Guid> StartAsync(string serverId, string mapId, string build, long contentVersion, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var now = time.GetUtcNow();
@@ -52,6 +52,7 @@ internal sealed partial class RunService(
             ServerId = serverId,
             MapId = mapId,
             Build = build,
+            ContentVersion = contentVersion,
             StartedAt = now,
             LastSeenAt = now,
         };
