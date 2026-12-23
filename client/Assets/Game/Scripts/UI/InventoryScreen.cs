@@ -193,6 +193,7 @@ namespace Game.UI
 
                 _closing = _container;
                 _container = 0u;
+                _containerSeen = false; // or a right click next time still means "put in"
                 LetGo();
             }
         }

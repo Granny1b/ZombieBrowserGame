@@ -154,6 +154,9 @@ namespace Game.UI
 
         /// <param name="motor">Null = no living player.</param>
         /// <param name="keys">False while a screen has the keys.</param>
+        /// <summary>Holding F does a step where the player stands, as of the last frame.</summary>
+        public bool IsAtStep { get; private set; }
+
         /// <param name="promptIsFree">F has nothing to pick up or open here.</param>
         public void Update(IPlayerMotorView motor, Camera camera, bool keys, bool promptIsFree, float now)
         {
@@ -166,6 +169,7 @@ namespace Game.UI
             if (motor == null || camera == null)
             {
                 _missions.LetGo();
+                IsAtStep = false;
                 Hide();
                 return;
             }
@@ -197,6 +201,7 @@ namespace Game.UI
             var active = keys && keyboard != null && Cursor.lockState == CursorLockMode.Locked;
             _letGoFirst &= keyboard != null && keyboard.fKey.isPressed;
             var here = _missions.FindHold(feet, eye, now, MissionReach.IsInSight);
+            IsAtStep = here >= 0;
             if (_missions.Holding >= 0)
             {
                 if (here != _missions.Holding || !active && !BotHolds || active && !keyboard.fKey.isPressed)

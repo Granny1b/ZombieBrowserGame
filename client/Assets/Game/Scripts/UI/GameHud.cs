@@ -829,7 +829,7 @@ namespace Game.UI
                 : HeldWeapon.None;
             var open = GameScreens.Current != null; // the key that closes a screen does nothing else
             _items.Update(alive, state.Position, HitboxLayout.Eye(state.Position, state.Posture), held, _loot.Notice, now);
-            _loot.Update(alive ? _motor : null, _camera, !open && !_items.IsOpen, now);
+            _loot.Update(alive ? _motor : null, _camera, !open && !_items.IsOpen, _missions.IsAtStep, now);
             var keys = alive && !open && !PlayerInputSampler.ScreenOpen && !PlayerInputSampler.TypedThisFrame &&
                        Cursor.lockState == CursorLockMode.Locked;
             frame = new HudFrame(alive ? _motor : null, _camera, alive, keys, now);

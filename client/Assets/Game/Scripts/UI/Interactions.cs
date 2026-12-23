@@ -18,7 +18,8 @@ namespace Game.UI
     }
 
     /// <summary>
-    /// Who gets the F key: what lies on the ground first (<see cref="LootPrompt.UsesKey"/>), then the nearest of these, then a
+    /// Who gets the F key: what lies on the ground first (<see cref="LootPrompt.UsesKey"/>; where a mission's step is done only
+    /// while the player looks at it, <see cref="LootPrompt.IsLookedAt"/>), then the nearest of these, then a
     /// mission. One that throws is logged once and not asked again.
     /// </summary>
     public static class Interactions

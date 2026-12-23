@@ -93,6 +93,45 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void AfterACrateThatStillStandsThere_ARightClickFitsAPartAgain()
+        {
+            var match = new TestMatch();
+            var p = WithCarbineAnd(match, Silencer);
+            Assert.That(match.Server.DropCrate(p, new[] { ("ammo.9mm", 5) }));
+            match.Run(24);
+            var crate = p.Inventory.Ground.Values.Last(g => g.Kind == GroundKind.Crate && g.Quantity > 0);
+            p.Feet = crate.Position;
+            var screen = Screen(p.Inventory);
+            screen.OpenContainer(crate.Handle, 0f);
+            match.Run(24);
+            StepWith(screen, p, 1f);
+            Assert.That(p.Inventory.OpenHandle, Is.EqualTo(crate.Handle));
+            screen.Close(false);
+            StepWith(screen, p, 1.1f);
+            match.Run(24);
+            StepWith(screen, p, 2f);
+            Assert.That(p.Inventory.OpenHandle, Is.Zero);
+            Assert.That(p.Inventory.Ground.ContainsKey(crate.Handle), "it still stands there");
+
+            screen.Open(3f);
+            StepWith(screen, p, 3.1f);
+            var at = Centre(screen, PackSpotOf(p, Silencer));
+            StepWith(screen, p, 4f, Mouse(at));
+            StepWith(screen, p, 4.1f, Mouse(at, right: true));
+            match.Run(40);
+            Assert.That(Content.Catalog.PartItem(Carbine(p).Parts[1]), Is.EqualTo(Item(Silencer)));
+            screen.Close(false);
+        }
+
+        [TestCase(0f, 0f, 1.5f, true, "in front, on the ground, while looking straight ahead")]
+        [TestCase(0f, 0f, 0.4f, true, "at the feet")]
+        [TestCase(0.8f, 0f, 1.2f, true, "a little to the side")]
+        [TestCase(-1f, 0f, -0.6f, false, "behind")]
+        [TestCase(1.2f, 0f, 0.1f, false, "beside")]
+        public void WhatThePlayerLooksAt_IsInFront(float x, float y, float z, bool expected, string why) =>
+            Assert.That(LootPrompt.IsLookedAt(new Vector3(0f, 1.6f, 0f), Vector3.forward, new Vector3(x, y, z)), Is.EqualTo(expected), why);
+
+        [Test]
         public void AClickOnAnEmptyPlace_PutsThePartOn_ARightClickTakesItOff()
         {
             var match = new TestMatch();

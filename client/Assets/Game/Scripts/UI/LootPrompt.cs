@@ -43,8 +43,23 @@ namespace Game.UI
         /// <summary>The server's last refusal, for a moment.</summary>
         public string Notice { get; private set; } = string.Empty;
 
-        /// <summary><paramref name="keys"/> false: the inventory screen has the keys.</summary>
-        public void Update(IPlayerMotorView motor, Camera camera, bool keys, float now)
+        /// <summary>
+        /// Whether the player means this thing and not something else in reach: it is under the crosshair, or in front of them
+        /// however low it stands.
+        /// </summary>
+        public static bool IsLookedAt(Vector3 eye, Vector3 look, Vector3 at)
+        {
+            var to = at - eye;
+            return Vector3.Dot(to.normalized, look.normalized) > 0.9f ||
+                   Vector2.Dot(new Vector2(to.x, to.z).normalized, new Vector2(look.x, look.z).normalized) > 0.8f;
+        }
+
+        /// <param name="keys">False: the inventory screen has the keys.</param>
+        /// <param name="atMission">
+        /// F also does a mission's step here. Then it is for things only while the player looks at them: a crate behind the
+        /// player that does not fit into the backpack would keep them from the mission.
+        /// </param>
+        public void Update(IPlayerMotorView motor, Camera camera, bool keys, bool atMission, float now)
         {
             if (Notice.Length > 0 && now > _noticeUntil)
             {
@@ -69,7 +84,7 @@ namespace Game.UI
             var eye = HitboxLayout.Eye(state.Position, state.Posture);
             var keyboard = Keyboard.current;
             var active = keys && keyboard != null && Cursor.lockState == CursorLockMode.Locked;
-            if (_inventory.TryFindTarget(state.Position, eye, look, out var target))
+            if (_inventory.TryFindTarget(state.Position, eye, look, out var target) && (!atMission || IsLookedAt(eye, look, target.Position)))
             {
                 UsesKey = target.Quantity > 0;
                 if (target.Handle != _shownHandle || target.Quantity != _shownQuantity)

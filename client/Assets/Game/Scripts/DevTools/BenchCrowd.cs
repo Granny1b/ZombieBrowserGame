@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Game.Core;
 using Game.Net;
 using Game.Player;
@@ -36,6 +37,7 @@ namespace Game.DevTools
         {
             catalog.RegisterHitShapes();
             _views = new ZombieViews(catalog);
+            var types = OrdinaryTypes(catalog);
             _crowd.Listener = _views;
             _centres.AddRange(Places(eye, yaw, zombies, ground));
             _keys = new ZombieKey[_centres.Count];
@@ -45,7 +47,7 @@ namespace Game.DevTools
                 _keys[i] = KeyAt(i, 1);
                 _message.Enters.Add(new ZombieEnter
                 {
-                    Index = i, Definition = (byte)Type(i, catalog.Definitions.Length), Outfit = ZombieAnatomy.Preset((ZombieStyle)(i % ZombieAnatomy.Styles)),
+                    Index = i, Definition = (byte)Type(i, types), Outfit = ZombieAnatomy.Preset((ZombieStyle)(i % ZombieAnatomy.Styles)),
                     Loss = Loss(i), Dead = i % 20 == 19, From = _keys[i], To = _keys[i],
                 });
             }
@@ -59,8 +61,15 @@ namespace Game.DevTools
 
         public int Zombies => _centres.Count;
 
+        /// <summary>
+        /// The types that zones spawn by themselves. A mission's guards are left out: with every new one the crowd would be
+        /// another one, and two builds could not be compared.
+        /// </summary>
+        public static int[] OrdinaryTypes(ZombieCatalog catalog) =>
+            Enumerable.Range(0, catalog.Definitions.Length).Where(i => catalog.Definitions[i].SpawnWeight > 0).ToArray();
+
         /// <summary>Four of five are the ordinary kind, the others soldiers in turn.</summary>
-        private static int Type(int i, int types) => i % 5 == 4 && types > 1 ? 1 + i / 5 % (types - 1) : 0;
+        private static int Type(int i, int[] types) => i % 5 == 4 && types.Length > 1 ? types[1 + i / 5 % (types.Length - 1)] : types[0];
 
         /// <summary>One of six was shot before: an arm, a leg or a hand is gone.</summary>
         private static LimbLoss Loss(int i) => i % 6 != 5 ? LimbLoss.None
