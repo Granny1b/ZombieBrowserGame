@@ -1,0 +1,21 @@
+{
+    "name": "Game.Weather.Editor",
+    "rootNamespace": "Game.Weather.Editor",
+    "references": [
+        "Game.Core",
+        "Game.Net",
+        "Game.Weather",
+        "Game.DevTools.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

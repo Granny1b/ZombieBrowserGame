@@ -62,6 +62,13 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void TheWeather_IsClear_UnlessTheAddressSaysOtherwise()
+        {
+            Assert.That(BenchPlan.Parse("http://localhost/?bench=all", out _).Weather, Is.Null);
+            Assert.That(BenchPlan.Parse("http://localhost/?bench=all&weather=overcast", out _).Weather, Is.EqualTo("overcast"));
+        }
+
+        [Test]
         public void ThePlaces_AreOnTheGeneratedMap() => Assert.That(BenchPlan.Map, Is.EqualTo(LocalMapGenerator.AlderVale));
 
         [Test]
