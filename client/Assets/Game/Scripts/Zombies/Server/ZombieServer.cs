@@ -6,6 +6,7 @@ using Game.Net.Combat;
 using UnityEngine;
 
 [assembly: InternalsVisibleTo("Game.Tests.Zombies")]
+[assembly: InternalsVisibleTo("Game.Zombies.Editor")]
 
 namespace Game.Zombies.Server
 {
@@ -133,7 +134,7 @@ namespace Game.Zombies.Server
             }
         }
 
-        /// <summary>Tests: paths of their own.</summary>
+        /// <summary>Tests and the spawn editor: paths of their own.</summary>
         internal IZombiePaths Paths { set => _brain.Paths = value; }
 
         public bool TrySpawn(int definition, Vector3 feet, float yaw, uint tick, out int index)
@@ -165,6 +166,7 @@ namespace Game.Zombies.Server
             var z = _zombies[index];
             z.Active = true;
             z.DefinitionIndex = definition;
+            z.Zone = -1;
             z.Settings = settings;
             z.Outfit = _definitions[definition].Outfit(_random >> 8);
             z.Loss = LimbLoss.None;
@@ -200,6 +202,18 @@ namespace Game.Zombies.Server
             _interest.OnSpawned(index);
             _stats.Spawned++;
             return true;
+        }
+
+        public void SetZone(int index, int zone) => _zombies[index].Zone = zone;
+
+        public void CountZones(int[] alive)
+        {
+            Array.Clear(alive, 0, alive.Length);
+            for (var i = 0; i < _used; i++)
+            {
+                var z = _zombies[i];
+                if (z.Alive && (uint)z.Zone < (uint)alive.Length) alive[z.Zone]++;
+            }
         }
 
         /// <summary>Every shot that was really fired is heard, whatever it hit.</summary>
