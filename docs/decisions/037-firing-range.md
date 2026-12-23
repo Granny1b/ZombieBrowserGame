@@ -28,9 +28,9 @@ This differs from W17, which chose bots on marks because server dummies would ha
 
 **R6. Armour: none, light, heavy (key J).** Light is the weakest vest and helmet of the item list. Heavy is the strongest tier the combat rules want weapons judged against (`ArmorPreviewTiersPermille`); no such item exists, and the panel calls it a test value. Armour on a target does not wear out.
 
-**R7. What the range changes on its host while it runs,** in memory only: no zombies, kill feed off (it knows players only), the start places moved to the firing line, and a crate of rounds emptied into the backpack when few are left (`IInventoryServer.DropCrate`, the way of mission rewards).
+**R7. What the range changes on its host while it runs,** in memory only: no zombies (switched off until the targets stand, because both install themselves in no promised order), kill feed off (it knows players only), the start places moved to the firing line, and a crate of rounds emptied into the backpack when few are left (`IInventoryServer.DropCrate`, the way of mission rewards).
 
-**R8. Rules of the targets.** A dead one stands up after 2 s. One that was hit and left alone for 5 s is whole again, or the next kill would look too fast. Another weapon or key K starts everything over. Neighbours stand far apart, so pellets that pass a near target do not start the clock of the one behind it.
+**R8. Rules of the targets.** A dead one stands up after 2 s. One that was hit and left alone for 5 s is whole again, or the next kill would look too fast. Another weapon or key K starts everything over; a shot fired before that moment, also a bolt still in the air, hurts but is not counted, and the target is whole again a tick later. Neighbours stand far apart, so pellets that pass a near target do not start the clock of the one behind it.
 
 ## Checked
 
@@ -38,6 +38,7 @@ This differs from W17, which chose bots on marks because server dummies would ha
 - Real runs as host in the editor, played by a script through the game's own input: 
   - carbine and bolt-action rifle, 6 targets with 3 armours each, held against the recoil: 36 of 36 kills with the shots and the time of the paper (carbine without armour 6 shots and 0.43 s up to 54 m, 8 and 0.60 s at 154 m; the rifle 2 and 1.33 s);
   - carbine without holding against it: 73 shots do not kill at 50 m, and the trace climbs 5.1 degrees in 16 shots, as the pattern says (5.25);
+  - with 20 zombies set, once in the normal order and once with their server already running before the range arrived: the range switches them off, 6 of 6 targets die as on paper both times (carbine, no armour);
   - the spare rounds never ran out; no exception, no refused shot.
 - After play mode git is clean.
 

@@ -23,6 +23,9 @@ namespace Game.DevTools
         /// <summary>The scene's places where players start (<c>GreyBoxSceneGenerator</c>).</summary>
         private const string SpawnPoints = "SpawnPoints";
 
+        /// <summary>In an assembly with the network library, which the tools do not know.</summary>
+        public const string ZombiesName = "FishNetZombies";
+
         private readonly FiringRangeLog _log = new FiringRangeLog();
         private FiringRangeLane _lane;
         private FiringRangeAmmo _ammo;
@@ -89,11 +92,6 @@ namespace Game.DevTools
                 }
             }
 
-            if (NetServices.Session is Component session && session.GetComponent("FishNetZombies") is Behaviour zombies)
-            {
-                zombies.enabled = false; // Tools > Zombies may be on from another day
-            }
-
             _lane = new FiringRangeLane();
             _ammo = new FiringRangeAmmo();
         }
@@ -105,8 +103,27 @@ namespace Game.DevTools
             Current = Current == this ? null : Current;
         }
 
+        /// <summary>
+        /// Tools > Zombies may be on from another day, and their server takes every hit on a crowd. They install themselves at
+        /// the same moment as the range, in no promised order, so this is asked until the targets stand. Switched off, they
+        /// give the damage service back its shots.
+        /// </summary>
+        private static void SwitchZombiesOff()
+        {
+            if (NetServices.Session is Component session && session.GetComponent(ZombiesName) is Behaviour zombies && zombies.enabled)
+            {
+                zombies.enabled = false;
+                Debug.Log("[Firing range] the zombies are switched off here.");
+            }
+        }
+
         private void Update()
         {
+            if (_targets == null)
+            {
+                SwitchZombiesOff();
+            }
+
             var runs = NetServices.Session != null && NetServices.Session.ServerState == NetConnectionState.Started;
             if (runs && _targets == null && NetServices.HitValidation != null && NetServices.Damage != null)
             {

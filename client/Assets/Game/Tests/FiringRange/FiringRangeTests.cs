@@ -399,6 +399,53 @@ namespace Game.Tests.FiringRange
             Assert.That(host.Log.DamageCentiHp, Is.EqualTo(Rules.MaxHealthCentiHp), "the two hits of the first weapon are not in it");
         }
 
+        /// <summary>The key is pressed between two ticks, so the next tick may bring a shot before it starts over.</summary>
+        [Test]
+        public void StartOver_ForgetsAShotOfTheSameTick_WithItsHit()
+        {
+            using var host = new Host(Rifle(), FireMode.Semi, Rules, new[] { new Vector3(0f, 0f, 10f) });
+            var at = new Vector3(0f, Chest, 10f);
+            host.Targets.StartOver();
+            host.Step(true, at);
+            Assert.That(host.Fired, Is.EqualTo(1));
+            for (var i = 0; i < 40; i++)
+            {
+                host.Step(false);
+            }
+
+            Assert.That(host.Log.Shots + host.Log.ShotsThatHit, Is.Zero);
+            Assert.That(host.Log.DamageCentiHp, Is.Zero);
+            Assert.That(host.Targets.HealthCentiHp(0), Is.EqualTo(Rules.MaxHealthCentiHp));
+            host.ShootUntilDead(at);
+            Assert.That(host.Log.LastKill.Shots, Is.EqualTo(TtkModel.ShotsToKill(Rifle(), Rules.MaxHealthCentiHp, HitboxRegion.Torso, 1000)));
+            Assert.That(host.Log.Shots, Is.EqualTo(host.Log.LastKill.Shots));
+            Assert.That(host.Log.DamageCentiHp, Is.EqualTo(Rules.MaxHealthCentiHp));
+        }
+
+        [Test]
+        public void StartOver_ForgetsABoltThatIsStillInTheAir()
+        {
+            var bow = Rifle();
+            bow.Projectile = true;
+            bow.MuzzleVelocityCmPerS = 10000;
+            bow.ZeroDistanceCm = 5000;
+            using var host = new Host(bow, FireMode.Semi, Rules, new[] { new Vector3(0f, 0f, 50f) });
+            host.Step(true, new Vector3(0f, Chest, 50f));
+            Assert.That(host.Fired, Is.EqualTo(1));
+            Assert.That(host.Log.ShotsThatHit, Is.Zero, "it flies for half a second");
+            host.Targets.StartOver();
+            var hurt = false;
+            for (var i = 0; i < 40; i++)
+            {
+                host.Step(false);
+                hurt |= host.Targets.HealthCentiHp(0) < Rules.MaxHealthCentiHp;
+            }
+
+            Assert.That(hurt, Is.True, "it never arrived: nothing was tested");
+            Assert.That(host.Log.Shots + host.Log.ShotsThatHit, Is.Zero);
+            Assert.That(host.Targets.HealthCentiHp(0), Is.EqualTo(Rules.MaxHealthCentiHp));
+        }
+
         [Test]
         public void TwoShotsInOneTick_TheOneThatKilledIsTheLast()
         {
@@ -490,6 +537,7 @@ namespace Game.Tests.FiringRange
             var built = CompilationPipeline.GetAssemblies(AssembliesType.PlayerWithoutTestAssemblies).Select(a => a.name).ToArray();
             Assert.That(built, Does.Contain("Game.DevTools").And.Not.Contain("Game.FiringRange"));
             Assert.That(CompilationPipeline.GetAssemblies(AssembliesType.Editor).Select(a => a.name), Does.Contain("Game.FiringRange"));
+            Assert.That(TypeCache.GetTypesDerivedFrom<MonoBehaviour>().Any(t => t.Name == DevTools.FiringRange.ZombiesName), Is.True, "nobody would switch them off");
             Assert.That(FiringRangeAmmo.FindServer()?.PropertyType, Is.EqualTo(typeof(IInventoryServer)), "without it the rounds run out");
         }
     }

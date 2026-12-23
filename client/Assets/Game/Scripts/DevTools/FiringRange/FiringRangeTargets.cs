@@ -53,6 +53,10 @@ namespace Game.DevTools
             /// <summary>Came in before the damage of this tick is applied, and those of the tick before, which are.</summary>
             public List<ShotHit> Arrived = new List<ShotHit>();
             public List<ShotHit> Applied = new List<ShotHit>();
+
+            /// <summary>The same two for a shot from before the numbers started over: it hurts, but counts nowhere.</summary>
+            public bool OldArrived;
+            public bool OldApplied;
         }
 
         private readonly List<Target> _targets = new List<Target>();
@@ -64,6 +68,10 @@ namespace Game.DevTools
         private RangeArmor _worn;
         private bool _startOver;
         private bool _allWhole;
+
+        /// <summary>The input ticks of the newest shot, and of the last one that belongs to the numbers before these.</summary>
+        private uint _newestShot;
+        private uint _oldShots;
 
         /// <param name="shooter">The weapon the player holds and its newest shot; null when there is none.</param>
         public FiringRangeTargets(IHitValidationService shots, IDamageService damage, FiringRangeLog log, IEnumerable<Vector3> feet,
@@ -151,9 +159,9 @@ namespace Game.DevTools
         {
             foreach (var target in _targets)
             {
-                if (_allWhole)
+                if (_allWhole || target.OldApplied)
                 {
-                    target.Applied.Clear(); // of the weapon before this one, whose numbers are gone
+                    target.Applied.Clear(); // they belong to numbers that are gone
                 }
 
                 Settle(target, serverTick);
@@ -164,12 +172,17 @@ namespace Game.DevTools
                 _startOver = false;
                 Log.Clear();
                 _allWhole = true;
+                _oldShots = _newestShot;
+                foreach (var target in _targets)
+                {
+                    target.OldArrived |= target.Arrived.Count > 0; // the damage of this tick is still to come
+                }
             }
 
             foreach (var target in _targets)
             {
                 // Before the damage of this tick, so a hit that is under way lands on the whole body.
-                if (_allWhole || (target.Alive ? target.HitAt != 0 && serverTick >= target.HitAt + HealTicks
+                if (_allWhole || target.OldApplied || (target.Alive ? target.HitAt != 0 && serverTick >= target.HitAt + HealTicks
                         : target.DiedAt == 0 || serverTick >= target.DiedAt + DownTicks))
                 {
                     StandUp(target, serverTick);
@@ -181,6 +194,7 @@ namespace Game.DevTools
                 }
 
                 (target.Arrived, target.Applied) = (target.Applied, target.Arrived);
+                (target.OldArrived, target.OldApplied) = (false, target.OldArrived);
             }
 
             _allWhole = false;
@@ -271,6 +285,7 @@ namespace Game.DevTools
             if (result.Verdict == FireVerdict.Evaluated && _shooter() is { } shooter)
             {
                 Use(shooter);
+                _newestShot = Math.Max(_newestShot, result.InputTick);
                 Log.Shot(result.InputTick, submission.Request.Direction, shooter);
             }
         }
@@ -284,6 +299,12 @@ namespace Game.DevTools
                 return;
             }
 
+            if (hit.InputTick <= _oldShots)
+            {
+                target.OldArrived = true; // a bolt that was in the air when the numbers started over
+                return;
+            }
+
             // The settings come with the shot, so a part on the weapon is in the numbers without a word about it here.
             var shooter = _shooter() ?? default;
             shooter.WeaponIndex = hit.WeaponIndex;
@@ -294,7 +315,14 @@ namespace Game.DevTools
         }
 
         /// <summary>Another weapon finds whole targets.</summary>
-        private void Use(in RangeShooter shooter) => _allWhole |= Log.Use(shooter);
+        private void Use(in RangeShooter shooter)
+        {
+            if (Log.Use(shooter))
+            {
+                _allWhole = true;
+                _oldShots = _newestShot;
+            }
+        }
 
         public int ArmorPermille(int entityId, HitboxRegion region) =>
             Find(entityId) != null ? _worn.On(region) : _armor?.ArmorPermille(entityId, region) ?? 0;
