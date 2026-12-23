@@ -18,6 +18,9 @@ namespace Game.DevTools
     /// </summary>
     public sealed class BenchPlan
     {
+        /// <summary><see cref="Game.Net.MapInfo.MapId"/> of the only map the places are on.</summary>
+        public const string Map = "aldervale";
+
         public const int MaxZombies = 300;
         public const int MaxPlayers = 40;
 
@@ -67,10 +70,10 @@ namespace Game.DevTools
                 plan.Cases.Add(new BenchCase { Name = part, X = place.X, Z = place.Z, Yaw = place.Yaw, Zombies = zombies, Players = players });
             }
 
-            plan.Seconds = Number(url, "seconds", 1f, 300f) ?? plan.Seconds;
-            plan.SettleSeconds = Number(url, "settle", 0f, 60f) ?? plan.SettleSeconds;
-            plan.ShadowDistance = Number(url, "shadow", 0f, 500f);
-            plan.DetailBias = Number(url, "lod", 0.1f, 10f);
+            plan.Seconds = Number(url, "seconds", 1f, 300f, ref problem) ?? plan.Seconds;
+            plan.SettleSeconds = Number(url, "settle", 0f, 60f, ref problem) ?? plan.SettleSeconds;
+            plan.ShadowDistance = Number(url, "shadow", 0f, 500f, ref problem);
+            plan.DetailBias = Number(url, "lod", 0.1f, 10f, ref problem);
             plan.Physics = Value(url, "physics") == "1";
             return plan;
         }
@@ -82,10 +85,23 @@ namespace Game.DevTools
                    int.TryParse(bits[at], NumberStyles.None, CultureInfo.InvariantCulture, out count) && count <= most;
         }
 
-        private static float? Number(string url, string name, float least, float most) =>
-            float.TryParse(Value(url, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value >= least && value <= most
-                ? value
-                : (float?)null;
+        /// <summary>Null when it is not asked for. A wrong value is a problem, never silently another one.</summary>
+        private static float? Number(string url, string name, float least, float most, ref string problem)
+        {
+            var asked = Value(url, name);
+            if (string.IsNullOrEmpty(asked))
+            {
+                return null;
+            }
+
+            if (float.TryParse(asked, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value >= least && value <= most)
+            {
+                return value;
+            }
+
+            problem = string.Format(CultureInfo.InvariantCulture, "{0}={1} is not a number from {2} to {3}", name, asked, least, most);
+            return null;
+        }
 
         /// <summary>The value of a switch in a page address, or null.</summary>
         internal static string Value(string url, string name)

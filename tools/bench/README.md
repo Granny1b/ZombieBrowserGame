@@ -30,7 +30,12 @@ beside the next one. (`-devBuild` has the tools too, but its engine code is slow
 
 **Reading the table.** `mean ms`, `95%` and `99%` are main-thread work per picture; 60 pictures per second leave 16.7 ms.
 `outside` is the same mean measured by the page instead of the game: they must agree. A difference between two builds
-smaller than `spread` says nothing. `seen`, `moving`, `frozen`, `bakes` and `animators` come from `Core/CrowdDrawStats.cs`.
+smaller than `spread` says nothing. `seen`, `moving`, `frozen`, `bakes` and `animators` come from `Core/CrowdDrawStats.cs`;
+they are `-` while the build's zombie code does not fill it.
+
+With `--cpu 4` compare two builds with care once they fall below 60 pictures per second. Some work belongs to the second, not to the
+picture (a zombie's new pose, server messages). A slower build does more of it in each picture, so its `mean ms` grows by more than its
+own slowness. Trust the rows at full speed for "how much faster", and `pictures/s` for "how it feels".
 
 **On another computer** (a real laptop, same home network):
 

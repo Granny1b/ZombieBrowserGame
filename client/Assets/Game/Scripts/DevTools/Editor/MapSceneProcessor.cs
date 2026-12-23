@@ -43,11 +43,8 @@ namespace Game.DevTools.Editor
 
             var server = BuildPipeline.GetBuildTargetGroup(report.summary.platform) == BuildTargetGroup.Standalone &&
                          EditorUserBuildSettings.standaloneBuildSubtarget == StandaloneBuildSubtarget.Server;
-            var pipeline = info.GetComponent<ScenePipelineOverride>();
-            if (pipeline != null && report.summary.platform != BuildTarget.WebGL)
-            {
-                Object.DestroyImmediate(pipeline);
-            }
+            // A map made before ADR 027 still has the component that brought its own render settings; its script is gone.
+            GameObjectUtility.RemoveMonoBehavioursWithMissingScript(info.gameObject);
 
             if (!server)
             {
