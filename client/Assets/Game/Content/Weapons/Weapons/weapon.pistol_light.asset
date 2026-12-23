@@ -74,7 +74,7 @@ MonoBehaviour:
   ReachCm: 0
   SweepRadiusCm: 0
   NoiseRadiusCm: 6000
-  AttachmentSlots: 0
+  AttachmentSlots: 3
   ModelId: weapon.pistol_light
   IconId: icon.weapon.pistol_light
   FireSoundId: sfx.weapon.pistol_light.fire

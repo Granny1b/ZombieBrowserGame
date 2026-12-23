@@ -34,6 +34,14 @@ MonoBehaviour:
   - {fileID: 11400000, guid: bbad87c38791e784f89c7380e5d7a35e, type: 2}
   - {fileID: 11400000, guid: 7abe207fe426cd043985b1bf4c5ecb75, type: 2}
   - {fileID: 11400000, guid: 8678726bf4da515408a167869accc6fb, type: 2}
+  - {fileID: 11400000, guid: c1d3ee256cda26b4e89c69094aba3c59, type: 2}
+  - {fileID: 11400000, guid: 0420736f35129904981178aba5627f9d, type: 2}
+  - {fileID: 11400000, guid: 8b9c4ed518a58b3448c460bc27287aac, type: 2}
+  - {fileID: 11400000, guid: cdade9963395beb439c1ec35a32f1c8b, type: 2}
+  - {fileID: 11400000, guid: 36d232f48febfa044a7e0532768c6dba, type: 2}
+  - {fileID: 11400000, guid: b9cb336ec65f4f24eb4a2e815cd74523, type: 2}
+  - {fileID: 11400000, guid: 5ffdd3989b7012f45bc2b0eb75e7c3c2, type: 2}
+  - {fileID: 11400000, guid: d28e08f3fc3a0db408666c10d5447f69, type: 2}
   BaseSlots: 8
   BaseCarryGrams: 20000
   PlaceholderMaterial: {fileID: 2100000, guid: a437fd17a4be4d948b59e28846ea59b2, type: 2}

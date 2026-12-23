@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Net;
+using Game.Net.Combat;
 using Game.Weapons;
 using UnityEngine;
 
@@ -14,7 +15,7 @@ namespace Game.Inventory
     [CreateAssetMenu(menuName = "Game/Items/Item", fileName = "item.new")]
     public sealed class ItemDefinition : ScriptableObject
     {
-        [Tooltip("Stable forever: weapon.*, ammo.*, armor.*, helmet.*, backpack.*, med.*, food.*, drink.*, misc.*")]
+        [Tooltip("Stable forever: weapon.*, ammo.*, armor.*, helmet.*, backpack.*, med.*, food.*, drink.*, attachment.*, misc.*")]
         public string Id = "misc.new";
 
         public string DisplayName = "New item";
@@ -69,7 +70,8 @@ namespace Game.Inventory
         [Tooltip("Asset id of the icon.")]
         public string IconId = string.Empty;
 
-        public ItemSettings Bake(WeaponCatalog weapons)
+        /// <param name="parts">Null = nothing is a part of a weapon (a single item in a tool or test).</param>
+        public ItemSettings Bake(WeaponCatalog weapons, AttachmentCatalog parts = null)
         {
             var settings = new ItemSettings
             {
@@ -94,7 +96,35 @@ namespace Game.Inventory
                 settings.AmmoIds = ammo.ToArray();
             }
 
+            var number = Category == ItemCategory.Attachment && parts != null
+                ? Array.FindIndex(parts.Attachments, a => a != null && a.Id == Id) + 1
+                : 0;
+            if (number > 0)
+            {
+                // ADR 034: like a weapon's magazine, what a part does comes from the attachment with the same id.
+                var part = parts.Attachments[number - 1];
+                settings.PartNumber = number;
+                settings.PartPlace = PlaceOf(part.Slot);
+                settings.PartRounds = part.Effects.MagazineRounds;
+                settings.PartWeaponIds = Array.ConvertAll(
+                    Array.FindAll(weapons != null ? weapons.Weapons : Array.Empty<WeaponDefinition>(), part.Fits), w => w.Id);
+            }
+
             return settings;
+        }
+
+        /// <summary>The place of a part among the five of <see cref="WeaponParts"/>: the number of the flag's bit. -1 = none.</summary>
+        public static int PlaceOf(AttachmentSlotFlags slot)
+        {
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                if ((int)slot == 1 << place)
+                {
+                    return place;
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>What the rules use; names and asset ids are not part of it.</summary>

@@ -90,7 +90,7 @@ MonoBehaviour:
   ReachCm: 0
   SweepRadiusCm: 0
   NoiseRadiusCm: 11000
-  AttachmentSlots: 0
+  AttachmentSlots: 15
   ModelId: weapon.ar_carbine
   IconId: icon.weapon.ar_carbine
   FireSoundId: sfx.weapon.ar_carbine.fire
