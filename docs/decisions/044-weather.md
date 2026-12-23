@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
-| **State** | Nothing is built. The owner chose all defaults (Q1 to Q5) on 2026-12-23 and asked for stage 1 as soon as `fair-play` is joined. Stages 2 to 4 have not been ordered |
+| **Status** | Accepted for stage 1 (owner, 2026-12-23) |
+| **State** | Stage 1 is built on `wave3/weather` (2026-12-23), off by default, not online: see [Stage 1: what was built and measured](#stage-1-what-was-built-and-measured). The owner chose all defaults (Q1 to Q5). Stages 2 to 4 have not been ordered |
 | **Date** | 2026-12-23 |
 | **Deciders** | Project owner. Study and draft by Claude Code |
 | **Roadmap item** | Phase 7: "Day/night (optional), basic weather (optional)" |
@@ -195,7 +195,7 @@ What the server sends today **[C]**: players up to 80 m, plus 10 % before they a
 | | Limit for all weather together | How it is measured |
 |---|---|---|
 | Main thread | 0.1 ms, 0.4 ms at 4x slowed processor; +2 draw calls | `tools/bench`, town 0 and 40, mall 40 and 80, field; before and after in turns, three runs |
-| Graphics chip, Low (0.56 of Medium's points) | 0.5 ms | new in the bench: `--gpu weak` and a graphics time per picture |
+| Graphics chip, Low (0.56 of Medium's points) | 0.5 ms | new in the bench: `--gpu weak --unlimited`, at two sizes |
 | Graphics chip, Medium | 0.7 ms | same |
 | Graphics chip, High | 1.1 ms (1.6 times Medium's points) | same |
 | Stage 1 and 2 only, any level | 0.3 ms | same |
@@ -205,7 +205,7 @@ What the server sends today **[C]**: players up to 80 m, plus 10 % before they a
 
 Memory and download are the same on all levels. The page has 89.4 million bytes; with 4 reserved for zombie looks, 1.5 leaves about 5 under the limit of 100.
 
-**The bench needs two small additions first:** choose the weak chip (Chrome's `--force_low_power_gpu`; both this and the browser's [timer for the graphics chip](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/) worked in the test page), and `weather=<kind>` as a switch, in benchmark mode only.
+**The bench got three small additions:** the weak chip (`--gpu weak`, Chrome's `--force_low_power_gpu`), `weather=<kind>` as a switch, in benchmark mode only, and `--unlimited`: as many pictures as the PC can draw, so that the time from one picture to the next is the graphics chip's time where the chip is the slower part. The plan wanted the browser's own [timer for the graphics chip](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/). It does not measure the chip here: 7.18 ms at 480x270 and 7.17 ms at 1536x864 **[M]**.
 
 ## Stages
 
@@ -217,7 +217,7 @@ Each can go online alone and starts switched off (W3). The running threads own f
 | **Size** | medium | medium | snowfall small, wet ground large | medium, after 3 |
 | **New files** | `Weather/`, `Weather/Server/`, `Weather/Editor/`, `Net/FishNet.Weather/`, `Content/Weather/` | drops shader, roof picture tool | four shaders, material step | snow in the same shaders |
 | **Files of others** | `Admin/`, `Net/FishNet.Admin/` (**fair-play**); `infra/docker-compose.yml`, `.env.example` (**rehearsal**); `tools/bench`, `DevTools/Bench*`, map generator's list of steps (lead) | `Core/GameAudio*` (lead); setting for flashes: `UI/` settings (lead) | build step only | none |
-| **Wait for** | fair-play joined (owner, 2026-12-23). The two `infra/` files follow when rehearsal is joined; until then only the launch option exists | stage 1 | the trial in W7 | stage 3, the owner's eyes |
+| **Wait for** | fair-play joined (owner, 2026-12-23). The two `infra/` files followed when rehearsal was joined | stage 1 | the trial in W7 | stage 3, the owner's eyes |
 | **Does not wait for** | special-zombies: nothing in `Zombies/` or `NetInterest` changes | | | |
 
 Stage 1 begins with two checks of half an hour: that the three ambient colours take effect at once in a web build when changed in play (if not, the ambient values are written directly), and that the pictures of "clear" before and after are equal. Snowfall in stage 3 can go out before wet ground.
@@ -232,6 +232,53 @@ A later decision, not a stage: weather that changes play. It touches `Zombies/` 
 - **Roof picture:** small test scene with house, bridge, overhang, slope; drops at the wall; a moved house makes the fingerprint old.
 - **Art tool:** the place in the text is missing, or there twice: it stops and changes nothing; running it twice gives the same.
 - **Whole game:** server with 20 bots in WSL, tick times as before; two browsers side by side in the middle of a change; bench pictures of all three places in every weather.
+
+## Stage 1: what was built and measured
+
+Clear, overcast and mist; the server's schedule; the World page; `Tools > Weather`; `-weather`, `GAMESERVER_WEATHER`, and for tests `-weatherSeed N` and `-weatherFast N` (the schedule's time runs N times faster). All of this is **[M]**, 2026-12-23, on `wave3/weather`.
+
+**Different from the plan**
+
+- The state has no fields for wetness, snow, wind and lightning yet. They come with the stage that needs them and raise the message's version; page and server go online together anyway.
+- The three shader copies are put on *copies* of the materials in the scene while it is built (`WeatherSceneProcessor`, order 110). Nothing in the saved map changes, and the lead's list of map steps did not need a line.
+- `AdminCodec.Version` stays 2: fair-play's version 2 was never online.
+- The World page offers changes over 5 s, 30 s, 2 and 5 minutes, and does not show what comes next.
+
+**The checks before the start**
+
+| Check | Result |
+|---|---|
+| Ambient colours changed in play take effect in the web build | Yes. Floor near the camera in the mall, no fog and hardly any sun there: overcast adds 7.9 / 8.4 / 8.7 of 255 in the browser, 7.3 / 8.0 / 7.6 in the editor |
+| Clear is today's picture, editor | 0 pixels differ in 5 views of the island, also after weather and back. The test (`WeatherPictureTests`) first proves that its pictures show the sky, the leaves, the sea and the glitter, and takes "today" before anything of the weather exists |
+| Clear is today's picture, browser | The same commit built with and without the shader copies, each photographed twice at 1920x1080. Town and field: no pixel differs by more than 5 of 255, which is as much as one build differs from itself (film grain). Mall: 7 of 2 million pixels differ more, by up to 35, every time. All seven lie on edges where two parts of the building meet, none in the sky, leaves or sea. Probably the order of drawing; not proven |
+
+**With a real server**
+
+- Two browsers during a change of 30 s: after 14 s the ground in one picture had gone 48 % of its way, in the other 47 %. A third came in 6.5 s after the start, began in the middle and ended with the others.
+- Admin: overcast at 60 % is carried out, held and logged. A second change within a second is refused. A player who is not an admin gets no answer. On a server with weather off the answer is "off". Tried by hand in the browser too: the World page shows the choice, counts the seconds down, and "Let the server decide" goes back to clear.
+- The picture of a bug report (ADR 041) with weather on is right.
+- 20 bots, 100 zombies, 60 s, two turns each: a tick's middle value is 1.85 and 1.87 ms with weather off, 1.88 and 1.86 ms with a schedule that changes nine times in 80 s; its 99 % value 2.6 and 2.9 against 3.0 and 2.9. The highest single tick was 11.3 ms, in a stretch with weather on but not changing; apart from the first seconds after the bots joined, the other three runs stayed under 5.4.
+
+**Cost**
+
+1920x1080, Medium, one PC to itself, three turns in mixed order; the middle one, ms per picture. "Without" is the same commit without the shader copies.
+
+| | Without | Clear | Overcast |
+|---|---|---|---|
+| Processor, town, 0 zombies | 3.01 | 2.99 | 3.03 |
+| Processor, town, 40 | 5.84 | 5.79 | 5.77 |
+| Processor, field, 40 | 5.42 | 5.53 | 5.49 |
+| Processor slowed 4 times, town, 0 | 15.8 | 15.7 | 15.7 |
+| Processor slowed 4 times, town, 40 | 32.8 | 32.4 | 32.4 |
+| Processor slowed 4 times, field, 40 | 29.8 | 29.9 | 29.9 |
+| Weak graphics chip, town | 11.18 | 11.02 | 11.22 |
+| Weak graphics chip, mall | 18.8 | 18.6 | 18.1 |
+| Weak graphics chip, field | 7.55 | 7.50 | 7.60 |
+
+- No cost can be seen. How sure that is: turns of the same build differ by 0.1 to 0.4 ms at full speed, by up to 2 ms with the slowed processor, and on the weak chip by 0.1 to 0.3 ms (mall: up to 1.1). So the graphics budget of 0.3 ms is shown for town and field, not for the mall.
+- The weak chip is the one inside a Ryzen 9 7950X. At a quarter of the points the time falls to about half (town 5.3, mall 8.4, field 3.0), so it is the chip that is measured.
+- Draw calls are the same (405, 298 and 193 without zombies), memory too (593 MB in the town). The download grows by 5.8 kB, the code by nothing.
+- While the weather changes (one page on a real server, no zombies, 1600x905, two changes of 2 minutes ordered on the World page): 2.93 and 2.88 ms per picture against 2.92 before and 2.84 after, so about 0.04 ms. The longest picture in the stretch where a change began was 4.9 and 5.6 ms. Not measured with a slowed processor.
 
 ## Trying to break this plan
 
