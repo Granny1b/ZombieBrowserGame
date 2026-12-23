@@ -1,4 +1,6 @@
+using System.Globalization;
 using Game.Api.Data;
+using Game.Contracts.Common;
 using Game.Contracts.Characters;
 using Game.Contracts.GameServer;
 using Game.Contracts.Items;
@@ -53,8 +55,39 @@ internal sealed record ItemValue(
 internal sealed record ItemEntry(
     Guid ItemId, string DefinitionId, string Reason, Guid? RelatedId, ItemValue? Before, ItemValue? After);
 
+/// <summary>How far a character is with one mission (ADR 039): the step to do next, or when it can be started again, or neither.</summary>
+internal sealed record MissionEntry(string MissionId, int? Step, DateTimeOffset? OpenAgainAt)
+{
+    /// <summary>More than a mission can have; the game leaves out a step it does not know.</summary>
+    private const int MaxStep = 1000;
+
+    /// <summary>Null when it makes no sense.</summary>
+    public static MissionEntry? Of(MissionProgressDto? dto)
+    {
+        if (dto?.missionId is not { Length: <= CharacterMission.MissionIdMaxLength } id || !JournalEntry.IsDefinitionId(id)
+            || (dto.started && dto.step is < 0 or > MaxStep))
+        {
+            return null;
+        }
+
+        DateTimeOffset? openAgainAt = null;
+        if (!string.IsNullOrEmpty(dto.openAgainAt))
+        {
+            if (!DateTimeOffset.TryParseExact(dto.openAgainAt, ContractFormats.DateTimeUtc, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+                || at.Offset != TimeSpan.Zero)
+            {
+                return null;
+            }
+
+            openAgainAt = at;
+        }
+
+        return new MissionEntry(id, dto.started ? dto.step : null, openAgainAt);
+    }
+}
+
 /// <summary>One journal entry after its form was checked: either an item change, or something about a character.</summary>
-internal sealed record JournalEntry(string Kind, ItemEntry? Item, Guid CharacterId, CharacterStateDto? State)
+internal sealed record JournalEntry(string Kind, ItemEntry? Item, Guid CharacterId, CharacterStateDto? State, MissionEntry? Mission = null)
 {
     private const int MaxAmount = 1_000_000;
     private const int MaxSlot = 9_999;
@@ -74,6 +107,10 @@ internal sealed record JournalEntry(string Kind, ItemEntry? Item, Guid Character
                 return TryId(dto.characterId, out var character)
                     ? (new JournalEntry(dto.kind, null, character, dto.kind == JournalKinds.State ? dto.state : null), null)
                     : (null, "characterId is not a UUID");
+
+            // Never a reason to refuse a batch, which stops the game server: the replay leaves out what makes no sense.
+            case JournalKinds.Mission:
+                return (new JournalEntry(dto.kind, null, TryId(dto.characterId, out var who) ? who : Guid.Empty, null, MissionEntry.Of(dto.mission)), null);
 
             default:
                 return (null, "unknown kind");
@@ -189,7 +226,7 @@ internal sealed record JournalEntry(string Kind, ItemEntry? Item, Guid Character
     private static bool TryId(string? text, out Guid id) => Guid.TryParseExact(text, "D", out id) && id != Guid.Empty;
 
     /// <summary>The same rule as the game's <c>ItemCatalog</c>: lower-case words with dots between them.</summary>
-    private static bool IsDefinitionId(string? id) =>
+    internal static bool IsDefinitionId(string? id) =>
         id is { Length: > 0 and <= ItemInstance.DefinitionIdMaxLength }
         && id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '_' or '.')
         && id.Split('.') is { Length: > 1 } words

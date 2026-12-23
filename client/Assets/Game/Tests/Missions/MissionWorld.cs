@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Game.Contracts.GameServer;
 using Game.Missions;
 using Game.Missions.Server;
 using Game.Net;
@@ -63,7 +65,7 @@ namespace Game.Tests.Missions
     {
         public const int Bell = 0, Fort = 1, Elsewhere = 2;
 
-        public readonly MissionServer Server = new MissionServer();
+        public MissionServer Server { get; private set; } = new MissionServer();
         public readonly MissionCatalog Catalog;
         public readonly MissionPlaces Places;
         public readonly List<Walker> Walkers = new List<Walker>();
@@ -78,11 +80,31 @@ namespace Game.Tests.Missions
         /// <summary>The characters of one party.</summary>
         public readonly HashSet<Guid> Party = new HashSet<Guid>();
 
+        /// <summary>What the API would have, by character and mission. Everything goes through JSON as on the wire.</summary>
+        public readonly Dictionary<(Guid Who, string Mission), MissionProgressDto> Saved = new Dictionary<(Guid, string), MissionProgressDto>();
+
+        /// <summary>False: nothing is saved, or the API does not keep missions.</summary>
+        public bool Saves = true;
+
+        /// <summary>False: tickets still bring missions, but the API takes no more of them (it was just rolled back).</summary>
+        public bool SavingWorks = true;
+
+        /// <summary>The time of day when the server starts. It goes on with the ticks.</summary>
+        public DateTime Started = new DateTime(2026, 12, 23, 23, 59, 0, DateTimeKind.Utc);
+
+        /// <summary>The living guards, and every one that ever came.</summary>
+        public readonly List<CrowdHandle> Guards = new List<CrowdHandle>();
+        public readonly List<(string Zombie, Vector3 Place)> GuardsCame = new List<(string, Vector3)>();
+        public Func<bool> RoomForGuards = () => true;
+        public int GuardsAskedFor;
+
         private readonly MissionMessage _message = new MissionMessage();
         private readonly bool _isLent;
+        private readonly float _waitSeconds;
 
         public MissionWorld(float waitSeconds = -1f)
         {
+            _waitSeconds = waitSeconds;
             Catalog = ScriptableObject.CreateInstance<MissionCatalog>();
             Catalog.Missions = new[]
             {
@@ -145,6 +167,42 @@ namespace Game.Tests.Missions
             Walkers.Add(walker);
             Server.Join(walker.Who);
             return walker;
+        }
+
+        /// <summary>
+        /// The server was killed and starts again after <paramref name="secondsLater"/>: it knows only what was saved, its ticks
+        /// begin at 0, and the zombies are gone. Everybody comes back.
+        /// </summary>
+        public void Restart(float secondsLater = 0f)
+        {
+            Started += TimeSpan.FromSeconds(Seconds + secondsLater);
+            Now = 0;
+            Guards.Clear();
+            Server = new MissionServer();
+            Server.Begin(Places, this, _waitSeconds);
+            foreach (var walker in Walkers)
+            {
+                walker.Client.Clear();
+                Server.Join(walker.Who, SavedOf(walker));
+            }
+
+            Run(0.1f);
+        }
+
+        /// <summary>What a ticket brings; null from an API that does not keep missions.</summary>
+        public MissionProgressDto[] SavedOf(Walker walker) => Saves ? Saved.Where(s => s.Key.Who == walker.Who).Select(s => s.Value).ToArray() : null;
+
+        /// <summary>Its player goes and comes back.</summary>
+        /// <param name="isNewVisit">The character had left the world in between.</param>
+        public void Reconnect(Walker walker, bool isNewVisit)
+        {
+            walker.IsHere = false;
+            Server.Leave(walker.Who);
+            Run(0.1f);
+            walker.IsHere = true;
+            walker.Client.Clear();
+            Server.Join(walker.Who, isNewVisit ? SavedOf(walker) : null);
+            Run(0.1f);
         }
 
         public void Run(float seconds, Action each = null)
@@ -211,7 +269,7 @@ namespace Game.Tests.Missions
 
         bool IMissionWorld.IsInSight(Vector3 eye, Vector3 place) => Sight(eye, place);
 
-        bool IMissionWorld.GiveReward(in MissionPlayer player, MissionDefinition mission)
+        bool IMissionWorld.GiveReward(in MissionPlayer player, MissionDefinition mission, MissionProgressDto after, out bool isSaved)
         {
             var works = CratesWork && (CrateFor == null || CrateFor(player.Who));
             if (works)
@@ -219,8 +277,38 @@ namespace Game.Tests.Missions
                 Crates.Add((player.Who, mission.Id, player.Feet));
             }
 
+            isSaved = works && ((IMissionWorld)this).Save(player.Who, after);
             return works;
         }
+
+        bool IMissionWorld.Save(Guid who, MissionProgressDto progress)
+        {
+            if (Saves && SavingWorks)
+            {
+                Saved[(who, progress.missionId)] = JsonUtility.FromJson<MissionProgressDto>(JsonUtility.ToJson(progress));
+            }
+
+            return Saves && SavingWorks;
+        }
+
+        DateTime IMissionWorld.UtcNow => Started + TimeSpan.FromSeconds(Seconds);
+
+        bool IMissionWorld.TryPlaceGuard(string zombieId, Vector3 place, float nearest, float farthest, out CrowdHandle guard)
+        {
+            GuardsAskedFor++;
+            guard = default;
+            if (nearest < 20f || farthest <= nearest || !RoomForGuards())
+            {
+                return false;
+            }
+
+            GuardsCame.Add((zombieId, place));
+            guard = new CrowdHandle(CrowdIds.First, (uint)GuardsCame.Count); // the same place in the crowd again and again
+            Guards.Add(guard);
+            return true;
+        }
+
+        bool IMissionWorld.Lives(CrowdHandle guard) => Guards.Contains(guard);
 
         void IMissionWorld.MakeNoise(in MissionPlayer player, Vector3 place, float metres) => Noises.Add((player.EntityId, place, metres));
 

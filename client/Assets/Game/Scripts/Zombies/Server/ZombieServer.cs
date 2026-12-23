@@ -46,6 +46,9 @@ namespace Game.Zombies.Server
         private readonly bool _findsPaths;
         private bool _hasLevelPaths;
 
+        /// <summary>Of the process and not of this crowd: a handle from before the server started again must not fit a new zombie.</summary>
+        private static uint _lives;
+
         /// <summary>A shot of this tick, as a zombie hears it.</summary>
         private struct Noise
         {
@@ -170,6 +173,7 @@ namespace Game.Zombies.Server
             z.Active = true;
             z.DefinitionIndex = definition;
             z.Zone = -1;
+            z.Generation = ++_lives == 0u ? ++_lives : _lives;
             z.Settings = settings;
             z.Outfit = _definitions[definition].Outfit(_random >> 8);
             z.Loss = LimbLoss.None;
@@ -208,6 +212,25 @@ namespace Game.Zombies.Server
         }
 
         public bool CanStand(Vector3 feet) => ZombiePlaceCheck.HasRoom(feet) && (!_hasLevelPaths || ZombiePlaceCheck.OnPaths(feet));
+
+        public bool TryStandNear(Vector3 wanted, out Vector3 feet) =>
+            ZombiePlaceCheck.TryStandNear(wanted, _hasLevelPaths, out feet) && CanStand(feet);
+
+        public bool TryWay(Vector3 from, Vector3 to, float longest, out Vector3 end)
+        {
+            end = to;
+            return !_hasLevelPaths || ZombiePlaceCheck.TryWay(from, to, longest, out end);
+        }
+
+        public void SetHome(int index, Vector3 home)
+        {
+            var z = _zombies[index];
+            z.Home = home;
+            z.PauseUntil = 0u; // on its way at once
+        }
+
+        public uint GenerationOf(int index) =>
+            (uint)index < (uint)_used && _zombies[index].Alive ? _zombies[index].Generation : 0u;
 
         public void SetZone(int index, int zone) => _zombies[index].Zone = zone;
 

@@ -2,6 +2,7 @@
     "name": "Game.Net.FishNet.Missions",
     "rootNamespace": "Game.Net.FishNet.Missions",
     "references": [
+        "Game.Contracts",
         "Game.Core",
         "Game.Net",
         "Game.Net.FishNet",
