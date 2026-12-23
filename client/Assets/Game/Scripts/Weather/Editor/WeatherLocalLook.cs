@@ -125,7 +125,7 @@ namespace Game.Weather.Editor
                     copies.Add(own.shader, copy = patch != null ? WeatherLocalLook.CopyOf(patch, building) : null);
                 }
 
-                return made[own] = copy != null ? new Material(own) { name = own.name, shader = copy } : own;
+                return made[own] = copy != null ? new Material(own) { name = own.name, shader = copy, renderQueue = own.renderQueue } : own; // another shader may forget the order
             }
 
             foreach (var renderer in scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<Renderer>(true)))
