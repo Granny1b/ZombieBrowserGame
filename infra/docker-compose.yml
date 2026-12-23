@@ -97,6 +97,8 @@ services:
       Ops__AlertWebhookUrl: ${ALERT_WEBHOOK_URL:-}
       Ops__AlertWebhookFormat: ${ALERT_WEBHOOK_FORMAT:-text}
       Auth__RegistrationOpen: ${REGISTRATION_OPEN:-true}
+      # Invite code for new accounts (ADR 036); empty = none is needed. Logging in never needs it.
+      Auth__RegistrationCode: ${REGISTRATION_CODE:-}
       Persistence__CharactersPerAccount: ${CHARACTERS_PER_ACCOUNT:-3}
       Persistence__StashSlots: ${STASH_SLOTS:-200}
       RateLimits__FriendRequestPerMinute: ${FRIEND_REQUESTS_PER_MINUTE:-20}

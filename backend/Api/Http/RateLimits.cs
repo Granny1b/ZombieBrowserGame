@@ -11,6 +11,9 @@ public sealed class RateLimitOptions
     /// <summary>New accounts per address per hour.</summary>
     public int RegisterPerHour { get; set; } = 10;
 
+    /// <summary>Invite codes tried per address per hour, right or wrong (ADR 036).</summary>
+    public int InvitePerHour { get; set; } = 30;
+
     /// <summary>Log-in attempts per address per minute.</summary>
     public int LoginPerMinute { get; set; } = 20;
 
@@ -40,6 +43,7 @@ internal sealed class RateLimits : IDisposable
     {
         var limits = options.Value;
         Register = PerKey(limits.RegisterPerHour, TimeSpan.FromHours(1));
+        Invite = PerKey(limits.InvitePerHour, TimeSpan.FromHours(1));
         Login = PerKey(limits.LoginPerMinute, TimeSpan.FromMinutes(1));
         LoginNameAndAddress = PerKey(limits.LoginPerNameAndAddressPerQuarter, TimeSpan.FromMinutes(15));
         LoginName = PerKey(limits.LoginPerNamePerQuarter, TimeSpan.FromMinutes(15));
@@ -49,6 +53,8 @@ internal sealed class RateLimits : IDisposable
     }
 
     public PartitionedRateLimiter<string> Register { get; }
+
+    public PartitionedRateLimiter<string> Invite { get; }
 
     public PartitionedRateLimiter<string> Login { get; }
 
@@ -77,6 +83,7 @@ internal sealed class RateLimits : IDisposable
     public void Dispose()
     {
         Register.Dispose();
+        Invite.Dispose();
         Login.Dispose();
         LoginNameAndAddress.Dispose();
         LoginName.Dispose();

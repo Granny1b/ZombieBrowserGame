@@ -36,6 +36,20 @@ public sealed class AuthOptions
     public bool RegistrationOpen { get; set; } = true;
 
     /// <summary>
+    /// The invite code a new account needs (ADR 036). <c>Auth__RegistrationCode</c>, from <c>REGISTRATION_CODE</c>. Empty = none
+    /// is needed. Logging in never needs it.
+    /// </summary>
+    public string? RegistrationCode { get; set; }
+
+    public bool InviteNeeded => !string.IsNullOrWhiteSpace(RegistrationCode);
+
+    /// <summary>In constant time. Spaces around it do not count. A placeholder is public, so nothing matches it.</summary>
+    public bool IsInvite(string sent) =>
+        InviteNeeded
+        && !RegistrationCode!.Trim().StartsWith(PlaceholderPrefix, StringComparison.OrdinalIgnoreCase)
+        && StaticTokens.AreEqual(sent.Trim(), RegistrationCode.Trim());
+
+    /// <summary>
     /// False when the token is missing, too short, still the public placeholder, or the same as another secret. The admin
     /// endpoints are then switched off (503), whatever the caller sends. The three below work the same way.
     /// </summary>
