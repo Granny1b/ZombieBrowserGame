@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Game.Api.GameServers;
 using Microsoft.Extensions.Options;
 
 namespace Game.Api.Ops;
@@ -95,7 +96,10 @@ internal sealed record OpsHostState(
     OpsRestoreTest? RestoreTest,
     string? RestoreProblem);
 
-/// <summary>The server page: the snapshot, every alert, and the limits the alerts use (so the page colours the same way).</summary>
+/// <summary>
+/// The server page: the snapshot, every alert, the limits the alerts use (so the page colours the same way), and from the
+/// API's memory (ADR 036) what the game servers said about themselves and how long answers take.
+/// </summary>
 internal sealed record OpsHostView(
     DateTimeOffset ServerTime,
     bool Configured,
@@ -104,7 +108,9 @@ internal sealed record OpsHostView(
     OpsRestoreTest? RestoreTest,
     string? RestoreProblem,
     IReadOnlyList<OpsAlert> Alerts,
-    OpsLimits Limits);
+    OpsLimits Limits,
+    IReadOnlyList<ServerDay> Servers,
+    IReadOnlyList<RouteTimes> Routes);
 
 internal sealed record OpsLimits(int DiskFreeMinPercent, int MemoryFreeMinPercent, int MinTicksPerSecond);
 

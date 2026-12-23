@@ -28,6 +28,7 @@ internal static class OpsEndpoints
         services.AddOptions<OpsOptions>().BindConfiguration(OpsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddScoped<OpsReader>();
         services.AddSingleton<OpsHostReader>();
+        services.AddSingleton<RequestTimeStore>();
         services.AddScoped<OpsAlertSource>();
         // RemoveAllLoggers: the factory's own log lines name the URL, and the webhook URL is a secret.
         services.AddHttpClient(OpsAlertSender.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10)).RemoveAllLoggers();
