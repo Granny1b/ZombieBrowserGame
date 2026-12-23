@@ -6,7 +6,7 @@
 | **State** | Built on `wave3/fair-play`. Not online |
 | **Date** | 2026-12-23 |
 | **Deciders** | Project owner. Draft by Claude Code |
-| **Roadmap item** | Phase 9: anti-cheat |
+| **Roadmap item** | Phase 10: anti-cheat; Phase 7: friends (blocks) |
 | **Supersedes / superseded by** | Adds to [ADR 005](005-weapons-and-combat.md), [ADR 017](017-admin.md) and [ADR 021](021-trade.md). Ends "blocked players" under "Not in this round" of [ADR 016](016-chat.md) |
 
 ## Context
