@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Game.Core;
 using Game.DevTools.Editor;
 using Game.Net;
@@ -57,12 +58,16 @@ namespace Game.DevTools.AnimationReview
         private WeaponClass? _weaponClass;
         private WeaponHold _weaponHold;
         private int _weaponChange = -1;
+        private string _weaponParts;
 
         /// <summary>The weapon to show: <see cref="WeaponDefinition.ModelId"/>.</summary>
         public string ModelId { get; set; }
 
         /// <summary>When known, the parts it comes with are shown too, such as the sniper's scope (ADR 031).</summary>
         public WeaponDefinition Weapon { get; set; }
+
+        /// <summary>The parts to show on it instead, also ones that are not in the game yet; null = those it comes with.</summary>
+        public IReadOnlyList<AttachmentDefinition> Parts { get; set; }
 
         /// <summary>Small dots where the right palm, the left palm and the muzzle are, seen through everything.</summary>
         public bool ShowMarkers { get; set; }
@@ -328,13 +333,17 @@ namespace Game.DevTools.AnimationReview
             }
 
             if (_weapon == null || _weaponId != ModelId || _weaponSource != prefab || _weaponHold != entry.Hold || _weaponChange != LocalWeaponSetup.Changes ||
-                _weaponClass != Weapon?.Class)
+                _weaponClass != Weapon?.Class || _weaponParts != PartIds())
             {
                 DropWeapon();
                 if (prefab != null)
                 {
                     _weapon = _preview.InstantiatePrefabInScene(prefab);
-                    if (Weapon != null)
+                    if (Parts != null)
+                    {
+                        AddParts();
+                    }
+                    else if (Weapon != null)
                     {
                         AttachmentLooks.FitStandards(_weapon.transform, Weapon, _registry);
                     }
@@ -346,10 +355,50 @@ namespace Game.DevTools.AnimationReview
                 }
 
                 (_weaponId, _weaponSource, _weaponHold, _weaponChange) = (ModelId, prefab, entry.Hold, LocalWeaponSetup.Changes);
-                _weaponClass = Weapon?.Class;
+                (_weaponClass, _weaponParts) = (Weapon?.Class, PartIds());
             }
 
+            PlaceParts();
             return true;
+        }
+
+        private string PartIds() => Parts != null ? string.Join("|", Parts.Select(p => p.Id)) : null;
+
+        /// <summary>Like <see cref="AttachmentLooks"/>, with the copies of this PC for parts that no weapon in the game takes yet.</summary>
+        private void AddParts()
+        {
+            foreach (var part in Parts)
+            {
+                var asset = AssetRegistry.Resolve(part.ModelId, _registry);
+                var prefab = asset != null && asset.Prefab != null ? asset.Prefab : AttachmentLocalLook.CopyOf(part.ModelId);
+                if (prefab != null)
+                {
+                    Object.Instantiate(prefab, _weapon.transform, false).name = part.Id;
+                }
+            }
+        }
+
+        /// <summary>For every picture anew: the owner moves the places with sliders.</summary>
+        private void PlaceParts()
+        {
+            var visuals = Parts != null ? AttachmentCatalog.Load()?.Visuals : null;
+            foreach (var part in Parts ?? Array.Empty<AttachmentDefinition>())
+            {
+                var model = _weapon.transform.Find(part.Id);
+                if (model == null)
+                {
+                    continue;
+                }
+
+                var mount = default(AttachmentVisualDefinition.Mount);
+                var hasPlace = visuals != null && visuals.TryFindMount(ModelId, part.Slot, out mount);
+                model.gameObject.SetActive(hasPlace);
+                if (hasPlace)
+                {
+                    model.localPosition = mount.Position;
+                    model.localScale = Vector3.one * (mount.Scale > 0f ? mount.Scale : 1f);
+                }
+            }
         }
 
         private void DropWeapon()
