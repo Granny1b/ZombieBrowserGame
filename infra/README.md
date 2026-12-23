@@ -506,6 +506,17 @@ docker compose exec api dotnet Api.dll unmute <account or character>
 - Optional setting: `FRIEND_REQUESTS_PER_MINUTE` (default 20).
 - Deploy order for party and social changes: API first, then game server and WebGL build together.
 
+### Places, the invite code and the flood guard
+
+- `GAMESERVER_MAX_PLAYERS` (24; 0 = no limit): how many may play at the same time. Admins, and players whose body still
+  stands, always get in. More bots than that need a larger number.
+- `REGISTRATION_CODE`: with one, only people who have it can make an account. Players who have an account do not notice.
+  Change it to stop people who know it.
+- After a change: `docker compose up -d api` and `docker compose --profile gameserver up -d gameserver-1`.
+- `[Guard]` lines in the game server's log say who was cut off or refused and why. To loosen a limit:
+  `GAMESERVER_ARGS="-guardMessages 600"`; 0 switches it off.
+- Where alerts go is `ALERT_WEBHOOK_URL`: the owner enters it on the VM.
+
 ### Logs and stats lines
 
 ```bash

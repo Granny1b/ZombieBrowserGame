@@ -23,9 +23,10 @@ namespace Game.Net
         public static float DelayFor(int attempt) => Delays[Math.Min(Math.Max(attempt, 0), Delays.Length - 1)];
 
         /// <summary>Schedules the next attempt and returns its delay in seconds.</summary>
-        public float Schedule(float now)
+        /// <param name="atLeast">A longer pause than the usual one, for an answer that does not change so soon.</param>
+        public float Schedule(float now, float atLeast = 0f)
         {
-            var delay = DelayFor(Attempt);
+            var delay = Math.Max(DelayFor(Attempt), atLeast);
             Attempt++;
             NextAttemptTime = now + delay;
             return delay;

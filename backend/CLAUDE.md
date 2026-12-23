@@ -29,9 +29,10 @@ Implemented now:
   - The answers are `Ops/OpsDtos.cs`, not contracts: only the page reads them. The route paths are in `shared/Contracts/Api/ApiRoutes.Ops.cs`.
   - All data goes into the page as text (`textContent`), never as HTML: names are typed by players.
   - Phase 2 (ADR 022 D6 to D8): `OpsHostReader` reads the snapshot files from `Ops:HostDir` (read-only mount), `OpsAlertRules` turns them and the database into alerts (pure, test every rule in `OpsAlertTests`), `OpsAlertSender` posts changes to `Ops:AlertWebhookUrl` (empty = never) once they lasted `AlertConfirmRounds` checks. Only an alert's title leaves the machine; its HTTP client logs nothing (the factory's log lines name the secret URL); no answer carries a player's position. Never let an exception escape the sender's loop: it would stop the API.
+- **Server list and status (ADR 036):** `GET /api/servers` (JWT; open runs that are not lost, 3 s cache; name and places from `Servers:<id>:Name|Places`; never an address, a run id or a player's name) and `POST /api/gameserver/runs/{id}/status` (service token; `ServerStatusStore`, 24 h in memory, a point per 2 minutes with the worst value). A status is not a sign of life: only the journal keeps a run from being lost. `Ops/RequestTimes.cs` measures every answer per route pattern and the route's own method, never per address asked for. Both are in memory only and on the dashboard's server page, which draws SVG through `createElementNS`.
+- **Invite code (ADR 036):** `Auth:RegistrationCode` (`REGISTRATION_CODE`), empty = nobody needs one. Checked in constant time before the name rules, only for new accounts, 30 tries per address and hour, never logged.
 
 Planned:
-- **Clients** (JWT): server list.
 - **Game servers** (service token): report kills.
 - **Dev tools** (content admin token): publish item/loot/zombie definitions as new content versions.
 

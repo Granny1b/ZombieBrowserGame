@@ -56,7 +56,7 @@ Until now one broken or bad program could send the game server as many messages 
 | 13 bots from one public address | 10 played, 3 were refused |
 | 8 bots with accounts, 6 places, saving to a local API | 6 played; all 851 changes stored, no session left open; status, list and answer times arrived |
 
-**What it does not do.** Who was cut off may connect again and is cut off again three seconds later; there is no list of blocked addresses. Connections that never finish the WebSocket handshake are the proxy's business. In the three seconds the server reads and handles what comes in. Whoever waits for a place asks again about every 5 seconds, and each time the API opens and closes a session before the server says no: a row in the database per try.
+**What it does not do.** Who was cut off may connect again and is cut off again three seconds later; there is no list of blocked addresses. Connections that never finish the WebSocket handshake are the proxy's business. In the three seconds the server reads and handles what comes in. Whoever waits for a place asks again every 15 seconds (`ClientJoin.FullServerSeconds`, added when merging; it was 5), and each time the API opens and closes a session before the server says no: a row in the database per try. The server cannot say no any earlier, because only the ticket tells whether it is an admin or somebody whose body still stands.
 
 ## 2. The invite code
 

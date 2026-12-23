@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted (the plan's brief for this thread, `docs/wave-3.md`) |
 | **Date** | 2026-12-23 |
 | **Roadmap item** | Phase 3 "Firing range" (ADR 005, W17) |
 | **Builds on** | ADR 005 (weapons), ADR 006 (the crowd's place in the server), ADR 012 (Try it) |

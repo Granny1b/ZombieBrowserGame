@@ -38,6 +38,8 @@ An ADR records one significant architecture decision: its context, the options w
 | [029](029-more-missions-and-a-mission-list.md) | Ten more missions, the risk from the map's zones, a mission list on the map and at the quest giver | Accepted | 2026-12-22 |
 | [030](030-model-manager-and-weapon-creator-2.md) | The Model Manager, and the Weapon Creator's second round | Accepted | 2026-12-22 |
 | [031](031-weapon-customization.md) | Weapon customization and scopes: looking through a scope, attachments as data with added-up effects, mounted parts belong to the weapon | Accepted | 2026-12-22 |
+| [036](036-server-protects-itself.md) | The server protects itself, has a number of places, and says how it is | Accepted | 2026-12-23 |
+| [037](037-firing-range.md) | The firing range: targets as a crowd on the editor's host, measured beside `TtkModel` | Accepted | 2026-12-23 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 

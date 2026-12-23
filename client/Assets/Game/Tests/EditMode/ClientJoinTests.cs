@@ -78,6 +78,29 @@ namespace Game.Tests.EditMode
             Assert.That(_ended, Is.Empty);
         }
 
+        [Test]
+        public void AFullServer_IsAskedAgainOnlyEvery15Seconds_AndOtherReasonsKeepTheirPauses()
+        {
+            _join.Play(_server);
+            for (var i = 1; i <= 3; i++)
+            {
+                Ticket();
+                _join.OnRefused(JoinRefusal.ServerFull);
+                _join.OnStopped();
+                Assert.That((_join.Step, _join.LastRefusal), Is.EqualTo((JoinStep.Waiting, JoinRefusal.ServerFull)));
+                Wait(14.9f);
+                Assert.That(_asked, Has.Count.EqualTo(i));
+                Wait(0.2f);
+                Assert.That(_asked, Has.Count.EqualTo(i + 1));
+            }
+
+            Ticket();
+            _join.OnRefused(JoinRefusal.NotReady);
+            _join.OnStopped();
+            Wait(5.1f);
+            Assert.That(_asked, Has.Count.EqualTo(5));
+        }
+
         [TestCase(JoinRefusal.TakenOver)]
         [TestCase(JoinRefusal.Kicked)]
         [TestCase(JoinRefusal.OtherVersion)]

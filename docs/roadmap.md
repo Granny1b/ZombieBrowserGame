@@ -225,7 +225,7 @@ Status: in progress, plan in [ADR 005](decisions/005-weapons-and-combat.md) (Pro
 - [x] Damage model: health, hitboxes (head / torso / limbs), death, kill feed
 - [x] Starter set: 2 pistols, 1 shotgun, 2 assault rifles, 1 sniper, 1 melee
 - [ ] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned). The window exists ([ADR 012](decisions/012-content-editors.md), `Tools > Weapon Creator`; second round with a checklist, starting numbers, comparison and own ammunition, and the Model Manager to switch any model: [ADR 030](decisions/030-model-manager-and-weapon-creator-2.md); not yet used by the owner); open: publishing to the API, TTK vs. armor
-- [ ] **Firing range scene:** targets at set distances, DPS/TTK readout, recoil trace overlay
+- [x] **Firing range scene:** targets at set distances, DPS/TTK readout, recoil trace overlay. In the Weapon Creator, beside "Try it" ([ADR 037](decisions/037-firing-range.md))
 - **Milestone:** a 1v1 firefight in the browser, with a weapon tuned entirely through the Weapon Creator.
 
 ### Phase 4 — Inventory & loot (+ Item & Loot editors)
@@ -288,9 +288,10 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 
 ### Phase 9 — Ops & hosting
 - [ ] Production Docker Compose on the VM: proxy (TLS via Let's Encrypt), API, PostgreSQL, N game-server containers. Since Phase 1: proxy with Let's Encrypt, API, PostgreSQL and one game-server container on the VM
-- [ ] Server registry: game servers register/heartbeat with the API; the server list shows player counts
+- [x] Server registry: game servers register/heartbeat with the API; the server list shows player counts. The list (`GET /api/servers`) and a status every 15 s ([ADR 036](decisions/036-server-protects-itself.md)). Not online
 - [ ] Nightly PostgreSQL backups + restore test. The nightly backup runs on the VM since 2026-12-17; the weekly restore test is `infra/scripts/restore-test.sh` ([ADR 022](decisions/022-developer-dashboard.md) D8): tick this once its cron job (`setup-vm.sh --ops-cron`) has run on the VM
-- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only), and the server's disk, memory, containers, backups and each game server's players, tick rate and bandwidth from its stats line, with alerts to an optional webhook (phase 2); open: API latency, and the game server reporting its numbers itself instead of its log (phase 4)
+- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only), and the server's disk, memory, containers, backups and each game server's players, tick rate and bandwidth from its stats line, with alerts to an optional webhook (phase 2); open: API latency, and the game server reporting its numbers itself instead of its log (phase 4) Since [ADR 036](decisions/036-server-protects-itself.md) it also has a day of curves per game server and the time answers take per route.
+- [x] Flood guard, 24 places, 10 connections per address, an invite code for new accounts (off) ([ADR 036](decisions/036-server-protects-itself.md)). Not online
 - [ ] Deploy script: build → upload → rolling restart; version check (client must match server)
 - [ ] Desktop client download page + auto-version check
 - **Milestone:** friends can play from a URL without you touching anything.
@@ -317,7 +318,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 | Character definition inspectors (movement, hitboxes: validation, settings hash, Scene-view capsule/hitbox/eye gizmos) | Unity inspector | 2 (done, ADR 003 S3) |
 | **Character Tuning window** (ticket): edits movement, hitbox, camera and animation definitions live in Play Mode, shows the settings hash, warns that shared values need a server restart | Unity editor window | 2 |
 | **Weapon Creator** | Unity editor window → API | 3 (window done, ADR 012; publishing to the API open) |
-| Firing range + TTK/recoil readouts | Scene | 3 |
+| Firing range + TTK/recoil readouts | Scene | 3 (done, ADR 037) |
 | Item Editor | Unity editor window → API | 4 (window done, ADR 030; publishing to the API open) |
 | Model Manager (switch the model behind any id) | Unity editor window | 3 (done, ADR 030) |
 | Loot Editor (loot lists, odds, loot spots on the map) | Unity editor window | 4 (done, ADR 012; publishing to the API open) |

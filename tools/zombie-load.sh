@@ -17,7 +17,7 @@ place=(); [ "$spawn" = none ] || place=(-spawnNear "$spawn")
 pids=()
 stop() { [ ${#pids[@]} -gt 0 ] && kill "${pids[@]}" 2>/dev/null; sleep 1; kill "$server" 2>/dev/null; wait 2>/dev/null; }
 trap stop EXIT
-$game -port "$port" -udpPort "$udp" -serverId 1 -statsInterval 5 -allowDevLoadout -zeroSpread -zombies "$zombies" "${place[@]}" "$@" \
+$game -port "$port" -udpPort "$udp" -serverId 1 -statsInterval 5 -allowDevLoadout -zeroSpread -maxPlayers 0 -zombies "$zombies" "${place[@]}" "$@" \
   -logFile - > "$out/server.log" 2>&1 &
 server=$!
 for _ in $(seq 60); do grep -q 'server-stats' "$out/server.log" && break; sleep 0.5; done

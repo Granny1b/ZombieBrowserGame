@@ -45,6 +45,12 @@ namespace Game.Net
     /// </summary>
     public sealed class ClientJoin
     {
+        /// <summary>
+        /// The pause after "every place is taken" (ADR 036): each try costs the API a ticket and a session, and only the server
+        /// knows who still gets in (admins, and a body that waits), so it cannot say no any earlier.
+        /// </summary>
+        public const float FullServerSeconds = 15f;
+
         private readonly ReconnectBackoff _pauses;
         private readonly Func<NetEndpoint, bool> _connect;
         private readonly Func<float> _now;
@@ -207,7 +213,7 @@ namespace Game.Net
             Ticket = string.Empty;
             LastRefusal = why;
             Step = JoinStep.Waiting;
-            _pauses.Schedule(_now());
+            _pauses.Schedule(_now(), why == JoinRefusal.ServerFull ? FullServerSeconds : 0f);
         }
 
         private void End(JoinRefusal why)
