@@ -32,16 +32,18 @@ The server has always refused shots that break its rules, but it only counted th
 |---|---|---|
 | Would have hit where it was not looking | 8 shots | None known; honest programs never do it |
 | Its gun did not fire, or had fired that shot already | 30 shots | Lost messages |
-| Aimed at where the others were too long ago | 30 shots and a fifth of all | A connection that gets much slower at once |
+| Aimed at where the others were longer ago than its connection explains | 60 shots and 60 % of all | A connection that gets slower or loses packets |
 | More movement than there was time for | 200 seconds | A bad connection: seconds at a time |
 | Hits in the head | 30 hits on players, 70 % of them | A good player with a slow gun |
+
+**A slow connection is no sign.** The hit rules cover at most 250 ms of delay, so they refuse nearly every shot of an honest player with a steady 400 ms. Such a shot counts as refused, and as "too long ago" only when it is older than the whole measured delay explains; never while the delay is not measured yet.
 
 ## 2. Blocks
 
 - **The way:** the API adds the characters of the same run that are apart from this one (`apartFrom`) to what the game server reads every two seconds and at a join, with one question to the database for everybody. `PlayerDirectory.AreApart` answers for two players; one list of the two is enough. Without the API the last known blocks count.
 - **Chat:** the server leaves the reader out. The writer sees its own line as always.
 - **Trade:** the one who asks reads "waiting for an answer", and the question runs out after the usual time. The other one is shown nothing. So nobody learns of a block by asking. An open question disappears when a block comes. A trade that is under way goes on: both can cancel it.
-- **Admins are players here too:** an admin who has blocked somebody, or was blocked, does not read their lines in the open chat.
+- **A block does not count in the chat when one of the two is an admin**, in All and Near, both ways. Otherwise somebody could block the admin and then write insults that everybody reads but the admin, and an admin's words would not reach that player; neither would know. For trade questions a block counts for admins too.
 
 ## 3. What goes over the wire
 
@@ -49,7 +51,27 @@ Only the admin messages changed (`AdminCodec.Version` 2): a request "I look at t
 
 ## Measured
 
-TO FILL
+**What it costs the server.** 20 fighting bots, 300 zombies, 55 seconds, three runs each and then three more in the other order, with nothing else running. The step of the server, average of a run in ms:
+
+| | Runs 1 to 3 | Runs 4 to 6, the other order | All |
+|---|---|---|---|
+| Before | 2.12, 2.12, 2.11 | 2.44, 2.34, 2.24 | 2.23 |
+| With the numbers | 2.13, 2.18, 2.15 | 2.57, 2.20, 2.39 | 2.27 |
+
+The difference (0.04 of the 33 ms a step may take) is smaller than that between two runs of the same build. Counting a shot allocates nothing (a test).
+
+**Blocks while two bots play** in the safe zone, on a real server and API. They write every two seconds and trade all the time:
+
+| | What the two heard and did |
+|---|---|
+| First blocks second | Neither heard another line of the other; the next one was due within four seconds |
+| Unblocked | Both heard each other again within two seconds, and began to trade |
+| Second blocks first | One line of each still came 1.8 seconds after it or less, then none for 50 seconds. The questions they asked ran out without an answer, and no trade began |
+| Unblocked | They heard each other within four seconds and traded again |
+
+A third bot heard both all the time. The server asks every two seconds.
+
+@@LINES@@
 
 ## Not in this round
 
