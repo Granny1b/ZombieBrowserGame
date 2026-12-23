@@ -39,11 +39,12 @@ namespace Game.Tests.Weather.Play
             ("mall", new Vector3(-228f, 2f, 58f), new Vector2(0f, 39f)),
             ("field", new Vector3(-370f, 2f, -268f), new Vector2(-5f, 205f)),
             ("above", new Vector3(0f, 90f, -300f), new Vector2(12f, 0f)),
-            ("sea", new Vector3(0f, 60f, 0f), new Vector2(8f, 180f)),
+            ("sea", default, default), // the shore towards the sun, see Shore
         };
 
         private Scene _before;
         private float _timeScale;
+        private static (Vector3 At, Quaternion Look) _shore;
         private WeatherCatalog _catalogBefore;
 
         [UnityTest]
@@ -89,6 +90,9 @@ namespace Game.Tests.Weather.Play
                 Assert.That(materials.Values.Any(pair => pair.Copy.name == copy), Is.True, $"nothing in the map uses {copy}");
             }
 
+            _shore = Shore(Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None)
+                .First(r => r.sharedMaterials.Any(m => m != null && m.shader.name == "ZGZ Local/Weather Sea")).bounds.max.y);
+
             void Use(bool copies)
             {
                 foreach (var pair in materials)
@@ -105,7 +109,7 @@ namespace Game.Tests.Weather.Play
             camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             var screen = new RenderTexture(Width, Height, 24);
             camera.targetTexture = screen;
-            var view = new GameObject("Weather").AddComponent<WeatherView>(); // batch mode has none of its own
+            Assert.That(Object.FindAnyObjectByType<WeatherView>(), Is.Null, "today's picture is the one without any weather in the scene");
             yield return null;
 
             Use(false);
@@ -113,11 +117,27 @@ namespace Game.Tests.Weather.Play
             Draw(camera, screen); // the first one also compiles
             var today = Draw(camera, screen);
             var again = Draw(camera, screen);
+            var view = new GameObject("Weather").AddComponent<WeatherView>(); // only now: what it does to the light by itself must show
             Use(true);
             yield return null;
             Draw(camera, screen);
             var clear = Draw(camera, screen);
 
+            // "Clear is the same" says something about a shader only where one of the pictures shows it.
+            var unseen = new List<string>();
+            foreach (var (what, look) in new[]
+                     {
+                         ("the sky", new SceneLight { SkyCover = 1f }), ("the leaves", new SceneLight { Leaves = Vector3.one }),
+                         ("the sea", new SceneLight { Sea = Vector3.one }), ("the glitter on the sea", new SceneLight { Glitter = -1f }),
+                     })
+            {
+                WeatherView.Shaders(look);
+                var seen = Draw(camera, screen).Select((picture, i) => Compare(clear[i], picture).Pixels).ToArray();
+                Debug.Log($"[Weather pictures] {what}: pixels per view {string.Join(", ", seen)}");
+                if (seen.Max() < 500) unseen.Add($"no picture shows {what}");
+            }
+
+            WeatherView.Shaders(default);
             var catalog = ClientWeather.Local.Catalog;
             var kinds = new List<Color32[][]>();
             for (var kind = 1; kind < catalog.Kinds.Count; kind++)
@@ -140,7 +160,7 @@ namespace Game.Tests.Weather.Play
                 Save(catalog.Kinds[i + 1].Id, kinds[i]);
             }
 
-            var wrong = new List<string>();
+            var wrong = unseen;
             for (var i = 0; i < Views.Length; i++)
             {
                 var name = Views[i].Name;
@@ -174,6 +194,25 @@ namespace Game.Tests.Weather.Play
             }
         }
 
+        /// <summary>Over the first deep water from the middle of the island towards the sun, where it glitters.</summary>
+        private static (Vector3 At, Quaternion Look) Shore(float level)
+        {
+            var sun = RenderSettings.sun != null ? RenderSettings.sun : Object.FindObjectsByType<Light>(FindObjectsSortMode.None).First(l => l.type == LightType.Directional);
+            var towards = Vector3.ProjectOnPlane(-sun.transform.forward, Vector3.up).normalized;
+            var terrain = Terrain.activeTerrain;
+            var at = Vector3.zero;
+            for (var far = 100f; far < 3000f; far += 5f)
+            {
+                at = towards * far;
+                if (terrain == null || terrain.SampleHeight(at) + terrain.transform.position.y < level - 1f)
+                {
+                    break;
+                }
+            }
+
+            return (new Vector3(at.x, level + 6f, at.z), Quaternion.LookRotation(towards) * Quaternion.Euler(6f, 0f, 0f));
+        }
+
         private static Color32[][] Draw(Camera camera, RenderTexture screen)
         {
             var pictures = new Color32[Views.Length][];
@@ -181,10 +220,18 @@ namespace Game.Tests.Weather.Play
             for (var i = 0; i < Views.Length; i++)
             {
                 var (_, at, look) = Views[i];
-                var ground = Physics.Raycast(new Vector3(at.x, 400f, at.z), Vector3.down, out var hit, 800f) ? hit.point.y : 0f;
-                var terrain = Terrain.activeTerrain; // from the terrain up: the mall has a roof
-                camera.transform.SetPositionAndRotation(
-                    new Vector3(at.x, at.y + (terrain != null ? terrain.SampleHeight(at) + terrain.transform.position.y : ground), at.z), Quaternion.Euler(look.x, look.y, 0f));
+                if (Views[i].Name == "sea")
+                {
+                    camera.transform.SetPositionAndRotation(_shore.At, _shore.Look);
+                }
+                else
+                {
+                    var ground = Physics.Raycast(new Vector3(at.x, 400f, at.z), Vector3.down, out var hit, 800f) ? hit.point.y : 0f;
+                    var terrain = Terrain.activeTerrain; // from the terrain up: the mall has a roof
+                    camera.transform.SetPositionAndRotation(
+                        new Vector3(at.x, at.y + (terrain != null ? terrain.SampleHeight(at) + terrain.transform.position.y : ground), at.z), Quaternion.Euler(look.x, look.y, 0f));
+                }
+
                 camera.Render();
                 RenderTexture.active = screen;
                 picture.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
