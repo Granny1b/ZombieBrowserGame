@@ -19,6 +19,9 @@ namespace Game.Player
             public Vector3 Position; // world
             public Quaternion Rotation;
             public float Crouch;
+
+            /// <summary>1 = in this hold the left hand is as far back on a long gun as the way ends (<see cref="WeaponHandling"/>).</summary>
+            public float SupportBack;
         }
 
         private const float PistolTilt = 25f, AxeTurn = 240f; // degrees
@@ -26,7 +29,7 @@ namespace Game.Player
         private const float ReachArc = 0.12f; // metres the leading hand swings out on its way to the weapon
         private const float OffTheSurface = 0.012f, OpenWhileTurning = 0.8f; // a hand that turns on the weapon is not clenched
 
-        private readonly Transform[] _back = new Transform[5]; // spine, chest, upper chest, neck, head
+        private readonly Transform[] _back; // spine, chest, upper chest, neck, head
         private readonly Quaternion _chestRest;
         private readonly ArmIk _right, _left;
         private Vector3 _toRight, _toLeft; // where the palms go, body space
@@ -34,6 +37,7 @@ namespace Game.Player
         private Vector3 _gripRight, _gripLeft; // the same on the weapon, in its space
         private Quaternion _gripRightTurn, _gripLeftTurn;
         private bool _holdsRight, _holdsLeft;
+        private HandShape _shapeLeft;
         private TransferSet.LongGunWay _way;
 
         private WeaponTransfer(Animator animator, ArmIk right, ArmIk left, Transform[] back)
@@ -55,6 +59,9 @@ namespace Game.Player
             };
             return System.Array.IndexOf(back, null) >= 0 ? null : new WeaponTransfer(animator, right, left, back);
         }
+
+        /// <summary>The same back and arms, for what the hands do with the weapon.</summary>
+        public WeaponHandling Handling(Animator animator) => new WeaponHandling(animator, _right, _left, _back);
 
         /// <summary>Whether a hand is on the weapon now, and where in the weapon's space: it turns and slides into the fitted grip.</summary>
         public bool Holds(bool left, out Vector3 position, out Quaternion rotation)
@@ -126,6 +133,8 @@ namespace Game.Player
 
             var (onRight, onRightTurn) = (e.GripPosition, Quaternion.Euler(e.GripEuler));
             var (onLeft, onLeftTurn) = (e.SupportHandPosition, Quaternion.Euler(e.SupportHandEuler));
+            _shapeLeft = e.SupportShape;
+            var settled = 0f;
             if (axe)
             {
                 // Behind the shoulder the hand takes the handle from the other side, a little higher.
@@ -134,6 +143,15 @@ namespace Game.Player
             }
             else if (!pistol)
             {
+                // The place on the fore-end moves to where the hand ends up in the hold.
+                if (moves.HasSupport)
+                {
+                    settled = Rise(0.36f, 0.71f, k.progress) * hold.SupportBack;
+                    onLeft = Vector3.Lerp(onLeft, moves.SupportPosition, settled);
+                    onLeftTurn = Quaternion.Slerp(onLeftTurn, Quaternion.Euler(moves.SupportEuler), settled);
+                    _shapeLeft = HandShape.Lerp(e.SupportShape, moves.SupportShape, settled);
+                }
+
                 // From the side, and under the fore-end as the barrel comes round.
                 Around(ref onLeft, ref onLeftTurn, moves, way.HandTurn * (1f - Rise(0.5f, 0.85f, k.progress)) + way.HandTurnMore * Bump(0.08f, 0.4f, 0.85f, k.progress));
             }
@@ -163,7 +181,7 @@ namespace Game.Player
                 // The left hand slides towards the receiver while the stock clears the ribs.
                 var across = Bump(0.29f, 0.695f, 0.98f, k.progress);
                 var room = Rise(0.36f, 0.71f, k.progress) * loose;
-                gripLeft -= turn * Vector3.forward * (across * 0.163f + room * 0.105f);
+                gripLeft -= turn * Vector3.forward * (across * 0.163f * (1f - 0.8f * settled)); // where it settles is already further back
                 p.y += Bump(0.13f, 0.46f, 0.68f, k.progress) * moves.CrouchLift * crouch;
                 // In front of the chest the stock stays clear of it, a vest included; at the sides it may go back.
                 var stock = p + turn * moves.Stock - middle;
@@ -199,7 +217,7 @@ namespace Game.Player
             Arm(_right, 1f, rightLeads, pistol, k.progress, k.reachR, k.closeR, k.poleR, _toRight, _palmRight, Quaternion.Euler(e.GripEuler), e.GripShape, feet, body);
             if (e.HasSupportHand)
             {
-                Arm(_left, -1f, !rightLeads, pistol, k.progress, k.reachL, k.closeL, k.poleL, _toLeft, _palmLeft, Quaternion.Euler(e.SupportHandEuler), e.SupportShape, feet, body);
+                Arm(_left, -1f, !rightLeads, pistol, k.progress, k.reachL, k.closeL, k.poleL, _toLeft, _palmLeft, Quaternion.Euler(e.SupportHandEuler), _shapeLeft, feet, body);
             }
         }
 
@@ -303,7 +321,7 @@ namespace Game.Player
 
         private static float Rise(float from, float to, float t)
         {
-            t = Mathf.Clamp01((t - from) / (to - from));
+            t = to > from ? Mathf.Clamp01((t - from) / (to - from)) : t >= to ? 1f : 0f;
             return t * t * (3f - 2f * t);
         }
 

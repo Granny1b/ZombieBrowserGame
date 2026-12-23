@@ -1,4 +1,5 @@
 using System;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Player
@@ -92,6 +93,20 @@ namespace Game.Player
 
             [Tooltip("Crouched, a long gun is lifted this far on its way, metres.")]
             public float CrouchLift;
+
+            [Tooltip("A long gun in the hands: the left hand sits further back than in the weapon's own numbers, where a stretched arm reaches it at every look angle. Not set = there.")]
+            public bool HasSupport;
+
+            public Vector3 SupportPosition, SupportEuler;
+            public HandShape SupportShape;
+
+            [Tooltip("Where this weapon is held for a reload, added to its reload pose, metres and degrees of roll.")]
+            public Vector3 ServiceOffset;
+
+            public float ServiceRoll;
+
+            [Tooltip("From the action point to where the left hand pulls the charging handle, metres.")]
+            public Vector3 LeverOffset;
 
             [Tooltip("The middle of the part the leading hand holds, in the weapon's space, and from there to its surface: once round, from +x over +y.")]
             public Vector3 GripMiddle;

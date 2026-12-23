@@ -184,6 +184,9 @@ namespace Game.Player
         /// <summary>The magazine moves with the left hand.</summary>
         public bool MagazineInHand;
 
+        /// <summary>Degrees a cylinder has turned.</summary>
+        public float Spin;
+
         public bool MagazineHidden;
 
         /// <summary>A swing-out magazine (cylinder), 0 = in, 1 = out.</summary>
@@ -368,6 +371,22 @@ namespace Game.Player
         public float StageProgress => _duration > 0f ? Mathf.Clamp01(_time / _duration) : 1f;
 
         public byte ShownStage => _stage;
+
+        /// <summary>0..1: aimed, carried in a sprint or a vault.</summary>
+        public float AimWeight => _aim;
+
+        public float SprintWeight => _sprint;
+
+        /// <summary>The way round the body between the hold and the carry in a sprint, times s (1 - s); 0 when a shot is due.</summary>
+        public Vector3 CarryPath => _quick ? Vector3.zero : _carryPath;
+
+        /// <summary>A shot is due: up from the sprint as fast as it goes.</summary>
+        public bool ShotIsDue => _quick;
+
+        public float SinceShot => _sinceShot;
+
+        /// <summary>The reload shown now started with an empty magazine.</summary>
+        public bool ReloadsEmpty => _reloadEmpty;
 
         /// <summary>The newest result of <see cref="Update"/>.</summary>
         public WeaponPose Pose { get; private set; } = new WeaponPose { Rotation = Quaternion.identity, RightGrip = 1f };

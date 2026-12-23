@@ -112,13 +112,14 @@ namespace Game.Tests.PlayMode
                     foreach (var aiming in new[] { false, true })
                     {
                         var weapon = index;
-                        Vector3 right = default, left = default;
+                        Vector3 right = default, left = default, support = default;
                         late.Do = () =>
                         {
                             driver.Drive(new CharacterAnimInput { Grounded = true, AimPitch = pitch }, 0.1f);
                             view.Show(new WeaponViewInput { WeaponIndex = weapon, Anim = Ready(aiming), AimPitch = pitch }, 0.1f);
                             right = view.RightArm.PalmPosition; // the Animator writes the arms again next frame
                             left = view.LeftArm.PalmPosition;
+                            support = view.SupportPoint;
                         };
                         for (var i = 0; i < 20; i++)
                         {
@@ -132,7 +133,11 @@ namespace Game.Tests.PlayMode
                         Assert.Less(Vector3.Distance(right, view.Weapon.TransformPoint(entry.GripPosition)), 0.01f, "right, " + at);
                         if (entry.HasSupportHand)
                         {
-                            Assert.Less(Vector3.Distance(left, view.Weapon.TransformPoint(entry.SupportHandPosition)), 0.03f, "left, " + at);
+                            Assert.Less(Vector3.Distance(left, view.Weapon.TransformPoint(support)), 0.03f, "left, " + at);
+                            // Along a long gun the hand may be further back; never beside it.
+                            var along = support - entry.SupportHandPosition;
+                            Assert.Less(new Vector2(along.x, along.y).magnitude, 0.03f, "beside the fore-end, " + at);
+                            Assert.That(along.z, Is.InRange(-0.25f, 0.002f), "along the fore-end, " + at);
                         }
 
                         Assert.AreEqual(entry.Hold != WeaponHold.TwoHandedMelee, view.TryGetMuzzle(out _), at);

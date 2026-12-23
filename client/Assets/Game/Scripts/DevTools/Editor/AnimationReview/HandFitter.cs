@@ -65,6 +65,58 @@ namespace Game.DevTools.AnimationReview
             Run(only);
         }
 
+        /// <summary>
+        /// The Hunter (ADR 028) holds a long gun further back, where his stretched arm reaches it at every look angle: metres
+        /// behind the weapon's own support point, from the artist's HunterActions. The fingers are fitted there too.
+        /// </summary>
+        private static readonly (string ModelId, float Back)[] Supports =
+        {
+            ("weapon.ar_carbine", 0.13f), ("weapon.ar_battle", 0.13f), ("weapon.shotgun_pump", 0.096f), ("weapon.sniper_bolt", 0.114f),
+        };
+
+        private const string SupportOutput = "Assets/Game/Scripts/DevTools/Editor/WeaponSupportFits.cs";
+
+        /// <summary>Batch: fits the left hand of the long guns where the Hunter holds them and writes <c>WeaponSupportFits.cs</c>.</summary>
+        public static void FitSupportsFromCommandLine() => EditorTaskRunner.Run("Fit the Hunter's support hands", () =>
+        {
+            using var bench = Bench.Open(out var problem);
+            if (bench == null)
+            {
+                throw new InvalidOperationException(problem);
+            }
+
+            var visuals = WeaponVisualsGenerator.Ensure();
+            var code = new StringBuilder("using System.Collections.Generic;\nusing Game.Weapons;\nusing UnityEngine;\n\nnamespace Game.DevTools.Editor\n{\n"
+                + "    /// <summary>\n    /// Written by HandFitter.FitSupportsFromCommandLine; do not edit by hand. Per model id: the left hand of a long gun where the\n"
+                + "    /// Hunter holds it (ADR 028), in the weapon's space.\n    /// </summary>\n    public static class WeaponSupportFits\n    {\n"
+                + "        private static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);\n\n"
+                + "        private static WeaponHandFits.Fit F(Vector3 position, Vector3 euler, Vector3 thumb, Vector3 index, Vector3 fingers) =>\n"
+                + "            new WeaponHandFits.Fit(position, euler, new HandShape(thumb, index, fingers));\n\n"
+                + "        public static readonly Dictionary<string, WeaponHandFits.Fit> All = new Dictionary<string, WeaponHandFits.Fit>\n        {\n");
+            foreach (var entry in visuals.Entries)
+            {
+                var at = Array.FindIndex(Supports, x => x.ModelId == entry.ModelId);
+                if (at < 0 || string.IsNullOrEmpty(entry.PrefabName))
+                {
+                    continue;
+                }
+
+                var moved = entry;
+                moved.SupportHandPosition += Vector3.back * Supports[at].Back;
+                var failed = bench.Hold(visuals.FindHold(entry.Hold), moved, null, out _, out var left);
+                if (failed != null)
+                {
+                    throw new InvalidOperationException(failed);
+                }
+
+                code.Append($"            [\"{entry.ModelId}\"] = {Code(left)},\n");
+                Debug.Log($"[Hand Fit] {entry.ModelId} support: {left.Report}");
+            }
+
+            File.WriteAllText(SupportOutput, code.Append("        };\n    }\n}\n").ToString());
+            AssetDatabase.ImportAsset(SupportOutput);
+        });
+
         private static void Run(string[] only)
         {
             using var bench = Bench.Open(out var problem);

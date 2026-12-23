@@ -49,6 +49,13 @@ The artist's path was checked against bones, not against the skin of a vest, and
 
 A hand that holds nothing yet and goes to the next weapon blends its joints, not its palm in space: from the axe behind the back to the holster the wrist would have bent 102° sideways (a wrist can 25°).
 
+### H4c. Where the game leaves the artist's pose
+
+- **The left hand holds the fore-end 10 to 13 cm further back** than the old fit, so that the arm reaches it at every look angle, as in the artist's poses. The place and the fingers are fitted per weapon by `HandFitter.FitSupportsFromCommandLine` and committed as numbers (`WeaponSupportFits`); it is run again only when a grip changes.
+- **Looking far down the weapon comes lower and closer** than the artist has it. Held far out, the right forearm would have to roll up to 25° past what a forearm can.
+- **From the hip the arms follow the look by 78 %**, else a stock goes into the upper arm.
+- **The carry in a sprint stays the pose model's.** Between it and the new hold the weapon takes the pose model's own way round the elbow, and a little more time when no shot is due. When one is due it is as fast as before.
+
 ### H5. The back is bent once
 
 The driver bends back, neck and head in the animation pass, the new motion bends them after it. `LookShare` splits one look between the two, so a change from one to the other never counts twice.
@@ -64,7 +71,7 @@ The new motion runs only for bodies that are drawn. Far away the gear drops its 
 | 1 | Helmet, vest and backpack are seen | Done |
 | 2 | Weapons on fitted mounts | Done |
 | 3 | Draw and holster | Done; what is not perfect: see "Draw and holster in numbers" |
-| 4 | Aim, fire, reload, look up and down | In work |
+| 4 | Aim, fire, reload, look up and down | Done; what is not perfect: see "Aim, fire and reload in numbers" |
 | 5 | Side and back steps | Open |
 
 ## Draw and holster in numbers
@@ -73,11 +80,19 @@ The animation review now also looks at the way between body and hands: contact i
 
 | | Within the limits | Over them, for a few frames of a fast move |
 |---|---|---|
-| Pistols | Drawing; putting the light one away | The heavy one: two frames 32 mm (limit 30) |
-| Carbine, battle rifle, sniper, shotgun | Chest and vest on the way (55 to 75 mm before H4b), but for the battle rifle put away without a backpack: 41 mm in the upper back | 35 to 46 mm in the left upper arm or elbow while the left hand swings the gun round (limit 10), the left wrist up to 13° over, fingers up to 17 mm in the fore-end (limit 8) |
+| Pistols | Putting the light one away | Drawing: 11 mm in the right elbow (limit 10). Putting the heavy one away: two frames 32 mm (limit 30) |
+| Carbine, battle rifle, sniper, shotgun | Chest and vest on the way (55 to 75 mm before H4b), but for the battle rifle put away without a backpack: 41 mm in the upper back | 35 to 46 mm in the left upper arm or elbow while the left hand swings the gun round (limit 10), the left wrist up to 19° over, fingers up to 15 mm in the fore-end (limit 8) |
 | Fire axe | Body | The right hand on its way behind the back (jumps up to 99 mm against 30), thumb 18 mm in the handle |
 
 To the eye they look right from the front, the side and behind, see the pictures. A path drawn against the skin of the vest and the left arm would do better than more numbers: that is asked of the artist.
+
+## Aim, fire and reload in numbers
+
+All with helmet, vest and the large pack; the old motion was only ever checked without them, and met every limit so.
+
+- Standing and crouched, aiming, looking up and down, firing, reloading, swinging, from a sprint into a shot: 64 of 67 animations are within every limit. Over: the light pistol's right wrist by 1° at the steepest look down, the sniper's right forearm by less than 1° there, and in the light pistol's reload from empty one frame of 33 mm (limit 30) and 10 mm of palm in the slide (limit 8).
+- Starting and stopping a sprint: one to four frames of 31 to 44 mm for the left hand (limit 30) on all but the sniper; the battle rifle also 15 mm in the right elbow (limit 10) and 11 mm of finger in the fore-end.
+- Firing and reloading on the run: the carbine's stock 18 mm in the thick vest, single frames of 31 to 37 mm.
 
 ## Measured
 

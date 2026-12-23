@@ -131,10 +131,19 @@ namespace Game.DevTools.Editor
                     {
                         ModelId = id, Draw = draw, Holster = holster, CrouchLift = name == "sniper_bolt" ? 0.115f : 0.04f,
                         Stock = name == "sniper_bolt" ? new Vector3(0f, -0.007f, -0.35f) : new Vector3(0f, 0.08f, name == "shotgun_pump" ? -0.087f : -0.32f),
+                        ServiceOffset = name == "ar_carbine" ? new Vector3(0f, 0f, 0.024f) : name == "sniper_bolt" ? new Vector3(-0.067f, -0.037f, -0.048f)
+                            : name == "pistol_heavy" ? new Vector3(-0.025f, 0.012f, -0.026f) : Vector3.zero,
+                        ServiceRoll = name == "ar_battle" ? -5f : name == "shotgun_pump" ? 8f : 0f,
+                        LeverOffset = name == "ar_carbine" ? new Vector3(0f, 0f, 0.116f) : Vector3.zero,
                     };
                     var side = name.StartsWith("pistol");
                     moves.Ease = side ? 0f : 0.2f;
                     moves.Way = side || name.StartsWith("melee") ? default : name == "sniper_bolt" ? SniperWay : RifleWay;
+                    if (WeaponSupportFits.All.TryGetValue(moves.ModelId, out var support))
+                    {
+                        (moves.HasSupport, moves.SupportPosition, moves.SupportEuler, moves.SupportShape) = (true, support.Position, support.Euler, support.Shape);
+                    }
+
                     Measure(moves, visuals, registry);
                     weapons.Add(moves);
                 }
