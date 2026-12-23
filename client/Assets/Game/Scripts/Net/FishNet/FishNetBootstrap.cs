@@ -463,7 +463,7 @@ namespace Game.Net.FishNet
                 "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}, unaimed {16}) | vaults {17} | view {14:0.00} ticks behind newest (resyncs {15}) " +
                 "| weapon pred {18}/{19} reconciles off ({44} while dead; {20}), inventory corrections {21}/{22} ({45} while dead), reloads {23}, switches {24} (melee {26}), trigger drops {25}, spells {27}, presses {28}, engaged ticks {29} " +
                 "| weapon {30}{31} | hit confirms {32} (head {33}), kills {34}, damage taken {35}, deaths {36}, lives {37} " +
-                "| items: requests {38} (done {39}, refused {40}), carried {41}, loadout changes {42} (late {43}), parts on {46}, off {47}, refused {48}",
+                "| items: requests {38} (done {39}, refused {40}), carried {41}, loadout changes {42} (late {43}), parts on {46}, off {47}, refused {48} | changes: {49}",
                 _session.ClientState, _session.Tick, _session.RoundTripMs, position,
                 prediction.Reconciles, prediction.Corrections, prediction.Last, prediction.MeanCorrection, prediction.Max,
                 traffic.BytesInPerSecond / 1024f, traffic.PacketsInPerSecond, traffic.BytesOutPerSecond / 1024f,
@@ -477,7 +477,8 @@ namespace Game.Net.FishNet
                 BotAim.HitConfirms, BotAim.HeadHits, BotAim.Kills, BotAim.DamageTaken, BotAim.Deaths, BotAim.Spawns,
                 items.Requests, items.Done, items.Refused, CountCarried(items),
                 prediction.Weapon.LoadoutChanges, prediction.Weapon.LateLoadoutChanges, prediction.Weapon.MismatchedDead,
-                prediction.Weapon.InventoryCorrectionsDead, BotLooter.PartsFitted, BotLooter.PartsTakenOff, BotLooter.PartsRefused));
+                prediction.Weapon.InventoryCorrectionsDead, BotLooter.PartsFitted, BotLooter.PartsTakenOff, BotLooter.PartsRefused,
+                LoadoutChangeWatch.Describe()));
         }
     }
 }

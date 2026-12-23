@@ -77,6 +77,7 @@ namespace Game.Tests.EditMode
         {
             var w = Create<WeaponDefinition>();
             StarterWeaponsGenerator.FillWeapon(w, "weapon.ar_carbine");
+            w.AttachmentSlots = default; // no places: an empty list, not a missing field
             var json = JsonUtility.ToJson(WeaponContentMapper.ToDto(w));
             StringAssert.Contains("\"id\":\"weapon.ar_carbine\"", json);
             StringAssert.Contains("\"weaponClass\":\"assault_rifle\"", json);

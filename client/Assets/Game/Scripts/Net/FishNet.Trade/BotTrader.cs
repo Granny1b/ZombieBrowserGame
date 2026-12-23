@@ -45,7 +45,7 @@ namespace Game.Net.FishNet.Trade
             _restsAt = seconds > 0f ? Time.time + seconds : float.PositiveInfinity;
             inventory.Answered += (request, reply, _) =>
             {
-                if (request.Kind >= InventoryRequestKind.TradeAsk)
+                if (request.Kind.IsTrade())
                 {
                     Count("reply " + reply);
                 }

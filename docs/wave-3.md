@@ -2,7 +2,7 @@
 
 Planned 2026-12-23 by the lead session, which alone edits this file. Base branch for every thread: `test/wave-3` (= `main` at 4638c3c plus this file and the hooks below). It follows [the next wave](next-wave.md); the closed files of [the master plan](master-plan.md) still count, except where this file says otherwise.
 
-**State (2026-12-23, afternoon):** `missions-3`, `firing-range` and `server-ops` are done and in `test/wave-3`; the other three are finishing. The hooks of round 2 are in `wave3/round-2-base`, which also holds those three as they were at 14:10, so the threads that are free start from there. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
+**State (2026-12-23, afternoon):** all six threads of round 1 are done and combined with the hooks of round 2; round 2 is at work. How sure this is: four studies read the code and the plan checked the files it splits. Nothing was built or measured for it, and proposed limits are first guesses.
 
 ## What the owner asked for
 

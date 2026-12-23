@@ -260,7 +260,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [ ] Spawning: zone-based density, player-proximity activation, despawn when unobserved
 - [x] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players. 500 alive with 20 bots: tick p99 2.9 to 3.6 ms on the PC ([ADR 025](decisions/025-more-zombies.md)); in the browser: resting zombies, limits per frame, lighter meshes far away ([ADR 026](decisions/026-zombie-crowd-cost.md)). Not online yet
 - [x] Network: compressed zombie state, relevancy-filtered (ADR 025, wire version 3). Not online yet
-- [ ] **Zombie Spawn Editor:** paint spawn zones on the map, set density / types / respawn, plus a heat-map preview
+- [x] **Zombie Spawn Editor** (Tools > Zombie Spawn Editor): paint zones on the map, number / kinds / refill per zone, heat map; the server fills each zone at its own rate ([ADR 032](decisions/032-zombie-zones.md)). Not played by a person yet, not online
 - **Milestone:** gunfire draws hordes; zombies make PvP fights risky.
 
 ### Phase 7 — Survival layer & world
@@ -275,7 +275,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] Chat: everybody, nearby (60 m) and party; the server decides who reads a line ([ADR 016](decisions/016-chat.md)). Not online yet
 - [x] Friends, party (up to 4) and lobby: start together, no harm between members, their places and health, shared missions ([ADR 019, game half](decisions/019-party-in-the-game.md)). The API for friends, blocks, parties of four, the common start, roles, mute and ban: built and tested, not online yet ([ADR 019, API half](decisions/019-friends-party-lobby.md)); the game half is package P7, the admin panel P3. A block set in the menu has no effect in the game yet (owner to decide, see the master plan's "Inspection 2026-12-18")
 - [x] Trade between players inside a safe zone ([ADR 021](decisions/021-trade.md)). Not online yet; the API goes live before the game servers
-- [ ] Main menu, server browser, character select, settings, death screen
+- [ ] Main menu, server browser, character select, settings, death screen. Settings and the choice of a server are done ([ADR 035](decisions/035-settings-and-server-choice.md)), not online. Keys cannot be chosen yet; there is no music and so no volume for it
 - **Milestone:** a complete core loop — spawn → loot → survive → extract to the safe zone → stash.
 
 ### Phase 8 — Synty integration
@@ -288,7 +288,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 
 ### Phase 9 — Ops & hosting
 - [ ] Production Docker Compose on the VM: proxy (TLS via Let's Encrypt), API, PostgreSQL, N game-server containers. Since Phase 1: proxy with Let's Encrypt, API, PostgreSQL and one game-server container on the VM
-- [x] Server registry: game servers register/heartbeat with the API; the server list shows player counts. The list (`GET /api/servers`) and a status every 15 s ([ADR 036](decisions/036-server-protects-itself.md)). Not online
+- [x] Server registry: game servers register/heartbeat with the API; the server list shows player counts. The list (`GET /api/servers`) and a status every 15 s ([ADR 036](decisions/036-server-protects-itself.md)). The menu shows the list ([ADR 035](decisions/035-settings-and-server-choice.md)). Not online
 - [ ] Nightly PostgreSQL backups + restore test. The nightly backup runs on the VM since 2026-12-17; the weekly restore test is `infra/scripts/restore-test.sh` ([ADR 022](decisions/022-developer-dashboard.md) D8): tick this once its cron job (`setup-vm.sh --ops-cron`) has run on the VM
 - [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only), and the server's disk, memory, containers, backups and each game server's players, tick rate and bandwidth from its stats line, with alerts to an optional webhook (phase 2); open: API latency, and the game server reporting its numbers itself instead of its log (phase 4) Since [ADR 036](decisions/036-server-protects-itself.md) it also has a day of curves per game server and the time answers take per route.
 - [x] Flood guard, 24 places, 10 connections per address, an invite code for new accounts (off) ([ADR 036](decisions/036-server-protects-itself.md)). Not online
@@ -378,7 +378,7 @@ Item ownership changes happen **only** in API transactions; `item_audit` makes d
 - Vehicles
 - Crafting / base building
 - Clans / groups, voice chat
-- Weapon attachments with visual changes: brought forward by the owner on 2026-12-22, [ADR 031](decisions/031-weapon-customization.md). Scope, data, rules and models first; finding, fitting and saving after the running wave
+- Weapon attachments with visual changes: done, not online: [ADR 031](decisions/031-weapon-customization.md) (scope, numbers, models) and [ADR 034](decisions/034-weapon-parts.md) (find, fit, take off, save). Open: a tab in the Weapon Creator, parts on the dashboard, a sound for the silenced shot
 - Multiple maps / server instances with matchmaking
 - Seasons / wipes, leaderboards
 - UDP transport for the desktop client

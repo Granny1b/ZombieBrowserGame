@@ -513,6 +513,7 @@ namespace Game.Net.FishNet
 
             _kitBuiltWith = kitOverride;
             _ammoHistory.Reset(_loadout);
+            _changeWatch = NetServices.Launch?.Mode == LaunchMode.Bot ? new LoadoutChangeWatch() : null;
         }
 
         public override void OnStartServer()
@@ -1750,6 +1751,10 @@ namespace Game.Net.FishNet
                     var predicted = _predictedStates[kept];
                     _predictionStats.Weapon.Compare(predicted.Armed, predicted.Weapon, reconciled.Armed, reconciled.Weapon,
                         IsDeadView);
+                    if (_changeWatch != null)
+                    {
+                        WatchChanges(data.GetTick(), predicted, reconciled);
+                    }
                 }
             }
 
