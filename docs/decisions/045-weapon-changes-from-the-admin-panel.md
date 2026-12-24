@@ -44,4 +44,16 @@ What makes it hard is a rule we keep: **a version of the numbers never changes w
 
 ## Checked
 
-Filled in when the tests of the joined work are done.
+On the owner's PC, 2026-12-24, with a throw-away database, the real API, a Linux server that is started again when it ends (as Docker does), an admin bot (`-botAdminPublish`) and four players who stayed the whole time:
+
+| What | Result |
+|---|---|
+| A countdown of 60 s, stopped after 1 s | stopped, the server goes on |
+| Light pistol 25 to 26 damage, published, 10 s countdown | the server ended with code 0 and everything stored, and played version 1 two seconds after its end; all bots back by themselves with 26 |
+| Back to the old number | version 2, the hash of the build's numbers; all four back 2.5 s after the start |
+| The API goes away right after the start of a 10 s countdown | the server still ran 25 s later; 1.4 s after the API was back it had stored everything and ended |
+| The books of the items afterwards | nothing lost, nothing twice, in both runs |
+
+Three reviewers and three who tried to refute them found five faults, all repaired, each with a test. The worst: the countdown took "Ready" for "stores at this moment", so a server could have ended while the API was away.
+
+Tests: API 655 of 655 (without the one that needs Docker). EditMode 3066 passed, 0 failed, 5 skipped.
