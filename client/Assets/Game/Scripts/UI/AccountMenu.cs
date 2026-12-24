@@ -498,6 +498,10 @@ namespace Game.UI
                 }
 
                 Say(code);
+                if (code == ApiErrorCodes.TooManyRequests)
+                {
+                    _message = MenuText.TooMany(_account.WaitSeconds);
+                }
             };
             if (isNew)
             {
@@ -536,6 +540,10 @@ namespace Game.UI
                 if (code.Length == 0)
                 {
                     _newName = string.Empty;
+                }
+                else if (code == AccountClient.NoAnswer || code == ApiErrorCodes.NameTaken)
+                {
+                    _nextLoad = 0f; // it may be there all the same: the answer got lost, now or at the try before
                 }
 
                 Say(code);

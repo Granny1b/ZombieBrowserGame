@@ -229,6 +229,58 @@ public sealed class AccountTests(PostgresFixture postgres)
         await LoggedOutAsync(api, player.Access);
     }
 
+    /// <summary>A name that is taken costs no account, the wait is the real one, and names still cannot be listed for ever.</summary>
+    [Fact]
+    public async Task OnlyAccountsReallyMade_CountAgainstTheHour()
+    {
+        await using var api = await TestApi.CreateAsync(postgres, new()
+        {
+            ["RateLimits:RegisterPerHour"] = "2", ["RateLimits:RegisterFailedPerHour"] = "4",
+        });
+        async Task WaitsAsync(string name, int seconds)
+        {
+            using var response = await api.SendAsync(
+                HttpMethod.Post, ApiRoutes.Accounts, new CredentialsRequest { name = name, password = Password });
+            Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+            Assert.Equal(TimeSpan.FromSeconds(seconds), response.Headers.RetryAfter!.Delta);
+            var error = await response.ReadAsync<ApiErrorResponse>(Ct);
+            Assert.Equal((ApiErrorCodes.TooManyRequests, seconds), (error.code, error.retryAfterSeconds));
+        }
+
+        Task TakenAsync(string name) => api.RefusedAsync(HttpStatusCode.Conflict, ApiErrorCodes.NameTaken, HttpMethod.Post,
+            ApiRoutes.Accounts, new CredentialsRequest { name = name, password = Password }, null);
+
+        var one = await api.RegisterAsync();
+        api.Clock.Advance(600);
+        for (var i = 0; i < 3; i++)
+        {
+            await TakenAsync(one.Name);
+        }
+
+        await api.RegisterAsync(); // the second account, after three names that were taken
+        await WaitsAsync(TestApi.NewName(), 3000);
+        await WaitsAsync(one.Name, 3000); // and does not tell any more whether a name is taken
+
+        api.Clock.Advance(3000);
+        for (var i = 0; i < 6; i++)
+        {
+            await TakenAsync(one.Name);
+        }
+
+        await WaitsAsync(TestApi.NewName(), 3600);
+        Assert.Equal(2, await api.DbAsync(db => db.Accounts.CountAsync(Ct)));
+    }
+
+    [Fact]
+    public async Task ManySignUpsAtOnce_MakeNoMoreThanTheLimit()
+    {
+        await using var api = await TestApi.CreateAsync(postgres, new() { ["RateLimits:RegisterPerHour"] = "2" });
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => api.SendAsync(
+            HttpMethod.Post, ApiRoutes.Accounts, new CredentialsRequest { name = TestApi.NewName(), password = Password })));
+        Assert.All(answers, a => Assert.True(a.StatusCode is HttpStatusCode.Created or HttpStatusCode.TooManyRequests));
+        Assert.InRange(await api.DbAsync(db => db.Accounts.CountAsync(Ct)), 1, 2);
+    }
+
     [Fact]
     public async Task RateLimits_PerNameAndPerAccount()
     {

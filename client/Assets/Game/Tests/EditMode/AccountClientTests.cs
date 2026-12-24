@@ -392,6 +392,28 @@ namespace Game.Tests.EditMode
             Assert.That(MenuText.Of("something new"), Is.Not.Empty);
         }
 
+        [TestCase(0, "Too many tries. Wait a minute.")]
+        [TestCase(5, "Too many tries. Wait a few seconds.")]
+        [TestCase(60, "Too many tries. Wait a minute.")]
+        [TestCase(61, "Too many tries. Wait 2 minutes.")]
+        [TestCase(3600, "Too many tries. Wait 60 minutes.")]
+        public void TheWait_IsToldInWords(int seconds, string expected) => Assert.That(MenuText.TooMany(seconds), Is.EqualTo(expected));
+
+        [Test]
+        public void TheWaitOfARefusedAccount_IsKept_UntilTheNextTry()
+        {
+            _account.Register("Sam", "a long password", string.Empty, _ => { });
+            _http.Take(ApiRoutes.Accounts).Answer(429, JsonUtility.ToJson(new ApiErrorResponse
+            {
+                code = ApiErrorCodes.TooManyRequests, error = "x", retryAfterSeconds = 2400,
+            }));
+            Assert.That(_account.WaitSeconds, Is.EqualTo(2400));
+
+            _account.LogIn("Sam", "a long password", _ => { });
+            _http.Take(ApiRoutes.AuthLogin).Answer(429, "{\"code\":\"too_many_requests\",\"error\":\"x\"}"); // an API from before
+            Assert.That(_account.WaitSeconds, Is.Zero);
+        }
+
         [Test]
         public void ThePauseMenu_OpensWhenTheMouseIsFree_ButNotForAnotherScreenOrARefusedCapture()
         {

@@ -126,6 +126,12 @@ namespace Game.Account
             });
         }
 
+        /// <summary>
+        /// How long the last log in or new account has to wait, when it got <see cref="ApiErrorCodes.TooManyRequests"/>;
+        /// 0 = the API has not said.
+        /// </summary>
+        public int WaitSeconds { get; private set; }
+
         /// <param name="done">Gets an <see cref="ApiErrorCodes"/> value, <see cref="NoAnswer"/>, or empty when it worked.</param>
         public void LogIn(string name, string password, Action<string> done) => Enter(ApiRoutes.AuthLogin, name, password, string.Empty, done);
 
@@ -143,6 +149,7 @@ namespace Game.Account
                     Accept(answer);
                 }
 
+                WaitSeconds = code == ApiErrorCodes.TooManyRequests ? ApiHttp.Read<ApiErrorResponse>(body).retryAfterSeconds : 0;
                 done(code);
             });
 

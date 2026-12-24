@@ -30,8 +30,13 @@ internal sealed record OpsMemory(long TotalBytes, long AvailableBytes);
 
 internal sealed record OpsDisk(string Path, long TotalBytes, long FreeBytes);
 
-/// <summary>A container of the compose project. <paramref name="Health"/> is empty when it has no health check.</summary>
-internal sealed record OpsContainer(string Service, string State, string? Health, string? Status);
+/// <summary>
+/// A container of the compose project. <paramref name="Health"/> is empty when it has no health check. Only for a game server
+/// that Docker has started again in the last day: how often since the container was made, when last, and whether the server
+/// had said that everything is stored right before (<paramref name="EndedWell"/>: a planned restart, not a crash).
+/// </summary>
+internal sealed record OpsContainer(
+    string Service, string State, string? Health, string? Status, int Restarts = 0, DateTimeOffset? StartedAt = null, bool EndedWell = false);
 
 internal sealed record OpsReleases(string? Current, string? Previous, string[]? All);
 

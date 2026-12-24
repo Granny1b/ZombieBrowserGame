@@ -305,6 +305,17 @@ public sealed class AccessTests
     }
 
     [Fact]
+    public async Task InviteCodes_ThatAreRight_DoNotCount()
+    {
+        await using var api = Api(new() { ["Auth:RegistrationCode"] = Code, ["RateLimits:InvitePerHour"] = "2" });
+        for (var i = 0; i < 5; i++)
+        {
+            await api.RefusedAsync(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest, HttpMethod.Post, ApiRoutes.Accounts,
+                new CredentialsRequest { name = "somebody", password = "short", invite = Code }, null);
+        }
+    }
+
+    [Fact]
     public async Task Bodies_NotJson_Are400()
     {
         await using var api = Api();

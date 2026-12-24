@@ -34,6 +34,7 @@ builder.Services.AddOptions<PersistenceOptions>()
 builder.Services.Configure<RateLimitOptions>(builder.Configuration.GetSection(RateLimitOptions.SectionName));
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<DatabaseWatch>();
+builder.Services.AddSingleton<DatabaseProbe>();
 builder.Services.AddSingleton<RateLimits>();
 builder.Services.AddSingleton<PasswordHasher>();
 builder.Services.AddSingleton<PlayerTokens>();

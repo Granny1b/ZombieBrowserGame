@@ -24,7 +24,7 @@ public sealed class ContractTests
 {
     public static TheoryData<Type, string> Messages => new()
     {
-        { typeof(ApiErrorResponse), "code error" },
+        { typeof(ApiErrorResponse), "code error retryAfterSeconds" },
         { typeof(CredentialsRequest), "name password invite" },
         { typeof(RefreshRequest), "refreshToken" },
         { typeof(AuthResponse), "accountId name accessToken accessTokenExpiresAt refreshToken refreshTokenExpiresAt" },

@@ -5,9 +5,9 @@
 #   bash infra/scripts/ops-snapshot.sh             # writes infra/ops-host/host.json
 #   bash infra/scripts/ops-snapshot.sh --print     # prints it instead (to look at it)
 #
-# Only reads: /proc, df, the backup folder, the game-server release links, `docker compose ps` and the newest stats line of
-# each game-server container. Never reads .env, never changes a container. The file is written next to itself and then
-# renamed, so the API (which sees the folder read-only at /run/zgz-ops) never reads half a file. A part that cannot be
+# Only reads: /proc, df, the backups, the game-server releases, `docker compose ps`, and of each game server its newest stats
+# line and whether Docker started it again. Never reads .env, never changes a container. The file is written next to itself and
+# then renamed, so the API (which sees the folder read-only at /run/zgz-ops) never reads half a file. A part that cannot be
 # read is left out and named in "errors"; the file is still written.
 #
 # Options:
@@ -102,13 +102,39 @@ while read -r target size avail; do
 done < <(df -B1 --output=target,size,avail -- "${paths[@]}" 2>/dev/null | tail -n +2 | sort -u || true)
 [[ ${#disks[@]} -gt 0 ]] || error "disks: df gave nothing"
 
+# A game server that Docker has started again in the last day, as JSON fields for its container; nothing for any other. Docker
+# counts a planned restart too (the process ends by itself, ADR 045): then its last words are that everything is stored.
+restart_of() {
+  local service="$1" id count started at last well known="$OUT_DIR/.restart-$1"
+  id="$(compose ps -aq "$service" 2>/dev/null | head -n 1)" || return 1
+  read -r count started < <(timeout 10 docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' "$id" </dev/null 2>/dev/null) || return 1
+  [[ "$count" =~ ^[0-9]+$ ]] || return 1
+  [[ "$count" -gt 0 ]] || return 0
+  at="$(date -u -d "$started" +%s 2>/dev/null)" || return 1
+  [[ $(($(date +%s) - at)) -lt 86400 ]] || return 0
+  # Judged once and remembered: a busy day pushes the last words out of Docker's log, and that is no crash.
+  well="$(awk -v key="$id $started" '$1 " " $2 == key { print $3 }' "$known" 2>/dev/null || true)"
+  if [[ "$well" != true && "$well" != false ]]; then
+    # Only the seconds before the start: a server that stayed up for a while is started again at once.
+    last="$(timeout 10 docker logs --since $((at - 15)) --until $((at + 1)) "$id" </dev/null 2>&1)" || return 1
+    [[ -n "$last" ]] || return 0 # its last words are gone already: nobody can say
+    if [[ "$last" == *'everything is stored; the server ends'* ]]; then well=true; else well=false; fi
+    if [[ $PRINT -eq 0 ]]; then printf '%s %s %s\n' "$id" "$started" "$well" >"$known.new" && mv -f -- "$known.new" "$known"; fi
+  fi
+  printf ',"restarts":%s,"startedAt":"%s","endedWell":%s' "$count" "$(iso "$at")" "$well"
+}
+
 # ------------------------------------------------------------------ containers of this compose project
 containers=()
 game_services=()
 if ps_out="$(compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.Status}}' 2>/dev/null)"; then
   while IFS='|' read -r service state health status; do
     [[ -n "$service" ]] || continue
-    containers+=("{\"service\":$(js "$service"),\"state\":$(js "$state"),\"health\":$(js "$health"),\"status\":$(js "$status")}")
+    restart=""
+    if [[ "$service" == gameserver* ]]; then
+      restart="$(restart_of "$service")" || { restart=""; error "restarts of $service: docker inspect or docker logs failed"; }
+    fi
+    containers+=("{\"service\":$(js "$service"),\"state\":$(js "$state"),\"health\":$(js "$health"),\"status\":$(js "$status")$restart}")
     if [[ "$service" == gameserver* && "$state" == running ]]; then game_services+=("$service"); fi
   done <<<"$ps_out"
 else

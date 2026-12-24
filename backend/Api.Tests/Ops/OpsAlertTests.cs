@@ -14,7 +14,7 @@ namespace Game.Api.Tests.Ops;
 public sealed class OpsAlertTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
-    private static readonly OpsAlertFacts NoFacts = new([], []);
+    private static readonly OpsAlertFacts NoFacts = new([], [], []);
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     private readonly string _dir = Directory.CreateTempSubdirectory("zgz-ops-").FullName;
@@ -156,7 +156,7 @@ public sealed class OpsAlertTests : IDisposable
         var state = State(Healthy(Now) with { Disks = [new OpsDisk("/", 100, 5)] }, GoodRestore(Now));
         var alerts = OpsAlertRules.Evaluate(state, null, Now, new OpsOptions());
         Assert.Equal([OpsAlertRules.DatabaseKey, "disk:/"], alerts.Select(a => a.Key));
-        Assert.Equal(["run-lost:", "refusal:"], OpsAlertRules.Unjudged(state, null, Now, new OpsOptions()));
+        Assert.Equal(["run-lost:", "refusal:", "crash:", "crash-empty:"], OpsAlertRules.Unjudged(state, null, Now, new OpsOptions()));
         Assert.Empty(OpsAlertRules.Unjudged(state, NoFacts, Now, new OpsOptions()));
     }
 
@@ -168,10 +168,10 @@ public sealed class OpsAlertTests : IDisposable
             ["container:", "containers-unknown", "stats:", "slow:"],
             OpsAlertRules.Unjudged(State(Healthy(Now) with { WrittenAt = Now.AddMinutes(-6) }, GoodRestore(Now)), NoFacts, Now, o));
         Assert.Equal(
-            ["container:", "stats:", "slow:"],
+            ["container:", "stats:", "slow:", "crash:", "crash-empty:"],
             OpsAlertRules.Unjudged(State(Healthy(Now) with { Containers = [] }, GoodRestore(Now)), NoFacts, Now, o));
         Assert.Equal(
-            ["backup-", "disk:", "memory", "container:", "containers-unknown", "stats:", "slow:", "restore-failed", "restore-old"],
+            ["backup-", "disk:", "memory", "container:", "containers-unknown", "stats:", "slow:", "crash:", "crash-empty:", "restore-failed", "restore-old"],
             OpsAlertRules.Unjudged(State(null, null), NoFacts, Now, o));
         Assert.Empty(OpsAlertRules.Unjudged(new OpsHostState(false, null, null, null, null), NoFacts, Now, o));
     }
@@ -219,11 +219,80 @@ public sealed class OpsAlertTests : IDisposable
                 new OpsRunRow(run, "1", "aldervale", "b", Now.AddHours(-2), Now.AddMinutes(-5), 10, null, null, 3, Lost: true),
                 new OpsRunRow(Guid.NewGuid(), "2", "aldervale", "b", Now.AddHours(-2), Now, 10, null, null, 3, Lost: false),
             ],
-            [new OpsRefusalRow(7, run, 11, "entry 1: before: a number is out of range", Now.AddHours(-1))]);
+            [new OpsRefusalRow(7, run, 11, "entry 1: before: a number is out of range", Now.AddHours(-1))],
+            []);
         var alerts = Alerts(Healthy(Now) with { WrittenAt = Now.AddMinutes(-6) }, facts: facts);
         Assert.Equal([$"refusal:7", $"run-lost:{run}", "host-stale"], alerts.Select(a => a.Key));
         Assert.Equal("#/refusal/7", alerts[0].Link);
         Assert.Equal("#/run/" + run, alerts[1].Link);
+    }
+
+    // ------------------------------------------------------------------ a game server that crashed and was started again
+
+    private static OpsAlertFacts Crashed(params DateTimeOffset[] at) =>
+        new([], [], at.Select(a => new OpsCrashRow(Guid.NewGuid(), "1", a, 3)).ToList());
+
+    /// <summary>The healthy server, whose game server Docker has started again: it runs, it is healthy, and it writes stats.</summary>
+    private static OpsHost StartedAgain(DateTimeOffset at, bool endedWell = false, int restarts = 1, string service = "gameserver-1")
+    {
+        var host = Healthy(Now);
+        return host with
+        {
+            Containers = host.Containers
+                .Where(c => c.Service != service)
+                .Append(new OpsContainer(service, "running", "healthy", "Up", restarts, at, endedWell)).ToList(),
+        };
+    }
+
+    [Fact]
+    public void ACrashWithPlayers_IsCritical_AlsoWithoutASnapshot()
+    {
+        var facts = Crashed(Now.AddMinutes(-50));
+        var alert = Assert.Single(Alerts(Healthy(Now), facts: facts));
+        Assert.Equal(("crash:1:2026121811", OpsAlertLevels.Critical), (alert.Key, alert.Level));
+        Assert.Equal("Game server 1 went down with players in it and started again at 2026-12-18 11:10 UTC", alert.Title);
+        Assert.Equal("#/run/" + facts.RecentCrashes[0].RunId, alert.Link);
+
+        var off = OpsAlertRules.Evaluate(new OpsHostState(false, null, null, null, null), facts, Now, new OpsOptions());
+        Assert.Equal([alert.Key, "host-off"], off.Select(a => a.Key));
+    }
+
+    [Fact]
+    public void ACrashEveryMinute_IsOneAlertAnHour()
+    {
+        var everyMinute = Enumerable.Range(1, 90).Select(i => Now.AddMinutes(-i)).ToArray(); // 10:30 to 11:59
+        Assert.Equal(["crash:1:2026121810", "crash:1:2026121811"], Alerts(Healthy(Now), facts: Crashed(everyMinute)).Select(a => a.Key));
+
+        // The container says the same thing: not a second alert.
+        Assert.Equal(2, Alerts(StartedAgain(Now.AddMinutes(-1), restarts: 90), facts: Crashed(everyMinute)).Count);
+
+        // Started again just before the hour, and the API heard of it just after.
+        Assert.Equal(
+            "crash:1:2026121811",
+            Only(Alerts(StartedAgain(Now.AddMinutes(-60).AddSeconds(-20)), facts: Crashed(Now.AddMinutes(-60).AddSeconds(20))), OpsAlertLevels.Critical));
+    }
+
+    [Fact]
+    public void ACrashWithoutPlayers_IsAWarning()
+    {
+        var alert = Assert.Single(Alerts(StartedAgain(Now.AddMinutes(-30))));
+        Assert.Equal(("crash-empty:1:2026121811", OpsAlertLevels.Warning), (alert.Key, alert.Level));
+        Assert.Equal("Game server 1 crashed and was started again at 2026-12-18 11:30 UTC", alert.Title);
+
+        // Also from an old snapshot, and beside another server's crash with players.
+        Assert.Contains(alert.Key, Alerts(StartedAgain(Now.AddMinutes(-30)) with { WrittenAt = Now.AddMinutes(-20) }).Select(a => a.Key));
+        Assert.Equal(
+            ["crash:1:2026121811", "crash-empty:2:2026121811"],
+            Alerts(StartedAgain(Now.AddMinutes(-30), service: "gameserver-2"), facts: Crashed(Now.AddMinutes(-30))).Select(a => a.Key));
+    }
+
+    [Fact]
+    public void APlannedRestart_ADeploy_AndAnOldCrash_AreNoAlert()
+    {
+        Assert.Empty(Alerts(StartedAgain(Now.AddMinutes(-30), endedWell: true)));
+        Assert.Empty(Alerts(StartedAgain(Now.AddMinutes(-30), restarts: 0))); // a new container counts from 0
+        Assert.Empty(Alerts(StartedAgain(Now.AddHours(-25))));
+        Assert.Empty(Alerts(StartedAgain(Now.AddMinutes(-30), service: "bots"))); // no game server
     }
 
     // ------------------------------------------------------------------ the files
@@ -397,6 +466,55 @@ public sealed class OpsAlertTests : IDisposable
         await sender.SendChangesAsync([], Ct); // a day later it leaves the list
         Assert.Single(hook.Bodies);
         Assert.Empty(sender.Open);
+    }
+
+    [Fact]
+    public async Task ACrash_IsSentOnce_HoweverOftenItHappensInThatHour_AndNeverAsEnded()
+    {
+        var (sender, hook) = Sender(rounds: 2);
+        for (var i = 1; i <= 5; i++)
+        {
+            var crashes = Enumerable.Range(0, i).Select(m => Now.AddMinutes(m - 30)).ToArray();
+            await sender.SendChangesAsync(Alerts(Healthy(Now), facts: Crashed(crashes)), Ct);
+        }
+
+        await sender.SendChangesAsync([], Ct, ["crash:"]); // nobody could look
+        await sender.SendChangesAsync([], Ct, ["crash:"]);
+        Assert.Single(sender.Open);
+        await sender.SendChangesAsync([], Ct);
+        await sender.SendChangesAsync([], Ct);
+        Assert.Empty(sender.Open);
+        Assert.Equal(
+            "ZombieGrandZ: 1 new problem\n[critical] Game server 1 went down with players in it and started again at 2026-12-18 11:30 UTC",
+            Assert.Single(hook.Bodies));
+    }
+
+    [Fact]
+    public async Task ACrashWithPlayers_IsSent_AlsoAfterAnEmptyOneInTheSameHour()
+    {
+        var (sender, hook) = Sender(rounds: 1);
+        var empty = StartedAgain(Now.AddMinutes(-55));
+        await sender.SendChangesAsync(Alerts(empty), Ct);
+        await sender.SendChangesAsync(Alerts(empty, facts: Crashed(Now.AddMinutes(-20))), Ct);
+        await sender.SendChangesAsync(Alerts(empty, facts: Crashed(Now.AddMinutes(-20))), Ct);
+        Assert.Equal(2, hook.Bodies.Count);
+        Assert.Contains("[warning] Game server 1 crashed", hook.Bodies[0], StringComparison.Ordinal);
+        Assert.Contains("[critical] Game server 1 went down with players", hook.Bodies[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("solved", hook.Bodies[1], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void WhatTheSnapshotSaysAboutARestart_IsRead_AndAnOlderScriptSaysNothing()
+    {
+        const string Plain = """{"service":"gameserver-1","state":"running","health":"healthy","status":"Up"}""";
+        var path = Path.Combine(_dir, OpsHostReader.HostFile);
+        File.WriteAllText(path, HostJson(Now));
+        Assert.Contains(new OpsContainer("gameserver-1", "running", "healthy", "Up"), ReadFolder().Host!.Containers);
+
+        File.WriteAllText(path, HostJson(Now).Replace(
+            Plain, Plain[..^1] + ""","restarts":2,"startedAt":"2026-12-18T11:30:00Z","endedWell":true}""", StringComparison.Ordinal));
+        Assert.Contains(
+            new OpsContainer("gameserver-1", "running", "healthy", "Up", 2, Now.AddMinutes(-30), true), ReadFolder().Host!.Containers);
     }
 
     [Fact]

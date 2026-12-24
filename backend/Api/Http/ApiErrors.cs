@@ -40,11 +40,16 @@ internal static class ApiErrors
         _ => Result(StatusCodes.Status403Forbidden, code, "This account may not do this, or not now."),
     };
 
-    /// <summary>The answer of every rate limit. <paramref name="retryAfter"/> goes in the Retry-After header.</summary>
+    /// <summary>The answer of every rate limit. <paramref name="retryAfter"/> goes in the body and in the Retry-After header.</summary>
     public static JsonHttpResult<ApiErrorResponse> TooMany(HttpContext http, TimeSpan retryAfter)
     {
         var seconds = (int)Math.Ceiling(Math.Max(1, retryAfter.TotalSeconds));
         http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
-        return Result(StatusCodes.Status429TooManyRequests, ApiErrorCodes.TooManyRequests, "Too many requests; try again later.");
+        return TypedResults.Json(
+            new ApiErrorResponse
+            {
+                code = ApiErrorCodes.TooManyRequests, error = "Too many requests; try again later.", retryAfterSeconds = seconds,
+            },
+            statusCode: StatusCodes.Status429TooManyRequests);
     }
 }

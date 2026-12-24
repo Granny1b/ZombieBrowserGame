@@ -48,6 +48,13 @@ namespace Game.UI
             _ => "That did not work. Try again.",
         };
 
+        /// <summary>Too many tries, with the wait that the API told; 0 = it did not.</summary>
+        public static string TooMany(int seconds) =>
+            seconds <= 0 ? Of(ApiErrorCodes.TooManyRequests)
+            : seconds <= 20 ? "Too many tries. Wait a few seconds."
+            : seconds <= 60 ? "Too many tries. Wait a minute."
+            : $"Too many tries. Wait {(seconds + 59) / 60} minutes.";
+
         /// <summary>A game server in one line; null = the player's own is not in the list.</summary>
         public static string Of(ServerDto server, string id) => server == null
             ? $"Server {id} is not there right now."

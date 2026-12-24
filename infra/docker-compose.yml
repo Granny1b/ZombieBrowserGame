@@ -81,7 +81,8 @@ services:
       # Production by default: in Development ASP.NET Core shows the developer exception page (stack traces),
       # and the proxy port is reachable from the network. Use Development only for local "dotnet run".
       ASPNETCORE_ENVIRONMENT: ${API_ENVIRONMENT:-Production}
-      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      # At most 80 of the 100 connections PostgreSQL allows: the backup, psql, the account commands and the health probe need some too.
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};Maximum Pool Size=80"
       Database__MigrateOnStartup: ${API_MIGRATE_ON_STARTUP:-true}
       # Admin token for POST /api/admin/* (content publish, ADR 005 W15). Deliberately not required (":?"): with an
       # empty, short or "change-me" value the API still starts and answers 503 on the admin endpoints.
@@ -107,6 +108,8 @@ services:
       Persistence__CharactersPerAccount: ${CHARACTERS_PER_ACCOUNT:-3}
       Persistence__StashSlots: ${STASH_SLOTS:-200}
       RateLimits__FriendRequestPerMinute: ${FRIEND_REQUESTS_PER_MINUTE:-20}
+      RateLimits__RegisterPerHour: ${NEW_ACCOUNTS_PER_HOUR:-10}
+      RateLimits__RegisterFailedPerHour: ${NEW_ACCOUNT_FAILED_TRIES_PER_HOUR:-60}
     healthcheck:
       # Liveness only (never touches the DB). The aspnet image has no curl/wget, so use bash's /dev/tcp.
       # The path is ApiRoutes.HealthLive in shared/Contracts/Api/ApiRoutes.cs; keep the two in sync.

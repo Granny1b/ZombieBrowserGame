@@ -8,8 +8,8 @@ namespace Game.Api.Ops;
 /// Sends the alerts to <see cref="OpsOptions.AlertWebhookUrl"/> (ADR 022 D7): once when a problem starts and once when it
 /// ends, checked every <see cref="OpsOptions.AlertIntervalSeconds"/>. A problem must be there (or gone) in
 /// <see cref="OpsOptions.AlertConfirmRounds"/> checks in a row before it is sent, so a value that hovers at a limit does
-/// not flood the channel. A refusal is an event: it is sent when it happens, never as ended. Does nothing while the URL is
-/// empty. Only the titles leave the machine, never a player's name.
+/// not flood the channel. A refusal and a crash are events: sent when they happen, never as ended. Does nothing while the URL
+/// is empty. Only the titles leave the machine, never a player's name.
 /// </summary>
 /// <remarks>
 /// What was sent is kept in memory (the API is one process): after a restart the problems that are still there are sent
@@ -140,7 +140,7 @@ internal sealed partial class OpsAlertSender(
             }
         }
 
-        // A refusal is an event, not a state: it leaves the list after a day, but nothing about it ended.
+        // An event is no state: it leaves the list after a day, but nothing about it ended.
         var told = ended.Where(a => !IsEvent(a.Key)).ToList();
         if (started.Count == 0 && told.Count == 0)
         {
@@ -163,7 +163,7 @@ internal sealed partial class OpsAlertSender(
         return true;
     }
 
-    private static bool IsEvent(string key) => key.StartsWith("refusal:", StringComparison.Ordinal);
+    private static bool IsEvent(string key) => OpsAlertRules.EventKeys.Any(e => key.StartsWith(e, StringComparison.Ordinal));
 
     private void Forget(List<OpsAlert> ended)
     {

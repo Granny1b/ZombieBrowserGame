@@ -1,4 +1,5 @@
 using System.Net;
+using Game.Api.Health;
 using Game.Contracts.Api;
 using Game.Contracts.Health;
 using Testcontainers.PostgreSql;
@@ -33,6 +34,7 @@ public sealed class HealthDatabaseOutageTests
         }
 
         await container.StopAsync(Ct);
+        await Task.Delay(DatabaseProbe.KeptFor + TimeSpan.FromMilliseconds(100), Ct); // the good answer is kept that long
 
         using var after = await client.GetAsync(ApiRoutes.Health, Ct);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, after.StatusCode);

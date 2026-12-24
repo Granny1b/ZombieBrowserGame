@@ -51,19 +51,23 @@ internal static class AccountEndpoints
                 $"A password has {AccountRules.PasswordMinLength} to {AccountRules.PasswordMaxLength} characters.");
         }
 
-        // After the checks, so that a typo does not use up one of the few tries per hour.
-        if (RateLimits.Check(limits.Register, ClientAddress.KeyOf(http), http) is { } tooMany)
+        // After the checks, so that a typo does not use up a try. A try that makes no account does not count as one.
+        var address = ClientAddress.KeyOf(http);
+        if ((RateLimits.Peek(limits.Register, address, http) ?? RateLimits.Check(limits.RegisterTry, address, http)) is { } tooMany)
         {
             return tooMany;
         }
 
-        var (outcome, answer) = await accounts.RegisterAsync(request.name, request.password, cancellationToken);
+        IResult? full = null;
+        var (outcome, answer) = await accounts.RegisterAsync(
+            request.name, request.password, () => (full = RateLimits.Check(limits.Register, address, http)) is null, cancellationToken);
         return outcome == AccountOutcome.Ok
             ? TypedResults.Json(answer, statusCode: StatusCodes.Status201Created)
-            : Error(outcome, http);
+            : full ?? Error(outcome, http);
     }
 
-    // Counted before it is compared, so that nobody can try codes for ever.
+    // Looked at before the code is compared, so that nobody can try codes for ever. Only wrong ones count: friends in one room
+    // who have the code are held by the limits of new accounts alone.
     private static IResult? CheckInvite(HttpContext http, RateLimits limits, AuthOptions options, string? invite)
     {
         if (!options.InviteNeeded)
@@ -76,10 +80,16 @@ internal static class AccountEndpoints
             return ApiErrors.Result(StatusCodes.Status403Forbidden, ApiErrorCodes.InviteNeeded, "A new account needs an invite code.");
         }
 
-        return RateLimits.Check(limits.Invite, ClientAddress.KeyOf(http), http)
-               ?? (options.IsInvite(invite)
-                   ? null
-                   : ApiErrors.Result(StatusCodes.Status403Forbidden, ApiErrorCodes.InviteWrong, "This invite code is wrong."));
+        var address = ClientAddress.KeyOf(http);
+        if (RateLimits.Peek(limits.Invite, address, http) is { } tooMany)
+        {
+            return tooMany;
+        }
+
+        return options.IsInvite(invite)
+            ? null
+            : RateLimits.Check(limits.Invite, address, http)
+              ?? ApiErrors.Result(StatusCodes.Status403Forbidden, ApiErrorCodes.InviteWrong, "This invite code is wrong.");
     }
 
     private static async Task<IResult> LoginAsync(
