@@ -54,11 +54,16 @@ The key V, with a weapon at rest: 1.5 to 2.2 seconds. Any action, a hit, or a sc
 
 ### K7. The empty magazine falls
 
-Carbine, battle rifle and light pistol, reloaded from empty: a copy of the magazine falls where the reload lets go of it, bounces once and lies for some seconds. At most a handful at a time, from a pool, near the camera only, no physics bodies.
+Carbine, battle rifle and light pistol, reloaded from empty: a copy of the magazine falls where the reload lets go of it, bounces once and lies for some seconds. At most a handful at a time, from a pool, near the camera only, no physics bodies. Other players' magazines do not fall: the server tells others only that somebody reloads, not that the magazine was empty (a host knows it).
 
 ### K8. Steps
 
 The slow ring of the blend tree (ADR 028 H4d) gets the forward walk and the four diagonals, each at the speed it was made for. Uphill and downhill are blended in by the slope under the feet. A landing is soft or hard by the speed of the fall. Starts, stops, braking and turns on the spot are used where they can follow a player who changes their mind at any moment; where they cannot, they are left out and the reason is written down here.
+
+- **Built:** all eight slow directions, standing and crouched, each at its own speed; uphill and downhill, with the feet and hips on the slope; soft and hard landings; stops from a run (left or right foot) and the brake from a sprint, which can be left at any moment; a new order of the feet when turning on the spot.
+- **Left out: the start clips.** The motor is at full speed after 0.12 s, the clip takes about 0.4 s and moves the feet 8 cm at most, so it would slide or hold the player back. This follows from the numbers; it was not tried.
+- **Left out: the pivot clips and the artist's number of steps.** The body turns at once with the mouse, so more steps leave the legs twisted for longer. The artist's order (the foot on the turning side first) also measured worse: in a fast right turn of 135 degrees the feet came within 24 mm of each other instead of 202.
+- **The hill** is felt with one ray in five frames, only by players who are drawn and within 30 m.
 
 ### K9. Limits
 
@@ -71,6 +76,6 @@ The slow ring of the blend tree (ADR 028 H4d) gets the forward walk and the four
 | # | What | State |
 |---|---|---|
 | 1 | The numbers of a weapon's feel | Done |
-| 2 | Legs (K8) | |
+| 2 | Legs (K8) | Done, without start and pivot clips |
 | 3 | Hands (K3, K4, K5, pose of K6) | |
-| 4 | Camera, looking a weapon over, magazine, tool (K2, K6, K7, K1) | |
+| 4 | Camera, looking a weapon over, magazine, tool (K2, K6, K7, K1) | Done |
