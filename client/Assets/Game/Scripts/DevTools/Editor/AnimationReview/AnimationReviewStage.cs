@@ -29,6 +29,7 @@ namespace Game.DevTools.AnimationReview
         private readonly Camera[] _cameras = new Camera[Views.Length];
         private readonly ThirdPersonCameraSettings _rig;
         private float _aim;
+        private GameObject _wall;
 
         public Transform Root { get; private set; }
 
@@ -100,6 +101,25 @@ namespace Game.DevTools.AnimationReview
             Set(View, "_driver", Driver);
             player.SetActive(true);
             _aim = 0f;
+        }
+
+        /// <summary>A wall straight ahead of the player, which only shows as a line on the ground; 0 = none.</summary>
+        public void Wall(float metres)
+        {
+            if (_wall == null)
+            {
+                _wall = Keep(GameObject.CreatePrimitive(PrimitiveType.Cube));
+                _wall.layer = GameLayers.Level;
+                _wall.transform.localScale = new Vector3(2f, 0.02f, 0.02f);
+                _wall.GetComponent<BoxCollider>().size = new Vector3(1f, 400f, 1f);
+            }
+
+            if (metres > 0f || _wall.activeSelf)
+            {
+                _wall.SetActive(metres > 0f);
+                _wall.transform.position = Root.position + new Vector3(0f, 0.01f, metres + 0.01f);
+                Physics.SyncTransforms();
+            }
         }
 
         /// <summary>Puts the cameras around the player.</summary>
