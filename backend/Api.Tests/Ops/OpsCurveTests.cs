@@ -5,6 +5,9 @@ using Game.Api.Ops;
 using Game.Api.Tests.Persistence;
 using Game.Contracts.Api;
 using Game.Contracts.GameServer;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Game.Api.Tests.Ops;
@@ -114,6 +117,91 @@ public sealed class OpsCurveTests
 
         var route = Assert.Single(api.Factory.Services.GetRequiredService<RequestTimeStore>().Read());
         Assert.Equal(("GET " + ApiRoutes.HealthLive, 3L), (route.Route, route.Day.Answers));
+    }
+
+    /// <summary>The game and the game server give up after 10 s. What hangs longer than that was in no number at all.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the route does not notice, and answers nobody with a 200
+    public async Task WhoGaveUpAfterALongWait_IsCountedAsSlowAndFailed(bool stops)
+    {
+        var day = Assert.Single(await HangUpAsync("GET", "/api/a", after: 9.5, workGoesOn: 0.5, stops)).Day;
+        Assert.Equal((1, 10_000, 1), (day.Answers, day.MaxMs, day.Failed));
+    }
+
+    /// <summary>Also when the work ends in an exception, or goes on for long after the caller has left.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(30, true)]
+    [InlineData(30, false)]
+    public async Task WhoHungUpEarly_IsNotCounted(double workGoesOn, bool stops) =>
+        Assert.Empty(await HangUpAsync("GET", "/api/a", after: 0.05, workGoesOn, stops));
+
+    /// <summary>A bug report may take 60 s, most of them for a picture on a slow line.</summary>
+    [Fact]
+    public async Task ABugReport_HasALongerLimit()
+    {
+        Assert.Empty(await HangUpAsync("POST", ApiRoutes.Reports, after: 20, workGoesOn: 0, stops: true));
+        var route = Assert.Single(await HangUpAsync("POST", ApiRoutes.Reports, after: 59, workGoesOn: 0, stops: true));
+        Assert.Equal((RequestTimes.ReportRoute, 1L), (route.Route, route.Day.Failed));
+    }
+
+    /// <summary>The longer limit hangs on this name.</summary>
+    [Fact]
+    public async Task TheRouteOfBugReports_HasTheNameTheLimitLooksFor()
+    {
+        await using var api = new TestApi(ContentTestClient.NoDatabase);
+        using (await api.SendAsync(HttpMethod.Post, ApiRoutes.Reports))
+        {
+        }
+
+        Assert.Equal(RequestTimes.ReportRoute, Assert.Single(api.Factory.Services.GetRequiredService<RequestTimeStore>().Read()).Route);
+    }
+
+    [Fact]
+    public async Task ASlowAnswerThatArrived_IsNoFailure()
+    {
+        var store = new RequestTimeStore(_clock);
+        await RequestTimes.MeasureAsync(Request("GET", "/api/a", CancellationToken.None), _ =>
+        {
+            _clock.Advance(9);
+            return Task.CompletedTask;
+        }, store, _clock);
+        var day = Assert.Single(store.Read()).Day;
+        Assert.Equal((1, 9_000, 0), (day.Answers, day.MaxMs, day.Failed));
+    }
+
+    /// <summary>One request whose caller hangs up while the work is under way.</summary>
+    /// <param name="stops">The work ends with the exception of a cancelled one, as most routes do.</param>
+    private async Task<List<RouteTimes>> HangUpAsync(string method, string route, double after, double workGoesOn, bool stops)
+    {
+        var store = new RequestTimeStore(_clock);
+        using var caller = new CancellationTokenSource();
+        var work = RequestTimes.MeasureAsync(Request(method, route, caller.Token), http =>
+        {
+            _clock.Advance(after);
+            caller.Cancel();
+            _clock.Advance(workGoesOn);
+            return stops ? Task.FromCanceled(http.RequestAborted) : Task.CompletedTask;
+        }, store, _clock);
+        if (stops)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => work); // handed on, as before
+        }
+        else
+        {
+            await work;
+        }
+
+        return store.Read();
+    }
+
+    private static DefaultHttpContext Request(string method, string route, CancellationToken aborted)
+    {
+        var http = new DefaultHttpContext { RequestAborted = aborted };
+        http.SetEndpoint(new RouteEndpoint(
+            _ => Task.CompletedTask, RoutePatternFactory.Parse(route), 0, new EndpointMetadataCollection(new HttpMethodMetadata([method])), route));
+        return http;
     }
 
     [Fact]

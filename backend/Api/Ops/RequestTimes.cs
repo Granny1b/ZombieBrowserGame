@@ -1,34 +1,65 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
+using Game.Contracts.Api;
 
 namespace Game.Api.Ops;
 
 /// <summary>How long the API's answers take, per route, for the dashboard (ADR 036). In memory only.</summary>
 internal static class RequestTimes
 {
+    /// <summary>
+    /// Who hangs up after this long has waited in vain: an answer takes milliseconds. Well below the 10 s after which the game and
+    /// the game server give up (ApiHttp.TimeoutSeconds): their clock starts earlier than ours, with the connection.
+    /// </summary>
+    internal static readonly TimeSpan LongWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>The same for a bug report, which the game gives 60 s: a slow line needs most of them for the picture alone.</summary>
+    internal static readonly TimeSpan LongReportWait = TimeSpan.FromSeconds(55);
+
+    internal const string ReportRoute = "POST " + ApiRoutes.Reports;
+
     /// <summary>Before every route, so it sees each answer once.</summary>
     public static void UseRequestTimes(this WebApplication app)
     {
         var store = app.Services.GetRequiredService<RequestTimeStore>();
-        app.Use(async (http, next) =>
+        var time = app.Services.GetRequiredService<TimeProvider>();
+        app.Use((http, next) => MeasureAsync(http, next, store, time));
+    }
+
+    internal static async Task MeasureAsync(HttpContext http, RequestDelegate next, RequestTimeStore store, TimeProvider time)
+    {
+        const long StillThere = long.MinValue;
+        var start = time.GetTimestamp();
+        var goneAt = StillThere;
+        // When the caller hung up, not when the work ended: not every route stops at once.
+        using var watch = http.RequestAborted.Register(() => Volatile.Write(ref goneAt, time.GetTimestamp()));
+        var failed = true; // an exception that gets this far becomes a 500 further out
+        try
         {
-            var start = Stopwatch.GetTimestamp();
-            var failed = true; // an exception that gets this far becomes a 500 further out
-            try
+            await next(http);
+            failed = http.Response.StatusCode >= 500;
+        }
+        finally
+        {
+            var end = time.GetTimestamp();
+            var route = NameOf(http.GetEndpoint());
+            if (!http.RequestAborted.IsCancellationRequested)
             {
-                await next(http);
-                failed = http.Response.StatusCode >= 500;
+                store.Add(route, time.GetElapsedTime(start, end), failed);
             }
-            finally
+            else
             {
-                // A caller that hung up says nothing about how fast the answer would have been.
-                if (!http.RequestAborted.IsCancellationRequested)
+                // A page that was closed says nothing about how fast the answer would have been. Who waited long and got nothing does,
+                // whatever became of the work.
+                var gone = Volatile.Read(ref goneAt);
+                if (IsLongWait(route, time.GetElapsedTime(start, gone == StillThere ? end : gone)))
                 {
-                    store.Add(NameOf(http.GetEndpoint()), Stopwatch.GetElapsedTime(start), failed);
+                    store.Add(route, time.GetElapsedTime(start, end), failed: true);
                 }
             }
-        });
+        }
     }
+
+    private static bool IsLongWait(string route, TimeSpan waited) => waited >= (route == ReportRoute ? LongReportWait : LongWait);
 
     /// <summary>
     /// The method and the route as they are written in the code, never as they were asked for: an address has ids in it, "gEt"
@@ -47,7 +78,7 @@ internal sealed record RouteTimes(string Route, RouteTime Day, RouteTime Hour);
 /// <param name="P50Ms">Half of them were faster than this (to about a quarter exact).</param>
 /// <param name="P99Ms">99 of 100 were faster than this.</param>
 /// <param name="MaxMs">The slowest.</param>
-/// <param name="Failed">Answered with a 500 or higher.</param>
+/// <param name="Failed">Answered with a 500 or higher, or not before the caller gave up after a long wait.</param>
 internal sealed record RouteTime(long Answers, double P50Ms, double P99Ms, double MaxMs, long Failed);
 
 /// <summary>Counts per route and hour, in steps that grow by a quarter: 0.1 ms to about 100 s.</summary>
