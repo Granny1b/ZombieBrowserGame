@@ -847,7 +847,7 @@ namespace Game.UI
                 _lootNotice.text = notice;
             }
 
-            _missions.Update(alive ? _motor : null, _camera, !open && !covered, !_loot.UsesKey && use == null, Time.time);
+            _missions.Update(alive ? _motor : null, _camera, !open && !covered, !_loot.UsesKey && use == null, now);
         }
 
         private void BuildLoot()

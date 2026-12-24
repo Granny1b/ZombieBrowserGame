@@ -411,7 +411,7 @@ namespace Game.MapUI
 
             HudMarkers.Collect(_markers);
             DrawMarkers();
-            DrawPanel(feet);
+            DrawPanel(feet, frame.Now);
         }
 
         /// <summary>The picture, the grid and the pins: only when the part of the map that is seen changed.</summary>

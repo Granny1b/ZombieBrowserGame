@@ -135,10 +135,14 @@ namespace Game.MapUI.Tests
 
             var done = new MissionMessage();
             done.States.Add(new MissionState { Mission = 0, WaitSeconds = 600, IsFinished = true });
-            _world.Missions.Apply(done, Time.time);
+            _world.Missions.Apply(done, _world.Now);
             HudMarkers.Collect(found);
             Assert.That(found.Count, Is.EqualTo(1));
             Assert.That(found[0].Label, Is.EqualTo("Mission B"));
+            _world.Now += 601f;
+            source.Update(_world.Frame());
+            HudMarkers.Collect(found);
+            Assert.That(found.Count, Is.EqualTo(2), "the wait is over by the clock of the frame, which a hidden tab does not stop");
 
             source.Dispose();
             HudMarkers.Collect(found);

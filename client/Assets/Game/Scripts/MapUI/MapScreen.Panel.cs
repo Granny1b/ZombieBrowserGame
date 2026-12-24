@@ -205,7 +205,7 @@ namespace Game.MapUI
             return text;
         }
 
-        private void DrawPanel(Vector3 feet)
+        private void DrawPanel(Vector3 feet, float now)
         {
             var pin = _hover >= 0 ? _hover : _chosen;
             var here = pin >= 0 ? -1 : ZoneAt(feet);
@@ -245,14 +245,14 @@ namespace Game.MapUI
 
             Show(_personLegend, hasPerson);
             Show(_npcLegend, hasNpc && !hasPerson);
-            DrawMissions(pin, feet);
+            DrawMissions(pin, feet, now);
         }
 
         /// <summary>The list (ADR 029): the same order as at the quest giver.</summary>
         /// <param name="pin">Only the missions of this place, -1 = all.</param>
-        private void DrawMissions(int pin, Vector3 feet)
+        private void DrawMissions(int pin, Vector3 feet, float now)
         {
-            _list.Sort(_missions, Time.time, pin); // a pin has the number of its zone
+            _list.Sort(_missions, now, pin); // a pin has the number of its zone
             _firstShown = Mathf.Clamp(_firstShown, 0, Mathf.Max(0, _list.Count - MissionRows));
             SetText(_missionsHead, _list.Count == 0 ? "MISSIONS" : pin >= 0 ? "MISSIONS HERE: CLICK TO FOLLOW" : "MISSIONS: CLICK ONE TO FOLLOW IT");
             SetText(_noMissions, _list.Count > 0 ? string.Empty : pin >= 0 ? "None here" : "None on this map");
@@ -271,16 +271,16 @@ namespace Game.MapUI
                 Show(_missionRows[i].Root, isUsed);
                 if (isUsed)
                 {
-                    DrawMission(ref _missionRows[i], _list[_firstShown + i], feet);
+                    DrawMission(ref _missionRows[i], _list[_firstShown + i], feet, now);
                 }
             }
         }
 
-        private void DrawMission(ref MissionRow row, int mission, Vector3 feet)
+        private void DrawMission(ref MissionRow row, int mission, Vector3 feet, float now)
         {
             var place = _missions.CurrentPlace(mission);
             var step = _missions.StepOf(mission);
-            var wait = _missions.WaitSeconds(mission, Time.time);
+            var wait = _missions.WaitSeconds(mission, now);
             wait = wait > 90 ? (wait + 59) / 60 * 60 : wait; // the text changes with the minute
             if (row.Mission != mission || row.AtStep != step || row.Wait != wait)
             {

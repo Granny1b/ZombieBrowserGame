@@ -235,7 +235,7 @@ namespace Game.Net.FishNet.Missions
 
                 if (connection.IsLocalClient)
                 {
-                    ClientMissions.Local.Apply(_message, Time.time);
+                    ClientMissions.Local.Apply(_message, Time.unscaledTime);
                 }
                 else
                 {
@@ -314,7 +314,7 @@ namespace Game.Net.FishNet.Missions
         {
             if (broadcast.Message != null)
             {
-                ClientMissions.Local.Apply(broadcast.Message, Time.time);
+                ClientMissions.Local.Apply(broadcast.Message, Time.unscaledTime);
             }
             else if (!_warnedCorrupt)
             {

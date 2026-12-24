@@ -62,7 +62,7 @@ namespace Game.Net.FishNet.Missions
             input.Move = Vector2.zero;
             input.Buttons = PlayerButtons.None;
             input.RequestedPosture = Posture.Stand;
-            if (_mission < 0 || MayLoot || _missions.WaitSeconds(_mission, now) > 0)
+            if (_mission < 0 || MayLoot || _missions.WaitSeconds(_mission, Time.unscaledTime) > 0)
             {
                 return input;
             }
@@ -73,7 +73,7 @@ namespace Game.Net.FishNet.Missions
             {
                 if (step.Kind == MissionStepKind.Hold)
                 {
-                    _missions.Hold(_mission, now);
+                    _missions.Hold(_mission, Time.unscaledTime); // the missions' clock; the walk has the game's
                 }
 
                 return input;
