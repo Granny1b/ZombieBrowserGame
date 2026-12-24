@@ -1166,6 +1166,7 @@ namespace Game.Net.FishNet
                 };
             }
 
+            input.Dead = IsDeadView;
             _animation.Drive(input, Time.deltaTime);
         }
 

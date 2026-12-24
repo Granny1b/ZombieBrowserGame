@@ -172,7 +172,7 @@ namespace Game.DevTools.WeaponCreator
                 falls.RegisterValueChangedCallback(e => EditFeel("Change Magazine", (ref WeaponFeel f) => f.DropsMagazine = e.newValue));
                 OnShow(() => falls.SetValueWithoutNotify(Mine().DropsMagazine));
                 var field = ToolUi.Field("The empty magazine falls", falls, "When it is reloaded empty.");
-                ShowIf(field, () => !Weapon.PerShellReload);
+                ShowIf(field, () => !Weapon.PerShellReload && WeaponFeels.HasAMagazineToDrop(WeaponVisualsGenerator.Ensure(), Weapon.ModelId));
                 box.Add(field);
             }
 

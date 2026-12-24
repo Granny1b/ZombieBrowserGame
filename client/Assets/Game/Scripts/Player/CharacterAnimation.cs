@@ -104,6 +104,9 @@ namespace Game.Player
 
         /// <summary>A vault is running (step S12).</summary>
         public bool Vaulting;
+
+        /// <summary>The body falls or lies (<c>DeathPose</c>): its legs neither stand on a hill nor come to a stop.</summary>
+        public bool Dead;
     }
 
     /// <summary>What <see cref="GroundedEdgeDetector.Update"/> saw this frame.</summary>

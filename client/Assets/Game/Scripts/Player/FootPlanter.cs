@@ -45,7 +45,7 @@ namespace Game.Player
         private Vector3 _hipShift;
         private float _hipYaw, _hipPitch;
         private Vector2 _rise;
-        private float _sink;
+        private float _sink, _hipDrop;
         private Quaternion _tilt = Quaternion.identity;
 
         /// <summary>Metres the left foot stands away from where the clip has it, the body's space: it steps there, and back.</summary>
@@ -88,10 +88,12 @@ namespace Game.Player
 
         /// <summary>
         /// Before <see cref="Update"/>: the ground is a hill that rises by <paramref name="rise"/> metres a metre along the world's
-        /// X and Z, <paramref name="sink"/> metres under the body. The clips are made for level ground.
+        /// X and Z, <paramref name="sink"/> metres under the body, and the hips sink <paramref name="hipDrop"/> metres over it. The clips
+        /// are made for level ground. Also in the air: the caller lets the hill fade there, so a jump begins without a jerk.
         /// </summary>
-        public void Stand(Vector2 rise, float sink)
+        public void Stand(Vector2 rise, float sink, float hipDrop = 0f)
         {
+            _hipDrop = hipDrop;
             _rise = rise;
             _sink = sink;
             _tilt = rise == Vector2.zero ? Quaternion.identity : Quaternion.FromToRotation(Vector3.up, new Vector3(-rise.x, 1f, -rise.y));
@@ -138,8 +140,14 @@ namespace Game.Player
             var first = Mathf.DeltaAngle(yaw, _legs[0].Facing) > 0f ? 1 : 0;
             Place(ref _legs[first], _legs[1 - first].Step > 0f, grounded, yaw, root, reach, dt);
             Place(ref _legs[1 - first], _legs[first].Step > 0f, grounded, yaw, root, reach, dt);
-            var moved = grounded && (LeftStep != Vector3.zero || _hipShift.sqrMagnitude > 1e-8f || Mathf.Abs(_hipYaw) > 0.01f || _hipPitch > 0.01f);
+            var stance = grounded && (LeftStep != Vector3.zero || _hipShift.sqrMagnitude > 1e-8f || Mathf.Abs(_hipYaw) > 0.01f || _hipPitch > 0.01f);
+            var moved = stance || _hipDrop > 1e-4f;
             if (moved)
+            {
+                _hips.position += Vector3.down * _hipDrop;
+            }
+
+            if (stance)
             {
                 _hips.SetPositionAndRotation(_hips.position + _root.rotation * _hipShift,
                     Quaternion.AngleAxis(_hipYaw, _root.up) * Quaternion.AngleAxis(_hipPitch, _root.right) * _hips.rotation);

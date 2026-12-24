@@ -182,6 +182,26 @@ namespace Game.Inventory.Tests
         }
 
         [Test]
+        public void ARememberedFeel_IsSavedToo()
+        {
+            var feel = WeaponVisualsGenerator.StarterFeel(Carbine);
+            feel.KickPitch = 9f;
+            Look(Carbine, Own);
+            var before = EditorUtility.GetDirtyCount(_visuals);
+            WeaponFeels.Restore(_visuals, Own, feel);
+            Assert.That(Feel(Own).KickPitch, Is.EqualTo(9f));
+            Assert.That(EditorUtility.GetDirtyCount(_visuals), Is.GreaterThan(before), "else the file keeps the old numbers");
+        }
+
+        [TestCase(Carbine, true)]
+        [TestCase("weapon.pistol_light", true)]
+        [TestCase("weapon.pistol_heavy", false)]
+        [TestCase("weapon.sniper_bolt", false)]
+        [TestCase("weapon.shotgun_pump", false)]
+        [TestCase("weapon.nobody", false)]
+        public void OnlyAWholeMagazine_CanFall(string id, bool falls) => Assert.That(WeaponFeels.HasAMagazineToDrop(_visuals, id), Is.EqualTo(falls));
+
+        [Test]
         public void OnlyAWeaponWithItsOwnModel_HasNumbersToChange()
         {
             Assert.That(WeaponFeels.HasOwn(Weapon(Carbine)));

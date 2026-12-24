@@ -557,7 +557,7 @@ namespace Game.DevTools.Editor
             var feel = JsonUtility.FromJson<Remembered>(numbers).Feel;
             if (result.Done && !string.IsNullOrEmpty(feel.ModelId))
             {
-                WeaponFeels.Put(WeaponVisualsGenerator.Ensure(), entry.ModelId, feel);
+                WeaponFeels.Restore(WeaponVisualsGenerator.Ensure(), entry.ModelId, feel);
             }
 
             return result;
@@ -708,7 +708,7 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>The entry of the model and of the stand-in; a weapon without a model gives its stand-in for both.</summary>
-        private static bool TryFindEntries(WeaponVisualDefinition visuals, string modelId, out Entry model, out Entry placeholder)
+        internal static bool TryFindEntries(WeaponVisualDefinition visuals, string modelId, out Entry model, out Entry placeholder)
         {
             var found = visuals.TryFind(modelId, string.Empty, out placeholder);
             var index = Array.FindIndex(visuals.Entries, e => e.ModelId == modelId && !string.IsNullOrEmpty(e.PrefabName));

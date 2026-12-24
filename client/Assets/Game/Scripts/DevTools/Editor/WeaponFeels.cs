@@ -13,7 +13,7 @@ namespace Game.DevTools.Editor
     /// <summary>
     /// How a weapon feels (<see cref="WeaponFeel"/>, ADR 046) for the Weapon Creator: the numbers in the owner's words and
     /// units, and which model has which. A weapon that looks like another one also feels like it: a feel belongs to a model.
-    /// Undo is the caller's.
+    /// Undo is the caller's, but for <see cref="Restore"/>.
     /// </summary>
     public static class WeaponFeels
     {
@@ -103,6 +103,18 @@ namespace Game.DevTools.Editor
                 }
             }
         }
+
+        /// <summary>Gives a model the feel back it had before, with Undo, and marks the file to be saved.</summary>
+        public static void Restore(WeaponVisualDefinition visuals, string modelId, in WeaponFeel feel)
+        {
+            Undo.RecordObject(visuals, "Choose weapon model");
+            Put(visuals, modelId, feel);
+            EditorUtility.SetDirty(visuals);
+        }
+
+        /// <summary>The hand takes a whole magazine out of this model: nothing falls from a cylinder or a gun loaded round by round.</summary>
+        public static bool HasAMagazineToDrop(WeaponVisualDefinition visuals, string modelId) =>
+            WeaponModelSetup.TryFindEntries(visuals, modelId, out var model, out _) && model.ReloadMotion == WeaponReloadMotion.Magazine && !string.IsNullOrEmpty(model.MagazineChild);
 
         /// <summary>A model of its own starts with the feel of the weapon it was made from, if both are held alike.</summary>
         public static void Copy(WeaponVisualDefinition visuals, string fromModelId, string toModelId, WeaponHold hold)

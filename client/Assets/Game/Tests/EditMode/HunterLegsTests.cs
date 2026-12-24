@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Game.DevTools.Editor;
+using Game.Net;
 using Game.Player;
 using NUnit.Framework;
 using UnityEditor.Animations;
@@ -160,6 +161,61 @@ namespace Game.Tests.EditMode
             Assert.That(right.position.y - left.position.y, Is.EqualTo(0.25f * (right.position.x - left.position.x)).Within(0.002f));
             Assert.That(right.position.y, Is.EqualTo(0.02f + 0.25f * right.position.x).Within(0.003f));
             Assert.That(root.position, Is.EqualTo(Vector3.zero));
+        }
+
+        [Test]
+        public void Driver_StandsOnTheHillAtOnce_LeavesItWithoutAJerk_AndNotWhenDead()
+        {
+            var (root, animator, _) = Body();
+            animator.runtimeAnimatorController = Generate(Clips());
+            var hill = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            _made.Add(hill);
+            hill.layer = GameLayers.Level;
+            hill.transform.localScale = new Vector3(20f, 1f, 20f);
+            hill.transform.rotation = Quaternion.Euler(-25f, 0f, 0f);
+            hill.transform.position = hill.transform.rotation * new Vector3(0f, -0.5f, 0f);
+            Physics.SyncTransforms();
+
+            var driver = root.gameObject.AddComponent<PlayerAnimationDriver>();
+            driver.Animator = animator;
+            var hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            var pose = animator.GetComponentsInChildren<Transform>().Skip(1).Select(t => (t, t.localPosition, t.localRotation)).ToArray();
+            var level = hips.position.y;
+            float Frame(CharacterAnimInput input)
+            {
+                foreach (var (t, p, r) in pose) // what the Animator does in every frame
+                {
+                    t.localPosition = p;
+                    t.localRotation = r;
+                }
+
+                driver.Drive(input, Dt);
+                return hips.position.y;
+            }
+
+            var stands = new CharacterAnimInput { Grounded = true };
+            var down = Frame(stands);
+            Assert.That(level - down, Is.InRange(0.08f, 0.1f), "from the first frame he is seen");
+            Assert.That(Frame(stands), Is.EqualTo(down).Within(1e-3f));
+
+            float Largest(CharacterAnimInput input, float from)
+            {
+                var largest = 0f;
+                for (var i = 0; i < 60; i++)
+                {
+                    var now = Frame(input);
+                    (largest, from) = (Mathf.Max(largest, Mathf.Abs(now - from)), now);
+                }
+
+                Assert.That(from, Is.EqualTo(level).Within(2e-3f), "the clip's own pose in the end");
+                return largest;
+            }
+
+            Assert.That(Largest(new CharacterAnimInput { Velocity = Vector3.up * 5f }, down), Is.LessThan(0.025f), "a jump off the hill (it was 0.092)");
+            driver.Animator = animator; // starts anew
+            down = Frame(stands);
+            Assert.That(level - down, Is.GreaterThan(0.08f));
+            Assert.That(Largest(new CharacterAnimInput { Grounded = true, Dead = true }, down), Is.LessThan(0.025f), "dead: he does not stand any more");
         }
 
         [TestCase(-90f, HumanBodyBones.RightToes, HumanBodyBones.LeftToes)]

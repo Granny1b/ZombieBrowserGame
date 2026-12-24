@@ -87,6 +87,7 @@ namespace Game.Player
         private Vector2 _rise, _ground; // metres a metre along X and Z: shown, and as last felt
         private Vector3 _feltAt;
         private int _feelIn;
+        private bool _appears; // the first frame he is seen (again)
         private Camera _camera;
         private float _slope;
         private float _fall; // m/s, the fastest of the fall that is going on
@@ -220,6 +221,7 @@ namespace Game.Player
                 _grounded.Reset(input.Grounded);
                 _feelIn = _drivers++ % FeelEvery; // not all in the same frame
                 _feltAt = Vector3.positiveInfinity;
+                _appears = true;
                 _started = true;
             }
             else
@@ -245,7 +247,7 @@ namespace Game.Player
             var seen = _body == null || _body.isVisible;
             if (_hasSlope)
             {
-                FeelGround(seen && _grounded.Grounded && !input.Vaulting, input, dt);
+                FeelGround(seen, _grounded.Grounded && !input.Vaulting && !input.Dead, input, dt);
             }
 
             if (_feet != null && seen)
@@ -257,9 +259,9 @@ namespace Game.Player
                 _feet.LeftStep = still > 0.5f ? _step : Vector3.zero;
                 var shift = _hipShift;
                 shift.y *= 1f - 0.9f * _crouch; // crouched, the hips are down already
-                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways * (1f - StepShare(_move, _stepSpeed))) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch
-                                - Vector3.up * Sink(HillHips), _hipYaw, _hipPitch);
-                _feet.Stand(_rise, Sink(0f));
+                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways * (1f - StepShare(_move, _stepSpeed))) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch,
+                    _hipYaw, _hipPitch);
+                _feet.Stand(_rise, Sink(0f), Sink(HillHips));
                 _feet.Update(_grounded.Grounded && !input.Vaulting, _move.magnitude, dt); // on the pose the Animator just wrote
             }
 
@@ -277,7 +279,7 @@ namespace Game.Player
 
             if (_hasStop)
             {
-                if (_stop.Update(target.magnitude, settings.StopSpeed, _grounded.Grounded && !input.Vaulting, dt, out var from))
+                if (_stop.Update(target.magnitude, settings.StopSpeed, _grounded.Grounded && !input.Vaulting && !input.Dead, dt, out var from))
                 {
                     _animator.SetFloat(StopKindId, from >= settings.BrakeSpeed ? 2f : _feet != null && _feet.LeftIsUp ? 0f : 1f);
                 }
@@ -340,17 +342,17 @@ namespace Game.Player
 
         /// <summary>
         /// The hill under the feet, from the level's own surface. The capsule steps over kerbs and stairs, whose treads are level,
-        /// so only the direction of the surface counts, not its height.
+        /// so only the direction of the surface counts, not its height. Whoever comes into view stands on his hill at once.
         /// </summary>
-        private void FeelGround(bool feels, in CharacterAnimInput input, float dt)
+        private void FeelGround(bool seen, bool stands, in CharacterAnimInput input, float dt)
         {
             var at = transform.position;
-            if (!feels || !Near(at))
+            if (!seen || !stands || !Near(at))
             {
                 _ground = Vector2.zero;
                 _feltAt = Vector3.positiveInfinity;
             }
-            else if (--_feelIn <= 0)
+            else if (--_feelIn <= 0 || _appears)
             {
                 _feelIn = FeelEvery;
                 if ((at - _feltAt).sqrMagnitude > 0.0025f)
@@ -361,7 +363,8 @@ namespace Game.Player
                 }
             }
 
-            var step = 1f - Mathf.Exp(-12f * dt);
+            var step = _appears ? 1f : 1f - Mathf.Exp(-12f * dt);
+            _appears = !seen;
             _rise = (_rise - _ground).sqrMagnitude < 1e-6f ? _ground : Vector2.Lerp(_rise, _ground, step);
             var way = _move.sqrMagnitude > 0.04f ? input.Velocity : Quaternion.Euler(0f, input.Yaw, 0f) * Vector3.forward;
             _slope = Mathf.Lerp(_slope, CharacterAnimationMath.SlopeAlong(_rise, way), step);
