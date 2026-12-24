@@ -43,7 +43,10 @@ namespace Game.DevTools.Editor
             return asset;
         }
 
-        /// <summary>Writes the numbers below into the committed asset again (after changing them, or after Fit Hands).</summary>
+        /// <summary>
+        /// Writes the holds and hands below into the committed asset again (after changing them, or after Fit Hands). A feel that
+        /// is in the asset stays: a changed number in Feels gets there with "Back to the first numbers" in the Weapon Creator.
+        /// </summary>
         [MenuItem("Tools/Setup/Regenerate Weapon Visuals", priority = 8)]
         public static void Regenerate()
         {
@@ -287,7 +290,14 @@ namespace Game.DevTools.Editor
 
             entries.AddRange(Array.FindAll(asset.Entries ?? Array.Empty<Entry>(), x => !IsStarter(x.ModelId)));
             asset.Entries = entries.ToArray();
-            asset.Feels = Feels.Concat((asset.Feels ?? Array.Empty<WeaponFeel>()).Where(f => !IsStarter(f.ModelId))).ToArray();
+
+            // What the owner set under "How it feels" stays, also for the first weapons; the numbers here are for those without.
+            var there = asset.Feels ?? Array.Empty<WeaponFeel>();
+            asset.Feels = there.Concat(Feels.Where(f => there.All(t => t.ModelId != f.ModelId))).ToArray();
+            foreach (var feel in asset.Feels.Where(f => IsStarter(f.ModelId)))
+            {
+                WeaponFeels.Put(asset, feel.ModelId, feel);
+            }
         }
 
         /// <summary>The feel one of the first weapons came with.</summary>
@@ -316,7 +326,7 @@ namespace Game.DevTools.Editor
             {
                 ModelId = "weapon.sniper_bolt", Hold = WeaponHold.Rifle,
                 KickPitch = 7.7f, KickBack = 0.041f, ChestPitch = 2.12f, ChestTwist = 1.07f, SettleSeconds = 0.455f, CrouchBrace = 0.23f,
-                InspectSeconds = 2.2f, WallPitch = 67f, DropsMagazine = false,
+                InspectSeconds = 2.2f, WallPitch = 46f, DropsMagazine = false,
                 AimDistance = 1.94f, AimFieldOfView = 42f, AimShoulder = new Vector2(0.61f, 0.18f), AimSeconds = 0.19f,
                 ShotFov = 1.18f, ShotPush = 0.051f, ShotRoll = 0.37f,
             },
@@ -324,7 +334,7 @@ namespace Game.DevTools.Editor
             {
                 ModelId = "weapon.pistol_light", Hold = WeaponHold.Pistol,
                 KickPitch = 10.8f, KickBack = 0.032f, ChestPitch = 1.1f, ChestTwist = 0.84f, SettleSeconds = 0.18f, CrouchBrace = 0.19f,
-                InspectSeconds = 1.5f, WallPitch = 53f, DropsMagazine = true,
+                InspectSeconds = 1.5f, WallPitch = 30f, DropsMagazine = true,
                 AimDistance = 1.72f, AimFieldOfView = 47f, AimShoulder = new Vector2(0.56f, 0.165f), AimSeconds = 0.144f,
                 ShotFov = 0.92f, ShotPush = 0.037f, ShotRoll = 0.39f,
             },
@@ -332,7 +342,7 @@ namespace Game.DevTools.Editor
             {
                 ModelId = "weapon.pistol_heavy", Hold = WeaponHold.Pistol,
                 KickPitch = 19.8f, KickBack = 0.055f, ChestPitch = 2.4f, ChestTwist = 1.62f, SettleSeconds = 0.29f, CrouchBrace = 0.17f,
-                InspectSeconds = 1.78f, WallPitch = 54f, DropsMagazine = false,
+                InspectSeconds = 1.78f, WallPitch = 31f, DropsMagazine = false,
                 AimDistance = 1.84f, AimFieldOfView = 46f, AimShoulder = new Vector2(0.58f, 0.178f), AimSeconds = 0.161f,
                 ShotFov = 1.42f, ShotPush = 0.057f, ShotRoll = 0.59f,
             },

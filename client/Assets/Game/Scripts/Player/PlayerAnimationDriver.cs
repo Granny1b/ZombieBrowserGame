@@ -177,6 +177,9 @@ namespace Game.Player
         /// </summary>
         public float LookShare { get; set; } = 1f;
 
+        /// <summary>In the air with the landing clips the legs hang, also those of a crouched player: he sinks into the crouch as he lands.</summary>
+        public bool LegsHang => _hasLandHard && !_grounded.Grounded;
+
         /// <summary>The aim pitch the spine bones follow (degrees, positive up), from the newest <see cref="Drive"/>.</summary>
         public float AimPitch => _aimPitch;
 
@@ -313,8 +316,7 @@ namespace Game.Player
 
             if (_hasCrouchBlend)
             {
-                // In the air the legs hang, also those of a crouched player: he sinks into the crouch as he lands.
-                _crouch = Mathf.SmoothDamp(_crouch, input.Posture == Posture.Crouch && (_grounded.Grounded || !_hasLandHard) ? 1f : 0f, ref _crouchSpeed, CrouchSeconds,
+                _crouch = Mathf.SmoothDamp(_crouch, input.Posture == Posture.Crouch && !LegsHang ? 1f : 0f, ref _crouchSpeed, CrouchSeconds,
                     float.PositiveInfinity, Mathf.Max(dt, 1e-5f));
                 _animator.SetFloat(CrouchBlendId, _crouch);
             }

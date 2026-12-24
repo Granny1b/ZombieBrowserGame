@@ -142,6 +142,16 @@ namespace Game.Inventory.Tests
             Assert.That((Feel(Own).KickPitch, Feel(Own).Hold), Is.EqualTo((WeaponVisualsGenerator.StarterFeel("weapon.sniper_bolt").KickPitch, WeaponHold.Stockless)));
         }
 
+        [Test]
+        public void MakingTheLooksAgain_KeepsWhatTheOwnerSet()
+        {
+            WeaponFeels.Change(_visuals, Carbine, (ref WeaponFeel f) => (f.KickPitch, f.AimDistance) = (5f, 2.5f));
+            WeaponVisualsGenerator.Fill(_visuals);
+            Assert.That((Feel(Carbine).KickPitch, Feel(Carbine).AimDistance), Is.EqualTo((5f, 2.5f)));
+            Assert.That(_visuals.Entries.Where(e => e.ModelId == Carbine).Select(e => e.KickPitch), Is.All.EqualTo(5f));
+            Assert.That(_visuals.Feels, Has.Length.EqualTo(StarterWeaponsGenerator.WeaponIds.Length));
+        }
+
         // ------------------------------------------------------------------ whose they are
 
         [Test]
@@ -154,8 +164,12 @@ namespace Game.Inventory.Tests
 
             WeaponFeels.Change(_visuals, Own, (ref WeaponFeel f) => f.AimDistance = 1.5f);
             Assert.That(Feel("weapon.ar_battle").AimDistance, Is.EqualTo(2.2f), "from now on they are two");
+            WeaponFeels.Change(_visuals, Own, (ref WeaponFeel f) => f.KickPitch = 9f);
+            _visuals.Entries = _visuals.Entries.Where(e => e.ModelId != Own).ToArray();
+            Look(Carbine, Own);
             WeaponFeels.Copy(_visuals, "weapon.ar_carbine", Own, WeaponHold.Rifle);
             Assert.That(Feel(Own).AimDistance, Is.EqualTo(1.5f), "another model keeps what was tuned");
+            Assert.That(_visuals.Entries.Where(e => e.ModelId == Own).Select(e => e.KickPitch), Is.All.EqualTo(9f), "and players far away see the same kick");
             Assert.That(_visuals.Validate(), Is.Empty);
 
             WeaponFeels.Remove(_visuals, Own);

@@ -42,7 +42,7 @@ namespace Game.DevTools.Editor
             F("Back in place after", "s", 0.03f, 2f, f => f.SettleSeconds, (f, v) => { f.SettleSeconds = v; return f; }, "Longer = the weapon feels heavier."),
             F("Calmer when crouched", "%", 0f, 90f, f => f.CrouchBrace * 100f, (f, v) => { f.CrouchBrace = v / 100f; return f; }),
             F("Looking it over", "s", 0.5f, 6f, f => f.InspectSeconds, (f, v) => { f.InspectSeconds = v; return f; }, "Key V."),
-            F("Folds up at a wall", "degrees", 0f, 80f, f => f.WallPitch, (f, v) => { f.WallPitch = v; return f; }, null, true),
+            F("Turns down at a wall", "degrees", 0f, 80f, f => f.WallPitch, (f, v) => { f.WallPitch = v; return f; }, null, true),
         };
 
         public static readonly Field[] WhileAiming =
@@ -121,7 +121,8 @@ namespace Game.DevTools.Editor
         {
             if (Has(visuals, toModelId))
             {
-                return; // it was here before, with the numbers it had
+                Put(visuals, toModelId, visuals.Feels.First(f => f.ModelId == toModelId)); // it was here before: its new look takes the numbers it had
+                return;
             }
 
             if (!visuals.TryFindFeel(fromModelId, hold, out var feel) || feel.Hold != hold && !visuals.TryFindFeel(string.Empty, hold, out feel))

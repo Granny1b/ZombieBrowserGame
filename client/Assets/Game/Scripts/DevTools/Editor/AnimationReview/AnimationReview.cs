@@ -81,7 +81,7 @@ namespace Game.DevTools.AnimationReview
                 }
             }
 
-            WeaponVisualsGenerator.Regenerate(); // always the numbers in the code
+            WeaponVisualsGenerator.Regenerate(); // the holds as in the code; how a weapon feels stays as it was set
             Begin(o);
         }
 
@@ -256,7 +256,7 @@ namespace Game.DevTools.AnimationReview
                         stage.View.Inspect = m.Inspect - 1f;
                         stage.View.Show(new WeaponViewInput
                         {
-                            WeaponIndex = m.OtherWeapon ? other : w, Anim = m.Weapon,
+                            Own = true, WeaponIndex = m.OtherWeapon ? other : w, Anim = m.Weapon,
                             AimPitch = m.Body.AimPitch, Posture = m.Body.Posture,
                         }, Dt);
                         stage.Frame(m, Dt);

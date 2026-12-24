@@ -11,6 +11,9 @@ namespace Game.Player
     /// <summary>What <see cref="PlayerWeaponView.Show"/> needs each frame.</summary>
     public struct WeaponViewInput
     {
+        /// <summary>The player at this screen, not another one: only he looks through the scope.</summary>
+        public bool Own;
+
         /// <summary>Catalog index of the weapon in the hands (-1 = none).</summary>
         public int WeaponIndex;
 
@@ -576,7 +579,7 @@ namespace Game.Player
             _model.SetVisual(_current.Hold, _current.Entry);
 #endif
             var anim = input.Anim;
-            anim.Crouching = input.Posture == Posture.Crouch;
+            anim.Crouching = input.Posture == Posture.Crouch && !(_driver != null && _driver.LegsHang); // back and hands go with the legs
             Motion(ref anim, input.AimPitch, dt);
             _model.Transfers = _transfer != null && _current.Moves != null && _current.Mount != null;
             var pose = _model.Update(anim, dt);

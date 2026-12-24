@@ -218,8 +218,8 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 5}
       Fingers: {x: 32, y: 59, z: 2}
     MuzzlePosition: {x: 0, y: 0.1, z: 0.715}
-    KickBack: 0.035
-    KickPitch: 3
+    KickBack: 0.031
+    KickPitch: 2.62
     HoldOffset: {x: 0.005, y: 0, z: 0.024}
     AdsOffset: {x: -0.002, y: -0.003, z: -0.006}
     SprintPath: {x: 0, y: -0.1, z: 0.42}
@@ -272,8 +272,8 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 0}
       Fingers: {x: 66, y: 46, z: 3}
     MuzzlePosition: {x: 0, y: 0.088, z: 0.725}
-    KickBack: 0.042
-    KickPitch: 3.8
+    KickBack: 0.044
+    KickPitch: 4.2
     HoldOffset: {x: 0.024, y: 0, z: 0.022}
     AdsOffset: {x: -0.011, y: -0.008, z: 0.004}
     SprintPath: {x: 0.12, y: -0.2, z: 0.36}
@@ -326,8 +326,8 @@ MonoBehaviour:
       Index: {x: 0, y: 20, z: 0}
       Fingers: {x: 68, y: 14, z: 3}
     MuzzlePosition: {x: 0, y: 0.061, z: 0.215}
-    KickBack: 0.035
-    KickPitch: 13
+    KickBack: 0.032
+    KickPitch: 10.8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
@@ -380,8 +380,8 @@ MonoBehaviour:
       Index: {x: 0, y: 16, z: 2}
       Fingers: {x: 59, y: 13, z: 0}
     MuzzlePosition: {x: 0, y: 0.075, z: 0.325}
-    KickBack: 0.06
-    KickPitch: 24
+    KickBack: 0.055
+    KickPitch: 19.8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
@@ -434,8 +434,8 @@ MonoBehaviour:
       Index: {x: 0, y: 10, z: 50}
       Fingers: {x: 18, y: 82, z: 2}
     MuzzlePosition: {x: 0, y: 0.058, z: 0.53}
-    KickBack: 0.07
-    KickPitch: 11
+    KickBack: 0.062
+    KickPitch: 10
     HoldOffset: {x: 0.015, y: 0, z: 0}
     AdsOffset: {x: -0.015, y: 0, z: 0}
     SprintPath: {x: 0, y: -0.1, z: 0.42}
@@ -488,8 +488,8 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 19}
       Fingers: {x: 33, y: 61, z: 1}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.965}
-    KickBack: 0.045
-    KickPitch: 9
+    KickBack: 0.041
+    KickPitch: 7.7
     HoldOffset: {x: 0.04, y: 0.02, z: 0.086}
     AdsOffset: {x: -0.04, y: 0.02, z: 0.002}
     SprintPath: {x: -0.2, y: -0.2, z: 0.42}
@@ -596,8 +596,8 @@ MonoBehaviour:
       Index: {x: 0, y: 8, z: 1}
       Fingers: {x: 63, y: 50, z: 0}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.18}
-    KickBack: 0.035
-    KickPitch: 13
+    KickBack: 0.032
+    KickPitch: 10.8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
@@ -650,8 +650,8 @@ MonoBehaviour:
       Index: {x: 0, y: 8, z: 1}
       Fingers: {x: 63, y: 50, z: 0}
     MuzzlePosition: {x: 0, y: 0.045, z: 0.18}
-    KickBack: 0.06
-    KickPitch: 24
+    KickBack: 0.055
+    KickPitch: 19.8
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: 0.15, z: 0.42}
@@ -704,8 +704,8 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 0}
       Fingers: {x: 16, y: 83, z: 0}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.07
-    KickPitch: 11
+    KickBack: 0.062
+    KickPitch: 10
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: -0.1, z: 0.42}
@@ -758,8 +758,8 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 3}
       Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.035
-    KickPitch: 3
+    KickBack: 0.031
+    KickPitch: 2.62
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0, y: -0.1, z: 0.42}
@@ -812,8 +812,8 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 3}
       Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.042
-    KickPitch: 3.8
+    KickBack: 0.044
+    KickPitch: 4.2
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: 0.12, y: -0.2, z: 0.36}
@@ -866,8 +866,8 @@ MonoBehaviour:
       Index: {x: 0, y: 0, z: 3}
       Fingers: {x: 0, y: 88, z: 2}
     MuzzlePosition: {x: 0, y: 0.095, z: 0.72}
-    KickBack: 0.045
-    KickPitch: 9
+    KickBack: 0.041
+    KickPitch: 7.7
     HoldOffset: {x: 0, y: 0, z: 0}
     AdsOffset: {x: 0, y: 0, z: 0}
     SprintPath: {x: -0.2, y: -0.2, z: 0.42}
@@ -1000,7 +1000,7 @@ MonoBehaviour:
     SettleSeconds: 0.455
     CrouchBrace: 0.23
     InspectSeconds: 2.2
-    WallPitch: 67
+    WallPitch: 46
     DropsMagazine: 0
     AimDistance: 1.94
     AimFieldOfView: 42
@@ -1018,7 +1018,7 @@ MonoBehaviour:
     SettleSeconds: 0.18
     CrouchBrace: 0.19
     InspectSeconds: 1.5
-    WallPitch: 53
+    WallPitch: 30
     DropsMagazine: 1
     AimDistance: 1.72
     AimFieldOfView: 47
@@ -1036,7 +1036,7 @@ MonoBehaviour:
     SettleSeconds: 0.29
     CrouchBrace: 0.17
     InspectSeconds: 1.78
-    WallPitch: 54
+    WallPitch: 31
     DropsMagazine: 0
     AimDistance: 1.84
     AimFieldOfView: 46

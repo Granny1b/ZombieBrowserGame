@@ -116,7 +116,7 @@ namespace Game.Weapons
             ("settle time", "Back in place after", 1f, " s"),
             ("calmer crouched", "Calmer when crouched", 100f, " %"),
             ("time to look it over", "Looking it over", 1f, " s"),
-            ("fold at a wall", "Folds up at a wall", 1f, " degrees"),
+            ("fold at a wall", "Turns down at a wall", 1f, " degrees"),
             ("camera distance", "The camera behind the shoulder", 1f, " m"),
             ("field of view", "Field of view while aiming", 1f, " degrees"),
             ("camera beside", "The camera beside the head", 100f, " cm"),

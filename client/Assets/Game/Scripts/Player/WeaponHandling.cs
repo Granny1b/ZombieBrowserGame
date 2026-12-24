@@ -383,14 +383,14 @@ namespace Game.Player
             else if (_pistol)
             {
                 ready += new Vector3(0.069f, -0.083f, -0.016f) * _fold + new Vector3(0.002f, -0.01f, -0.057f) * bent + new Vector3(-0.004f, 0.113f - 0.057f * _low, -0.013f + 0.08f * _low) * _check;
-                readyTurn += new Vector3(_feel.WallPitch - 23f, -10f, -3f) * _fold + new Vector3(3f, -2f, 0f) * bent + new Vector3(-15f, -11f, 36f) * _check + new Vector3(6f, -15f, -65f) * _flip;
+                readyTurn += new Vector3(_feel.WallPitch, -10f, -3f) * _fold + new Vector3(3f, -2f, 0f) * bent + new Vector3(-15f, -11f, 36f) * _check + new Vector3(6f, -15f, -65f) * _flip;
             }
             else
             {
                 ready += new Vector3(-0.005f, -0.172f, -0.042f) * _fold + new Vector3(-0.027f, 0.055f, -0.164f) * bent + new Vector3(0.001f, 0.084f + 0.03f * _low, 0.067f + 0.03f * _low) * _check;
                 ready.y += 0.004f * _low; // room for the steps between the stock and the forearm
                 // The long one less far down: standing the left elbow would turn over, crouched it would be in the ground.
-                readyTurn += (_bolt ? new Vector3(_feel.WallPitch - 21f, -16f, 17f) : new Vector3(_feel.WallPitch, -16f, 35f)) * _fold
+                readyTurn += (_bolt ? new Vector3(_feel.WallPitch, -16f, 17f) : new Vector3(_feel.WallPitch, -16f, 35f)) * _fold
                     + (_bolt ? new Vector3(1f, 6f, 16f) : new Vector3(10f, 6f, -2f)) * bent
                     + new Vector3(-4f, -16f, 31.5f) * _check + new Vector3(14f, -12.5f, -37.5f) * _flip;
             }

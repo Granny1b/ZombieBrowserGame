@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted |
-| **State** | In work since 2026-12-24 |
+| **State** | Built 2026-12-24, not online yet |
 | **Date** | 2026-12-24 |
 | **Deciders** | Project owner ("also implement ChatGPT's most recent work"). Draft and build by Claude Code |
 | **Roadmap item** | Phase 7 look and feel |
@@ -44,9 +44,14 @@ Aiming distance, field of view, shoulder and time to aim come from the weapon's 
 
 The artist's carry in a sprint and the way back to the aim replace the pose model's where they measure at least as well (ADR 028 kept the old carry). A shot that is due is never late because of it.
 
+- **Built:** only the axe is carried as the artist has it. A gun carried that low bends the wrists too far and is in the vest, so the guns keep the carry they had.
+
 ### K5. In front of a wall the weapon is folded
 
 When the level is closer than 1.7 m along the look, the weapon comes down and in, fully at 1.0 m (a bolt rifle 0.3 m earlier when crouched). The probe goes along the look, so a shot would hit that same wall. A shot raises the weapon at once and keeps it up for a moment: a fold never hides a shot. It is a picture and grants or refuses nothing.
+
+- Through a scope of 2x or more the weapon stays up.
+- `WeaponFeel.WallPitch` is the angle the muzzle really turns down. For the pistols and the bolt rifle it is about 20 degrees less than the artist's: with the artist's number our wrists do not reach the grips, and the bolt rifle's left elbow turns over.
 
 ### K6. Looking a weapon over
 
@@ -77,5 +82,5 @@ The slow ring of the blend tree (ADR 028 H4d) gets the forward walk and the four
 |---|---|---|
 | 1 | The numbers of a weapon's feel | Done |
 | 2 | Legs (K8) | Done, without start and pivot clips |
-| 3 | Hands (K3, K4, K5, pose of K6) | |
+| 3 | Hands (K3, K4, K5, pose of K6) | Done; the artist's sprint carry only for the axe |
 | 4 | Camera, looking a weapon over, magazine, tool (K2, K6, K7, K1) | Done |

@@ -42,25 +42,28 @@ namespace Game.Player
         /// </summary>
         public float Inspect { get; set; } = -1f;
 
+        /// <summary>A shot has the weapon up for a moment: it is neither folded nor looked over.</summary>
+        public bool Raised { get; private set; }
+
         /// <summary>The weapon is not where a shot leaves it, but on its way there.</summary>
         private bool PutAside => _model.Fired || Fold > 0.05f || _inspecting > 0.05f;
 
         /// <summary>After the pose model's frame: is the weapon at rest, and is a wall in front of it.</summary>
         private void AtRest(in WeaponViewInput input, bool moving, float dt)
         {
-            var known = input.Anim.StageSecondsLeft >= 0f; // the player's own, not another one's
+            var own = input.Own;
             var rests = _handling != null && _current != null && _current.Moves != null && !moving && _model.ShownPhase == WeaponPhase.Ready
-                        && !input.Anim.Sprinting && !input.Anim.Vaulting && _detail < 2 && (known || _body.isVisible);
-            var raised = _current != null && _model.SinceShot < Mathf.Max(RaisedSeconds, _current.Timings.ShotInterval); // a bolt is worked at the shoulder
-            var folds = rests && !raised && !(known && CameraZoom.Factor >= ScopeFrom);
+                        && !input.Anim.Sprinting && !input.Anim.Vaulting && _detail < 2 && (own || _body.isVisible);
+            var raised = Raised = _current != null && _model.SinceShot < Mathf.Max(RaisedSeconds, _current.Timings.ShotInterval); // a bolt is worked at the shoulder
+            var folds = rests && !raised && !(own && CameraZoom.Factor >= ScopeFrom);
             if (!folds)
             {
                 _wall = ProbeReach;
-                _untilProbe = known ? 0 : _untilProbe;
+                _untilProbe = own ? 0 : _untilProbe;
             }
             else if (--_untilProbe <= 0)
             {
-                _untilProbe = known ? 1 : OthersEvery;
+                _untilProbe = own ? 1 : OthersEvery;
                 var seen = Wall(input);
                 _wall = Mathf.Clamp(_wall, seen - WallSlack, seen + WallSlack);
             }
@@ -78,7 +81,7 @@ namespace Game.Player
             }
 
             // One that starts again before the last one is over waits for its end.
-            var looks = rests && !raised && Inspect >= 0f && (_inspecting <= 0f || Mathf.Abs(Inspect - _inspected) < 0.2f);
+            var looks = rests && !raised && Inspect >= 0f && (_inspecting <= 0f || Inspect >= _inspected && Inspect - _inspected < 0.2f);
             _inspected = looks ? Mathf.Clamp01(Inspect) : _inspected;
             _inspecting = Mathf.MoveTowards(_inspecting, looks ? 1f : 0f, dt / (looks ? InspectIn : raised ? InspectOutByShot : InspectOut));
         }

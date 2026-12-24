@@ -40,7 +40,7 @@ namespace Game.Weapons
         [Tooltip("Seconds of looking the weapon over.")]
         public float InspectSeconds;
 
-        [Tooltip("Degrees it is folded in front of a wall.")]
+        [Tooltip("Degrees the muzzle turns down in front of a wall.")]
         public float WallPitch;
 
         [Tooltip("Reloaded from empty, the old magazine falls to the ground.")]

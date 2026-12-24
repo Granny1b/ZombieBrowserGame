@@ -27,6 +27,9 @@ namespace Game.Tests.PlayMode
             private void LateUpdate() => Do?.Invoke();
         }
 
+        /// <summary>On a host another player's weapon has the simulation's clock too, like one's own.</summary>
+        public enum Whose { Own, AnothersOnAHost, AnothersOnAClient }
+
         private GameObject _player;
         private GameObject _camera;
         private RenderTexture _screen;
@@ -355,7 +358,7 @@ namespace Game.Tests.PlayMode
                     Assert.AreEqual(0, FallingMagazines.Shown, weapon.Id + ": gone");
                 }
 
-                Assert.AreEqual(3, dropping, "carbine, battle rifle, light pistol");
+                Assert.Greater(dropping, 0, "none of them drops one");
 
                 // A handful at most, and once they are made a new one costs nothing.
                 var part = view.Weapon.GetComponentInChildren<MeshRenderer>();
@@ -383,7 +386,7 @@ namespace Game.Tests.PlayMode
         /// may be left at any moment. Nothing is allocated.
         /// </summary>
         [UnityTest]
-        public IEnumerator AWallFoldsTheWeapon_AShotRaisesIt_AndLookingItOverMayEndAnyTime([Values(false, true)] bool ofAnother)
+        public IEnumerator AWallFoldsTheWeapon_AShotRaisesIt_AndLookingItOverMayEndAnyTime([Values] Whose whose)
         {
             IgnoreOnTheServer();
             var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset");
@@ -404,8 +407,8 @@ namespace Game.Tests.PlayMode
             wall.transform.position = new Vector3(0f, 0f, 1.1f);
             wall.SetActive(false);
             var late = _player.AddComponent<AfterAnimation>();
-            var input = new WeaponViewInput { Anim = Ready(false) };
-            input.Anim.StageSecondsLeft = ofAnother ? -1f : 0f;
+            var input = new WeaponViewInput { Own = whose == Whose.Own, Anim = Ready(false) };
+            input.Anim.StageSecondsLeft = whose == Whose.AnothersOnAClient ? -1f : 0f;
             var worst = 0f;
             Vector3 right = default, left = default;
             late.Do = () =>
@@ -441,7 +444,8 @@ namespace Game.Tests.PlayMode
                 Assert.Less(worst, 0.05f, $"{id}: a hand jumps when it is folded");
                 if (!_catalog.Weapons[index].IsMelee)
                 {
-                    Assert.Less(view.Weapon.forward.y, -0.4f, id);
+                    Assert.IsTrue(view.TryGetFeel(out var feel), id);
+                    Assert.Less(view.Weapon.forward.y, -Mathf.Sin((feel.WallPitch - 5f) * Mathf.Deg2Rad), id);
                     view.Shot();
                     yield return Run(1);
                     view.TryGetMuzzle(out var fired);
@@ -461,7 +465,7 @@ namespace Game.Tests.PlayMode
                 Assert.AreEqual(0f, view.Fold, id);
 
                 var most = 0f;
-                for (var until = 10; until < 100; until += 12)
+                foreach (var until in new[] { 10, 12, 15, 18, 20, 22, 34, 46, 58, 70, 82, 94 })
                 {
                     worst = 0f;
                     for (var i = 0; i < until; i++)
@@ -477,6 +481,42 @@ namespace Game.Tests.PlayMode
                     view.Inspect = -1f;
                     yield return Run(15);
                     most = Mathf.Max(most, worst);
+                }
+
+                // Through a strong scope one's own weapon stays up. Another one's does not care who looks at it through one.
+                if (index == 0)
+                {
+                    try
+                    {
+                        CameraZoom.Set(3f);
+                        wall.SetActive(true);
+                        Physics.SyncTransforms();
+                        yield return Run(60);
+                        Assert.AreEqual(whose == Whose.Own ? 0f : 1f, view.Fold, 0.05f, "through a scope");
+                    }
+                    finally
+                    {
+                        CameraZoom.Set(1f);
+                    }
+                }
+
+                // A body that falls lets the fold go little by little: the camera stands back by it.
+                if (index == 0)
+                {
+                    var alive = late.Do;
+                    wall.SetActive(true);
+                    Physics.SyncTransforms();
+                    yield return Run(60);
+                    var folded = view.Fold;
+                    late.Do = () => view.Fall(_player.transform, 0f, frame);
+                    yield return Run(1);
+                    Assert.That(view.Fold, Is.InRange(folded - 0.2f, folded - 0.05f), "the camera would jump");
+                    yield return Run(20);
+                    Assert.AreEqual(0f, view.Fold);
+                    wall.SetActive(false);
+                    Physics.SyncTransforms();
+                    late.Do = alive;
+                    yield return Run(60);
                 }
 
                 Debug.Log($"[Inspect End] {id} {most * 1000f:0} mm in a frame");

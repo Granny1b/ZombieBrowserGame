@@ -24,11 +24,14 @@ namespace Game.Tests.EditMode
 
         private static WeaponPoseModel Model(string weaponId, out WeaponDefinition weapon, out WeaponVisualDefinition.HoldProfile hold)
         {
-            var visuals = LoadVisuals();
+            // The numbers the game came with: what the owner sets in the Weapon Creator must not turn these red.
+            var visuals = ScriptableObject.CreateInstance<WeaponVisualDefinition>();
+            WeaponVisualsGenerator.Fill(visuals);
             var catalog = LoadCatalog();
             weapon = catalog.Weapons[catalog.IndexOf(weaponId)];
-            Assert.IsTrue(visuals.TryFind(weapon.ModelId, string.Empty, out var entry), weaponId);
+            Assert.IsTrue(visuals.TryFind(weaponId, string.Empty, out var entry), weaponId);
             hold = visuals.FindHold(entry.Hold);
+            Object.DestroyImmediate(visuals);
             var model = new WeaponPoseModel();
             model.SetWeapon(hold, entry, WeaponAnimTimings.Of(weapon), false);
             return model;
@@ -96,6 +99,7 @@ namespace Game.Tests.EditMode
             var committed = Object.Instantiate(LoadVisuals());
             try
             {
+                made.Feels = committed.Feels; // set in the Weapon Creator, and kept
                 WeaponVisualsGenerator.Fill(made);
                 made.name = committed.name = "WeaponVisuals";
                 // The other entries are the owner's, made in the Weapon Creator.

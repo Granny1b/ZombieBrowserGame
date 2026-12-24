@@ -134,7 +134,7 @@ namespace Game.DevTools.Editor
             var locomotion = machine.AddState(LocomotionState, new Vector3(300f, 100f, 0f));
 
             // With a step forward the ring lies in the way of every start and stop, so there is a tree with it and one without.
-            var forward = clips != null && clips.Step.Forward != null && clips.CrouchStep.Forward != null;
+            var forward = clips != null && WalksForwardSlowly(clips);
             if (forward)
             {
                 Add(controller, CharacterAnimatorParameters.Slow, AnimatorControllerParameterType.Float);
@@ -219,7 +219,7 @@ namespace Game.DevTools.Editor
                 points.Add(new Point(Vector2.zero, clips.CrouchIdle, 1f));
             }
 
-            AddRing(points, slow ? clips.CrouchStep : null, StepSpeed(clips.CrouchStep, motor.CrouchSpeed), clips.MatchClipSpeed);
+            AddRing(points, slow ? clips.CrouchStep : null, StepSpeed(clips.CrouchStep, motor.CrouchSpeed), clips.MatchClipSpeed, WalksForwardSlowly(clips));
             AddRing(points, clips.Crouch, motor.CrouchSpeed, clips.MatchClipSpeed);
             return points;
         }
@@ -247,7 +247,7 @@ namespace Game.DevTools.Editor
             }
 
             var walkSpeed = Mathf.Min(motor.WalkSpeed, 0.8f * runSpeed);
-            AddRing(points, slow ? clips.Step : null, StepSpeed(clips.Step, walkSpeed), clips.MatchClipSpeed);
+            AddRing(points, slow ? clips.Step : null, StepSpeed(clips.Step, walkSpeed), clips.MatchClipSpeed, WalksForwardSlowly(clips));
             AddRing(points, clips.Walk, walkSpeed, clips.MatchClipSpeed);
             AddRing(points, clips.Run, runSpeed, clips.MatchClipSpeed);
 
@@ -287,7 +287,10 @@ namespace Game.DevTools.Editor
             return Mathf.Clamp(placementSpeed / naturalSpeed, MinTimeScale, MaxTimeScale);
         }
 
-        private static void AddRing(List<Point> points, CharacterAnimationClipSet.Directional ring, float speed, bool match)
+        /// <summary>Both slow steps forward are there. With only a part of them the forward half is left out: no tree could keep it out of the way.</summary>
+        private static bool WalksForwardSlowly(CharacterAnimationClipSet clips) => clips.Step.Forward != null && clips.CrouchStep.Forward != null;
+
+        private static void AddRing(List<Point> points, CharacterAnimationClipSet.Directional ring, float speed, bool match, bool forward = true)
         {
             if (ring == null || !(speed > 0f))
             {
@@ -297,7 +300,7 @@ namespace Game.DevTools.Editor
             var all = ring.All();
             for (var i = 0; i < all.Length; i++)
             {
-                if (all[i].Clip != null)
+                if (all[i].Clip != null && (forward || all[i].Direction.y < 0.01f))
                 {
                     var own = ring.Speed(i);
                     points.Add(own > 0f ? new Point(all[i].Direction * own, all[i].Clip, 1f, ring.Phase(i), i == 0 && ring.Uphill != null && ring.Downhill != null ? ring : null)

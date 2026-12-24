@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Game.DevTools.Editor;
 using Game.Player;
 using Game.Weapons;
 using NUnit.Framework;
@@ -24,7 +25,10 @@ namespace Game.Tests.EditMode
         [SetUp]
         public void SetUp()
         {
-            _visuals = AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>("Assets/Game/Content/Weapons/WeaponVisuals.asset");
+            // The numbers the game came with: what the owner sets in the Weapon Creator must not turn these red.
+            _visuals = ScriptableObject.CreateInstance<WeaponVisualDefinition>();
+            _made.Add(_visuals);
+            WeaponVisualsGenerator.Fill(_visuals);
             _body = new GameObject("Body");
             _made.Add(_body);
             var animator = TestHuman.Build(_body, _made);

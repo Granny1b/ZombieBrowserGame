@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Game.DevTools.Editor;
 using Game.Net;
 using Game.Player;
 using Game.Weapons;
@@ -23,7 +24,7 @@ namespace Game.Tests.EditMode
         private static WeaponFeel[] Feels =>
             AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>("Assets/Game/Content/Weapons/WeaponVisuals.asset").Feels;
 
-        private static WeaponFeel Feel(string id) => Feels.Single(f => f.ModelId == "weapon." + id);
+        private static WeaponFeel Feel(string id) => WeaponVisualsGenerator.StarterFeel("weapon." + id);
 
         private static WeaponCameraInput With(string id) => new WeaponCameraInput { HasFeel = true, Feel = Feel(id) };
 

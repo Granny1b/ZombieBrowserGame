@@ -256,7 +256,9 @@ namespace Game.Net.FishNet
 
             _motor.WeaponView?.Shot();
             var strength = CameraFeel.ShotStrength(weapon);
-            _motor.Rig.Shot(strength);
+            // A weapon with a feel says itself what a shot does to the picture; through a scope it goes by the recoil.
+            var feels = _motor.WeaponView != null && _motor.WeaponView.TryGetFeel(out _) && _motor.Rig.Scope <= 0f;
+            _motor.Rig.Shot(feels ? 1f : strength);
             ClientCombatEvents.RaiseLocalShot(strength);
             if (CrowdIds.IsCrowd(target))
             {

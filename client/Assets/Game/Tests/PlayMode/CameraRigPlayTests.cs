@@ -35,9 +35,11 @@ namespace Game.Tests.PlayMode
                 for (var i = 0; i < 2; i++)
                 {
                     var feel = feels.Single(f => f.ModelId == (i == 0 ? "weapon.ar_carbine" : "weapon.pistol_heavy"));
+                    feel.ShotFov = i == 0 ? 0.7f : 1.4f; // not the owner's number of today
                     rig.Weapon = new WeaponCameraInput { HasFeel = true, Feel = feel };
                     yield return new WaitForSecondsRealtime(0.6f); // the shake runs on real time
                     Assert.AreEqual(rig.Settings.FieldOfView, camera.fieldOfView, 0.01f, "at rest");
+                    yield return ShortFrame();
                     var aim = rig.Pose.Position;
                     rig.Shot(1f);
                     yield return null;
@@ -49,6 +51,7 @@ namespace Game.Tests.PlayMode
 
                 Assert.Greater(wide[1], wide[0] * 1.5f, "the revolver slams");
                 yield return new WaitForSecondsRealtime(0.6f); // the shake runs on real time
+                yield return ShortFrame();
                 rig.Kick(1f);
                 yield return null;
                 Assert.Greater(camera.fieldOfView - rig.Settings.FieldOfView, rig.Settings.Feel.ShotFov * 0.4f, "a kill is the same with every weapon");
@@ -57,6 +60,15 @@ namespace Game.Tests.PlayMode
             {
                 Object.Destroy(eye);
                 Object.Destroy(player);
+            }
+
+            // The shake steps with the time of the frame it was asked in: after a long one little of it would be left to see.
+            IEnumerator ShortFrame()
+            {
+                for (var i = 0; i < 100 && Time.unscaledDeltaTime > 0.035f; i++)
+                {
+                    yield return null;
+                }
             }
         }
     }

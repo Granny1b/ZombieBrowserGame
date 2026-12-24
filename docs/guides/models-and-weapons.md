@@ -42,6 +42,8 @@ Did you not like it? **Ctrl+Z** takes the whole weapon away again. That works un
 
 **Ammo:** page **Handling > Kinds of ammo...** changes what ammo does and makes new ammo. Then choose it for the weapon on the same page, and put it in a loot list, or nobody can find it.
 
+**How it feels:** page **Handling > How it feels** changes how a weapon kicks in the hands, how the camera stands while you aim, how it is held before a wall and whether the empty magazine falls. It does not change where a shot goes or how much it hurts. **Back to the first numbers** takes it all back. A weapon that shows another weapon's model also feels like that one: change it there, or give yours a model of its own.
+
 ## Measure a weapon on the firing range
 
 Press **Firing range** in the Weapon Creator. Walk to the orange line and shoot. The rounds never run out. The panel on the left shows:

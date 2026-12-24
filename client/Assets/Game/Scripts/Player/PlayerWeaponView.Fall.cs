@@ -48,6 +48,7 @@ namespace Game.Player
 
             Detail();
             FollowBody();
+            Fold = Mathf.MoveTowards(Fold, 0f, dt / FoldTime); // not at once: the camera stands back by it
             if (_release > 0f)
             {
                 LetGo(dt);
@@ -95,7 +96,7 @@ namespace Game.Player
             _model.Transfers = false;
             _moving = _handles = false;
             _weaponSeam = _rightSeam = _leftSeam = default;
-            Fold = _foldSpeed = _inspecting = 0f;
+            _foldSpeed = _inspecting = 0f;
             if (_current == null)
             {
                 return;

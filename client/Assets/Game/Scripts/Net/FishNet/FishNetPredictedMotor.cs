@@ -1183,7 +1183,7 @@ namespace Game.Net.FishNet
                 return; // a fallen weapon is ShowDeath's
             }
 
-            var input = new WeaponViewInput();
+            var input = new WeaponViewInput { Own = IsOwner };
             if (_isRemoteView)
             {
                 if (!_drawn || !_remoteStates.TrySample(FishNetRemoteView.Current, out PoseSample pose, out _))
@@ -1250,7 +1250,7 @@ namespace Game.Net.FishNet
         {
             Pressed = _sampler.InspectPressed,
             WeaponIndex = weapon,
-            AtRest = WeaponInspect.AtRest(_state),
+            AtRest = WeaponInspect.AtRest(_state) && !_weaponView.Raised,
             Aims = _sampler.AimHeld,
             Fires = _sampler.TriggerHeld,
             ScreenOpen = PlayerInputSampler.ScreenOpen || PlayerInputSampler.Typing,

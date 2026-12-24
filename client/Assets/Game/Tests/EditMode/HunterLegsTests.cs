@@ -291,6 +291,15 @@ namespace Game.Tests.EditMode
             return clip;
         }
 
+        [Test]
+        public void WithoutBothStepsForward_NoneLiesInTheWayOfAStart()
+        {
+            var clips = Clips();
+            clips.CrouchStep.Forward = null;
+            var points = CharacterAnimatorGenerator.LocomotionPoints(clips, PlayerMotorSettings.Default);
+            Assert.That(points.Select(p => p.Clip), Has.No.Member(clips.Step.Forward).And.No.Member(clips.Step.ForwardLeft).And.Member(clips.Step.Left).And.Member(clips.Step.Back));
+        }
+
         private static BlendTree Child(Motion tree, int i) => (BlendTree)((BlendTree)tree).children[i].motion;
 
         private static float[] Wave(int late) => Enumerable.Range(0, 40).Select(i => Mathf.Sin((i + late) * Mathf.PI / 20f)).ToArray();
