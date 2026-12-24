@@ -20,13 +20,16 @@ namespace Game.DevTools.AnimationReview
 
         /// <summary>The weapon moves fast on purpose (a strike).</summary>
         public bool Strike;
+
+        /// <summary>Metres the feet are above the ground.</summary>
+        public float Height;
     }
 
     /// <summary>
     /// One animation of one weapon to review: the input the game would give, over time, with the weapon's own timings and the
     /// simulation's 30 Hz phase clock. <see cref="All"/> is the coverage of the animation quality standard.
     /// </summary>
-    public sealed class ReviewScenario
+    public sealed partial class ReviewScenario
     {
         private const float Tick = 1f / 30f;
         private static readonly PlayerMotorSettings Motor = PlayerMotorSettings.Default;

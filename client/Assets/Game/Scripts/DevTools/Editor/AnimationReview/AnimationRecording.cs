@@ -78,7 +78,7 @@ namespace Game.DevTools.AnimationReview
             public float InBody; // how deep the weapon is in the body, mm
             public string InBodyAt;
             public float Cycle; // normalized time of the body's clip
-            public Vector3 LeftToe, RightToe; // world
+            public Vector3 LeftToe, RightToe; // world, the height over the ground
         }
 
         private sealed class Hand
@@ -127,8 +127,8 @@ namespace Game.DevTools.AnimationReview
             _result = new AnimationResult { Weapon = weapon.Id, Category = weapon.Class.ToString(), Animation = animation };
         }
 
-        /// <summary>One frame. The weapon against the body is measured in each; <paramref name="deep"/> also the fingers and the view.</summary>
-        public void Add(in ReviewMoment m, float t, float dt, bool deep)
+        /// <summary>One frame. The weapon against the body is measured in each; <paramref name="deep"/> also the fingers and the view; without <paramref name="skin"/> none of these.</summary>
+        public void Add(in ReviewMoment m, float t, float dt, bool deep, bool skin = true)
         {
             var view = _stage.View;
             var pose = view.PoseModel.Pose;
@@ -143,7 +143,7 @@ namespace Game.DevTools.AnimationReview
                 RightHand = root.InverseTransformPoint(view.RightArm.PalmPosition), RightR = inverse * view.RightArm.PalmRotation,
                 Violent = m.Strike || _sinceShot < 0.05f || view.PoseModel.Fired, NewWeapon = _weapon >= 0 && _weapon != view.WeaponIndex, LeftFree = pose.LeftArm <= 0.05f, LeftArm = pose.LeftArm, LeftClip = LeftClip,
                 Cycle = _animator.GetCurrentAnimatorStateInfo(0).normalizedTime,
-                LeftToe = _leftToe != null ? _leftToe.position : default, RightToe = _rightToe != null ? _rightToe.position : default,
+                LeftToe = OverGround(_leftToe), RightToe = OverGround(_rightToe),
             };
             _weapon = view.WeaponIndex;
             for (var i = 0; i < _bones.Length; i++)
@@ -178,6 +178,11 @@ namespace Game.DevTools.AnimationReview
             else
             {
                 _leftSwivel = Vector3.zero; // the body's clip moves it
+            }
+
+            if (!skin)
+            {
+                return;
             }
 
             _body.Read(view.Weapon.gameObject, _stage.GameplayEye);
@@ -227,6 +232,9 @@ namespace Game.DevTools.AnimationReview
             _visible += _body.VisibleShare();
             _visibleCount++;
         }
+
+        private Vector3 OverGround(Transform toe) =>
+            toe == null ? default : toe.position - Vector3.up * _stage.GroundAt(toe.position);
 
         private void Attach(Hand hand, ArmIk arm, Transform weapon, Vector3 position, Quaternion rotation)
         {
