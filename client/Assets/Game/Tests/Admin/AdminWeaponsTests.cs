@@ -186,6 +186,44 @@ namespace Game.Tests.Admin
 
         // ------------------------------------------------------------------ publish
 
+        /// <summary>Seen in a browser: after the first change there was no version to go back to.</summary>
+        [Test]
+        public void TheVeryFirstChange_StoresTheNumbersOfTheBuildBefore()
+        {
+            var change = Damage();
+            var old = WeaponCatalog.Active.FindWeapon(Rifle).DamageCentiHp;
+            Send(Anna, Publish(change));
+            _api.Asked[0].Answer(200, List(), "");
+            var first = ((RunPublishRequest)_api.Asked[1].Body).content;
+            Assert.That((first.baseVersionId, first.weapons.Single(w => w.id == Rifle).damageCentiHp), Is.EqualTo((0L, old)));
+            NobodyWasDisturbed();
+            _api.Asked[1].Answer(201, Made(1), "");
+            NobodyWasDisturbed();
+            var second = ((RunPublishRequest)_api.Asked[2].Body).content;
+            Assert.That((second.baseVersionId, second.weapons.Single(w => w.id == Rifle).damageCentiHp), Is.EqualTo((1L, change.Value)));
+            _api.Asked[2].Answer(201, Made(2), "");
+            Assert.That(Answer(Anna), Is.EqualTo(AdminAnswer.Done));
+            Assert.That(_message.Published, Is.EqualTo(2));
+            Assert.That(_world.Done, Is.EqualTo(new[] { "restart 30" }));
+        }
+
+        [Test]
+        public void WhenOnlyTheNumbersOfTheBuildWereStored_TheNextTryGoesOn()
+        {
+            Send(Anna, Publish());
+            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[1].Answer(201, Made(1), "");
+            _api.Asked[2].Answer(400, null, "");
+            Assert.That(Answer(Anna), Is.EqualTo(AdminAnswer.BadNumbers));
+            NobodyWasDisturbed();
+
+            Send(Anna, Publish());
+            _api.Asked[3].Answer(200, List(1), "");
+            Assert.That(((RunPublishRequest)_api.Asked[4].Body).content.baseVersionId, Is.EqualTo(1));
+            _api.Asked[4].Answer(201, Made(2), "");
+            Assert.That(IsRestarting, Is.True);
+        }
+
         [Test]
         public void NewNumbers_AreCheckedStoredAndOnlyThenTheCountdownStarts()
         {
@@ -287,9 +325,10 @@ namespace Game.Tests.Admin
         [TestCase(201, "", "", AdminAnswer.NoAnswer)]
         public void WhatTheApiRefuses_IsSaid_AndDisturbsNobody(int status, string code, string text, AdminAnswer expected)
         {
+            Play(12);
             _api.Text = text;
             Send(Anna, Publish());
-            _api.Asked[0].Answer(200, List(), ""); // nothing is published, and the build's numbers run: equal
+            _api.Asked[0].Answer(200, List(12), "");
             LogAssert.Expect(LogType.Warning, new Regex("did not publish weapon numbers: " + expected));
             _api.Asked[1].Answer(status, null, code);
             Assert.That(Answer(Anna), Is.EqualTo(expected));
@@ -303,8 +342,9 @@ namespace Game.Tests.Admin
         [Test]
         public void WithoutAnAnswer_TheSameIsSentOnceMore()
         {
+            Play(12);
             Send(Anna, Publish());
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             _api.Asked[1].Answer(0, null, "");
             Assert.That(_api.Asked.Count, Is.EqualTo(3));
             Assert.That(((RunPublishRequest)_api.Asked[2].Body).content, Is.SameAs(((RunPublishRequest)_api.Asked[1].Body).content));
@@ -319,8 +359,9 @@ namespace Game.Tests.Admin
         [TestCase(403)]
         public void WithoutAnAnswer_TheSameIsSentOnceMore_AlsoWhenTheAdminHasLeft(int status)
         {
+            Play(12);
             Send(Anna, Publish());
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             Go(Anna);
             if (status == 403)
             {
@@ -336,8 +377,9 @@ namespace Game.Tests.Admin
         [Test]
         public void WithoutAnyAnswer_ItIsSaid()
         {
+            Play(12);
             Send(Anna, Publish());
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             _api.Asked[1].Answer(0, null, "");
             _api.Asked[2].Answer(0, null, "");
             Assert.That(Answer(Anna), Is.EqualTo(AdminAnswer.NoAnswer));
@@ -348,10 +390,11 @@ namespace Game.Tests.Admin
         [Test]
         public void TwoAdmins_CannotPublishAtTheSameTime()
         {
+            Play(12);
             Send(Anna, Publish());
             Assert.That(Ask(Cora, Publish(Damage(2))), Is.EqualTo(AdminAnswer.Busy));
             Assert.That(Ask(Cora, new AdminRequest { Action = AdminAction.Restart, Seconds = 10 }), Is.EqualTo(AdminAnswer.Busy));
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             _api.Asked[1].Answer(201, Made(1), "");
             Assert.That(Answer(Anna), Is.EqualTo(AdminAnswer.Done));
             Assert.That(Ask(Cora, Publish(Damage(2))), Is.EqualTo(AdminAnswer.RestartPlanned));
@@ -367,9 +410,10 @@ namespace Game.Tests.Admin
         [Test]
         public void ARoleThatGoesMeanwhile_StoresNothing()
         {
+            Play(12);
             Send(Anna, Publish());
             _players.SetStanding(Character("Anna"), new PlayerStanding { Role = PlayerRole.Player });
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             Assert.That(_api.Asked.Count, Is.EqualTo(1));
             Assert.That(HasAnswer(Anna), Is.False);
             NobodyWasDisturbed();
@@ -378,9 +422,10 @@ namespace Game.Tests.Admin
         [Test]
         public void ARestartThatIsNotPossibleAnyMore_StoresNothing()
         {
+            Play(12);
             Send(Anna, Publish());
             _world.Trouble = RestartAnswer.NotSaving;
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             Assert.That(Answer(Anna), Is.EqualTo(AdminAnswer.NotSaving));
             Assert.That(_api.Asked.Count, Is.EqualTo(1));
         }
@@ -388,8 +433,9 @@ namespace Game.Tests.Admin
         [Test]
         public void OnceStored_TheRestartComes_AlsoWhenTheAdminHasLeft()
         {
+            Play(12);
             Send(Anna, Publish());
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             Go(Anna);
             _api.Asked[1].Answer(201, Made(1), "");
             Assert.That(IsRestarting);
@@ -400,8 +446,9 @@ namespace Game.Tests.Admin
         [Test]
         public void StoredButNoRestart_IsSaid()
         {
+            Play(12);
             Send(Anna, Publish());
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             _world.Trouble = RestartAnswer.NotSaving; // between the question and the answer
             LogAssert.Expect(LogType.Warning, new Regex("no restart now \\(NotSaving\\): version 1 is played after the next one"));
             _api.Asked[1].Answer(201, Made(1), "");
@@ -412,9 +459,10 @@ namespace Game.Tests.Admin
         [Test]
         public void AnAnswerAfterTheServerStopped_DoesNothing()
         {
+            Play(12);
             Send(Anna, Publish());
             _server.End();
-            _api.Asked[0].Answer(200, List(), "");
+            _api.Asked[0].Answer(200, List(12), "");
             Assert.That(_api.Asked.Count, Is.EqualTo(1));
             Assert.That(IsRestarting, Is.False);
         }

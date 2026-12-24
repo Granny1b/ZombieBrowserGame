@@ -19,7 +19,7 @@ What makes it hard is a rule we keep: **a version of the numbers never changes w
 
 **D2. Say no before anything is disturbed.** Nothing is published and nothing restarts when: `GAMESERVER_CONTENT_VERSION` is not `latest`; the server does not run the newest version; saving is not in order; a restart is already planned; a number breaks a rule. The admin reads the reason in plain words.
 
-**D3. Going back is a new version.** "Go back to version N" puts the numbers of N into the present list of weapons and publishes that. Versions are never changed or deleted.
+**D3. Going back is a new version.** "Go back to version N" puts the numbers of N into the present list of weapons and publishes that. Versions are never changed or deleted. Before the very first change the server stores the numbers of the build as a version of its own: without it there would be nothing to go back to.
 
 **D4. Who did it stays inside.** `publishedBy` and `notes` of a version can be read by anybody, so the API writes "in the game" and no notes, whatever was sent. The admin's account goes into `moderation_log` (`publish_weapons`, "content version N") in the same transaction. No migration.
 
@@ -55,5 +55,7 @@ On the owner's PC, 2026-12-24, with a throw-away database, the real API, a Linux
 | The books of the items afterwards | nothing lost, nothing twice, in both runs |
 
 Three reviewers and three who tried to refute them found five faults, all repaired, each with a test. The worst: the countdown took "Ready" for "stores at this moment", so a server could have ended while the API was away.
+
+Then in a real browser, with the web page on the same PC: all four pages, a message, a bag, a crate with a carbine, a change of the light pistol and the restart; the player was back in about 10 s after the server had gone. Two faults that no test had seen, both repaired: the line of the news stood on the scale of the compass, and after the very first change there was no version to go back to.
 
 Tests: API 655 of 655 (without the one that needs Docker). EditMode 3066 passed, 0 failed, 5 skipped.

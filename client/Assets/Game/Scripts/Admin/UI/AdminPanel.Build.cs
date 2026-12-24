@@ -70,7 +70,7 @@ namespace Game.Admin.UI
             _godLine = Label("God mode", _context.Under, 22, TextAnchor.MiddleCenter, UiKit.Amber, _context.Font);
             var rect = _godLine.rectTransform;
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -132f); // below the compass and the news
+            rect.anchoredPosition = new Vector2(0f, -212f); // below the compass and the news
             _notice = Label("Admin notice", _context.Over, 24, TextAnchor.MiddleCenter, UiKit.Amber, _context.Font);
             UiKit.Place(_notice.rectTransform, 0f, 250f, 1200f, 90f);
             _notice.horizontalOverflow = HorizontalWrapMode.Wrap;

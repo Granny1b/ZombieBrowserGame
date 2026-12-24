@@ -36,6 +36,7 @@ namespace Game.Admin.Server
         private Publishing _publishing;
         private bool _hasRestart, _isForWeapons;
         private float _restartIn;
+        private long _ofBuild; // the version with the numbers of this build that this server stored itself; 0 = none
 
         private void EndWeapons()
         {
@@ -43,6 +44,7 @@ namespace Game.Admin.Server
             _toldOfRestart.Clear();
             _publishing = null;
             _hasRestart = _isForWeapons = false;
+            _ofBuild = 0;
         }
 
         // ------------------------------------------------------------------ versions
@@ -141,17 +143,30 @@ namespace Game.Admin.Server
             var version = request.Version;
             Ask<ContentVersionListResponse>(one, api.GetVersions, answer =>
             {
+                var latest = answer.Ok ? answer.Value.LatestId() : 0;
                 if (!answer.Ok)
                 {
                     Refuse(one, answer);
                 }
-                else if (answer.Value.LatestId() != RunningWeapons.Version)
+                else if (latest != RunningWeapons.Version && (latest == 0 || latest != _ofBuild))
                 {
                     Finish(one, AdminAnswer.Outdated); // publishing the running numbers would undo the newer ones
                 }
+                else if (content != null && latest == 0)
+                {
+                    // Nothing was ever published: without this version nobody could go back to the numbers of the build.
+                    Store(one, WeaponPublishing.OfBuild(), false, first =>
+                    {
+                        Debug.Log($"{LogTag} {one.Who}: the weapon numbers of the build are version {first} now");
+                        _ofBuild = first;
+                        content.baseVersionId = first;
+                        Store(one, content, false, PublishedAs(one, content));
+                    });
+                }
                 else if (content != null)
                 {
-                    Store(one, content, false);
+                    content.baseVersionId = latest;
+                    Store(one, content, false, PublishedAs(one, content));
                 }
                 else
                 {
@@ -175,7 +190,7 @@ namespace Game.Admin.Server
             }
             else if (WeaponPublishing.BackTo(old.Value, problems) is { } content)
             {
-                Store(one, content, false);
+                Store(one, content, false, PublishedAs(one, content));
             }
             else
             {
@@ -187,7 +202,8 @@ namespace Game.Admin.Server
         /// No answer the first time, so it may be stored already. The same content twice makes only one version, and the API
         /// checks the admin itself: it is asked again without looking here first, else a stored version would be called refused.
         /// </param>
-        private void Store(Publishing one, PublishContentRequest content, bool isAgain)
+        /// <param name="stored">Gets the number of the version.</param>
+        private void Store(Publishing one, PublishContentRequest content, bool isAgain, Action<long> stored)
         {
             // The API took its time: the role, the connection or the restart may be gone since the click.
             if (!isAgain && (!_players.TryGetCharacter(one.Character, out var still) || still.ClientId < 0 || !IsAdmin(still)))
@@ -203,16 +219,15 @@ namespace Game.Admin.Server
                 return;
             }
 
-            var changes = WeaponPublishing.WhatChanges(content);
             Ask<PublishContentResponse>(one, then => one.Api.PublishWeapons(one.Account, content, then), answer =>
             {
                 if (answer.Status == 0 && !isAgain)
                 {
-                    Store(one, content, true);
+                    Store(one, content, true, stored);
                 }
                 else if (answer.Ok)
                 {
-                    Published(one, changes, answer.Value.version?.id ?? 0);
+                    stored(answer.Value.version?.id ?? 0);
                 }
                 else if (isAgain && answer.Code == ApiErrorCodes.NotAllowed)
                 {
@@ -223,6 +238,12 @@ namespace Game.Admin.Server
                     Refuse(one, answer);
                 }
             });
+        }
+
+        private Action<long> PublishedAs(Publishing one, PublishContentRequest content)
+        {
+            var changes = WeaponPublishing.WhatChanges(content);
+            return version => Published(one, changes, version);
         }
 
         /// <summary>Stored: from here on it happens, also when the admin has left.</summary>

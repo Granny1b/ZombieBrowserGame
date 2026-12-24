@@ -30,6 +30,9 @@ namespace Game.Weapons
         public static PublishContentRequest BackTo(ContentSnapshotResponse old, List<string> problems) =>
             Make(copy => Merge(old, copy, problems), problems);
 
+        /// <summary>The numbers in play as they are: what a server stores before the very first change, so that there is a way back.</summary>
+        public static PublishContentRequest OfBuild() => WeaponContentMapper.ToPublishRequest(WeaponCatalog.Active, string.Empty, Publisher);
+
         /// <summary>What this version changes in the numbers in play, in the words of the list of differences.</summary>
         public static List<ContentDifference> WhatChanges(PublishContentRequest request) =>
             ContentDifferences.Between(ContentDifferences.Mine(WeaponCatalog.Active), AsVersion(request));

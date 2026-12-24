@@ -820,6 +820,34 @@ namespace Game.Tests.Admin
             Assert.That(PlaceOf((RectTransform)Page("Strip")).yMin, Is.GreaterThanOrEqualTo(PlaceOf(ButtonOf("Players").GetComponent<RectTransform>()).yMax), "not on the panel's own buttons");
         });
 
+        /// <summary>Seen in a browser: the line stood on the scale of the compass, and neither could be read.</summary>
+        [Test]
+        public void TheNews_AndTheCompass_AreNeverOnEachOther()
+        {
+            const float signsEnd = 118f, compassEnds = 76f;
+            var strip = (RectTransform)Page("Strip");
+            ClientNews.Local.Apply(new ServerNews { Kind = ServerNewsKind.Message, Text = "Hi" }, Time.unscaledTime + _time);
+            Frame();
+            Assert.That(-strip.anchoredPosition.y, Is.GreaterThan(signsEnd), "while playing: under the compass");
+            var screen = new object();
+            PlayerInputSampler.SetScreen(screen, true);
+            try
+            {
+                Frame();
+                var top = -strip.anchoredPosition.y;
+                Assert.That(top, Is.LessThan(12f), "with a screen open: over all of it");
+                Assert.That(top + strip.sizeDelta.y, Is.GreaterThan(compassEnds).And.LessThan(100f));
+                Assert.That(strip.GetComponent<Image>().color.a, Is.EqualTo(1f));
+            }
+            finally
+            {
+                PlayerInputSampler.SetScreen(screen, false);
+            }
+
+            Frame();
+            Assert.That(-strip.anchoredPosition.y, Is.GreaterThan(signsEnd));
+        }
+
         [Test]
         public void TheTabs_AndTheFrame_Fit()
         {

@@ -1,3 +1,4 @@
+using Game.Player;
 using Game.UI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -12,8 +13,11 @@ namespace Game.Admin.UI
     {
         internal const float LineSeconds = 12f;
 
-        // Between the compass and the highest panel: three lines fit there.
-        private const float Top = 50f, Wide = 1240f, Highest = 66f, Pad = 3f;
+        // While playing it is under the compass and its signs. The panel of a screen begins at 100: then it lies on the
+        // compass and covers all of it (it ends at 76), so that no two texts are on each other. Three lines fit in both.
+        internal const float UnderCompass = 124f, OnCompass = 8f, CoversCompass = 72f;
+        private const float Wide = 1240f, Highest = 84f, Pad = 3f;
+        private static readonly Color Back = new Color(0.05f, 0.05f, 0.05f, 0.85f), Solid = new Color(0.05f, 0.05f, 0.05f, 1f);
         private const int Order = 30; // the screens have 20 and 25, the menu 50
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -22,8 +26,9 @@ namespace Game.Admin.UI
         private readonly ClientNews _news;
         private GameObject _root;
         private RectTransform _back;
+        private Image _color;
         private Text _text;
-        private (bool IsShown, float At, bool IsRestarting, bool IsForWeapons, int Seconds) _shown;
+        private (bool IsShown, float At, bool IsRestarting, bool IsForWeapons, int Seconds, bool IsOnScreen) _shown;
 
         public NewsHud(ClientNews news) => _news = news;
 
@@ -31,8 +36,8 @@ namespace Game.Admin.UI
         {
             var canvas = UiKit.Canvas("News", Order, context.Over);
             canvas.GetComponent<GraphicRaycaster>().enabled = false; // it takes no clicks away
-            var back = HudBuilder.Img("Strip", canvas.transform, new Color(0.05f, 0.05f, 0.05f, 0.85f));
-            _back = back.rectTransform;
+            _color = HudBuilder.Img("Strip", canvas.transform, Back);
+            _back = _color.rectTransform;
             _back.anchorMin = _back.anchorMax = _back.pivot = new Vector2(0.5f, 1f);
             _text = HudBuilder.Label("Text", _back, 20, TextAnchor.MiddleCenter, UiKit.Amber, context.Font); // without rich text: a person wrote it
             HudBuilder.Stretch(_text.rectTransform, Pad);
@@ -47,7 +52,8 @@ namespace Game.Admin.UI
         {
             var isRestarting = _news.TryGetRestart(frame.Now, out var seconds);
             var hasLine = _news.Line.Kind != ServerNewsKind.None && frame.Now - _news.LineAt < LineSeconds;
-            var shown = (isRestarting || hasLine, hasLine ? _news.LineAt : -1f, isRestarting, _news.IsForWeapons, seconds);
+            var onScreen = PlayerInputSampler.ScreenOpen;
+            var shown = (isRestarting || hasLine, hasLine ? _news.LineAt : -1f, isRestarting, _news.IsForWeapons, seconds, onScreen);
             if (shown.Equals(_shown))
             {
                 return;
@@ -62,8 +68,10 @@ namespace Game.Admin.UI
 
             var line = hasLine ? AdminWords.Of(_news.Line) : string.Empty;
             _text.text = !isRestarting ? line : AdminWords.Restart(seconds, _news.IsForWeapons) + (hasLine ? "\n" + line : string.Empty);
-            UiKit.Place(_back, 0f, -Top, Wide, Highest);
-            UiKit.Place(_back, 0f, -Top, Wide, Mathf.Min(Highest, _text.preferredHeight + 4f * Pad));
+            var top = onScreen ? OnCompass : UnderCompass;
+            _color.color = onScreen ? Solid : Back;
+            UiKit.Place(_back, 0f, -top, Wide, Highest);
+            UiKit.Place(_back, 0f, -top, Wide, Mathf.Clamp(_text.preferredHeight + 4f * Pad, onScreen ? CoversCompass : 0f, Highest));
         }
 
         public void Dispose()
