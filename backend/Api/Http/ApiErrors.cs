@@ -25,6 +25,8 @@ internal static class ApiErrors
     public static JsonHttpResult<ApiErrorResponse> Banned() =>
         Result(StatusCodes.Status403Forbidden, ApiErrorCodes.Banned, "This account is banned.");
 
+    public static JsonHttpResult<ApiErrorResponse> RunEnded() => Conflict(ApiErrorCodes.RunEnded, "This run has ended.");
+
     /// <summary>What can go wrong between players: friends, party and moderation (ADR 019).</summary>
     public static JsonHttpResult<ApiErrorResponse> Social(string code) => code switch
     {

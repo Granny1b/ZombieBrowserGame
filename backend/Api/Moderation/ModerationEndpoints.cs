@@ -3,7 +3,6 @@ using Game.Api.Http;
 using Game.Contracts.Api;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Game.Api.Moderation;
@@ -17,6 +16,8 @@ internal static class ModerationEndpoints
         servers.MapGet(ApiRouteGroupExtensions.RelativeToPrefix(ApiRoutes.GameServerPlayers), PlayersAsync).WithName("RunPlayers");
         servers.MapPost(ApiRouteGroupExtensions.RelativeToPrefix(ApiRoutes.GameServerModeration), ModerateAsync)
             .WithName("Moderation").WithMetadata(new RequestSizeLimitAttribute(JsonBody.SmallBytes));
+        servers.MapPost(ApiRouteGroupExtensions.RelativeToPrefix(ApiRoutes.GameServerBans), BansAsync)
+            .WithName("RunBans").WithMetadata(new RequestSizeLimitAttribute(JsonBody.SmallBytes));
     }
 
     private static async Task<IResult> PlayersAsync(string id, StandingService standing, CancellationToken cancellationToken)
@@ -30,7 +31,7 @@ internal static class ModerationEndpoints
         {
             { Players: { } players } => TypedResults.Json(new RunPlayersResponse { players = players }),
             { Code: null } => GameServerEndpoints.UnknownRun(),
-            _ => RunEnded(),
+            _ => ApiErrors.RunEnded(),
         };
     }
 
@@ -58,14 +59,34 @@ internal static class ModerationEndpoints
         }
 
         var result = await moderation.ApplyAsync(runId, actor, target, request.action, request.minutes, reason, cancellationToken);
-        return result switch
-        {
-            { Answer: { } answer } => TypedResults.Json(answer),
-            { Code: null } => GameServerEndpoints.UnknownRun(),
-            { Code: ApiErrorCodes.RunEnded } => RunEnded(),
-            _ => ApiErrors.Social(result.Code),
-        };
+        return ToResult(result.Answer, result.Code);
     }
 
-    private static JsonHttpResult<ApiErrorResponse> RunEnded() => ApiErrors.Conflict(ApiErrorCodes.RunEnded, "This run has ended.");
+    /// <summary>POST, though it only reads: the admin's account belongs in the body, not in an address that is logged.</summary>
+    private static async Task<IResult> BansAsync(
+        string id, HttpContext http, ModerationService moderation, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(id, out var runId))
+        {
+            return GameServerEndpoints.UnknownRun();
+        }
+
+        var (request, problem) = await JsonBody.ReadAsync<BanListRequest>(http.Request, cancellationToken);
+        if (request is null || !Guid.TryParse(request.actorAccountId, out var actor))
+        {
+            return ApiErrors.Invalid(problem ?? "actorAccountId is missing or wrong.");
+        }
+
+        var result = await moderation.ListAsync(runId, actor, cancellationToken);
+        return ToResult(result.Answer, result.Code);
+    }
+
+    private static IResult ToResult<T>(T? answer, string? code)
+        where T : class => (answer, code) switch
+        {
+            ({ } given, _) => TypedResults.Json(given),
+            (null, null) => GameServerEndpoints.UnknownRun(),
+            (null, ApiErrorCodes.RunEnded) => ApiErrors.RunEnded(),
+            _ => ApiErrors.Social(code),
+        };
 }

@@ -102,5 +102,8 @@ namespace Game.Contracts.Common
 
         /// <summary>403. This account may not do this, for example moderate without being an admin.</summary>
         public const string NotAllowed = "not_allowed";
+
+        /// <summary>409. The weapons were made from a version that is not the latest any more. Get the latest one and try again.</summary>
+        public const string ContentOutdated = "content_outdated";
     }
 }

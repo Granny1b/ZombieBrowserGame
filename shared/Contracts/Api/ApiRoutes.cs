@@ -100,6 +100,13 @@ namespace Game.Contracts.Api
         /// <summary>POST. How the server is doing, every 15 s (ADR 036). <see cref="GameServer.ServerStatusRequest"/>, 204.</summary>
         public const string GameServerStatus = GameServerRuns + "/{id}/status";
 
+        /// <summary>
+        /// POST. Publishes the weapons for an admin who plays in this run (ADR 045). <see cref="GameServer.RunPublishRequest"/>,
+        /// <see cref="Content.PublishContentResponse"/>: 201 a new version, 200 the latest version has this content already.
+        /// Errors carry a <see cref="Common.ApiErrorResponse"/>. An older API answers 404 without a code.
+        /// </summary>
+        public const string GameServerContentWeapons = GameServerRuns + "/{id}/content/weapons";
+
         /// <summary>GET. The game servers one can join. Player token. <see cref="Servers.ServerListResponse"/>. An older API answers 404.</summary>
         public const string Servers = Prefix + "/servers";
 

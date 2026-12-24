@@ -80,6 +80,7 @@ api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, PlayersEnabledFilter>()
 var servers = api.MapGroup("").AddEndpointFilter<RouteGroupBuilder, GameServerTokenFilter>();
 servers.MapGameServerEndpoints();
 servers.MapModerationEndpoints();
+servers.MapRunContentEndpoints(); // weapons that an admin publishes in the game (ADR 045)
 servers.MapServerStatusEndpoints();
 
 // The developer dashboard (ADR 022): its page, and read-only data behind the dashboard key. Never through the public site.

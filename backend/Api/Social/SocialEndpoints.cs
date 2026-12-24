@@ -24,6 +24,7 @@ internal static class SocialEndpoints
         services.AddScoped<FriendService>();
         services.AddScoped<PartyService>();
         services.AddScoped<ModerationService>();
+        services.AddScoped<RunAdmin>();
         return services;
     }
 

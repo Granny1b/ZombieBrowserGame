@@ -39,6 +39,8 @@ public sealed class AccessTests
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerJournal, Journal.NewId())),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerModeration, Journal.NewId())),
         (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerStatus, Journal.NewId())),
+        (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerBans, Journal.NewId())),
+        (HttpMethod.Post, ApiRoutes.WithId(ApiRoutes.GameServerContentWeapons, Journal.NewId())),
     ];
 
     /// <summary>Has no body, so it cannot be in the list above.</summary>
@@ -326,7 +328,11 @@ public sealed class AccessTests
     public async Task ServerRoutes_WithAMalformedRunId_Are404WithACode()
     {
         await using var api = Api();
-        foreach (var route in new[] { ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal, ApiRoutes.GameServerModeration, ApiRoutes.GameServerStatus })
+        foreach (var route in new[]
+                 {
+                     ApiRoutes.GameServerJoins, ApiRoutes.GameServerJournal, ApiRoutes.GameServerModeration, ApiRoutes.GameServerStatus,
+                     ApiRoutes.GameServerBans, ApiRoutes.GameServerContentWeapons,
+                 })
         {
             await api.RefusedAsync(HttpStatusCode.NotFound, ApiErrorCodes.RunEnded, HttpMethod.Post, ApiRoutes.WithId(route, "nonsense"), "{}", TestApi.ServiceToken);
         }
@@ -372,6 +378,7 @@ public sealed class AccessTests
                  {
                      (ApiRoutes.Accounts, 5_000, true), (ApiRoutes.AuthRefresh, 5_000, true), (ApiRoutes.GameServerRuns, 5_000, true),
                      (ServerRoutes[1].Route, 5_000, true), (ServerRoutes[3].Route, 5_000, true), (ServerRoutes[2].Route, 5 * 1024 * 1024, true), (ServerRoutes[2].Route, 2 * 1024 * 1024, false),
+                     (ServerRoutes[5].Route, 5_000, true), (ServerRoutes[6].Route, 5 * 1024 * 1024, true), (ServerRoutes[6].Route, 2 * 1024 * 1024, false),
                  })
         {
             using var body = new StringContent(new string(' ', bytes) + "{\"name\":", System.Text.Encoding.UTF8, "application/json");

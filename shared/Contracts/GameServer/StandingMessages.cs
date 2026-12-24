@@ -68,13 +68,16 @@ namespace Game.Contracts.GameServer
         /// <summary>The admin who does it. Has to be in the world of this run.</summary>
         public string actorAccountId;
 
-        /// <summary>The account it is done to; is or was in this run, and never an admin.</summary>
+        /// <summary>
+        /// The account it is done to; never an admin. With 0 <see cref="minutes"/> any account (ADR 045), else one that is or was
+        /// in this run.
+        /// </summary>
         public string targetAccountId;
 
         /// <summary>One of <see cref="ModerationActions"/>.</summary>
         public string action;
 
-        /// <summary>How long, counted from now; 0 = it ends now.</summary>
+        /// <summary>How long, counted from now; 0 = it ends now. Ending what is not there changes nothing and is no error.</summary>
         public int minutes;
 
         /// <summary>Why, for the records; at most <see cref="GameServerRules.MaxReasonLength"/> characters. May be empty.</summary>

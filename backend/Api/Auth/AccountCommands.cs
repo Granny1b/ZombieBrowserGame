@@ -123,12 +123,7 @@ internal static class AccountCommands
             return $"'{account.Name}' is an admin. Take the role away first.";
         }
 
-        var until = action == ModerationActions.Ban ? account.BannedUntil : account.MutedUntil;
-        if (minutes > 0 || until > now)
-        {
-            ModerationService.Set(db, account, action, minutes, actorId: null, reason, now);
-        }
-
+        ModerationService.Set(db, account, action, minutes, actorId: null, reason, now);
         return null;
     }
 
