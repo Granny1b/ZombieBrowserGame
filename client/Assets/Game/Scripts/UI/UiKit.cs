@@ -90,10 +90,53 @@ namespace Game.UI
             return button;
         }
 
+        /// <summary>A bar with a knob for whole numbers, 320 x 40 units in the middle of its parent: <see cref="Place"/> it.</summary>
+        /// <param name="changed">Every time it stands somewhere else, also while the player still pulls it.</param>
+        public static Slider Slider(string name, Transform parent, int least, int most, int value, Action<int> changed)
+        {
+            var back = Img(name, parent, Color.clear); // takes the clicks beside the thin bar too
+            back.raycastTarget = true;
+            Place(back.rectTransform, 0f, 0f, 320f, 40f);
+            const float knob = 22f;
+            Bar("Bar", Raised, back.transform);
+            var way = Rect("Way", back.transform, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
+            Stretch(way, 0f);
+            way.offsetMin = new Vector2(knob * 0.5f, 0f);
+            way.offsetMax = new Vector2(-knob * 0.5f, 0f);
+            var slider = back.gameObject.AddComponent<Slider>();
+            slider.transition = Selectable.Transition.None;
+            slider.navigation = new Navigation { mode = Navigation.Mode.None };
+            var full = Bar("Full", Color.clear, way); // the slider stretches the fill over its parent's whole height
+            slider.fillRect = Img("Fill", full, Main).rectTransform;
+            slider.fillRect.sizeDelta = Vector2.zero;
+            var handle = Img("Knob", way, Color.white);
+            handle.raycastTarget = true;
+            handle.rectTransform.sizeDelta = new Vector2(knob, -4f);
+            slider.handleRect = handle.rectTransform;
+            slider.targetGraphic = handle;
+            slider.wholeNumbers = true;
+            slider.minValue = least;
+            slider.maxValue = most;
+            slider.SetValueWithoutNotify(value);
+            slider.onValueChanged.AddListener(at => changed(Mathf.RoundToInt(at)));
+            return slider;
+
+            RectTransform Bar(string part, Color colour, Transform on)
+            {
+                var bar = Img(part, on, colour).rectTransform;
+                bar.anchorMin = new Vector2(0f, 0.5f);
+                bar.anchorMax = new Vector2(1f, 0.5f);
+                bar.sizeDelta = new Vector2(0f, 10f);
+                return bar;
+            }
+        }
+
         /// <summary>A line to type in, 480 x 58 units in the middle of its parent: <see cref="Place"/> it.</summary>
         /// <param name="hint">Shown while it is empty.</param>
         /// <param name="limit">The most characters it takes.</param>
-        public static UiTextField Field(string name, Transform parent, string hint, string text, int limit, Font font, bool secret = false)
+        /// <param name="isTall">Several lines from the top on; Enter begins a new one.</param>
+        public static UiTextField Field(string name, Transform parent, string hint, string text, int limit, Font font, bool secret = false,
+            bool isTall = false)
         {
             var back = Img(name, parent, Raised);
             back.raycastTarget = true;
@@ -106,6 +149,11 @@ namespace Game.UI
             empty.text = hint;
             field.placeholder = empty;
             field.contentType = secret ? InputField.ContentType.Password : InputField.ContentType.Standard;
+            if (isTall)
+            {
+                field.lineType = InputField.LineType.MultiLineNewline;
+            }
+
             field.characterLimit = limit;
             field.customCaretColor = true;
             field.caretColor = Color.white;
@@ -115,7 +163,7 @@ namespace Game.UI
 
             Text Inner(string part, Color colour)
             {
-                var label = Label(part, back.transform, 24, TextAnchor.MiddleLeft, colour, font);
+                var label = Label(part, back.transform, 24, isTall ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft, colour, font);
                 Stretch(label.rectTransform, 8f);
                 label.rectTransform.offsetMin = new Vector2(16f, 8f);
                 label.horizontalOverflow = HorizontalWrapMode.Wrap;

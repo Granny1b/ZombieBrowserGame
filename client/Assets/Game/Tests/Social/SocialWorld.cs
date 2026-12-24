@@ -48,7 +48,7 @@ namespace Game.Tests.Social
 
         void IApiHttp.Get(string route, string bearer, Action<int, string> answer) => ((IApiHttp)this).Post(route, bearer, null, answer);
 
-        void IApiHttp.Post(string route, string bearer, object body, Action<int, string> answer) =>
+        void IApiHttp.Post(string route, string bearer, object body, Action<int, string> answer, float seconds) =>
             Open.Add(new Call { Route = route, Body = body, Answer = answer });
 
         string ILoginStore.Read() => _token;

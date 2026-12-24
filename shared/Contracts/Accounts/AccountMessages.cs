@@ -27,6 +27,9 @@ namespace Game.Contracts.Accounts
 
         /// <summary>The password. Never log it.</summary>
         public string password;
+
+        /// <summary>Making an account only: the invite code, when the server asks for one (ADR 036). Never log it.</summary>
+        public string invite;
     }
 
     /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.AuthRefresh"/>.</summary>

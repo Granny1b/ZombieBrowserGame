@@ -8,7 +8,7 @@ namespace Game.UI
     /// <summary>
     /// Minimal IMGUI connection panel (top-left, under the frame stats). Interactive mode (editor/desktop without
     /// arguments): address field plus Host / Server / Connect, and Disconnect while running. Client modes
-    /// (WebGL page, <c>-connect</c>): status only, the bootstrap connects and reconnects by itself. While a
+    /// (WebGL page, <c>-connect</c>): status only (development builds), the bootstrap connects and reconnects by itself. While a
     /// reconnect is pending it shows the countdown (interactive mode can stop it).
     /// Not created on the dedicated server or in batch mode (bots).
     /// </summary>
@@ -55,11 +55,15 @@ namespace Game.UI
             }
 
             _label ??= new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = true, normal = { textColor = Color.white } };
-            GUILayout.BeginArea(new Rect(X, Y, Width, 200f), GUI.skin.box);
-            GUILayout.Label(Status(session), _label);
-
             var launch = NetServices.Launch;
             var interactive = launch == null || launch.Mode == LaunchMode.Interactive;
+            var technical = interactive || Debug.isDebugBuild; // an address and states say nothing to a player
+            GUILayout.BeginArea(new Rect(X, Y, Width, technical ? 200f : 62f), GUI.skin.box);
+            if (technical)
+            {
+                GUILayout.Label(Status(session), _label);
+            }
+
             var idle = session.ClientState == NetConnectionState.Stopped && session.ServerState == NetConnectionState.Stopped;
             var reconnect = NetServices.Reconnect;
             if (reconnect != null && reconnect.IsPending)
@@ -103,6 +107,11 @@ namespace Game.UI
             {
                 session.StopClient();
                 session.StopServer();
+            }
+
+            if (GUILayout.Button("Settings"))
+            {
+                SettingsScreen.Open();
             }
 
             if (!idle)

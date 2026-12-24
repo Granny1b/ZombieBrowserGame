@@ -34,6 +34,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<JournalRefusal> JournalRefusals => Set<JournalRefusal>();
 
+    public DbSet<CharacterMission> CharacterMissions => Set<CharacterMission>();
+
+    public DbSet<BugReport> BugReports => Set<BugReport>();
+
     public DbSet<AccountRelation> AccountRelations => Set<AccountRelation>();
 
     public DbSet<Party> Parties => Set<Party>();
@@ -142,6 +146,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.Id).ValueGeneratedNever();
             entity.Property(e => e.MapId).HasMaxLength(Character.MapIdMaxLength);
             entity.Property(e => e.Build).HasMaxLength(GameServerRun.BuildMaxLength);
+            entity.Property(e => e.ContentVersion).HasDefaultValue(0L);
             entity.Property(e => e.EndReason).HasMaxLength(EndReasons.MaxLength);
             entity.HasOne<GameServer>().WithMany().HasForeignKey(e => e.ServerId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(e => e.ServerId, "ix_game_server_runs_current").HasDatabaseName("ix_game_server_runs_current").IsUnique().HasFilter("ended_at IS NULL");
@@ -156,6 +161,30 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .HasPrincipalKey(e => new { e.Id, e.AccountId }).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<GameServerRun>().WithMany().HasForeignKey(e => e.RunId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(e => e.AccountId, "ix_world_sessions_open_account").HasDatabaseName("ix_world_sessions_open_account").IsUnique().HasFilter("ended_at IS NULL");
+            entity.HasIndex(e => new { e.AccountId, e.StartedAt });
+        });
+
+        modelBuilder.Entity<CharacterMission>(entity =>
+        {
+            entity.ToTable("character_missions", table => table.HasCheckConstraint("ck_character_missions_step", "step >= 0"));
+            entity.HasKey(e => new { e.CharacterId, e.MissionId });
+            entity.Property(e => e.MissionId).HasMaxLength(CharacterMission.MissionIdMaxLength);
+            entity.HasOne<Character>().WithMany().HasForeignKey(e => e.CharacterId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BugReport>(entity =>
+        {
+            entity.ToTable("bug_reports");
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Text).HasMaxLength(Contracts.Reports.ReportRules.MaxTextLength);
+            entity.Property(e => e.Log).HasMaxLength(Contracts.Reports.ReportRules.MaxLogLength);
+            entity.Property(e => e.MapId).HasMaxLength(Character.MapIdMaxLength);
+            entity.Property(e => e.Build).HasMaxLength(GameServerRun.BuildMaxLength);
+            entity.Property(e => e.ContentHash).HasMaxLength(BugReport.ContentHashMaxLength);
+            entity.Property(e => e.Device).HasMaxLength(BugReport.DeviceMaxLength);
+            entity.HasOne<Account>().WithMany().HasForeignKey(e => e.AccountId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.AccountId, e.At });
+            entity.HasIndex(e => new { e.At, e.Id });
         });
 
         modelBuilder.Entity<JoinTicket>(entity =>
@@ -198,6 +227,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.DefinitionId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
             entity.Property(e => e.LoadedAmmoId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
             entity.Property(e => e.Container).HasMaxLength(ItemInstance.ContainerMaxLength);
+            entity.Property(e => e.Attachments).HasMaxLength(ItemInstance.AttachmentsMaxLength);
             entity.HasOne<Character>().WithMany().HasForeignKey(e => e.CharacterId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Account>().WithMany().HasForeignKey(e => e.StashAccountId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<GameServerRun>().WithMany().HasForeignKey(e => e.WorldRunId).OnDelete(DeleteBehavior.Restrict);
@@ -210,10 +240,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.DefinitionId).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
             entity.Property(e => e.LoadedAmmoBefore).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
             entity.Property(e => e.LoadedAmmoAfter).HasMaxLength(ItemInstance.DefinitionIdMaxLength);
+            entity.Property(e => e.AttachmentsBefore).HasMaxLength(ItemInstance.AttachmentsMaxLength);
+            entity.Property(e => e.AttachmentsAfter).HasMaxLength(ItemInstance.AttachmentsMaxLength);
             entity.Property(e => e.Reason).HasMaxLength(ItemAuditEntry.ReasonMaxLength);
             entity.Property(e => e.FromOwner).HasMaxLength(ItemAuditEntry.OwnerMaxLength);
             entity.Property(e => e.ToOwner).HasMaxLength(ItemAuditEntry.OwnerMaxLength);
             entity.HasIndex(e => new { e.ItemId, e.Id });
+            entity.HasIndex(e => new { e.RunId, e.Id });
             entity.HasIndex(e => e.ItemId, "ix_item_audit_first").HasDatabaseName("ix_item_audit_first").IsUnique().HasFilter("first");
         });
     }
@@ -267,6 +300,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(e => e.Id).UseIdentityAlwaysColumn();
             entity.Property(e => e.Action).HasMaxLength(ModerationLogEntry.ActionMaxLength);
             entity.Property(e => e.Reason).HasMaxLength(ModerationLogEntry.ReasonMaxLength);
+            entity.HasIndex(e => new { e.TargetAccountId, e.Id });
         });
     }
 }

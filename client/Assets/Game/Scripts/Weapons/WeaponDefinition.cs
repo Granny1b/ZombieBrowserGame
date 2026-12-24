@@ -506,7 +506,7 @@ namespace Game.Weapons
             // TTK floor for every gun, projectile weapons included: TtkModel computes the instant-hit TTK (no flight
             // time), which is what W16/W20 mean by "hitscan torso TTK at 10 m" (review content-4).
             {
-                var fraction = s.PelletCount > 1 ? rules.PelletHitPermille(TtkFloorDistanceCm) : 1000;
+                var fraction = PelletModel.HitPermille(s, TtkFloorDistanceCm);
                 var ttk = TtkModel.MinTtkMs(s, health, HitboxRegion.Torso, TtkFloorDistanceCm, fraction);
                 if (ttk >= 0 && ttk < rules.TtkFloorMs)
                 {
@@ -526,12 +526,12 @@ namespace Game.Weapons
                 }
             }
 
-            // Shots to kill (torso) must fit the magazine up to the effective range (pellet weapons with the assumed
-            // pellet-hit fractions).
+            // Shots to kill (torso) must fit the magazine up to the effective range (pellet weapons with the
+            // share of the pellets that arrives).
             var effective = Math.Min(EffectiveRangeCm, MaxRangeCm);
             for (var d = 0; ; d = Math.Min(d + 100, effective))
             {
-                var fraction = s.PelletCount > 1 ? rules.PelletHitPermille(d) : 1000;
+                var fraction = PelletModel.HitPermille(s, d);
                 var shots = TtkModel.ShotsToKill(s, health, HitboxRegion.Torso, d, fraction);
                 if (shots > s.MagazineSize)
                 {

@@ -32,6 +32,9 @@ namespace Game.Net.FishNet.Admin
         private AdminCrates _crates;
         private IAdminServer _server;
         private bool _registered;
+        private uint _nextSample;
+        private Dictionary<int, long> _throttled = new Dictionary<int, long>(); // by body: how much of it is counted
+        private Dictionary<int, long> _throttledNow = new Dictionary<int, long>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
@@ -132,6 +135,8 @@ namespace Game.Net.FishNet.Admin
                 _server.Begin(this, PlayerServices.Directory, _crates, () => PlayerServices.RunApi);
                 DamageRules.Add(_server);
                 FishNetSession.ServerBeforeStates += ServerTick;
+                FishNetPlayerCombat.ServerDied += OnDied;
+                (_nextSample, _throttled) = (0, new Dictionary<int, long>());
             }
         }
 
@@ -140,6 +145,7 @@ namespace Game.Net.FishNet.Admin
             if (_server != null)
             {
                 FishNetSession.ServerBeforeStates -= ServerTick;
+                FishNetPlayerCombat.ServerDied -= OnDied;
                 DamageRules.Remove(_server);
                 _server.End();
                 _server = null;
@@ -162,8 +168,53 @@ namespace Game.Net.FishNet.Admin
             }
         }
 
+        public IShooterRecords Records => NetServices.HitValidation as IShooterRecords;
+
+        private void OnDied(FishNetPlayerCombat victim, DeathEvent death)
+        {
+            if (death.KillerId != death.VictimId)
+            {
+                Records?.CountKill(death.KillerId); // nobody's body: a zombie, water, hunger
+            }
+        }
+
+        /// <summary>
+        /// Once a second: how many ticks each player had sent more inputs than there was time for (ADR 042). Every life counts
+        /// from 0 again, and the last second of one is lost.
+        /// </summary>
+        private void SampleInputs(uint tick)
+        {
+            if (Records is not { } records || _nextSample != 0 && unchecked((int)(tick - _nextSample)) < 0)
+            {
+                return;
+            }
+
+            _nextSample = tick + NetworkTimings.ServerTickRate;
+            _throttledNow.Clear();
+            var all = PlayerServices.Directory.All;
+            for (var i = 0; i < all.Count; i++)
+            {
+                if (!TryGetMotor(all[i], out var motor))
+                {
+                    continue;
+                }
+
+                var total = motor.InputQueue.ThrottledTotal;
+                _throttled.TryGetValue(all[i].EntityId, out var before);
+                if (total > before)
+                {
+                    records.CountThrottled(all[i].EntityId, (int)(total - before));
+                }
+
+                _throttledNow[all[i].EntityId] = total;
+            }
+
+            (_throttled, _throttledNow) = (_throttledNow, _throttled);
+        }
+
         private void ServerTick(uint tick)
         {
+            SampleInputs(tick);
             _server.Tick(tick);
             var all = PlayerServices.Directory.All;
             for (var i = 0; i < all.Count; i++)
@@ -272,6 +323,8 @@ namespace Game.Net.FishNet.Admin
 
             return TryGetMotor(player, out var motor) && FishNetInventory.Server != null && FishNetInventory.Server.DropCrate(motor, items);
         }
+
+        WorldSettingResult IAdminWorld.SetWorld(in WorldSettingRequest request, out string what) => WorldSettings.Set(request, out what);
 
         void IAdminWorld.Kick(int clientId) => FishNetInventory.Server?.SendAway?.Invoke(clientId, JoinRefusal.Kicked);
 

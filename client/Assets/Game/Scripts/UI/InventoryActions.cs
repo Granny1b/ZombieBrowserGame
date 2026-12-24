@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using Game.Inventory;
 using Game.Net;
+using Game.Net.Combat;
+using Game.Weapons;
 
 namespace Game.UI
 {
@@ -17,6 +19,9 @@ namespace Game.UI
         Open,
         Equipment,
         Backpack,
+
+        /// <summary>The places for parts of the chosen weapon (ADR 034); the slot is the place.</summary>
+        Parts,
     }
 
     /// <summary>A place on the screen: where an item is dragged from or to. Slot -1 = anywhere in the area.</summary>
@@ -47,6 +52,9 @@ namespace Game.UI
         public InventoryPlace Place;
         public int Slot;
 
+        /// <summary>The weapon a part goes on.</summary>
+        public uint Weapon;
+
         public static ItemPlan Nothing => default;
 
         public static ItemPlan Refused(InventoryError reason) => new ItemPlan { Reason = reason };
@@ -57,7 +65,7 @@ namespace Game.UI
         public static ItemPlan Move(uint handle, InventoryPlace place, int slot, int amount = 0) =>
             new ItemPlan { Valid = true, Kind = InventoryRequestKind.Move, Handle = handle, Place = place, Slot = slot, Amount = amount };
 
-        public bool Send(ClientInventory inventory) => Valid && inventory.Request(Kind, Handle, Amount, Place, Slot);
+        public bool Send(ClientInventory inventory) => Valid && inventory.Request(Kind, Handle, Amount, Place, Slot, Weapon);
     }
 
     /// <summary>
@@ -88,8 +96,9 @@ namespace Game.UI
         /// <paramref name="intoOpen"/>: the player sees the open body or crate, so things go there, also what could be used.
         /// <paramref name="inHands"/>: the weapon slot in the hands (-1 = none), which is exchanged first when all are taken.
         /// </summary>
+        /// <param name="chosen">The weapon a part goes on first.</param>
         public static ItemPlan Transfer(ClientInventory inventory, ItemContent content, ItemSpot from, in ItemView item, bool intoOpen,
-            int inHands = -1)
+            int inHands = -1, uint chosen = 0u)
         {
             if (item.IsEmpty || !content.Catalog.IsItem(item.Item))
             {
@@ -103,8 +112,12 @@ namespace Game.UI
                     return ItemPlan.Ask(InventoryRequestKind.Pickup, item.Handle); // the server wears it or stacks it
                 case ItemArea.Equipment:
                     return Into(inventory, content, intoOpen ? ItemArea.Open : ItemArea.Backpack, item, 0);
+                case ItemArea.Parts:
+                    return Unfit(item.Handle, from.Slot);
                 case ItemArea.Backpack:
-                    return intoOpen ? Into(inventory, content, ItemArea.Open, item, 0)
+                    return !intoOpen && content.Catalog[item.Item].PartNumber > 0
+                        ? Fit(inventory, content, from, item, WeaponFor(inventory, content, item.Item, chosen))
+                        : intoOpen ? Into(inventory, content, ItemArea.Open, item, 0)
                         : CanUse(content.Catalog[item.Item]) ? Use(item)
                         : Wear(inventory, content.Catalog[item.Item], item, inHands);
                 default:
@@ -118,6 +131,278 @@ namespace Game.UI
         /// </summary>
         public static bool CanUse(ItemSettings settings) =>
             settings != null && settings.Usable && settings.HasUseEffect && settings.EquipSlots == EquipSlotFlags.None;
+
+        // ---- Parts on weapons (ADR 034)
+
+        /// <summary>What a place for parts is called, in the order of <see cref="WeaponParts"/>.</summary>
+        public static readonly string[] PlaceNames = { "Sight", "Muzzle", "Grip", "Magazine", "Stock" };
+
+        /// <summary>One of the player's own weapons, worn or in the backpack; empty when it is neither.</summary>
+        public static ItemView OwnWeapon(ClientInventory inventory, ItemContent content, uint handle)
+        {
+            foreach (var items in new[] { inventory.Equipment, inventory.Backpack })
+            {
+                for (var i = 0; handle != 0u && i < items.Count; i++)
+                {
+                    if (items[i].Handle == handle && content.WeaponOf(items[i].Item) >= 0)
+                    {
+                        return items[i];
+                    }
+                }
+            }
+
+            return default;
+        }
+
+        /// <summary>The part this weapon comes with in a place, as an item; -1 for none.</summary>
+        public static int OwnPart(ItemContent content, int weapon, int place)
+        {
+            for (var item = 0; item < content.Catalog.Count; item++)
+            {
+                if (content.Catalog[item].PartNumber > 0 && content.Catalog[item].PartPlace == place && content.Catalog.ComesWith(weapon, item))
+                {
+                    return item;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>The items that go in a place of this weapon, without the one it comes with.</summary>
+        public static IEnumerable<int> PartsFor(ItemContent content, int weapon, int place)
+        {
+            for (var item = 0; item < content.Catalog.Count; item++)
+            {
+                var settings = content.Catalog[item];
+                if (settings.PartNumber > 0 && (place < 0 || settings.PartPlace == place) && content.Catalog.PartGoesOn(weapon, item))
+                {
+                    yield return item;
+                }
+            }
+        }
+
+        /// <summary>The part in a place of a weapon as a thing of its own, with the weapon's handle; empty for none.</summary>
+        public static ItemView PartOn(ItemContent content, in ItemView weapon, int place)
+        {
+            var part = weapon.IsEmpty ? -1 : content.Catalog.PartItem(weapon.Parts[place]);
+            return part >= 0 ? new ItemView { Handle = weapon.Handle, Item = part, Quantity = 1 } : default;
+        }
+
+        /// <summary>The first part in the backpack that goes in a place of this weapon, and how many there are.</summary>
+        public static int PartsInPack(ClientInventory inventory, ItemContent content, in ItemView weapon, int place, out ItemView first)
+        {
+            first = default;
+            var count = 0;
+            for (var i = 0; !weapon.IsEmpty && i < inventory.Backpack.Count; i++)
+            {
+                var item = inventory.Backpack[i];
+                if (item.IsEmpty || !content.Catalog.IsItem(item.Item) || content.Catalog[item.Item].PartNumber == 0 ||
+                    content.Catalog[item.Item].PartPlace != place || !content.Catalog.PartGoesOn(weapon.Item, item.Item))
+                {
+                    continue;
+                }
+
+                first = count++ == 0 ? item : first;
+            }
+
+            return count;
+        }
+
+        /// <summary>The weapon a part would go on: the chosen one, else the first it fits, worn ones before those in the backpack.</summary>
+        private static uint WeaponFor(ClientInventory inventory, ItemContent content, int part, uint chosen)
+        {
+            var weapon = OwnWeapon(inventory, content, chosen);
+            if (!weapon.IsEmpty && content.Catalog.PartGoesOn(weapon.Item, part))
+            {
+                return chosen;
+            }
+
+            var own = 0u; // a weapon that comes with it: only so that the player reads why
+            foreach (var items in new[] { inventory.Equipment, inventory.Backpack })
+            {
+                for (var i = 0; i < items.Count; i++)
+                {
+                    if (items[i].IsEmpty || !content.Catalog.PartFits(items[i].Item, part))
+                    {
+                        continue;
+                    }
+
+                    if (!content.Catalog.ComesWith(items[i].Item, part))
+                    {
+                        return items[i].Handle;
+                    }
+
+                    own = own == 0u ? items[i].Handle : own;
+                }
+            }
+
+            return own;
+        }
+
+        /// <summary>A part goes on a weapon; one that is there comes off and goes into the backpack.</summary>
+        public static ItemPlan Fit(ClientInventory inventory, ItemContent content, ItemSpot from, in ItemView part, uint weapon)
+        {
+            var gun = OwnWeapon(inventory, content, weapon);
+            if (part.IsEmpty || gun.IsEmpty || !content.Catalog.PartFits(gun.Item, part.Item))
+            {
+                return ItemPlan.Refused(InventoryError.DoesNotFit);
+            }
+
+            if (content.Catalog.ComesWith(gun.Item, part.Item))
+            {
+                return new ItemPlan { Reason = InventoryError.NothingToDo, Weapon = weapon };
+            }
+
+            if (from.Area != ItemArea.Backpack)
+            {
+                return ItemPlan.Ask(InventoryRequestKind.Pickup, part.Handle); // it has to be the player's own first
+            }
+
+            var settings = content.Catalog[part.Item];
+            return gun.Parts[settings.PartPlace] == settings.PartNumber
+                ? ItemPlan.Nothing // the same one is on it
+                : new ItemPlan { Valid = true, Kind = InventoryRequestKind.Fit, Handle = part.Handle, Weapon = weapon };
+        }
+
+        public static ItemPlan Unfit(uint weapon, int place) =>
+            new ItemPlan { Valid = true, Kind = InventoryRequestKind.Unfit, Handle = weapon, Slot = place };
+
+        /// <summary>Why a part did not go on or come off; null = the usual words do.</summary>
+        public static string PartNotice(InventoryReply reply) => reply switch
+        {
+            (InventoryReply)InventoryError.DoesNotFit => "It does not fit on this weapon",
+            (InventoryReply)InventoryError.NothingToDo => "This weapon has one already",
+            (InventoryReply)InventoryError.NoSpace => "No room in the backpack for what comes off",
+            InventoryReply.WeaponBusy => "Not while the weapon is busy",
+            InventoryReply.PartsOff => "Parts cannot be changed right now. Nothing is lost",
+            _ => null,
+        };
+
+        /// <summary>The names of the parts on a weapon, "Silencer, Red dot sight"; empty for none.</summary>
+        public static string PartNames(ItemContent content, WeaponParts parts)
+        {
+            var names = string.Empty;
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                var part = content.Catalog.PartItem(parts[place]);
+                names += part < 0 ? string.Empty : (names.Length > 0 ? ", " : string.Empty) + content.NameOf(part);
+            }
+
+            return names;
+        }
+
+        /// <summary>
+        /// A gun in one line with its rounds and its parts, for a list outside the match, where the API tells the parts as
+        /// ids with commas ("Carbine, 12 / 40 rounds, with Silencer"). Ids this version does not know are left out.
+        /// </summary>
+        /// <param name="isSizeKnown">False = without the size of the magazine: the server may play with other numbers (ADR 040).</param>
+        public static string GunLine(ItemContent content, int weapon, int rounds, string attachments, bool isSizeKnown = true)
+        {
+            var parts = default(WeaponParts);
+            foreach (var id in (attachments ?? string.Empty).Split(','))
+            {
+                var item = content.Catalog.IndexOf(id.Trim());
+                if (item >= 0 && content.Catalog[item].PartNumber > 0)
+                {
+                    parts = parts.With(content.Catalog[item].PartPlace, content.Catalog[item].PartNumber);
+                }
+            }
+
+            var line = $"{content.NameOf(weapon)}, " + (isSizeKnown ? $"{rounds} / {content.Catalog.MagazineSize(weapon, parts)} rounds"
+                : rounds == 1 ? "1 round" : $"{rounds} rounds");
+            return parts.IsEmpty ? line : line + ", with " + PartNames(content, parts);
+        }
+
+        /// <summary>
+        /// Does this version know every part on a stored weapon (the API's ids with commas, null or empty for none)? If not, the
+        /// character cannot come in with it.
+        /// </summary>
+        public static bool KnowsParts(ItemContent content, string attachments)
+        {
+            foreach (var id in string.IsNullOrEmpty(attachments) ? System.Array.Empty<string>() : attachments.Split(','))
+            {
+                var item = content.Catalog.IndexOf(id);
+                if (item < 0 || content.Catalog[item].PartNumber == 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>What a part changes, in the player's words: "Heard 70 % less far, no flash, damage -8 %".</summary>
+        public static string PartEffect(AttachmentDefinition part)
+        {
+            if (part == null)
+            {
+                return string.Empty;
+            }
+
+            var words = new List<string>();
+            var e = part.Effects;
+            if (part.Zooms != null && part.Zooms.Length > 0)
+            {
+                words.Add("zoom " + string.Join(" and ", System.Array.ConvertAll(part.Zooms, z => z.ToString("0.#", CultureInfo.InvariantCulture) + "x")));
+            }
+
+            if (e.MagazineRounds != 0) words.Add($"{(e.MagazineRounds > 0 ? "+" : string.Empty)}{e.MagazineRounds} rounds");
+            if (e.Noise != 0) words.Add($"heard {Share(e.Noise)} % {(e.Noise < 0 ? "less far" : "further")}");
+            if (e.Silenced) words.Add("no flash");
+            Change("recoil", e.Recoil);
+            Change("spread", e.Spread);
+            Change("spread per shot", e.Bloom);
+            Change("damage", e.Damage);
+            Change("bullet speed", e.Velocity);
+            if (e.Handling != 0) words.Add($"{Share(e.Handling)} % {(e.Handling > 0 ? "slower" : "faster")} to draw");
+            if (e.Reload != 0) words.Add($"{Share(e.Reload)} % {(e.Reload > 0 ? "slower" : "faster")} to reload");
+            var line = string.Join(", ", words);
+            return line.Length > 0 ? char.ToUpperInvariant(line[0]) + line.Substring(1) : line;
+
+            void Change(string what, int permille)
+            {
+                if (permille != 0)
+                {
+                    words.Add($"{what} {(permille > 0 ? "+" : "-")}{Share(permille)} %");
+                }
+            }
+
+            static string Share(int permille) => Percent(System.Math.Abs(permille));
+        }
+
+        /// <summary>The weapons a part goes on: names for a few, "every gun" for all.</summary>
+        public static string FitsOn(ItemContent content, int part)
+        {
+            var names = new List<string>();
+            var own = new List<string>();
+            var guns = 0;
+            for (var item = 0; item < content.Catalog.Count; item++)
+            {
+                guns += content.Catalog[item].MagazineSize > 0 ? 1 : 0;
+                if (content.Catalog.PartFits(item, part))
+                {
+                    (content.Catalog.ComesWith(item, part) ? own : names).Add(content.NameOf(item));
+                }
+            }
+
+            return names.Count == 0 && own.Count > 0 ? $"{string.Join(", ", own)}: has one already"
+                : names.Count == guns ? "Fits every gun"
+                : names.Count > 3 ? $"Fits {names[0]}, {names[1]} and {names.Count - 2} more"
+                : "Fits " + string.Join(", ", names);
+        }
+
+        /// <summary>The weight of the parts on a weapon.</summary>
+        public static long PartGrams(ItemContent content, WeaponParts parts)
+        {
+            var grams = 0L;
+            for (var place = 0; place < WeaponParts.Places; place++)
+            {
+                var part = content.Catalog.PartItem(parts[place]);
+                grams += part >= 0 ? content.Catalog[part].WeightGrams : 0;
+            }
+
+            return grams;
+        }
 
         /// <summary>One unit; the server starts the use, or says why not (ADR 023 S4).</summary>
         public static ItemPlan Use(in ItemView item) =>
@@ -152,11 +437,35 @@ namespace Game.UI
         }
 
         /// <summary>An item dragged from one place to another; <paramref name="half"/> takes half of a stack.</summary>
-        public static ItemPlan Drag(ClientInventory inventory, ItemContent content, ItemSpot from, in ItemView item, ItemSpot to, bool half)
+        /// <param name="chosen">The weapon whose places are shown (<see cref="ItemArea.Parts"/>).</param>
+        public static ItemPlan Drag(ClientInventory inventory, ItemContent content, ItemSpot from, in ItemView item, ItemSpot to, bool half,
+            uint chosen = 0u)
         {
             if (item.IsEmpty || !content.Catalog.IsItem(item.Item) || to.Area == ItemArea.None)
             {
                 return ItemPlan.Nothing;
+            }
+
+            if (from.Area == ItemArea.Parts)
+            {
+                // It always comes off into the backpack; from there it can go anywhere.
+                return to.Area == ItemArea.Parts || to.Area == ItemArea.Open ? ItemPlan.Nothing : Unfit(item.Handle, from.Slot);
+            }
+
+            var thing = content.Catalog[item.Item];
+            if (to.Area == ItemArea.Parts)
+            {
+                return thing.PartNumber > 0 && thing.PartPlace == to.Slot ? Fit(inventory, content, from, item, chosen)
+                    : ItemPlan.Refused(InventoryError.DoesNotFit);
+            }
+
+            if (thing.PartNumber > 0 && to.IsOwn && to.Slot >= 0)
+            {
+                var under = At(inventory, to); // dropped on a weapon it goes on that weapon
+                if (!under.IsEmpty && (to.Area == ItemArea.Equipment || content.Catalog.PartFits(under.Item, item.Item)))
+                {
+                    return Fit(inventory, content, from, item, under.Handle);
+                }
             }
 
             var amount = half && item.Quantity > 1 ? (item.Quantity + 1) / 2 : 0;
@@ -282,9 +591,16 @@ namespace Game.UI
             var settings = content.Catalog[item.Item];
             if (settings.Category == ItemCategory.Weapon)
             {
+                var parts = PartNames(content, item.Parts);
                 return settings.MagazineSize > 0
-                    ? $"{item.LoadedRounds} / {settings.MagazineSize} loaded, uses {content.NameOf(content.Catalog.DefaultAmmo(item.Item))}"
+                    ? $"{item.LoadedRounds} / {content.Catalog.MagazineSize(item.Item, item.Parts)} loaded, uses {content.NameOf(content.Catalog.DefaultAmmo(item.Item))}" +
+                      (parts.Length > 0 ? "\nWith " + parts : string.Empty)
                     : "Melee, never runs dry";
+            }
+
+            if (settings.PartNumber > 0)
+            {
+                return PartEffect(content.PartOf(settings.PartNumber)) + "\n" + FitsOn(content, item.Item);
             }
 
             if (settings.ArmorPermille > 0)

@@ -42,6 +42,7 @@ namespace Game.Tests.Admin
         private static AdminRequest Full(AdminAction action) => new AdminRequest
         {
             Action = action, Number = 65000, Player = Guid.NewGuid(), On = true, X = -812.25f, Z = 3.5f, Kind = 4, Count = 10, Minutes = 5256000, Reason = "Gr\u00FC\u00DFe \U0001F9DF",
+            World = new WorldSettingRequest { Setting = WorldSettingId.TimeOfDay, Automatic = true, Value = 40000, Strength = 60, Seconds = 600 },
         };
 
         [Test]
@@ -57,6 +58,7 @@ namespace Game.Tests.Admin
             if ((fields & AdminCodec.Fields.Place) != 0) Assert.That((got.X, got.Z), Is.EqualTo((sent.X, sent.Z)));
             if ((fields & AdminCodec.Fields.Kind) != 0) Assert.That(got.Kind, Is.EqualTo(sent.Kind));
             if ((fields & AdminCodec.Fields.Count) != 0) Assert.That(got.Count, Is.EqualTo(sent.Count));
+            if ((fields & AdminCodec.Fields.World) != 0) Assert.That(got.World, Is.EqualTo(sent.World));
             if ((fields & AdminCodec.Fields.Sentence) != 0) Assert.That((got.Minutes, got.Reason), Is.EqualTo((sent.Minutes, sent.Reason)));
             for (var length = 0; length < bytes.Length; length++)
             {
@@ -83,7 +85,7 @@ namespace Game.Tests.Admin
                 random.NextBytes(bytes);
                 if (bytes.Length > 0 && i % 2 == 0)
                 {
-                    bytes[0] = (byte)random.Next(0, 13);
+                    bytes[0] = (byte)random.Next(0, 14);
                 }
 
                 if (Read(bytes, out var request))
@@ -108,9 +110,27 @@ namespace Game.Tests.Admin
         }
 
         [Test]
-        public void TheNews_ArriveAsTheyWereSent()
+        public void NumbersWithoutAList_AreNotSent()
+        {
+            var writer = new Writer { Bytes = new List<byte>() };
+            AdminCodec.Write(ref writer, new AdminMessage { NumbersOf = Guid.NewGuid() });
+            Assert.That(writer.Bytes, Is.EqualTo(new byte[] { 0, 0 }));
+        }
+
+        [Test]
+        public void TheNews_ArriveAsTheyWereSent([Values] bool withNumbers)
         {
             var sent = new AdminMessage { GodMode = true, HasPlayers = true };
+            if (withNumbers)
+            {
+                sent.NumbersOf = Guid.NewGuid();
+                sent.Numbers = new ShooterNumbers
+                {
+                    Shots = 1, Refused = 2, WrongDirection = 3, NotFired = 4, LateView = 5, Throttled = 6_000_000, PlayerHits = 7, Headshots = 8,
+                    HitCentimetres = 9_876_543_210L, Kills = 10,
+                };
+            }
+
             sent.Answers.Add((7, AdminAnswer.NoRoom));
             sent.Players.Add(new AdminPlayerInfo { Character = Guid.NewGuid(), Name = "\u00C5sa", Flags = AdminPlayerFlags.Alive | AdminPlayerFlags.Self, X = -820, Z = 31, Health = 64 });
             sent.Players.Add(new AdminPlayerInfo { Character = Guid.NewGuid(), Name = string.Empty, Flags = AdminPlayerFlags.Left });
@@ -122,6 +142,7 @@ namespace Game.Tests.Admin
             Assert.That(AdminCodec.Read(ref reader, got) && reader.Remaining == 0 && got.GodMode && got.HasPlayers);
             Assert.That(got.Answers, Is.EqualTo(sent.Answers));
             Assert.That(got.Players, Is.EqualTo(sent.Players));
+            Assert.That((got.NumbersOf, got.Numbers), Is.EqualTo((sent.NumbersOf, sent.Numbers)));
             for (var length = 0; length < bytes.Length; length++)
             {
                 reader = new Reader { Bytes = bytes.Take(length).ToArray() };

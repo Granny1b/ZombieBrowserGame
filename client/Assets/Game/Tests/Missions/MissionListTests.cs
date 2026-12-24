@@ -73,7 +73,11 @@ namespace Game.Tests.Missions
         public void TheRisk_IsTheOneOfTheMostDangerousPlace()
         {
             Assert.That(Enumerable.Range(0, 5).Select(_list.RiskOf), Is.EqualTo(new[] { 5, 4, 1, 3, 0 }));
-            Assert.That(Enumerable.Range(0, 5).Select(_list.ZoneOf), Is.EqualTo(new[] { 0, 4, 2, 3, -1 }));
+            Assert.That(Enumerable.Range(0, 5).Select(_list.ZoneOf), Is.EqualTo(new[] { 0, 1, 2, 3, -1 }), "found where most of its places are");
+            _map.Zones = new[] { Zone(0f, 5), Zone(20f, 3), Zone(0f, 5) };
+            _map.Zones[1].Radius = 40f;
+            _list.Begin(_missions.Places, _map);
+            Assert.That((_list.ZoneOf(0), _list.RiskOf(0)), Is.EqualTo((1, 5)), "a small zone inside a large one");
             _list.Begin(_missions.Places, null);
             Assert.That(Enumerable.Range(0, 5).Select(_list.RiskOf), Is.All.Zero, "a map without zones");
             _list.Begin(null, _map);
@@ -113,10 +117,12 @@ namespace Game.Tests.Missions
         public void TheCatalog_IsOnlyEverAppendedTo()
         {
             var ids = MissionCatalog.Load().Missions.Select(m => m.Id);
-            Assert.That(ids.Take(12), Is.EqualTo(new[]
+            Assert.That(ids.Take(30), Is.EqualTo(new[]
             {
                 "mission.t03", "mission.k16", "mission.05", "mission.04", "mission.02", "mission.w01", "mission.w02", "mission.w03", "mission.03",
-                "mission.08", "mission.12", "mission.t02",
+                "mission.08", "mission.12", "mission.t02", "mission.11", "mission.13", "mission.15", "mission.20", "mission.01", "mission.09", "mission.10",
+                "mission.17", "mission.19", "mission.22", "mission.06", "mission.14", "mission.18", "mission.23", "mission.25", "mission.t01", "mission.07",
+                "mission.24",
             }));
         }
 

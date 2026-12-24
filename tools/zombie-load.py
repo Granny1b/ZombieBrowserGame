@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """One table row per run of tools/zombie-load.sh, from the server's stats lines while all bots were there (ADR 025).
 
-  tools/zombie-load.py [--phases] <output folder>...
+  tools/zombie-load.py [--phases] [--zones] <output folder>...
+--zones: the map's painted zones (ADR 032); start the server with -zombieZoneStats 5, or it lists them once a minute only.
 """
 import glob
 import json
@@ -32,6 +33,19 @@ def wire(folder):
     if not both:
         return 0, 0
     return tuple(sum(b[k][i] - a[k][i] for k in both) / len(both) / (t1 - t0) for i in (0, 1))
+
+
+def zones(folder):
+    """Each zone at the first list of the server and at the last, and in how many lists it waited for players to leave."""
+    found = [json.loads(l[l.index('{"type"'):])["zombies"].get("zones") for l in open(f"{folder}/server.log", errors="replace") if '{"type":"server-stats"' in l]
+    found = [z for z in found if z]
+    if not found:
+        print("  no zones listed")
+        return
+    print(f"  zones, {len(found)} lists: alive at first / fewest / at last of wanted; W = lists in which it waited")
+    for name, (first, want, *_) in found[0].items():
+        waited = sum(len(z[name]) > 2 for z in found)
+        print(f"    {name:20} {first:4} / {min(z[name][0] for z in found):4} / {found[-1][name][0]:4} of {want:4}" + (f"  W {waited}" if waited else ""))
 
 
 def bots(folder, s):
@@ -74,6 +88,8 @@ def main():
               f"| {st.mean(out) if out else 0:.1f} | {segments:.0f} "
               f"| {st.mean(c['zombies']['set'] for c in clients) if clients else 0:.0f} | {capped:.0%} "
               f"| {d('pathsWaited')} of {d('pathsWaited') + d('pathSearches')} | {d('deaths') / seconds:.1f} | {agreed} of {hits} |")
+        if "--zones" in sys.argv:
+            zones(folder)
         if phases:
             p = z[0]["phaseMs"].keys()
             print("  phases, ms, mean / p99: " + ", ".join(

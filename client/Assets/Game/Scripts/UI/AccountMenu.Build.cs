@@ -22,6 +22,8 @@ namespace Game.UI
         private const string NameField = "Name";
         private const string PasswordField = "Password";
         private const string NewNameField = "NewName";
+        private const string InviteField = "Invite";
+        private const int LongestInvite = 64;
 
         /// <summary>The box with the characters; what is beside it belongs to <see cref="IMenuSide"/>.</summary>
         public const float CharactersWidth = 980f;
@@ -44,7 +46,11 @@ namespace Game.UI
         private RectTransform _content;
         private Text _status;
         private Text _tip;
+        private Text _server;
+        private Text _body; // about the character that is still in the world
+        private Button _change;
         private string _focused = string.Empty;
+        private string _focusNext = string.Empty; // goes before the field the player is in
         private float _stashScroll = 1f;
 
         private void Build()
@@ -57,6 +63,9 @@ namespace Game.UI
             _sidePlace = Rect("Side", _canvasRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             _canvasRoot.SetActive(false);
         }
+
+        /// <summary>The field that has the cursor, for the tests.</summary>
+        internal string Focused => _focused;
 
         private void SetOpen(bool open)
         {
@@ -86,10 +95,16 @@ namespace Game.UI
                 _focused = string.Empty; // the player types beside this page
             }
 
+            if (_focusNext.Length > 0)
+            {
+                (_focused, _focusNext) = (_focusNext, string.Empty);
+            }
+
             _sidePlace.gameObject.SetActive(_page == Page.Characters);
 
             _fields.Clear();
-            _status = _tip = null;
+            _status = _tip = _server = _body = null;
+            _change = null;
             if (_content != null)
             {
                 _content.gameObject.SetActive(false); // it is there until the end of the frame
@@ -125,6 +140,9 @@ namespace Game.UI
                     break;
                 case Page.Stash:
                     DrawStash();
+                    break;
+                case Page.Servers:
+                    DrawServers();
                     break;
                 case Page.Pause:
                     DrawPause();
@@ -167,13 +185,20 @@ namespace Game.UI
         private void DrawLogin()
         {
             Title();
-            Box(0f, -10f, 560f, 440f);
+            var low = _needsInvite ? 80f : 0f; // room for the code
+            Box(0f, -10f - low * 0.5f, 560f, 440f + low);
             Field(NameField, "Name", _name, false, 0f, 130f, 480f, text => _name = text);
             Field(PasswordField, "Password", _password, true, 0f, 50f, 480f, text => _password = text);
-            Push("Log in", -125f, -40f, 230f, Main, () => Enter(false));
-            Push("New account", 125f, -40f, 230f, Plain, () => Enter(true));
-            Line(_busy ? "One moment..." : _message, -115f, 40f, 22, _busy ? Quiet : Amber);
-            Line("Keep your password safe: a lost one cannot be replaced yet.", -180f, 30f, 18, Quiet);
+            if (_needsInvite)
+            {
+                Field(InviteField, "Invite code, for a new account", _invite, false, 0f, -30f, 480f, text => _invite = text, LongestInvite);
+            }
+
+            Push("Log in", -125f, -40f - low, 230f, Main, () => Enter(false));
+            Push("New account", 125f, -40f - low, 230f, Plain, () => Enter(true));
+            Line(_busy ? "One moment..." : _message, -115f - low, 40f, 22, _busy ? Quiet : Amber);
+            Line("Keep your password safe: a lost one cannot be replaced yet.", -180f - low, 30f, 18, Quiet);
+            Push("Settings", 0f, -280f - low, 230f, Plain, SettingsScreen.Open);
         }
 
         private void DrawCharacters()
@@ -181,6 +206,7 @@ namespace Game.UI
             Title();
             Box(0f, -40f, CharactersWidth, 640f);
             At(Label("Who", _content, 26, TextAnchor.MiddleLeft, Color.white, _font), -200f, 235f, 500f, 40f).text = _account.Name;
+            Push("Settings", 195f, 235f, 170f, Plain, SettingsScreen.Open);
             Push("Log out", 375f, 235f, 170f, Plain, LogOut);
             if (!_loaded)
             {
@@ -221,9 +247,70 @@ namespace Game.UI
                 Push("Make", 300f, y, 220f, Plain, CreateCharacter);
             }
 
-            Line(_busy ? "One moment..." : _message.Length > 0 ? _message
-                : inWorld != null ? $"{inWorld.name} leaves the world after a few seconds. Play takes you back at once." : string.Empty,
-                -325f, 40f, 20, _busy ? Quiet : Amber);
+            _server = At(Label("Server", _content, 20, TextAnchor.MiddleLeft, Quiet, _font), -95f, -265f, 730f, 40f);
+            _change = Push("Other servers", 360f, -265f, 200f, Plain, OpenServers);
+            var says = Line(_busy ? "One moment..." : _message, -325f, 40f, 20, _busy ? Quiet : Amber);
+            _body = !_busy && _message.Length == 0 && inWorld != null ? says : null;
+            SetServer();
+        }
+
+        /// <summary>Only the server where the body stands takes it back.</summary>
+        private string AboutBody(string name, string stands)
+        {
+            var leaves = $"{name} leaves the world after a few seconds.";
+            if (stands.Length > 0 ? stands == _account.ServerId : !_servers.HasOthers)
+            {
+                return leaves + " Play takes you back at once.";
+            }
+
+            return stands.Length > 0 ? $"{leaves} It is on {_servers.NameOf(stands)}." : leaves;
+        }
+
+        /// <summary>Where Play leads. Nothing at all while the API does not say.</summary>
+        private void SetServer()
+        {
+            if (_server == null)
+            {
+                return;
+            }
+
+            if (_body != null && _account.InWorld != null)
+            {
+                _body.text = AboutBody(_account.InWorld.name, _last.ServerOf(_account.InWorld.id));
+            }
+
+            var current = _servers.Current;
+            _server.text = _servers.Servers == null ? string.Empty
+                : _servers.Servers.Length == 0 ? "No game server is running right now." : MenuText.Of(current, _account.ServerId);
+            _server.color = _servers.Servers != null && (current == null || MenuText.IsFull(current)) ? Amber : Quiet;
+            _change.gameObject.SetActive(_servers.HasOthers && ApiAddress.IsProxied(_join.Target));
+        }
+
+        private void DrawServers()
+        {
+            const int most = 6; // more need a list that scrolls
+            Title();
+            Box(0f, -40f, CharactersWidth, 640f);
+            At(Label("Where", _content, 26, TextAnchor.MiddleLeft, Color.white, _font), -200f, 235f, 500f, 40f).text = "Where do you want to play?";
+            Push("Back", 375f, 235f, 170f, Plain, CloseServers);
+            var servers = _servers.Servers;
+            if (servers == null || servers.Length == 0)
+            {
+                Line(servers == null ? "One moment..." : "No game server is running right now.", 0f, 40f, 24, Quiet);
+                return;
+            }
+
+            var y = 150f;
+            for (var i = 0; i < Mathf.Min(most, servers.Length); i++)
+            {
+                var server = servers[i];
+                var isCurrent = server.id == _account.ServerId;
+                Place(Img("Row", _content, isCurrent ? Raised : new Color(1f, 1f, 1f, 0.05f)).rectTransform, 0f, y, 920f, 70f);
+                At(Label("Name", _content, 24, TextAnchor.MiddleLeft, MenuText.IsFull(server) ? Amber : Color.white, _font), -100f, y, 680f, 40f).text =
+                    MenuText.Of(server, server.id);
+                Push(isCurrent ? "Chosen" : "Choose", 365f, y, 150f, isCurrent ? Plain : Main, () => ChooseServer(server.id));
+                y -= 80f;
+            }
         }
 
         private void DrawStash()
@@ -280,11 +367,13 @@ namespace Game.UI
 
         private void DrawPause()
         {
-            Box(0f, 0f, 460f, 340f);
-            Line("PAUSED", 110f, 40f, 30, Color.white);
-            Push("Resume", 0f, 40f, 340f, Main, Resume);
-            Push("Leave to the menu", 0f, -30f, 340f, Plain, Leave);
-            Line("The world goes on. Your character stays\nin it for some seconds after you leave.", -110f, 60f, 18, Quiet);
+            Box(0f, 0f, 460f, 480f);
+            Line("PAUSED", 180f, 40f, 30, Color.white);
+            Push("Resume", 0f, 110f, 340f, Main, Resume);
+            Push("Settings", 0f, 40f, 340f, Plain, SettingsScreen.Open);
+            Push("Report a problem", 0f, -30f, 340f, Plain, () => Report?.Open(_canvasRoot), Report != null); // the game is in the picture, not this page
+            Push("Leave to the menu", 0f, -100f, 340f, Plain, Leave);
+            Line("The world goes on. Your character stays\nin it for some seconds after you leave.", -180f, 60f, 18, Quiet);
         }
 
         // ------------------------------------------------------------------ parts
@@ -306,15 +395,18 @@ namespace Game.UI
             return text;
         }
 
-        private void Push(string text, float x, float y, float width, Color colour, Action action, bool enabled = true)
+        private Button Push(string text, float x, float y, float width, Color colour, Action action, bool enabled = true)
         {
             var button = UiKit.Button(text, _content, colour, _font, action, enabled);
             Place((RectTransform)button.transform, x, y, width, 54f);
+            return button;
         }
 
-        private void Field(string name, string hint, string text, bool secret, float x, float y, float width, Action<string> changed)
+        private void Field(string name, string hint, string text, bool secret, float x, float y, float width, Action<string> changed,
+            int limit = 0)
         {
-            var field = UiKit.Field(name, _content, hint, text, secret ? AccountRules.PasswordMaxLength : AccountRules.NameMaxLength, _font, secret);
+            var field = UiKit.Field(name, _content, hint, text,
+                limit > 0 ? limit : secret ? AccountRules.PasswordMaxLength : AccountRules.NameMaxLength, _font, secret);
             Place((RectTransform)field.transform, x, y, width, 58f);
             field.onValueChanged.AddListener(value => changed(value));
             _fields.Add(field);
@@ -403,15 +495,15 @@ namespace Game.UI
             }
 
             var watch = back.gameObject.AddComponent<PointerWatch>();
-            watch.Entered = () => ShowTip(known >= 0 ? About(content, known, item) : item.definitionId);
+            watch.Entered = () => ShowTip(known >= 0 ? About(content, known, item, _knowsNumbers) : item.definitionId);
             watch.Left = () => ShowTip(null);
         }
 
-        private static string About(ItemContent content, int known, ItemDto item)
+        internal static string About(ItemContent content, int known, ItemDto item, bool knowsNumbers = true)
         {
             var settings = content.Catalog[known];
             var name = content.NameOf(known);
-            return settings.MagazineSize > 0 ? $"{name}, {item.loadedRounds} / {settings.MagazineSize} rounds"
+            return settings.MagazineSize > 0 ? InventoryActions.GunLine(content, known, item.loadedRounds, item.attachments, knowsNumbers)
                 : settings.MaxDurability > 0 ? $"{name}, {Mathf.CeilToInt(item.durability * 100f / settings.MaxDurability)}%"
                 : item.quantity > 1 ? $"{name}, {item.quantity}" : name;
         }

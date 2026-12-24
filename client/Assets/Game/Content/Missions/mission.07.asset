@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9d25406f689e944694dd97999dd6d44, type: 3}
+  m_Name: mission.07
+  m_EditorClassIdentifier: Game.Missions::Game.Missions.MissionDefinition
+  Id: mission.07
+  Title: The Wrong Lane
+  Place: East evacuation
+  RepeatMinutes: 60
+  Steps:
+  - StationId: 07-1
+    Text: Check the clearance list
+    Kind: 0
+    Seconds: 3
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: 07-2
+    Text: Switch the intake lane
+    Kind: 0
+    Seconds: 4
+    RadiusM: 2
+    NoiseM: 80
+  - StationId: 07-3
+    Text: Call the convoy
+    Kind: 1
+    Seconds: 15
+    RadiusM: 5
+    NoiseM: 120
+    Guard:
+      ZombieId: zombie.cordon_marshal
+      Number: 1
+      When: 2
+  Rewards:
+  - ItemId: ammo.556
+    Amount: 75
+  - ItemId: ammo.762
+    Amount: 25
+  - ItemId: med.medkit
+    Amount: 2
+  - ItemId: med.bandage
+    Amount: 4

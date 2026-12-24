@@ -44,6 +44,19 @@ namespace Game.Inventory.Tests
         /// <summary>An API from before ADR 021: its answers have no <c>reasons</c> at all, as a rolled-back API sends them.</summary>
         public bool OldApi;
 
+        /// <summary>What a newer one lists.</summary>
+        public string[] Reasons = { ItemReasons.Trade, ItemReasons.Fit, ItemReasons.Unfit };
+
+        /// <summary>The kinds of entries it takes besides the ones from the start (ADR 039).</summary>
+        public string[] ExtraKinds = { JournalKinds.Mission };
+
+        /// <summary>What it has of the missions, by character and mission.</summary>
+        public readonly Dictionary<(string Character, string Mission), MissionProgressDto> Missions =
+            new Dictionary<(string, string), MissionProgressDto>();
+
+        /// <summary>The entries themselves, as they arrived.</summary>
+        public readonly List<JournalEntryDto> Entries = new List<JournalEntryDto>();
+
         private static T Wire<T>(T value) => JsonUtility.FromJson<T>(JsonUtility.ToJson(value));
 
         /// <summary>The ticket is the character's id.</summary>
@@ -100,7 +113,7 @@ namespace Game.Inventory.Tests
                 ? new ApiAnswer<StartRunResponse>(0, null)
                 : new ApiAnswer<StartRunResponse>(201, OldApi
                     ? JsonUtility.FromJson<StartRunResponse>("{\"runId\":\"run\"}")
-                    : Wire(new StartRunResponse { runId = "run", reasons = new[] { ItemReasons.Trade } }))));
+                    : Wire(new StartRunResponse { runId = "run", reasons = Reasons, kinds = ExtraKinds }))));
         }
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer)
@@ -124,6 +137,7 @@ namespace Game.Inventory.Tests
             {
                 _lastSeq++;
                 Kinds.Add(entry.kind);
+                Entries.Add(entry);
                 switch (entry.kind)
                 {
                     case JournalKinds.Item when entry.item.after.owner == ItemOwners.None:
@@ -138,6 +152,10 @@ namespace Game.Inventory.Tests
 
                         break;
                     case JournalKinds.State: _characters[entry.characterId].State = entry.state; break;
+                    case JournalKinds.Mission:
+                        Assert.That(!OldApi && ExtraKinds.Contains(entry.kind), "an older API refuses the whole batch for this, and the server stops");
+                        Missions[(entry.characterId, entry.mission.missionId)] = entry.mission;
+                        break;
                     case JournalKinds.Died:
                         Assert.That(Carried(entry.characterId), Is.Empty);
                         (_characters[entry.characterId].State, _characters[entry.characterId].KitDue) = (null, true);
@@ -147,7 +165,7 @@ namespace Game.Inventory.Tests
 
             var answered = OldApi
                 ? JsonUtility.FromJson<JournalResponse>("{\"lastSeq\":" + _lastSeq + "}")
-                : Wire(new JournalResponse { lastSeq = _lastSeq, reasons = new[] { ItemReasons.Trade } });
+                : Wire(new JournalResponse { lastSeq = _lastSeq, reasons = Reasons, kinds = ExtraKinds });
             _answers.Enqueue(() => answer(new ApiAnswer<JournalResponse>(200, answered)));
         }
 
@@ -164,6 +182,7 @@ namespace Game.Inventory.Tests
                 accountId = saved.Account, stash = ItemsOf(saved.Account), stashSlots = StashSlots,
                 characterId = request.ticket, characterName = "x", kitDue = saved.KitDue, hasState = saved.State != null,
                 state = saved.State, standing = Standing, items = ItemsOf(request.ticket),
+                missions = OldApi || ExtraKinds.Length == 0 ? null : Missions.Where(m => m.Key.Character == request.ticket).Select(m => m.Value).ToArray(),
             };
             _answers.Enqueue(() => answer(new ApiAnswer<RedeemTicketResponse>(200, Wire(found))));
         }
@@ -337,10 +356,72 @@ namespace Game.Inventory.Tests
             Run(60);
             Assert.That(_match.Server.MayTrade, "the new API again: trading comes back");
 
-            _api.OldApi = true;
+            _api.Reasons = new[] { ItemReasons.Fit, ItemReasons.Unfit };
             _api.Restart();
             StartServer();
-            Assert.That(_match.Server.MayTrade, Is.False, "an old API from the start: never");
+            Assert.That(_match.Server.MayTrade, Is.False, "not listed from the start: never");
+        }
+
+        [Test]
+        public void AnApiThatListsNoParts_TurnsFittingOff_AndNothingOfItReachesTheJournal()
+        {
+            var player = Join(_api.NewCharacter());
+            Run(60);
+            Assert.That(_match.Server.MayFit, "this API takes parts (ADR 034)");
+            var answers = new List<InventoryReply>();
+            player.Inventory.Answered += (request, reply, _) => answers.Add(reply);
+            Assert.That(_match.Server.DropCrate(player, new[] { ("attachment.silencer", 1), ("attachment.sight_red_dot", 1) }));
+            Run(30);
+            var crate = player.Inventory.Ground.Values.Last(g => g.Kind == GroundKind.Crate);
+            player.Feet = crate.Position;
+            player.Inventory.Request(InventoryRequestKind.Open, crate.Handle);
+            Run(30);
+            foreach (var part in player.Inventory.OpenItems.Where(i => !i.IsEmpty).ToArray())
+            {
+                player.Inventory.Request(InventoryRequestKind.Pickup, part.Handle);
+                Run(30);
+            }
+
+            ItemView Packed(string id) => player.Inventory.Backpack.First(i => !i.IsEmpty && i.Item == Index(id));
+            ItemView Pistol() => player.Inventory.Equipment[(int)EquipSlot.Sidearm];
+            answers.Clear();
+            Assert.That(player.Inventory.RequestFit(Packed("attachment.silencer").Handle, Pistol().Handle));
+            Run(60);
+            Assert.That(answers, Is.EqualTo(new[] { InventoryReply.Done }));
+            Assert.That(Pistol().Parts.IsEmpty, Is.False);
+            var fits = _api.Entries.Count(e => e.kind == JournalKinds.Item && e.item.reason == ItemReasons.Fit);
+            Assert.That(fits, Is.EqualTo(2), "the part and the weapon");
+
+            _api.Reasons = new[] { ItemReasons.Trade }; // the next answer says so
+            Assert.That(_match.Server.DropCrate(player, new[] { ("helmet.combat", 1) }));
+            Shoot(player, 1);
+            Run(40 * 30);
+            Assert.That(_match.Server.MayFit, Is.False);
+            answers.Clear();
+            Assert.That(player.Inventory.RequestFit(Packed("attachment.sight_red_dot").Handle, Pistol().Handle));
+            Run(30);
+            Assert.That(player.Inventory.RequestUnfit(Pistol().Handle, 1));
+            Run(40 * 30);
+            Assert.That(answers, Is.EqualTo(new[] { InventoryReply.PartsOff, InventoryReply.PartsOff }));
+            Assert.That(_api.Entries.Count(e => e.kind == JournalKinds.Item && (e.item.reason == ItemReasons.Fit || e.item.reason == ItemReasons.Unfit)),
+                Is.EqualTo(fits));
+            Assert.That(player.Inventory.Count(Index("attachment.sight_red_dot")), Is.EqualTo(1));
+            Assert.That(_match.Server.Saving, Is.EqualTo(SaveStatus.Ready));
+        }
+
+        [Test]
+        public void AnApiFromBeforeTheParts_StopsTheServer_BeforeAnybodyJoins()
+        {
+            foreach (var reasons in new[] { null, new[] { ItemReasons.Trade } })
+            {
+                (_api.OldApi, _api.Reasons) = (reasons == null, reasons);
+                _api.Restart();
+                LogAssert.Expect(LogType.Error, new Regex("update the API first"));
+                StartServer();
+                Assert.That(_match.Server.Saving, Is.EqualTo(SaveStatus.Failed));
+                Assert.That(Ask(1, _api.NewCharacter()), Is.EqualTo(JoinRefusal.NotReady));
+                Assert.That(_api.Entries, Is.Empty);
+            }
         }
 
         [Test]

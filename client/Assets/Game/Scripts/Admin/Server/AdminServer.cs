@@ -54,6 +54,7 @@ namespace Game.Admin.Server
             public int Client = -1;
             public bool GodMode;
             public bool Watches;
+            public Guid Looks; // the character whose numbers it reads
             public uint NextList;
             public bool IsTold;
             public readonly List<(ushort, AdminAnswer)> Answers = new List<(ushort, AdminAnswer)>();
@@ -74,6 +75,8 @@ namespace Game.Admin.Server
         private readonly List<Leaver> _left = new List<Leaver>(); // the newest at the end
         private readonly Queue<uint> _crateTicks = new Queue<uint>();
         private readonly List<Guid> _gone = new List<Guid>();
+        private readonly Dictionary<Guid, uint> _odd = new Dictionary<Guid, uint>(); // by account, until which tick
+        private uint _nextJudge;
 
         private IAdminWorld _world;
         private PlayerDirectory _players;
@@ -105,6 +108,8 @@ namespace Game.Admin.Server
             _requests.Clear();
             _left.Clear();
             _crateTicks.Clear();
+            _odd.Clear();
+            _nextJudge = 0;
             Refused = 0;
         }
 
@@ -190,6 +195,7 @@ namespace Game.Admin.Server
 
             _requests.Clear();
             KeepGods();
+            JudgeAll();
             while (_crateTicks.Count > 0 && tick - _crateTicks.Peek() >= RememberTicks)
             {
                 _crateTicks.Dequeue();
@@ -212,6 +218,59 @@ namespace Game.Admin.Server
             _gone.Clear();
         }
 
+        // ------------------------------------------------------------------ who plays oddly (ADR 042)
+
+        /// <summary>
+        /// Once a second. The numbers only ask a person to look: a bad connection makes odd ones too, so nothing is done to
+        /// anybody here, and the player is not told.
+        /// </summary>
+        private void JudgeAll()
+        {
+            if (_nextJudge != 0 && unchecked((int)(_tick - _nextJudge)) < 0 || _world.Records is not { } records)
+            {
+                return;
+            }
+
+            _nextJudge = _tick + NetworkTimings.ServerTickRate;
+            var all = _players.All;
+            for (var i = 0; i < all.Count; i++)
+            {
+                var signs = records.Judge(all[i].Account, _tick, out var recent);
+                if (signs != OddSigns.None)
+                {
+                    _odd[all[i].Account] = _tick + RememberTicks;
+                    Debug.LogWarning($"[Suspect] look at this player: {AdminText.Who(all[i])}: {AdminText.Why(signs, recent)}");
+                }
+            }
+        }
+
+        private bool IsOdd(Guid account) => _odd.TryGetValue(account, out var until) && unchecked((int)(_tick - until)) < 0;
+
+        private void Numbers(Guid character, AdminMessage message)
+        {
+            Guid account;
+            if (_players.TryGetCharacter(character, out var player))
+            {
+                account = player.Account;
+            }
+            else
+            {
+                var at = _left.FindIndex(one => one.Character == character);
+                if (at < 0)
+                {
+                    return;
+                }
+
+                account = _left[at].Account;
+            }
+
+            if (_world.Records is { } records)
+            {
+                message.NumbersOf = character;
+                records.TryGetNumbers(account, out message.Numbers); // nothing counted yet: all of them 0
+            }
+        }
+
         /// <returns>Null = the answer comes later.</returns>
         private AdminAnswer? Do(PlayerRecord sender, in AdminRequest request)
         {
@@ -221,6 +280,10 @@ namespace Game.Admin.Server
                     var admin = AdminOf(sender);
                     admin.Watches = request.On;
                     admin.NextList = _tick;
+                    return AdminAnswer.Done;
+                case AdminAction.Look:
+                    AdminOf(sender).Looks = request.Player;
+                    AdminOf(sender).NextList = _tick;
                     return AdminAnswer.Done;
                 case AdminAction.GodMode:
                     AdminOf(sender).GodMode = request.On;
@@ -237,6 +300,14 @@ namespace Game.Admin.Server
                     return SpawnZombies(sender, request);
                 case AdminAction.DropCrate:
                     return DropCrate(sender, request.Kind);
+                case AdminAction.World:
+                    return _world.SetWorld(request.World, out var what) switch
+                    {
+                        WorldSettingResult.Done => Log(sender, what),
+                        WorldSettingResult.Off => AdminAnswer.Off,
+                        WorldSettingResult.TooSoon => AdminAnswer.TooMany,
+                        _ => AdminAnswer.Wrong,
+                    };
             }
 
             if (!TryFind(sender, request.Player, out var player))
@@ -550,6 +621,10 @@ namespace Game.Admin.Server
             {
                 admin.NextList = _tick + ListTicks;
                 List(player, message.Players);
+                if (admin.Looks != Guid.Empty)
+                {
+                    Numbers(admin.Looks, message);
+                }
             }
 
             return true;
@@ -566,7 +641,7 @@ namespace Game.Admin.Server
                     Character = player.Character, Name = player.Name, Health = (byte)Mathf.Clamp(body.HealthPercent, 0, 255),
                     X = (short)Mathf.Clamp(Mathf.RoundToInt(body.Feet.x), short.MinValue, short.MaxValue),
                     Z = (short)Mathf.Clamp(Mathf.RoundToInt(body.Feet.z), short.MinValue, short.MaxValue),
-                    Flags = Flags(player.Standing, now) | (alive ? AdminPlayerFlags.Alive : 0) | (IsGod(player) ? AdminPlayerFlags.GodMode : 0) |
+                    Flags = Flags(player.Standing, now) | (IsOdd(player.Account) ? AdminPlayerFlags.Odd : 0) | (alive ? AdminPlayerFlags.Alive : 0) | (IsGod(player) ? AdminPlayerFlags.GodMode : 0) |
                             (player.ClientId < 0 ? AdminPlayerFlags.Left : 0) | (player == reader ? AdminPlayerFlags.Self : 0),
                 });
             }
@@ -580,7 +655,7 @@ namespace Game.Admin.Server
                     into.Add(new AdminPlayerInfo
                     {
                         Character = one.Character, Name = here == null ? one.Name : $"{one.Name} (now {here})",
-                        Flags = Flags(one.Standing, now) | AdminPlayerFlags.Left,
+                        Flags = Flags(one.Standing, now) | (IsOdd(one.Account) ? AdminPlayerFlags.Odd : 0) | AdminPlayerFlags.Left,
                     });
                 }
             }
@@ -628,6 +703,7 @@ namespace Game.Admin.Server
             {
                 admin.Client = player.ClientId;
                 admin.Watches = admin.IsTold = false;
+                admin.Looks = Guid.Empty;
                 admin.Answers.Clear();
             }
 

@@ -362,7 +362,7 @@ namespace Game.Inventory.Tests
                 var numbers = new WeaponNumbers(_weapons, weapon);
                 var settings = _weapons.Bake(weapon);
                 var distance = Math.Min(numbers.TypicalDistanceCm, weapon.EffectiveRangeCm);
-                var hitting = settings.PelletCount > 1 ? rules.PelletHitPermille(distance) : 1000;
+                var hitting = PelletModel.HitPermille(settings, distance);
                 Assert.That(numbers.ShotsToKill(distance),
                     Is.EqualTo(TtkModel.ShotsToKill(settings, rules.MaxHealthCentiHp, HitboxRegion.Torso, distance, hitting)), weapon.Id);
                 Assert.That(numbers.TimeToKillMs(distance),

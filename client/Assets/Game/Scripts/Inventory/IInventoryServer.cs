@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Game.Contracts.GameServer;
 using Game.Net;
 using Game.Net.Combat;
 using UnityEngine;
@@ -38,6 +39,9 @@ namespace Game.Inventory
 
         /// <summary>What everybody sees on the body: four weapon indexes, 255 = none, primary in the low byte.</summary>
         void SetCarried(uint weapons);
+
+        /// <summary>The parts on those four weapons (<see cref="FittedParts"/>), for everybody. The array is used again.</summary>
+        void SetCarriedParts(ulong[] parts);
 
         /// <summary>What everybody sees worn: helmet, armour and backpack (<see cref="WornItems.Pack"/>).</summary>
         void SetWorn(uint worn);
@@ -95,6 +99,29 @@ namespace Game.Inventory
         /// </summary>
         bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items);
 
+        /// <summary>
+        /// The same, for the end of a mission (ADR 039): how far the player's character is after it is saved in one operation
+        /// with the crate, so after a crash there are both or neither.
+        /// </summary>
+        /// <param name="isSaved">The same as the answer of <see cref="SaveMission"/>.</param>
+        bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items, MissionProgressDto after, out bool isSaved)
+        {
+            isSaved = false;
+            return DropCrate(player, items);
+        }
+
+        /// <summary>
+        /// How far a saved character is with a mission now (ADR 039). False when it is not saved: this server saves nothing, or
+        /// its API does not keep missions.
+        /// </summary>
+        bool SaveMission(Guid character, MissionProgressDto progress) => false;
+
+        /// <summary>
+        /// The missions this client's character came with (ADR 039), once per visit. Null when they were taken already, or
+        /// when nobody knows them: then what the server remembers counts.
+        /// </summary>
+        MissionProgressDto[] TakeMissions(int clientId) => null;
+
         /// <summary>Where its character was and how it did. False: a new life, at a spawn point.</summary>
         bool TryGetPlace(int clientId, out Vector3 feet, out float yaw, out int healthCentiHp);
 
@@ -149,6 +176,9 @@ namespace Game.Inventory
         void EndTick();
 
         void ForgetClient(int clientId);
+
+        /// <summary>Journal entries the API has not stored yet (ADR 036); 0 when nothing is saved.</summary>
+        int SavesWaiting => 0;
 
         void AppendJson(StringBuilder json);
     }

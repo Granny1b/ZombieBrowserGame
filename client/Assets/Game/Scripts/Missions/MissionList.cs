@@ -32,6 +32,32 @@ namespace Game.Missions
             return best >= 0 ? best : Beside(places.Of(mission, 0), zones);
         }
 
+        /// <summary>
+        /// Where players look for it: the zone that most of its places lie in, of two the smaller one. Tide Yard lies inside the
+        /// edge of West Harbour: its mission is as risky as the harbour, but it is found at Tide Yard.
+        /// </summary>
+        public static int Home(MissionPlaces places, int mission, MapZone[] zones)
+        {
+            var best = -1;
+            var most = 0;
+            var steps = places.Catalog.Missions[mission].Steps.Length;
+            for (var i = 0; i < zones.Length; i++)
+            {
+                var inside = 0;
+                for (var step = 0; step < steps; step++)
+                {
+                    inside += zones[i].Contains(places.Of(mission, step)) ? 1 : 0;
+                }
+
+                if (inside > most || inside == most && most > 0 && zones[i].Radius < zones[best].Radius)
+                {
+                    (best, most) = (i, inside);
+                }
+            }
+
+            return best >= 0 ? best : Beside(places.Of(mission, 0), zones);
+        }
+
         /// <summary>1 to 5, 0 = nobody knows.</summary>
         public static int RiskOf(MapZone[] zones, int zone) => zone < 0 || zones[zone].IsSafe ? 0 : zones[zone].Tier;
 
@@ -69,7 +95,7 @@ namespace Game.Missions
 
         public int this[int row] => _missions[row];
 
-        /// <summary>The place in <see cref="MapInfo.Zones"/>, -1 = none.</summary>
+        /// <summary>Its home: the place in <see cref="MapInfo.Zones"/>, -1 = none.</summary>
         public int ZoneOf(int mission) => _zones[mission];
 
         /// <summary>1 to 5, 0 = nobody knows.</summary>
@@ -84,8 +110,8 @@ namespace Game.Missions
             Count = 0;
             for (var i = 0; i < count; i++)
             {
-                _zones[i] = places.Has(i) ? MissionZones.Of(places, i, zones) : -1;
-                _risks[i] = MissionZones.RiskOf(zones, _zones[i]);
+                _zones[i] = places.Has(i) ? MissionZones.Home(places, i, zones) : -1;
+                _risks[i] = places.Has(i) ? MissionZones.RiskOf(zones, MissionZones.Of(places, i, zones)) : 0;
             }
         }
 

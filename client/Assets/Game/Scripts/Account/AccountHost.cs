@@ -2,6 +2,7 @@ using System;
 using Game.Contracts.Common;
 using Game.Core;
 using Game.Net;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Account
@@ -49,6 +50,7 @@ namespace Game.Account
             NetServices.Join.Tickets = isBot
                 ? new BotAccount(Active, launch.Account, Environment.GetEnvironmentVariable(BotPasswordVariable) ?? string.Empty)
                 : (IJoinTickets)Active;
+            NetServices.Join.Content = new WeaponVersionLoader(host._http);
             if (!isBot)
             {
                 Active.Check();
@@ -75,6 +77,35 @@ namespace Game.Account
     public static class ApiAddress
     {
         private const string PlayPath = "/play/";
+        private const int LongestServerId = 32; // as in the API
+
+        /// <summary>What the API takes for the id of a game server. It becomes part of an address, so nothing else may be in it.</summary>
+        public static bool IsServerId(string id)
+        {
+            if (string.IsNullOrEmpty(id) || id.Length > LongestServerId)
+            {
+                return false;
+            }
+
+            foreach (var c in id)
+            {
+                if (!(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_'))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>This address leads through the proxy, so another game server is only another path.</summary>
+        public static bool IsProxied(NetEndpoint target) => target.Path != null && target.Path.StartsWith(PlayPath, StringComparison.Ordinal);
+
+        /// <summary>The same address, but to this game server (<c>/play/2</c>). A direct address stays as it is.</summary>
+        public static NetEndpoint To(NetEndpoint target, string serverId) =>
+            IsProxied(target) && IsServerId(serverId)
+                ? new NetEndpoint(target.Transport, target.Secure, target.Host, target.Port, PlayPath + serverId)
+                : target;
 
         /// <summary>
         /// The origin of the API: <paramref name="api"/> when given, else the host whose proxy leads to the game server
@@ -161,7 +192,7 @@ namespace Game.Account
             {
                 if (code == ApiErrorCodes.WrongLogin)
                 {
-                    _account.Register(_name, _password, made => Next(made, Choose));
+                    _account.Register(_name, _password, string.Empty, made => Next(made, Choose));
                 }
                 else
                 {

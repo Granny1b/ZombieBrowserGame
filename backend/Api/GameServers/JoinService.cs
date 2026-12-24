@@ -71,6 +71,7 @@ internal sealed partial class JoinService(
             ticket = ticket,
             expiresAt = expires.UtcDateTime.ToString(ContractFormats.DateTimeUtc, CultureInfo.InvariantCulture),
             serverId = serverId,
+            contentVersion = server.ContentVersion,
         }, null);
     }
 
@@ -171,6 +172,10 @@ internal sealed partial class JoinService(
         var items = await db.ItemInstances.AsNoTracking()
             .Where(i => i.CharacterId == ticket.CharacterId || i.StashAccountId == ticket.AccountId)
             .ToListAsync(cancellationToken);
+        var now = time.GetUtcNow();
+        var missions = await db.CharacterMissions.AsNoTracking()
+            .Where(m => m.CharacterId == ticket.CharacterId && (m.Step != null || m.OpenAgainAt > now))
+            .OrderBy(m => m.MissionId).ToListAsync(cancellationToken);
         var hasState = character.StateAt is not null && character.MapId == run.MapId;
         return new RedeemTicketResponse
         {
@@ -198,6 +203,13 @@ internal sealed partial class JoinService(
             stash = items.Where(i => i.StashAccountId is not null).ToDtos(),
             stashSlots = options.CurrentValue.StashSlots,
             standing = await standings.OfAsync(ticket.AccountId, ticket.CharacterId, cancellationToken),
+            missions = missions.Select(m => new MissionProgressDto
+            {
+                missionId = m.MissionId,
+                started = m.Step is not null,
+                step = m.Step ?? 0,
+                openAgainAt = m.OpenAgainAt?.UtcDateTime.ToString(ContractFormats.DateTimeUtc, CultureInfo.InvariantCulture) ?? "",
+            }).ToArray(),
         };
     }
 

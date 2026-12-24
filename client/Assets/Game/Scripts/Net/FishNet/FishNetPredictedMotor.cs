@@ -513,6 +513,7 @@ namespace Game.Net.FishNet
 
             _kitBuiltWith = kitOverride;
             _ammoHistory.Reset(_loadout);
+            _changeWatch = NetServices.Launch?.Mode == LaunchMode.Bot ? new LoadoutChangeWatch() : null;
         }
 
         public override void OnStartServer()
@@ -951,7 +952,7 @@ namespace Game.Net.FishNet
         /// </summary>
         private void ShowShotFx(Vector3 feet, float yaw, float pitch, Posture posture)
         {
-            var hasWeapon = FishNetBootstrap.TryGetWeaponSettings(_combat != null ? _combat.EquippedIndex : -1, out var weapon);
+            var hasWeapon = FishNetBootstrap.TryGetWeaponSettings(_combat != null ? _combat.EquippedIndex : -1, PartsAt(-1), out var weapon);
             var camera = CameraSettings();
             var eye = HitboxLayout.Eye(feet, posture);
             var look = AimMath.Forward(yaw, pitch);
@@ -1078,8 +1079,8 @@ namespace Game.Net.FishNet
 
         /// <summary>
         /// Client: a dead player falls over backwards (procedural, ADR 005 W10) from the moment its dead flag arrived; the
-        /// graphics child (pivot at the feet) is tilted, after its tick smoother was stopped (the owner's too: it no
-        /// longer moves). The object is despawned at the respawn, so nothing is restored.
+        /// graphics child (pivot at the feet) is tilted and its weapon laid down (ADR 034), after its tick smoother was stopped
+        /// (the owner's too: it no longer moves). The object is despawned at the respawn, so nothing is restored.
         /// </summary>
         private void ShowDeath()
         {
@@ -1098,7 +1099,11 @@ namespace Game.Net.FishNet
             }
 
             var t = Mathf.Clamp01((Time.time - _combat.DiedAtTime) / DeathFallSeconds);
-            _graphics.localRotation = Quaternion.Euler(-90f * t * t, 0f, 0f);
+            DeathPose.Lie(_graphics, t, _weaponView != null && _weaponView.SomethingOnTheBack);
+            if (_weaponView != null)
+            {
+                _weaponView.Fall(transform, t, Time.deltaTime);
+            }
         }
 
         /// <summary>
@@ -1171,9 +1176,9 @@ namespace Game.Net.FishNet
         /// </summary>
         private void ShowWeapon()
         {
-            if (_weaponView == null || !IsClientStarted || GameInfo.IsDedicatedServer)
+            if (_weaponView == null || !IsClientStarted || GameInfo.IsDedicatedServer || _weaponView.Fallen)
             {
-                return;
+                return; // a fallen weapon is ShowDeath's
             }
 
             var input = new WeaponViewInput();
@@ -1215,6 +1220,8 @@ namespace Game.Net.FishNet
                 };
             }
 
+            input.Parts = input.WeaponIndex >= 0 ? PartsAt(-1) : 0UL;
+            HearSilencer(input.WeaponIndex, input.Parts);
             if (IsDeadView)
             {
                 // The weapon step stopped with the player: the body just holds the weapon, and no longer follows the mouse.
@@ -1227,10 +1234,33 @@ namespace Game.Net.FishNet
 
             if (!IsDeadView) // the body keeps what it carried when it died, like its helmet (ADR 028 H1)
             {
-                _weaponView.Carry(CarriedAt(0), CarriedAt(1), CarriedAt(2), CarriedAt(3));
+                _weaponView.Carry(CarriedAt(0), PartsAt(0), CarriedAt(1), PartsAt(1), CarriedAt(2), PartsAt(2), CarriedAt(3), PartsAt(3));
             }
 
             _weaponView.Show(input, Time.deltaTime);
+        }
+
+        private (int Weapon, ulong Parts) _heardOf = (-1, 0UL);
+
+        /// <summary>Shots of a silenced weapon are quiet and without a flash, for whoever sees or hears them.</summary>
+        private void HearSilencer(int weapon, ulong parts)
+        {
+            if (_heardOf == (weapon, parts))
+            {
+                return;
+            }
+
+            _heardOf = (weapon, parts);
+            var silenced = FishNetBootstrap.TryGetWeaponSettings(weapon, parts, out var settings) && settings.Silenced;
+            if (_shotFx != null)
+            {
+                _shotFx.Silenced = silenced;
+            }
+
+            if (_audio != null)
+            {
+                _audio.Silenced = silenced;
+            }
         }
 
         private void SetDrawn(bool drawn)
@@ -1618,6 +1648,7 @@ namespace Game.Net.FishNet
             if (IsServerStarted && _combat != null)
             {
                 _combat.ServerSetEquipped(_state.Armed ? _loadout.WeaponIndexAt(_state.Weapon.Slot) : -1);
+                SendCarriedParts();
             }
         }
 
@@ -1720,6 +1751,10 @@ namespace Game.Net.FishNet
                     var predicted = _predictedStates[kept];
                     _predictionStats.Weapon.Compare(predicted.Armed, predicted.Weapon, reconciled.Armed, reconciled.Weapon,
                         IsDeadView);
+                    if (_changeWatch != null)
+                    {
+                        WatchChanges(data.GetTick(), predicted, reconciled);
+                    }
                 }
             }
 

@@ -23,11 +23,11 @@ namespace Game.SafeZone.UI
     /// </summary>
     public sealed class QuestGiverScreen : IHudPart, IInteraction, IGameScreen, IMarkerSource
     {
-        internal const int RowsPerPage = 5;
+        internal const int RowsPerPage = 8;
         private const float ReachMetres = 2.5f;
         private const float MaxHeight = 1.5f;
         private const float Width = 900f;
-        private const float RowHeight = 92f;
+        private const float RowHeight = 80f;
         private const float Top = 150f;
 
         private static readonly Color32 MarkerColour = new Color32(102, 204, 255, 255);
@@ -259,10 +259,10 @@ namespace Game.SafeZone.UI
             edge.pivot = new Vector2(0f, 0.5f);
             edge.sizeDelta = new Vector2(5f, 0f);
             edge.anchoredPosition = Vector2.zero;
-            row.Title = Line("Title", back, 22, Color.white, 12f, 20f, Width - 300f, font);
-            row.Risk = Line("Risk", back, 18, Color.white, 14f, 20f, Width - 300f, font);
+            row.Title = Line("Title", back, 22, Color.white, 9f, 20f, Width - 300f, font);
+            row.Risk = Line("Risk", back, 18, Color.white, 11f, 20f, Width - 300f, font);
             row.Risk.alignment = TextAnchor.UpperRight;
-            row.State = Line("State", back, 18, UiKit.Quiet, 46f, 20f, Width - 300f, font);
+            row.State = Line("State", back, 18, UiKit.Quiet, 38f, 20f, Width - 300f, font);
             var button = UiKit.Button(QuestWords.Follow, back, UiKit.Raised, font, () => Choose(index));
             UiKit.Place((RectTransform)button.transform, (Width - 60f) * 0.5f - 105f, 0f, 180f, 50f);
             row.Button = button.GetComponentInChildren<Text>(true);

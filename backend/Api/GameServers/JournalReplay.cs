@@ -15,7 +15,7 @@ internal sealed class JournalReplay
     private static readonly HashSet<string> Balanced =
     [
         ItemReasons.Pickup, ItemReasons.Drop, ItemReasons.Move, ItemReasons.Split, ItemReasons.Loaded, ItemReasons.Unloaded,
-        ItemReasons.Death, ItemReasons.Trade,
+        ItemReasons.Death, ItemReasons.Trade, ItemReasons.Fit, ItemReasons.Unfit,
     ];
 
     private readonly Guid _runId;
@@ -53,6 +53,7 @@ internal sealed class JournalReplay
 
     public List<ItemAuditEntry> Audit { get; } = [];
 
+    /// <summary>Checkpoints and missions that were left out because they made no sense.</summary>
     public int SkippedStates { get; private set; }
 
     /// <summary>The next entry. Null = fine, else what is wrong.</summary>
@@ -63,7 +64,22 @@ internal sealed class JournalReplay
             return ApplyItem(item, seq);
         }
 
-        if (Here(entry.CharacterId) is not { } visitor)
+        var here = Here(entry.CharacterId);
+        if (entry.Kind == JournalKinds.Mission)
+        {
+            if (here is null || entry.Mission is not { } mission)
+            {
+                SkippedStates++; // the step is lost; stopping the server would cost everybody more (ADR 039)
+            }
+            else
+            {
+                here.Missions[mission.MissionId] = mission;
+            }
+
+            return null;
+        }
+
+        if (here is not { } visitor)
         {
             return $"character {entry.CharacterId} is not in this run's world";
         }
@@ -216,6 +232,7 @@ internal sealed class JournalReplay
     private string? ApplyItem(ItemEntry entry, long seq)
     {
         var known = Items.GetValueOrDefault(entry.ItemId);
+        entry = WithKnownParts(entry, known?.Now);
         if (CheckAgainstStored(entry, known) is { } wrong)
         {
             return $"item {entry.ItemId}: {wrong}";
@@ -269,6 +286,26 @@ internal sealed class JournalReplay
 
         return null;
     }
+
+    /// <summary>
+    /// A game server from before the parts (ADR 034) does not mention them: they stay as they are stored, so it loses none.
+    /// Their order means nothing: it follows the places, which the content may change. The same parts are written as they are
+    /// stored, so that everything after this can compare the text.
+    /// </summary>
+    private static ItemEntry WithKnownParts(ItemEntry entry, ItemValue? stored)
+    {
+        var before = WithTextOf(entry.Before, stored?.Attachments);
+        return entry with { Before = before, After = WithTextOf(entry.After, before?.Attachments) };
+    }
+
+    private static ItemValue? WithTextOf(ItemValue? value, string? known) =>
+        value is not null && (value.Attachments is null || SameParts(value.Attachments, known ?? ""))
+            ? value with { Attachments = known ?? "" }
+            : value;
+
+    /// <summary>No part is there twice (<see cref="JournalEntry.Parse"/>).</summary>
+    private static bool SameParts(string one, string other) =>
+        one == other || (one.Length == other.Length && one.Split(',').ToHashSet().SetEquals(other.Split(',')));
 
     /// <summary>Is the item now what the entry says it was before?</summary>
     private string? CheckAgainstStored(ItemEntry entry, Tracked? known)
@@ -369,6 +406,13 @@ internal sealed class JournalReplay
             }
         }
 
+        // Parts go on and come off one at a time, and only for these two reasons.
+        var isParts = entry.Reason is ItemReasons.Fit or ItemReasons.Unfit;
+        if (!isParts && before is not null && after is not null && before.Attachments != after.Attachments)
+        {
+            return "its parts changed, but nothing was fitted or taken off";
+        }
+
         var ok = entry.Reason switch
         {
             ItemReasons.LootSpawn => after is { Owner: ItemOwners.World }
@@ -385,6 +429,9 @@ internal sealed class JournalReplay
             ItemReasons.Trade => IsTraded(before, after) && before!.OwnerId != after!.OwnerId,
             ItemReasons.Worn => before is not null && after is not null && after.Durability < before.Durability
                 && after with { Durability = before.Durability } == before,
+            // Only on what somebody has. A part that has no room any more when a stored weapon is put right falls to the ground.
+            ItemReasons.Fit or ItemReasons.Unfit => before is not { Owner: ItemOwners.World }
+                && (after is not { Owner: ItemOwners.World } || (before is null && entry.Reason == ItemReasons.Unfit)),
             _ => Balanced.Contains(entry.Reason),
         };
         return ok ? null : "the reason does not allow this change";
@@ -414,7 +461,10 @@ internal sealed class JournalReplay
         }
     }
 
-    /// <summary>Wear counts as well: armor must not come out of a move as new.</summary>
+    /// <summary>
+    /// Wear counts as well: armor must not come out of a move as new. So do the parts on a weapon, each as one unit of its own
+    /// item: what is fitted is used up, and what comes off is that part again (ADR 034).
+    /// </summary>
     private void Count(string definition, ItemValue? value, int sign)
     {
         if (value is null)
@@ -431,6 +481,11 @@ internal sealed class JournalReplay
         if (value.Rounds > 0)
         {
             Add(value.Ammo!, sign * (long)value.Rounds);
+        }
+
+        foreach (var part in (value.Attachments ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Add(part, sign);
         }
     }
 
@@ -457,12 +512,16 @@ internal sealed class JournalReplay
             LoadedAmmoAfter = after?.Ammo,
             LoadedRoundsBefore = before?.Rounds ?? 0,
             LoadedRoundsAfter = after?.Rounds ?? 0,
+            AttachmentsBefore = PartsOf(before),
+            AttachmentsAfter = PartsOf(after),
             First = first,
             RunId = _runId,
             JournalSeq = seq,
             At = _now,
         });
     }
+
+    private static string? PartsOf(ItemValue? value) => string.IsNullOrEmpty(value?.Attachments) ? null : value.Attachments;
 
     private Guid? IdOf(ItemValue? value) =>
         value is null ? null : value.Owner == ItemOwners.World ? _runId : value.OwnerId;
@@ -505,6 +564,9 @@ internal sealed class JournalReplay
 
         /// <summary>The last checkpoint since the batch began or the character died.</summary>
         public CharacterStateDto? State { get; set; }
+
+        /// <summary>What the batch said last about each mission, by its id. A death changes nothing about them.</summary>
+        public Dictionary<string, MissionEntry> Missions { get; } = [];
 
         public bool Left { get; set; }
     }

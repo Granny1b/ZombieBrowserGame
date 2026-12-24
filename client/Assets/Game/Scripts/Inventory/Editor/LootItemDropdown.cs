@@ -21,7 +21,7 @@ namespace Game.Inventory.Editor
         {
             (ItemCategory.Weapon, "Weapons"), (ItemCategory.Ammo, "Ammo"), (ItemCategory.Armor, "Armor"), (ItemCategory.Helmet, "Helmets"),
             (ItemCategory.Backpack, "Backpacks"), (ItemCategory.Medical, "Medical"), (ItemCategory.Food, "Food"),
-            (ItemCategory.Drink, "Drinks"), (ItemCategory.Misc, "Other things"),
+            (ItemCategory.Drink, "Drinks"), (ItemCategory.Attachment, "Parts for weapons"), (ItemCategory.Misc, "Other things"),
         };
 
         private readonly IReadOnlyList<ItemDefinition> _items;

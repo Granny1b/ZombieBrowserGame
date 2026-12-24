@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Missions;
 using Game.UI;
@@ -288,7 +289,7 @@ namespace Game.MapUI.Tests
         // ---- the list of missions (ADR 029) ----
 
         /// <summary>One mission every 60 m from west to east; the first two lie in the fort (risk 5) and the town (risk 3).</summary>
-        private void BeginMissions(int count)
+        private void BeginMissions(int count, params Vector3[] atTown)
         {
             var catalog = ScriptableObject.CreateInstance<MissionCatalog>();
             catalog.Missions = new MissionDefinition[count];
@@ -298,7 +299,7 @@ namespace Game.MapUI.Tests
                 var mission = catalog.Missions[i] = ScriptableObject.CreateInstance<MissionDefinition>();
                 (mission.Id, mission.Title, mission.Place) = ("mission." + i, "Mission " + i, "Place " + i);
                 mission.Steps = new[] { new MissionStep { StationId = i + "a", Text = "Find it" }, new MissionStep { StationId = i + "b", Text = "Bring it" } };
-                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i == 1 ? new Vector3(-300f, 0f, 200f) : new Vector3(-470f + i * 60f, 0f, -300f);
+                places[i + "a"] = i == 0 ? new Vector3(350f, 0f, 350f) : i <= atTown.Length ? atTown[i - 1] : i == 1 ? new Vector3(-300f, 0f, 200f) : new Vector3(-470f + i % 16 * 60f, 0f, -300f - i / 16 * 60f);
                 places[i + "b"] = places[i + "a"] + new Vector3(0f, 0f, 20f);
             }
 
@@ -384,6 +385,90 @@ namespace Game.MapUI.Tests
             }
 
             Assert.That(seen, Is.EqualTo(4 * MapScreen.MissionRows + 1));
+        }
+
+        /// <summary>No step is cut off and no title runs into the distance beside it, in the wide panel and in the narrow one.</summary>
+        [TestCase(1920f)]
+        [TestCase(1620f)]
+        [TestCase(1080f)]
+        public void AllMissionsOfTheGame_FitIntoTheRows(float width)
+        {
+            var catalog = MissionCatalog.Load();
+            var places = new Dictionary<string, Vector3>();
+            var most = 0;
+            foreach (var mission in catalog.Missions)
+            {
+                most = Mathf.Max(most, mission.Steps.Length);
+                foreach (var step in mission.Steps)
+                {
+                    places[step.StationId] = new Vector3(-300f, 0f, 200f);
+                }
+            }
+
+            _world.Missions.Begin(new MissionPlaces(catalog, places));
+            _world.Size(width, 1080f);
+            Open();
+            if (width < 1500f)
+            {
+                Click(Button("Missions"));
+            }
+
+            var cut = new HashSet<string>();
+            var seen = new HashSet<string>();
+            for (var page = 0; page < most * (catalog.Missions.Length / MapScreen.MissionRows + 1); page++)
+            {
+                if (page % (catalog.Missions.Length / MapScreen.MissionRows + 1) == 0)
+                {
+                    var at = page / (catalog.Missions.Length / MapScreen.MissionRows + 1);
+                    Hear(Enumerable.Range(0, catalog.Missions.Length).Select(i => new MissionState
+                    {
+                        Mission = (byte)i, Step = (byte)Mathf.Min(at, catalog.Missions[i].Steps.Length - 1),
+                    }).ToArray());
+                    Step();
+                }
+
+                foreach (var label in _world.Find("Panel").GetComponentsInChildren<Text>())
+                {
+                    if (label.transform.parent.name != "MissionRow")
+                    {
+                        continue;
+                    }
+
+                    if (label.name == "Title") // it is never cut off: only its width tells
+                    {
+                        var room = label.rectTransform.rect.width - DistanceRoom(label);
+                        if (label.preferredWidth > room)
+                        {
+                            cut.Add($"{label.text} ({label.preferredWidth:0} in {room:0})");
+                        }
+
+                        seen.Add(label.text);
+                    }
+                    else if (label.name == "Step")
+                    {
+                        var made = new TextGenerator();
+                        made.Populate(label.text, label.GetGenerationSettings(label.rectTransform.rect.size));
+                        if (made.characterCountVisible < label.text.Length || made.lineCount != 1)
+                        {
+                            cut.Add($"{label.text} ({label.preferredWidth:0} in {label.rectTransform.rect.width:0})");
+                        }
+
+                        seen.Add(label.text);
+                    }
+                }
+
+                Click(Button("More"));
+            }
+
+            Assert.That(seen, Has.Count.EqualTo(catalog.Missions.Length + catalog.Missions.Sum(m => m.Steps.Length)));
+            Assert.That(cut, Is.Empty, string.Join("\n", cut));
+
+            // The longest distance on the island, with some air.
+            float DistanceRoom(Text title)
+            {
+                var distance = title.transform.parent.Find("Distance").GetComponent<Text>();
+                return distance.cachedTextGeneratorForLayout.GetPreferredWidth("1888 m", distance.GetGenerationSettings(Vector2.zero)) / distance.pixelsPerUnit + 20f;
+            }
         }
 
         [Test]
@@ -488,7 +573,8 @@ namespace Game.MapUI.Tests
         [Test]
         public void AllSignsFit_AndOnlyTheOneThatMattersIsNamed()
         {
-            BeginMissions(12);
+            var count = MissionCatalog.Load().Missions.Length;
+            BeginMissions(count);
             _world.Markers.Add(Vector3.zero, onCompass: false, shape: HudMarkerShape.Npc);
             for (var i = 0; i < 3; i++)
             {
@@ -498,12 +584,12 @@ namespace Game.MapUI.Tests
             var source = new MissionMarkers(_world.Missions);
             source.Build(_world.Context);
             source.Update(_world.Frame());
-            Assert.That(MissionCatalog.Load().Missions.Length + 4, Is.LessThanOrEqualTo(MapScreen.MostSigns), "raise it before there are more missions");
+            Assert.That(count + 4, Is.LessThanOrEqualTo(MapScreen.MostSigns), "raise it before there are more missions");
             _world.Missions.Track(5);
             Open();
             Step();
-            Assert.That(Signs(), Is.EqualTo(16));
-            Assert.That(Names(), Is.EqualTo("Mission 5|here|here|here|here"));
+            Assert.That(Signs(), Is.EqualTo(count + 4));
+            Assert.That(Names(), Is.EqualTo("Mission 5|here|here|here|here"), "with a group the legend does not tell who the quest giver is");
             Step(Mouse(Row("Mission 3")));
             Step(Mouse(Row("Mission 3")));
             Assert.That(Names(), Does.Contain("Mission 3").And.Contain("Mission 5"), "where is it?");
@@ -513,16 +599,17 @@ namespace Game.MapUI.Tests
             }
 
             Assert.That(Names(), Does.Contain("Mission 7"), "from close by");
+            Assert.That(Names().Split('|'), Has.Exactly(4).EqualTo("here"), "the quest giver too");
 
             int Signs()
             {
-                var count = 0;
+                var shown = 0;
                 foreach (Transform sign in _world.Find("Signs"))
                 {
-                    count += sign.name == "Sign" && sign.gameObject.activeSelf ? 1 : 0;
+                    shown += sign.name == "Sign" && sign.gameObject.activeSelf ? 1 : 0;
                 }
 
-                return count;
+                return shown;
             }
 
             string Names()
@@ -539,6 +626,108 @@ namespace Game.MapUI.Tests
                 names.Sort(StringComparer.Ordinal);
                 return string.Join("|", names);
             }
+        }
+
+        [Test]
+        public void AMissionAtAPlace_SitsAtTheCornerOfItsSign_AndHidesNeitherSignNorName()
+        {
+            BeginMissions(4, new Vector3(-300f, 0f, 200f), new Vector3(-290f, 0f, 205f));
+            var source = new MissionMarkers(_world.Missions);
+            source.Build(_world.Context);
+            _world.Missions.Track(3);
+            source.Update(_world.Frame());
+            Open();
+            Step();
+            var signs = SignPlaces();
+            Assert.That(signs, Has.Count.EqualTo(4));
+            var names = _world.Find("Names");
+            var pins = _world.Find("Pins");
+            foreach (var (mission, zone) in new[] { (0, 2), (1, 0) })
+            {
+                var pin = ((RectTransform)pins.GetChild(zone)).anchoredPosition;
+                var name = ((RectTransform)names.GetChild(zone)).anchoredPosition;
+                Assert.That((signs[mission] - pin).magnitude, Is.InRange(24f, 30f));
+                Assert.That((signs[mission].y - pin.y) * (name.y - pin.y), Is.Negative, "on the other side than the name");
+            }
+
+            Assert.That((signs[2] - signs[1]).magnitude, Is.GreaterThan(35f), "two at one place: the other corner");
+            var far = At(-470f + 3 * 60f, -300f) - Centre;
+            Assert.That((signs[3] - far).magnitude, Is.LessThan(0.5f), "away from every place it is where it is");
+        }
+
+        /// <summary>At Western pasture a mission of the next place comes first in the catalog, 22 units away (review of ADR 033).</summary>
+        [TestCase(23f, -1)]
+        [TestCase(34f, 0)]
+        public void TheNearestMission_GetsTheCorner_WhateverTheOrder(float metres, int cornerOfTheOther)
+        {
+            BeginMissions(3, new Vector3(-300f + metres, 0f, 200f), new Vector3(-298f, 0f, 200f));
+            var source = new MissionMarkers(_world.Missions);
+            source.Build(_world.Context);
+            source.Update(_world.Frame());
+            Open();
+            Step();
+            var pin = ((RectTransform)_world.Find("Pins").GetChild(0)).anchoredPosition;
+            var signs = SignPlaces(); // in the order of the catalog
+            Assert.That(signs[2].x - pin.x, Is.EqualTo(20f).Within(0.5f), "the nearest");
+            Assert.That(Mathf.Abs(signs[2].y - pin.y), Is.EqualTo(16f).Within(0.5f));
+            Assert.That(signs[1].x - pin.x, Is.EqualTo(cornerOfTheOther < 0 ? -20f : metres * _screen.View.Scale / 1000f).Within(0.5f));
+        }
+
+        private List<Vector2> SignPlaces()
+        {
+            var signs = new List<Vector2>();
+            foreach (RectTransform sign in _world.Find("Signs"))
+            {
+                if (sign.name == "Sign" && sign.gameObject.activeSelf)
+                {
+                    signs.Add(sign.anchoredPosition);
+                }
+            }
+
+            return signs;
+        }
+
+        [TestCase(1920f, false)]
+        [TestCase(1920f, true)]
+        [TestCase(1080f, false)]
+        public void TheQuestGiversName_IsHiddenOnlyWhereTheLegendTellsWhoItIs(float width, bool inAGroup)
+        {
+            _world.Markers.Add(Vector3.zero, onCompass: false, shape: HudMarkerShape.Npc);
+            if (inAGroup)
+            {
+                _world.Markers.Add(new Vector3(200f, 0f, 0f), shape: HudMarkerShape.Person);
+            }
+
+            _world.Size(width, 1080f);
+            Open();
+            Step();
+            Step();
+            var label = _world.Find("Signs").Find("Sign").Find("Label").GetComponent<Text>();
+            Assert.That(label.text, Is.EqualTo(width > 1500f && !inAGroup ? string.Empty : "here"));
+        }
+
+        [Test]
+        public void ANameBesideTheButtons_StandsToTheLeft_SoTheyDoNotCoverIt()
+        {
+            _world.Markers.Add(new Vector3(-100f, 0f, 300f));
+            _world.Markers.Add(new Vector3(400f, 0f, -300f));
+            _world.Markers.Add(new Vector3(400f, 0f, 300f));
+            Open();
+            Step();
+            var names = new List<Text>();
+            foreach (var label in _world.Find("Signs").GetComponentsInChildren<Text>())
+            {
+                if (label.text == "here")
+                {
+                    names.Add(label);
+                }
+            }
+
+            Assert.That(names, Has.Count.EqualTo(3));
+            Assert.That(names[0].rectTransform.anchoredPosition.x, Is.Positive);
+            Assert.That(names[1].rectTransform.anchoredPosition.x, Is.Positive, "below the buttons there is nothing in the way");
+            Assert.That(names[2].rectTransform.anchoredPosition.x, Is.Negative);
+            Assert.That(names[2].alignment, Is.EqualTo(TextAnchor.MiddleRight));
         }
 
         // ---- the menu ----

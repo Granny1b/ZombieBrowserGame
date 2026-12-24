@@ -282,12 +282,38 @@ namespace Game.Tests.EditMode
             Assert.That(TtkModel.ShotsToKill(shotgun, 10000, HitboxRegion.Torso, 1000, pelletHitPermille: 750), Is.EqualTo(2));
             Assert.That(TtkModel.TtkMs(shotgun, FireMode.Semi, 10000, HitboxRegion.Torso, 1000, 750), Is.EqualTo(867),
                 "26 ticks at 70 RPM");
+        }
 
-            var rules = CombatRulesSettings.Default;
-            Assert.That(rules.PelletHitPermille(500), Is.EqualTo(1000));
-            Assert.That(rules.PelletHitPermille(1000), Is.EqualTo(750));
-            Assert.That(rules.PelletHitPermille(2000), Is.EqualTo(475));
-            Assert.That(rules.PelletHitPermille(8000), Is.EqualTo(30));
+        [Test]
+        public void PelletShare_ComesFromTheSpread()
+        {
+            var shotgun = default(WeaponSettings);
+            shotgun.PelletCount = 1;
+            Assert.That(PelletModel.HitPermille(shotgun, 5000), Is.EqualTo(1000), "a single bullet");
+            shotgun.PelletCount = 9;
+            shotgun.PelletJitterPermille = 1000;
+            shotgun.SpreadAdsMillideg = 3000;
+            var before = 1000;
+            foreach (var distance in new[] { 0, 300, 500, 1000, 1500, 2500, 5000 })
+            {
+                var share = PelletModel.HitPermille(shotgun, distance);
+                Assert.That(share, Is.LessThanOrEqualTo(before), $"{distance} cm");
+                Assert.That(PelletModel.HitPermille(shotgun, distance), Is.EqualTo(share), "the same answer every time");
+                before = share;
+            }
+
+            Assert.That(before, Is.LessThan(100));
+            var wide = shotgun;
+            wide.SpreadAdsMillideg = 6000;
+            Assert.That(PelletModel.HitPermille(wide, 1000), Is.LessThan(PelletModel.HitPermille(shotgun, 1000)));
+            var narrow = shotgun;
+            narrow.PelletPattern = new PelletOffset[9]; // every pellet in the middle
+            narrow.PelletJitterPermille = 0;
+            Assert.That(PelletModel.HitPermille(narrow, 5000), Is.EqualTo(1000), "what is remembered is told apart by the pattern");
+            narrow.PelletJitterPermille = 1000;
+            Assert.That(PelletModel.HitPermille(narrow, 5000), Is.LessThan(1000), "and by the jitter");
+            wide.SpreadAdsMillideg = 0;
+            Assert.That(PelletModel.HitPermille(wide, 5000), Is.EqualTo(1000), "no spread");
         }
 
         [Test]

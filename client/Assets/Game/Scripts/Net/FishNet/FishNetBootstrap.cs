@@ -38,21 +38,21 @@ namespace Game.Net.FishNet
         [Tooltip("Player hitboxes and eye heights; installed as HitboxLayout.Active at start-up.")]
         [SerializeField] private HitboxLayoutDefinition _hitboxes;
 
-        [Tooltip("The weapon catalog (weapons, ammo, combat rules); its content hash joins the [Defs] line.")]
+        [Tooltip("The build's weapon catalog (weapons, ammo, combat rules). Read ActiveWeapons instead: a published version may be in use.")]
         [SerializeField] private WeaponCatalog _weapons;
 
         private readonly ReconnectBackoff _reconnect = new ReconnectBackoff();
 
         /// <summary>
-        /// The weapon catalog of the running bootstrap (set in Awake, before any player spawns): server and owners build
-        /// the starter loadout from it (<see cref="StarterKitDefinition.TryBuild"/>). Null without one (players are unarmed).
+        /// The weapon catalog in use: the build's or a published version's numbers (<see cref="RunningWeapons"/>). Server and
+        /// owners build the starter loadout from it (<see cref="StarterKitDefinition.TryBuild"/>). Null without one (players
+        /// are unarmed). It changes only while nobody is in a game; never keep it.
         /// </summary>
-        public static WeaponCatalog ActiveWeapons { get; private set; }
+        public static WeaponCatalog ActiveWeapons => WeaponCatalog.Active;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
-            ActiveWeapons = null;
             _bakedFor = null;
             _baked = null;
         }
@@ -66,6 +66,18 @@ namespace Game.Net.FishNet
         /// players, ADR 005 W11). Baked once per catalog, so a shot never bakes (no allocation per shot). False for -1, an
         /// index outside the catalog or no catalog.
         /// </summary>
+        public static bool TryGetWeaponSettings(int index, ulong parts, out WeaponSettings settings)
+        {
+            if (parts != 0UL && Game.Inventory.ItemContent.Active is Game.Inventory.ItemContent content && content.TryGet(index, parts, out var fitted))
+            {
+                settings = fitted.Settings;
+                return true;
+            }
+
+            return TryGetWeaponSettings(index, out settings);
+        }
+
+        /// <summary>The weapon as it comes, without parts.</summary>
         public static bool TryGetWeaponSettings(int index, out WeaponSettings settings)
         {
             settings = default;
@@ -105,13 +117,14 @@ namespace Game.Net.FishNet
         private ClientManager _clientManager;
         private LaunchOptions _launch;
         private float _nextBotLogTime;
+        private ApiHttp _contentApi;
+        private ServerWeaponStart _numbers; // null once the server started
 
         private void Awake()
         {
             _session = GetComponent<FishNetSession>();
             HitboxLayout.SetActive(_hitboxes != null ? _hitboxes.Bake() : null);
-            ActiveWeapons = _weapons;
-            WeaponCatalog.SetActive(_weapons); // the HUD's netcode-free view of the same catalog
+            RunningWeapons.Begin(_weapons, ItemContent.ProblemsWith);
             if (_movement == null || _hitboxes == null)
             {
                 Debug.LogWarning("[Defs] the bootstrap is missing a character definition; code defaults are used " +
@@ -143,8 +156,6 @@ namespace Game.Net.FishNet
             _join.Ended += OnJoinEnded;
             NetServices.Join = _join;
             SharedContent.Set("character", CharacterSettingsHash.Compute(_movement, _hitboxes));
-            SharedContent.Set("weapons", _weapons != null ? _weapons.ComputeHash() : 0u);
-            SharedContent.Set("kit", _weapons != null && _weapons.StarterKit != null ? _weapons.StarterKit.ComputeHash() : 0u);
             Debug.Log($"[Net] {GameInfo.Describe()}, launch: {_launch.Describe()}");
             foreach (var warning in _launch.Warnings)
             {
@@ -171,7 +182,7 @@ namespace Game.Net.FishNet
             switch (_launch.Mode)
             {
                 case LaunchMode.Server:
-                    SaveOptions.FromEnvironment(Environment.GetEnvironmentVariable, out var problem);
+                    var saving = SaveOptions.FromEnvironment(Environment.GetEnvironmentVariable, out var problem);
                     if (problem != null)
                     {
                         Debug.LogError($"[Net] the server does not start: {problem}. Without an address nothing would be saved.");
@@ -183,11 +194,19 @@ namespace Game.Net.FishNet
                         return;
                     }
 
-                    if (!_session.StartServer(_launch.Server) && Application.isBatchMode)
+                    if (saving == null || saving.ContentVersion == 0)
                     {
-                        Application.Quit(1); // let the container restart us
+                        if (saving == null && (Environment.GetEnvironmentVariable(SaveOptions.ContentVersionVariable)?.Trim() ?? string.Empty) is not ("" or "0"))
+                        {
+                            Debug.LogWarning($"[Content] {SaveOptions.ContentVersionVariable} is ignored: without {SaveOptions.UrlVariable} there is nowhere to get a version from");
+                        }
+
+                        StartServer();
+                        break;
                     }
 
+                    _contentApi = new ApiHttp(saving.ApiUrl);
+                    _numbers = new ServerWeaponStart(new WeaponVersionLoader(_contentApi), saving.ContentVersion);
                     break;
 
                 case LaunchMode.Client:
@@ -219,8 +238,29 @@ namespace Game.Net.FishNet
             }
         }
 
+        private void StartServer()
+        {
+            if (!_session.StartServer(_launch.Server) && Application.isBatchMode)
+            {
+                Application.Quit(1); // let the container restart us
+            }
+        }
+
+        /// <summary>The port opens only when it is certain which weapon numbers this server has (ADR 040).</summary>
+        private void WaitForNumbers()
+        {
+            _contentApi.Tick();
+            if (_numbers.Tick(Time.realtimeSinceStartup))
+            {
+                _contentApi.Close();
+                (_numbers, _contentApi) = (null, null);
+                StartServer();
+            }
+        }
+
         private void OnDestroy()
         {
+            _contentApi?.Close();
             if (_session != null)
             {
                 _session.ClientStateChanged -= OnClientStateChanged;
@@ -255,7 +295,8 @@ namespace Game.Net.FishNet
                 }
 
                 // The combat rules (spread seed mode, health, kill feed) from the catalog; code defaults without one.
-                var rules = _weapons != null ? _weapons.BakeRules() : Game.Net.Combat.CombatRulesSettings.Default;
+                var weapons = ActiveWeapons;
+                var rules = weapons != null ? weapons.BakeRules() : Game.Net.Combat.CombatRulesSettings.Default;
                 validation?.Configure(rules);
                 NetServices.Damage?.Configure(rules);
                 Debug.Log($"[Combat] server: health {rules.MaxHealthCentiHp / 100f:0.##} HP, kill feed {rules.KillFeedMode}, " +
@@ -340,7 +381,7 @@ namespace Game.Net.FishNet
                 return;
             }
 
-            var index = _weapons != null ? _weapons.IndexOf(weapon) : -1;
+            var index = ActiveWeapons != null ? ActiveWeapons.IndexOf(weapon) : -1;
             if (index < 0 || index >= 255)
             {
                 Debug.LogWarning($"[Bot] {weapon} is not in the weapon catalog; using the plain starter kit");
@@ -357,10 +398,15 @@ namespace Game.Net.FishNet
 
         /// <summary>One <c>[Defs]</c> line: compare the server's with each client's to spot mismatched builds.</summary>
         public void LogDefinitions(string side) =>
-            Debug.Log($"[Defs] {side}: {CharacterSettingsHash.Describe(_movement, _hitboxes)}; {WeaponCatalog.Describe(_weapons)}");
+            Debug.Log($"[Defs] {side}: {CharacterSettingsHash.Describe(_movement, _hitboxes)}; {WeaponCatalog.Describe(ActiveWeapons)}");
 
         private void Update()
         {
+            if (_numbers != null)
+            {
+                WaitForNumbers();
+            }
+
             _join.Tick();
             if (_launch.Mode == LaunchMode.Bot)
             {
@@ -417,7 +463,7 @@ namespace Game.Net.FishNet
                 "| rx {9:0.0} kB/s {10:0} msg/s, tx {11:0.0} kB/s | shots {12} (client hits {13}, unaimed {16}) | vaults {17} | view {14:0.00} ticks behind newest (resyncs {15}) " +
                 "| weapon pred {18}/{19} reconciles off ({44} while dead; {20}), inventory corrections {21}/{22} ({45} while dead), reloads {23}, switches {24} (melee {26}), trigger drops {25}, spells {27}, presses {28}, engaged ticks {29} " +
                 "| weapon {30}{31} | hit confirms {32} (head {33}), kills {34}, damage taken {35}, deaths {36}, lives {37} " +
-                "| items: requests {38} (done {39}, refused {40}), carried {41}, loadout changes {42} (late {43})",
+                "| items: requests {38} (done {39}, refused {40}), carried {41}, loadout changes {42} (late {43}), parts on {46}, off {47}, refused {48} | changes: {49}",
                 _session.ClientState, _session.Tick, _session.RoundTripMs, position,
                 prediction.Reconciles, prediction.Corrections, prediction.Last, prediction.MeanCorrection, prediction.Max,
                 traffic.BytesInPerSecond / 1024f, traffic.PacketsInPerSecond, traffic.BytesOutPerSecond / 1024f,
@@ -431,7 +477,8 @@ namespace Game.Net.FishNet
                 BotAim.HitConfirms, BotAim.HeadHits, BotAim.Kills, BotAim.DamageTaken, BotAim.Deaths, BotAim.Spawns,
                 items.Requests, items.Done, items.Refused, CountCarried(items),
                 prediction.Weapon.LoadoutChanges, prediction.Weapon.LateLoadoutChanges, prediction.Weapon.MismatchedDead,
-                prediction.Weapon.InventoryCorrectionsDead));
+                prediction.Weapon.InventoryCorrectionsDead, BotLooter.PartsFitted, BotLooter.PartsTakenOff, BotLooter.PartsRefused,
+                LoadoutChangeWatch.Describe()));
         }
     }
 }

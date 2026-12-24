@@ -311,6 +311,307 @@ namespace Game.Tests.PlayMode
             Assert.AreEqual(pistol, view.WeaponIndex);
             Assert.IsTrue(rifle.activeSelf, "still carried: it hangs on the body");
         }
+
+        /// <summary>The number of a part in its place, as the loadout and the wire carry it (ADR 034).</summary>
+        private static ulong Packed(string part)
+        {
+            var catalog = AttachmentCatalog.Load();
+            var number = System.Array.FindIndex(catalog.Attachments, a => a.Id == part) + 1;
+            Assert.Greater(number, 0, part);
+            for (var place = 0; ; place++)
+            {
+                if (1 << place == (int)catalog.Attachments[number - 1].Slot)
+                {
+                    return (ulong)number << 8 * place;
+                }
+            }
+        }
+
+        private int WeaponNumber(string id) => System.Array.FindIndex(_catalog.Weapons, w => w.Id == id);
+
+        /// <summary>The models of a weapon that are drawn: in the hands or on the body.</summary>
+        private int Shown(string modelId)
+        {
+            var shown = 0;
+            foreach (var t in _player.GetComponentsInChildren<Transform>())
+            {
+                shown += t.name == modelId ? 1 : 0;
+            }
+
+            return shown;
+        }
+
+        /// <summary>
+        /// ADR 034: every part shows on every weapon it goes on, in the player's own hands and in another player's, and a longer
+        /// muzzle moves the place where shots begin. With ZGZ_PART_PICTURES set to a folder it also takes a picture of each.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator EveryPart_ShowsOnEveryWeaponItGoesOn([Values(false, true)] bool ofAnother)
+        {
+            IgnoreOnTheServer();
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset");
+            var parts = AttachmentCatalog.Load();
+            if (System.Array.Exists(parts.Attachments, a => AssetRegistry.Resolve(a.ModelId, registry)?.Prefab == null))
+            {
+                Assert.Ignore("no local models of the parts on this machine");
+            }
+
+            var view = Create(registry, out var driver);
+            var late = _player.AddComponent<AfterAnimation>();
+            var input = new WeaponViewInput { Anim = Ready(true) };
+            input.Anim.StageSecondsLeft = ofAnother ? -1f : 0f;
+            Vector3 muzzle = default;
+            var drawn = string.Empty;
+            late.Do = () =>
+            {
+                driver.Drive(new CharacterAnimInput { Grounded = true }, 0.05f);
+                view.Show(input, 0.05f);
+                view.TryGetMuzzle(out var at);
+                muzzle = view.Weapon != null ? view.Weapon.InverseTransformPoint(at) : default;
+            };
+            var folder = ofAnother ? null : System.Environment.GetEnvironmentVariable("ZGZ_PART_PICTURES");
+            var pairs = 0;
+            for (var weapon = 0; weapon < _catalog.Weapons.Length; weapon++)
+            {
+                input.WeaponIndex = weapon;
+                input.Parts = 0UL;
+                for (var i = 0; i < 45; i++)
+                {
+                    yield return null;
+                }
+
+                var plain = muzzle;
+                Picture(folder, view, _catalog.Weapons[weapon].Id);
+                foreach (var part in parts.Attachments)
+                {
+                    if (!part.Fits(_catalog.Weapons[weapon]))
+                    {
+                        continue;
+                    }
+
+                    pairs++;
+                    drawn = $"{part.Id} on {_catalog.Weapons[weapon].Id}";
+                    input.Parts = Packed(part.Id);
+                    for (var i = 0; i < 4; i++)
+                    {
+                        yield return null;
+                    }
+
+                    Assert.AreEqual(input.Parts, view.Parts, drawn + ": at once, the weapon stays in the hands");
+                    var model = System.Array.Find(view.Weapon.GetComponentsInChildren<Transform>(), t => t.name == part.Id);
+                    Assert.IsNotNull(model, drawn);
+                    Assert.IsTrue(System.Array.Exists(model.GetComponentsInChildren<Renderer>(), r => r.enabled && !r.forceRenderingOff), drawn);
+                    Assert.AreEqual(1, Shown(_catalog.Weapons[weapon].ModelId), drawn + ": the old model is gone");
+                    if (part.Slot == AttachmentSlotFlags.Muzzle)
+                    {
+                        // A brake sits around the end of some barrels; a silencer always makes them longer.
+                        Assert.GreaterOrEqual(muzzle.z, plain.z + (part.Effects.Silenced ? 0.05f : -0.0005f), drawn + ": shots begin at its end");
+                    }
+
+                    Picture(folder, view, _catalog.Weapons[weapon].Id + "+" + part.Id);
+                }
+            }
+
+            Assert.Greater(pairs, 8);
+        }
+
+        private void Picture(string folder, PlayerWeaponView view, string name)
+        {
+            if (string.IsNullOrEmpty(folder) || view.Weapon == null)
+            {
+                return;
+            }
+
+            var texture = new RenderTexture(900, 500, 24);
+            var camera = new GameObject("Picture", typeof(Camera)).GetComponent<Camera>();
+            var middle = view.Weapon.TransformPoint(new Vector3(0f, 0.03f, 0.25f));
+            camera.transform.position = middle + view.Weapon.rotation * new Vector3(0.95f, 0.25f, 0.35f);
+            camera.transform.LookAt(middle);
+            camera.fieldOfView = 45f;
+            camera.nearClipPlane = 0.02f;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(0.55f, 0.6f, 0.65f);
+            camera.targetTexture = texture;
+            var sun = new GameObject("Sun", typeof(Light)).GetComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.transform.rotation = Quaternion.Euler(40f, -60f, 0f);
+            camera.Render();
+            RenderTexture.active = texture;
+            var picture = new Texture2D(900, 500, TextureFormat.RGB24, false);
+            picture.ReadPixels(new Rect(0, 0, 900, 500), 0, 0);
+            picture.Apply();
+            RenderTexture.active = null;
+            System.IO.Directory.CreateDirectory(folder);
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, name + ".jpg"), picture.EncodeToJPG(88));
+            camera.targetTexture = null;
+            Object.DestroyImmediate(sun.gameObject);
+            Object.DestroyImmediate(camera.gameObject);
+            Object.Destroy(picture);
+            Object.Destroy(texture);
+        }
+
+        /// <summary>
+        /// ADR 034: two equal guns with different parts are two models. Fitting a part to the one in the hands changes only that
+        /// one, and models nobody carries any more are thrown away.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TwoEqualGuns_WithDifferentParts_AreTwoModels([Values(false, true)] bool ofAnother)
+        {
+            IgnoreOnTheServer();
+            var view = Create(AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset"), out _);
+            var gun = WeaponNumber("weapon.ar_carbine");
+            var model = _catalog.Weapons[gun].ModelId;
+            var input = new WeaponViewInput { WeaponIndex = gun, Anim = Ready(false) };
+            input.Anim.StageSecondsLeft = ofAnother ? -1f : 0f;
+            ulong silencer = Packed("attachment.silencer"), dot = Packed("attachment.sight_red_dot");
+            ulong first = silencer, second = 0UL;
+
+            IEnumerator Run(int frames)
+            {
+                for (var i = 0; i < frames; i++)
+                {
+                    view.Carry(gun, first, gun, second, -1, 0UL, -1, 0UL);
+                    view.Show(input, 0.05f);
+                    yield return null;
+                }
+            }
+
+            input.Parts = first;
+            yield return Run(30);
+            var held = view.Weapon;
+            Assert.AreEqual(silencer, view.Parts);
+
+            input.Parts = second; // the other one, from the back
+            yield return Run(60);
+            Assert.AreNotSame(held, view.Weapon);
+            Assert.AreEqual((gun, 0UL), (view.WeaponIndex, view.Parts));
+
+            var place = view.Weapon.position;
+            second = input.Parts = dot;
+            yield return Run(1);
+            Assert.AreEqual(dot, view.Parts, "at once: nobody puts the weapon away to fit a sight");
+            Assert.Less(Vector3.Distance(place, view.Weapon.position), 0.05f);
+
+            for (var i = 0; i < 12; i++)
+            {
+                second = input.Parts = i % 2 == 0 ? dot | silencer : dot;
+                yield return Run(3);
+            }
+
+            var all = 0;
+            foreach (var t in _player.GetComponentsInChildren<Transform>(true))
+            {
+                all += t.name == model ? 1 : 0;
+            }
+
+            Assert.LessOrEqual(all, 4, "the two carried ones, the plain one, and at most the last one taken off");
+
+            first = 0UL; // now both are the same but for the sight
+            second = input.Parts = 0UL;
+            yield return Run(60);
+            Assert.AreEqual(1, Shown(model), "two equal guns share a model, as before");
+        }
+
+        /// <summary>
+        /// A dead player lets go of the weapon (ADR 034): every one lies flat on the ground beside the body, on the other side when
+        /// a wall is in the way, and once it lies nothing moves or allocates. The clean clone's placeholders do the same.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ADeadPlayersWeapon_LiesFlatOnTheGround_AndThenNothingMoves()
+        {
+            IgnoreOnTheServer();
+            var view = Create(AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset"), out var driver);
+            var root = new GameObject("Root").transform;
+            root.SetPositionAndRotation(new Vector3(50f, 3f, 50f), Quaternion.Euler(0f, 70f, 0f));
+            _camera.transform.SetPositionAndRotation(root.position + new Vector3(0f, 1.5f, 5f), Quaternion.Euler(10f, 180f, 0f));
+            _player.transform.SetParent(root, false);
+            Block(root, new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            GameObject wall = null;
+            var share = -1f;
+            var weapon = 0;
+            var late = _player.AddComponent<AfterAnimation>();
+            late.Do = () =>
+            {
+                driver.Drive(new CharacterAnimInput { Grounded = true }, 0.05f);
+                if (share < 0f)
+                {
+                    view.Show(new WeaponViewInput { WeaponIndex = weapon, Anim = Ready(false) }, 0.05f);
+                    return;
+                }
+
+                DeathPose.Lie(_player.transform, share, view.SomethingOnTheBack);
+                view.Fall(root, share, 0.05f);
+            };
+            for (var i = 0; i < _catalog.Weapons.Length * 2; i++)
+            {
+                weapon = i % _catalog.Weapons.Length;
+                var walled = i >= _catalog.Weapons.Length;
+                if (walled && wall == null)
+                {
+                    wall = Block(root, new Vector3(0.75f, 1f, 0f), new Vector3(0.5f, 2f, 8f));
+                    Physics.SyncTransforms();
+                }
+
+                var at = $"{_catalog.Weapons[weapon].Id}, wall {walled}";
+                share = -1f;
+                _player.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                for (var frame = 0; frame < 30; frame++)
+                {
+                    yield return null;
+                }
+
+                Assert.IsFalse(view.Fallen, at);
+                Assert.IsTrue(view.Weapon.IsChildOf(_player.transform), at);
+                for (share = 0f; share < 1f; share += 0.1f)
+                {
+                    yield return null;
+                }
+
+                share = 1f;
+                for (var frame = 0; frame < 10; frame++)
+                {
+                    yield return null;
+                }
+
+                Assert.IsTrue(view.Fallen, at);
+                Assert.Less(Mathf.Abs(view.Weapon.forward.y), 0.02f, "the barrel lies, " + at);
+                Assert.Less(Mathf.Abs(view.Weapon.up.y), 0.02f, "on its side, " + at);
+                var low = float.MaxValue;
+                foreach (var part in view.Weapon.GetComponentsInChildren<MeshFilter>())
+                {
+                    foreach (var vertex in part.sharedMesh.vertices)
+                    {
+                        low = Mathf.Min(low, part.transform.TransformPoint(vertex).y);
+                    }
+                }
+
+                Assert.That(low - root.position.y, Is.InRange(-0.03f, 0.05f), "on the ground, " + at);
+                var beside = root.InverseTransformPoint(view.Weapon.position);
+                Assert.That(walled ? -beside.x : beside.x, Is.InRange(0.35f, 1.2f), "beside the body, " + at);
+
+                var (position, rotation) = (view.Weapon.position, view.Weapon.rotation);
+                for (var frame = 0; frame < 5; frame++)
+                {
+                    yield return null;
+                }
+
+                Assert.AreEqual(position, view.Weapon.position, at);
+                Assert.AreEqual(rotation, view.Weapon.rotation, at);
+                Assert.That(() => view.Fall(root, 1f, 0.05f), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), at);
+            }
+
+            Object.Destroy(root.gameObject);
+        }
+
+        private static GameObject Block(Transform root, Vector3 place, Vector3 size)
+        {
+            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            block.layer = GameLayers.Level;
+            block.transform.SetPositionAndRotation(root.TransformPoint(place), root.rotation);
+            block.transform.localScale = size;
+            block.transform.SetParent(root, true);
+            return block;
+        }
     }
 }
 #endif

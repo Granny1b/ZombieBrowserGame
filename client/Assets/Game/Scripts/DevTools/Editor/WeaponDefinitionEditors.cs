@@ -66,7 +66,7 @@ namespace Game.DevTools.Editor
             {
                 foreach (var d in TableDistancesCm)
                 {
-                    var fraction = s.PelletCount > 1 ? rules.PelletHitPermille(d) : 1000;
+                    var fraction = PelletModel.HitPermille(s, d);
                     var torso = TtkModel.ShotsToKill(s, rules.MaxHealthCentiHp, HitboxRegion.Torso, d, fraction);
                     var head = TtkModel.ShotsToKill(s, rules.MaxHealthCentiHp, HitboxRegion.Head, d, fraction);
                     var ttk = TtkModel.MinTtkMs(s, rules.MaxHealthCentiHp, HitboxRegion.Torso, d, fraction);

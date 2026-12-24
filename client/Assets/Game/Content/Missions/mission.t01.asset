@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9d25406f689e944694dd97999dd6d44, type: 3}
+  m_Name: mission.t01
+  m_EditorClassIdentifier: Game.Missions::Game.Missions.MissionDefinition
+  Id: mission.t01
+  Title: Last Dispatch
+  Place: Alder Crossing
+  RepeatMinutes: 60
+  Steps:
+  - StationId: T01-1
+    Text: Find the missing patrols
+    Kind: 0
+    Seconds: 3
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: T01-2
+    Text: Match the incident reports
+    Kind: 0
+    Seconds: 3
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: T01-3
+    Text: Collect the clinic tags
+    Kind: 0
+    Seconds: 2
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: T01-4
+    Text: Broadcast the names
+    Kind: 1
+    Seconds: 12
+    RadiusM: 4
+    NoiseM: 120
+    Guard:
+      ZombieId: zombie.watch_commander
+      Number: 1
+      When: 2
+  Rewards:
+  - ItemId: ammo.9mm
+    Amount: 60
+  - ItemId: ammo.556
+    Amount: 60
+  - ItemId: ammo.12g
+    Amount: 20
+  - ItemId: med.medkit
+    Amount: 2

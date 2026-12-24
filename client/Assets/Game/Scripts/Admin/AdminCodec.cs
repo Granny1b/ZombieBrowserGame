@@ -11,7 +11,7 @@ namespace Game.Admin
     public static class AdminCodec
     {
         /// <summary>Part of the content check at the join. Count up when the layout or the meaning of a byte changes.</summary>
-        public const int Version = 1;
+        public const int Version = 2;
 
         public const int MaxReasonLength = 200;
         public const int MaxNameLength = 20;
@@ -30,6 +30,7 @@ namespace Game.Admin
             Kind = 8,
             Count = 16,
             Sentence = 32, // minutes and reason
+            World = 64,
         }
 
         private static readonly byte[] Buffer = new byte[MaxReasonLength * 3]; // main thread only; a UTF-16 unit is at most 3 bytes
@@ -50,6 +51,8 @@ namespace Game.Admin
                 AdminAction.Kick => Fields.Player,
                 AdminAction.Mute => Fields.Player | Fields.Sentence,
                 AdminAction.Ban => Fields.Player | Fields.Sentence,
+                AdminAction.Look => Fields.Player,
+                AdminAction.World => Fields.World,
                 _ => Fields.None,
             };
             return fields != Fields.None;
@@ -74,6 +77,15 @@ namespace Game.Admin
             {
                 WriteInt32(ref w, request.Minutes);
                 WriteText(ref w, request.Reason, MaxReasonLength);
+            }
+
+            if ((fields & Fields.World) != 0)
+            {
+                w.WriteByte((byte)request.World.Setting);
+                w.WriteByte((byte)(request.World.Automatic ? 1 : 0));
+                WriteUInt16(ref w, request.World.Value);
+                w.WriteByte(request.World.Strength);
+                WriteUInt16(ref w, request.World.Seconds);
             }
         }
 
@@ -159,14 +171,31 @@ namespace Game.Admin
                 return ReadText(ref r, MaxReasonLength, out request.Reason);
             }
 
+            if ((fields & Fields.World) != 0)
+            {
+                if (r.Remaining < 7)
+                {
+                    return false;
+                }
+
+                request.World.Setting = (WorldSettingId)r.ReadByte();
+                var automatic = r.ReadByte();
+                request.World.Automatic = automatic == 1;
+                request.World.Value = ReadUInt16(ref r);
+                request.World.Strength = r.ReadByte();
+                request.World.Seconds = ReadUInt16(ref r);
+                return automatic <= 1;
+            }
+
             return true;
         }
 
-        private const byte GodModeFlag = 1, PlayersFlag = 2;
+        private const byte GodModeFlag = 1, PlayersFlag = 2, NumbersFlag = 4;
 
         public static void Write<TWriter>(ref TWriter w, AdminMessage m) where TWriter : struct, IStateByteWriter
         {
-            w.WriteByte((byte)((m.GodMode ? GodModeFlag : 0) | (m.HasPlayers ? PlayersFlag : 0)));
+            var hasNumbers = m.HasPlayers && m.NumbersOf != Guid.Empty;
+            w.WriteByte((byte)((m.GodMode ? GodModeFlag : 0) | (m.HasPlayers ? PlayersFlag : 0) | (hasNumbers ? NumbersFlag : 0)));
             var answers = Math.Min(m.Answers.Count, byte.MaxValue);
             w.WriteByte((byte)answers);
             for (var i = 0; i < answers; i++)
@@ -192,7 +221,37 @@ namespace Game.Admin
                 WriteUInt16(ref w, (ushort)player.Z);
                 WriteText(ref w, player.Name, MaxListNameLength);
             }
+
+            if (hasNumbers)
+            {
+                WriteGuid(ref w, m.NumbersOf);
+                WriteNumbers(ref w, m.Numbers);
+            }
         }
+
+        private const int NumbersBytes = 9 * 4 + 8;
+
+        private static void WriteNumbers<TWriter>(ref TWriter w, in ShooterNumbers n) where TWriter : struct, IStateByteWriter
+        {
+            WriteInt32(ref w, n.Shots);
+            WriteInt32(ref w, n.Refused);
+            WriteInt32(ref w, n.WrongDirection);
+            WriteInt32(ref w, n.NotFired);
+            WriteInt32(ref w, n.LateView);
+            WriteInt32(ref w, n.Throttled);
+            WriteInt32(ref w, n.PlayerHits);
+            WriteInt32(ref w, n.Headshots);
+            WriteInt32(ref w, n.Kills);
+            WriteInt32(ref w, (int)n.HitCentimetres);
+            WriteInt32(ref w, (int)(n.HitCentimetres >> 32));
+        }
+
+        private static ShooterNumbers ReadNumbers<TReader>(ref TReader r) where TReader : struct, IStateByteReader => new ShooterNumbers
+        {
+            Shots = ReadInt32(ref r), Refused = ReadInt32(ref r), WrongDirection = ReadInt32(ref r), NotFired = ReadInt32(ref r),
+            LateView = ReadInt32(ref r), Throttled = ReadInt32(ref r), PlayerHits = ReadInt32(ref r), Headshots = ReadInt32(ref r),
+            Kills = ReadInt32(ref r), HitCentimetres = (uint)ReadInt32(ref r) | (long)ReadInt32(ref r) << 32,
+        };
 
         /// <summary>False when the bytes are broken; the message is empty then.</summary>
         public static bool Read<TReader>(ref TReader r, AdminMessage m) where TReader : struct, IStateByteReader
@@ -218,7 +277,8 @@ namespace Game.Admin
             m.GodMode = (flags & GodModeFlag) != 0;
             m.HasPlayers = (flags & PlayersFlag) != 0;
             var answers = r.ReadByte();
-            if (flags > 3 || r.Remaining < answers * 3)
+            var hasNumbers = (flags & NumbersFlag) != 0;
+            if (flags > 7 || hasNumbers && !m.HasPlayers || r.Remaining < answers * 3)
             {
                 return false;
             }
@@ -257,6 +317,16 @@ namespace Game.Admin
                 }
 
                 m.Players.Add(player);
+            }
+
+            if (hasNumbers)
+            {
+                if (!ReadGuid(ref r, out m.NumbersOf) || m.NumbersOf == Guid.Empty || r.Remaining < NumbersBytes)
+                {
+                    return false;
+                }
+
+                m.Numbers = ReadNumbers(ref r);
             }
 
             return true;

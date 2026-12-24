@@ -70,6 +70,12 @@ namespace Game.Inventory.Match
             public Character To;
             public Client ToClient;
             public uint Ends;
+
+            /// <summary>
+            /// One of the two has blocked the other (ADR 042): the one asked is never shown it, and to the asker it is a
+            /// question nobody answers, so that nobody learns of a block from here.
+            /// </summary>
+            public bool Silent;
         }
 
         /// <summary>What the trade means for one character, for its client's view.</summary>
@@ -115,8 +121,6 @@ namespace Game.Inventory.Match
         private static uint Ticks(float seconds) => (uint)Mathf.CeilToInt(seconds * TickRate);
 
         // ------------------------------------------------------------------ requests
-
-        private static bool IsTrade(InventoryRequestKind kind) => kind >= InventoryRequestKind.TradeAsk;
 
         /// <summary>Trade requests do not wait in the queue: none of them changes an item.</summary>
         private void ReceiveTrade(Client client, Character character, in InventoryRequest request)
@@ -250,12 +254,35 @@ namespace Game.Inventory.Match
             var question = new TradeQuestion
             {
                 From = asker, FromClient = client, To = other, ToClient = otherClient, Ends = _tick + Ticks(TradeRules.QuestionSeconds),
+                Silent = AreApart(asker, other),
             };
             _questions.Add(question);
             asker.Trade.Asking = question;
-            other.Trade.Asked = question;
-            asker.Trade.Dirty = other.Trade.Dirty = true;
+            asker.Trade.Dirty = true;
+            if (!question.Silent)
+            {
+                other.Trade.Asked = question;
+                other.Trade.Dirty = true;
+            }
+
             return InventoryReply.Done;
+        }
+
+        private static bool AreApart(Character a, Character b)
+        {
+            var players = PlayerServices.Directory;
+            return players.TryGetCharacter(a.Id, out var one) && players.TryGetCharacter(b.Id, out var two) && players.AreApart(one, two);
+        }
+
+        /// <summary>A block came while the question was open: it goes from the screen of the one asked.</summary>
+        private static void Silence(TradeQuestion question)
+        {
+            question.Silent = true;
+            if (question.To.Trade.Asked == question)
+            {
+                question.To.Trade.Asked = null;
+                question.To.Trade.Dirty = true;
+            }
         }
 
         /// <summary>Whether these two could trade now: both playing, neither busy, in a safe zone and close together.</summary>
@@ -293,6 +320,12 @@ namespace Game.Inventory.Match
                 return InventoryReply.Done;
             }
 
+            if (AreApart(question.From, answerer))
+            {
+                Silence(question);
+                return InventoryReply.Done;
+            }
+
             if (!MayTrade)
             {
                 return InventoryReply.TradeOff;
@@ -318,6 +351,14 @@ namespace Game.Inventory.Match
                 {
                     var crossed = asked.From == question.From || asked.From == answerer;
                     Drop(asked, crossed ? TradeEnd.None : TradeEnd.Busy, TradeEnd.None);
+                }
+            }
+
+            for (var i = _questions.Count - 1; i >= 0; i--)
+            {
+                if (_questions[i].Silent && (_questions[i].To == question.From || _questions[i].To == answerer))
+                {
+                    Drop(_questions[i], TradeEnd.Busy, TradeEnd.None); // as for a question that was seen
                 }
             }
 
@@ -371,7 +412,10 @@ namespace Game.Inventory.Match
             }
 
             Tell(question.From, toAsker, false);
-            Tell(question.To, toAsked, false);
+            if (!question.Silent)
+            {
+                Tell(question.To, toAsked, false);
+            }
         }
 
         private static void Tell(Character character, TradeEnd ended, bool theirs)
@@ -398,6 +442,10 @@ namespace Game.Inventory.Match
                 else if (_tick >= question.Ends)
                 {
                     Drop(question, TradeEnd.NoAnswer, TradeEnd.None); // no pause: maybe the question was not seen
+                }
+                else if (!question.Silent && AreApart(question.From, question.To))
+                {
+                    Silence(question);
                 }
             }
 
@@ -793,7 +841,7 @@ namespace Game.Inventory.Match
                 view.Theirs.Add(new TradeItem
                 {
                     Item = item.Item, Quantity = item.Quantity, Durability = item.Durability, LoadedRounds = item.LoadedRounds,
-                    LoadedAmmo = item.LoadedRounds > 0 ? item.LoadedAmmo : -1,
+                    LoadedAmmo = item.LoadedRounds > 0 ? item.LoadedAmmo : -1, Parts = item.Parts,
                 });
             }
         }

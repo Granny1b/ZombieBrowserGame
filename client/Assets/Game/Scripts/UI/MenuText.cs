@@ -1,6 +1,7 @@
 using Game.Account;
 using Game.Contracts.Accounts;
 using Game.Contracts.Common;
+using Game.Contracts.Servers;
 using Game.Net;
 
 namespace Game.UI
@@ -18,6 +19,7 @@ namespace Game.UI
             JoinRefusal.UnknownItems => "The game is being updated and does not know one of your items yet. Nothing is lost. Try again later.",
             JoinRefusal.OtherVersion => "There is a new version of the game. Load the page again to get it.",
             JoinRefusal.TakenOver => "This character is now played in another window.",
+            JoinRefusal.ServerFull => "The server is full. You get in when a place is free.",
             JoinRefusal.Kicked => "An admin sent you out of the game.",
             _ => "The game server is not ready.",
         };
@@ -32,6 +34,8 @@ namespace Game.UI
             ApiErrorCodes.Unauthorized => "Please log in again.",
             ApiErrorCodes.Banned => "This account is banned.",
             ApiErrorCodes.RegistrationClosed => "New accounts are closed right now.",
+            ApiErrorCodes.InviteNeeded => "A new account needs an invite code. Type it in.",
+            ApiErrorCodes.InviteWrong => "That invite code is not right.",
             ApiErrorCodes.NameTaken => "That name is taken.",
             ApiErrorCodes.WrongLogin => "Wrong name or password.",
             ApiErrorCodes.TooManyCharacters => "You have as many characters as an account can have.",
@@ -42,6 +46,20 @@ namespace Game.UI
             ApiErrorCodes.BackpackInUse => "Empty the backpack first.",
             _ => "That did not work. Try again.",
         };
+
+        /// <summary>A game server in one line; null = the player's own is not in the list.</summary>
+        public static string Of(ServerDto server, string id) => server == null
+            ? $"Server {id} is not there right now."
+            : $"{NameOf(server)}   {(server.places > 0 ? $"{server.players} / {server.places} players" : server.players == 1 ? "1 player" : $"{server.players} players")}" +
+              (IsFull(server) ? "   full" : string.Empty);
+
+        public static bool IsFull(ServerDto server) => server.places > 0 && server.players >= server.places;
+
+        public static string NameOf(ServerDto server)
+        {
+            var name = string.IsNullOrWhiteSpace(server.name) ? "Server " + server.id : server.name.Trim();
+            return name.Length > 40 ? name.Substring(0, 40) : name;
+        }
 
         /// <summary>Empty when the name is allowed.</summary>
         public static string NameProblem(string name)

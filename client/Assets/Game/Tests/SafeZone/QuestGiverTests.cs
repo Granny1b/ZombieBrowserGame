@@ -129,9 +129,9 @@ namespace Game.Tests.SafeZone
             Assert.That(Texts("Title"), Has.Length.EqualTo(QuestGiverScreen.RowsPerPage));
             _screen.NextPage();
             _screen.Refresh(0f);
-            Assert.That(Texts("Title"), Is.EqualTo(new[] { "Mission 5   (Town 5)", "Mission 6   (Town 6)" }));
+            Assert.That(Texts("Title"), Is.EqualTo(new[] { "Mission 8   (Town 8)", "Mission 9   (Town 9)" }));
             _screen.Choose(1);
-            Assert.That(_missions.Tracked, Is.EqualTo(6));
+            Assert.That(_missions.Tracked, Is.EqualTo(9));
             _screen.NextPage();
             _screen.Refresh(0f);
             Assert.That(_screen.Page, Is.Zero);
@@ -142,6 +142,61 @@ namespace Game.Tests.SafeZone
             Assert.That(Texts("Says"), Is.EqualTo(new[] { QuestWords.Nothing }));
             _screen.Choose(0);
             Assert.That(_missions.Tracked, Is.EqualTo(-1));
+        }
+
+        /// <summary>
+        /// The panel is on a screen 1080 high, and no text of the owner's runs into its neighbour, at any step. The labels do not
+        /// cut anything off, so only their widths tell.
+        /// </summary>
+        [Test]
+        public void AllMissionsOfTheGame_FitIntoTheRows()
+        {
+            var catalog = MissionCatalog.Load();
+            _missions.Begin(new MissionPlaces(catalog, catalog.Missions.SelectMany(m => m.Steps).ToDictionary(s => s.StationId, _ => Vector3.zero)));
+            var map = New("Map of the test").AddComponent<Game.Net.MapInfo>();
+            map.Zones = new[] { new Game.Net.MapZone { Id = "z", Radius = 40f, Tier = 5 } }; // the longest word for a risk
+            Game.Net.MapInfo.Active = map;
+            try
+            {
+                var tooWide = new List<string>();
+                var seen = new HashSet<string>();
+                for (var step = 0; step < catalog.Missions.Max(m => m.Steps.Length); step++)
+                {
+                    Hear(catalog.Missions.Select((m, i) => new MissionState { Mission = (byte)i, Step = (byte)Mathf.Min(step, m.Steps.Length - 1) }).ToArray());
+                    _screen.Open(Giver(Vector3.zero), 0f, 0f);
+                    var panel = (RectTransform)_over.GetComponentsInChildren<Transform>().Single(t => t.name == "Panel");
+                    Assert.That(panel.rect.height, Is.LessThan(1040f));
+                    do
+                    {
+                        foreach (var row in panel.Cast<Transform>().Where(t => t.name == "Mission" && t.gameObject.activeSelf))
+                        {
+                            Text Part(string name) => row.Find(name).GetComponent<Text>();
+                            Check(Part("Title"), Part("Risk").preferredWidth + 20f);
+                            Check(Part("State"), 0f);
+                        }
+
+                        _screen.NextPage();
+                        _screen.Refresh(0f);
+                    }
+                    while (_screen.Page > 0);
+                }
+
+                Assert.That(seen, Has.Count.EqualTo(catalog.Missions.Length + catalog.Missions.Sum(m => m.Steps.Length)));
+                Assert.That(tooWide, Is.Empty, string.Join("\n", tooWide));
+
+                void Check(Text label, float beside)
+                {
+                    seen.Add(label.text);
+                    if (label.preferredWidth + beside > label.rectTransform.rect.width)
+                    {
+                        tooWide.Add($"{label.text}: {label.preferredWidth:0} + {beside:0} in {label.rectTransform.rect.width:0}");
+                    }
+                }
+            }
+            finally
+            {
+                Game.Net.MapInfo.Active = null;
+            }
         }
 
         [Test]
@@ -155,9 +210,9 @@ namespace Game.Tests.SafeZone
             Game.Net.MapInfo.Active = map;
             try
             {
-                _missions.Begin(Places(6, 0));
+                _missions.Begin(Places(QuestGiverScreen.RowsPerPage + 1, 0)); // from number 6 on nobody knows the risk
                 _screen.Open(Giver(Vector3.zero), 0f, 0f);
-                Assert.That(Texts("Title").Select(t => t.Substring(0, 9)), Is.EqualTo(new[] { "Mission 4", "Mission 3", "Mission 5", "Mission 2", "Mission 1" }));
+                Assert.That(Texts("Title").Take(6).Select(t => t.Substring(0, 9)), Is.EqualTo(new[] { "Mission 4", "Mission 3", "Mission 5", "Mission 2", "Mission 1", "Mission 0" }));
                 Assert.That(Texts("Risk")[0], Is.EqualTo("RISK 1   LOW"));
                 Assert.That(Texts("Text"), Does.Contain("More   (1 / 2)"));
                 _screen.Choose(0);

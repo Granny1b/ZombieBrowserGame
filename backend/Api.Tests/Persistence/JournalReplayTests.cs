@@ -297,6 +297,103 @@ public sealed class JournalReplayTests
         Bad("new owner is not in", Left(Bob), Item(Dropped, Ammo, Pickup, Ground(10), InStash(BobAccount, 0, 10)));
     }
 
+    // ------------------------------------------------------------------ parts on weapons (ADR 034)
+
+    /// <summary>Ann's rifle with a silencer she picked up, as the first two entries of a batch.</summary>
+    private static JournalEntryDto[] Silenced(string part) =>
+    [
+        Found(part, Silencer, Ann, 2),
+        Item(part, Silencer, ItemReasons.Fit, Pack(Ann, 2), None),
+        Item(Gun, Rifle, ItemReasons.Fit, Pack(Ann, 1).With(""), Pack(Ann, 1).With(Silencer)),
+    ];
+
+    [Fact]
+    public void Parts_GoOn_AndComeOffAsANewItem()
+    {
+        var replay = NewReplay();
+        Assert.Null(Play(replay, [.. Silenced(NewId()),
+            Item(Gun, Rifle, Move, Pack(Ann, 1).With(Silencer), InStash(AnnAccount, 0).With(Silencer)),
+            Item(Gun, Rifle, Move, InStash(AnnAccount, 0).With(Silencer), Pack(Ann, 1).With(Silencer)),
+            Item(Gun, Rifle, ItemReasons.Unfit, Pack(Ann, 1).With(Silencer), Pack(Ann, 1).With("")),
+            Item(NewId(), Silencer, ItemReasons.Unfit, None, Pack(Ann, 2))]));
+        var rows = replay.Audit.Where(a => a.ItemId == Guid.Parse(Gun)).Select(a => (a.Reason, a.AttachmentsBefore, a.AttachmentsAfter));
+        Assert.Equal([(ItemReasons.Fit, null, Silencer), (Move, Silencer, Silencer), (Move, Silencer, Silencer), (ItemReasons.Unfit, Silencer, null)], rows);
+    }
+
+    /// <summary>One part for another, with the rounds a smaller magazine has no room for.</summary>
+    [Fact]
+    public void APartInPlaceOfAnother_IsOneOperation()
+    {
+        var brake = NewId();
+        Good([.. Silenced(NewId()), Found(brake, "attachment.brake", Ann, 2),
+            Item(brake, "attachment.brake", ItemReasons.Fit, Pack(Ann, 2), None),
+            Item(NewId(), Silencer, ItemReasons.Fit, None, Pack(Ann, 2)),
+            Item(Gun, Rifle, ItemReasons.Fit, Pack(Ann, 1).With(Silencer), Pack(Ann, 1).With("attachment.brake"))]);
+    }
+
+    /// <summary>A stored weapon is put right while the backpack is full.</summary>
+    [Fact]
+    public void APartThatHasNoRoom_FallsToTheGround() => Good([.. Silenced(NewId()),
+        Item(Gun, Rifle, ItemReasons.Unfit, Pack(Ann, 1).With(Silencer), Pack(Ann, 1).With("")),
+        Item(NewId(), Silencer, ItemReasons.Unfit, None, Ground())]);
+
+    [Fact]
+    public void AnOlderGameServer_LosesNoParts()
+    {
+        var replay = NewReplay();
+        Assert.Null(Play(replay, [.. Silenced(NewId()),
+            Item(Gun, Rifle, ItemReasons.Loaded, Pack(Ann, 1), Pack(Ann, 1, 1, 0, Ammo, 30)), // says nothing of parts
+            Item(Rounds, Ammo, ItemReasons.Loaded, Pack(Ann, 0, 30), None),
+            Item(Gun, Rifle, ItemReasons.Drop, Pack(Ann, 1, 1, 0, Ammo, 30), Ground(1, 0, Ammo, 30)),
+            Item(Gun, Rifle, Pickup, Ground(1, 0, Ammo, 30), Pack(Bob, 0, 1, 0, Ammo, 30))]));
+        Assert.Equal(Silencer, replay.Items[Guid.Parse(Gun)].Now!.Attachments);
+    }
+
+    [Fact]
+    public void TheOrderOfTheParts_MeansNothing_AndTheStoredTextStays()
+    {
+        var magazine = NewId();
+        const string stored = Silencer + "," + LongMagazine, other = LongMagazine + "," + Silencer;
+        var replay = NewReplay();
+        Assert.Null(Play(replay, [.. Silenced(NewId()), Found(magazine, LongMagazine, Ann, 2),
+            Item(magazine, LongMagazine, ItemReasons.Fit, Pack(Ann, 2), None),
+            Item(Gun, Rifle, ItemReasons.Fit, Pack(Ann, 1).With(Silencer), Pack(Ann, 1).With(stored)),
+            Item(Gun, Rifle, Move, Pack(Ann, 1).With(other), Pack(Ann, 3).With(other))])); // the places were changed since
+        Assert.Equal(stored, replay.Items[Guid.Parse(Gun)].Now!.Attachments);
+        Assert.Null(Play(replay, [Item(NewId(), Silencer, ItemReasons.Unfit, None, Pack(Ann, 1)),
+            Item(Gun, Rifle, ItemReasons.Unfit, Pack(Ann, 3).With(other), Pack(Ann, 3).With(LongMagazine))]));
+        Assert.Equal(LongMagazine, replay.Items[Guid.Parse(Gun)].Now!.Attachments);
+        Bad("it was", [.. Silenced(NewId()), Item(Gun, Rifle, Move, Pack(Ann, 1).With("attachment.silences"), Pack(Ann, 3).With("attachment.silences"))]);
+    }
+
+    [Fact]
+    public void PartsFromNowhere_AndPartsThatVanish_AreRefused()
+    {
+        Bad("units from nowhere", Item(Gun, Rifle, ItemReasons.Fit, Pack(Ann, 1).With(""), Pack(Ann, 1).With(Silencer)));
+        Bad("units from nowhere", Silenced(NewId())[..2]); // used up, and on no weapon
+        Bad("units from nowhere", [.. Silenced(NewId()), Item(Gun, Rifle, ItemReasons.Unfit, Pack(Ann, 1).With(Silencer), Pack(Ann, 1).With(""))]);
+        Bad("units from nowhere", [.. Silenced(NewId()),
+            Item(Gun, Rifle, ItemReasons.Unfit, Pack(Ann, 1).With(Silencer), Pack(Ann, 1).With("")),
+            Item(NewId(), LongMagazine, ItemReasons.Unfit, None, Pack(Ann, 2))]); // another one came off
+        Bad("its parts changed", Item(Gun, Rifle, Move, Pack(Ann, 1).With(""), Pack(Ann, 2).With(Silencer)));
+        Bad("its parts changed", [.. Silenced(NewId()), Item(Gun, Rifle, ItemReasons.Drop, Pack(Ann, 1).With(Silencer), Ground().With(""))]);
+        Bad("it was", [.. Silenced(NewId()), Item(Gun, Rifle, Move, Pack(Ann, 1).With(""), Pack(Ann, 2).With(""))]);
+        Bad("does not allow", Item(Gun, Rifle, ItemReasons.Fit, Pack(Ann, 1).With(""), Ground().With("")));
+    }
+
+    [Theory]
+    [InlineData("Attachment.Silencer")]
+    [InlineData("silencer")]
+    [InlineData("attachment.a,")]
+    [InlineData("attachment.a,attachment.a")]
+    [InlineData("attachment.a,attachment.b,attachment.c,attachment.d,attachment.e,attachment.f")]
+    public void PartsThatMakeNoSense_AreRefused(string parts) =>
+        Bad("not the parts", Item(Gun, Rifle, ItemReasons.Fit, Pack(Ann, 1).With(""), Pack(Ann, 1).With(parts)));
+
+    [Fact]
+    public void AStackWithParts_IsRefused() =>
+        Bad("not the parts", Item(Rounds, Ammo, ItemReasons.Fit, Pack(Ann, 0, 30).With(""), Pack(Ann, 0, 30).With(Silencer)));
+
     // ------------------------------------------------------------------ trade (ADR 021 T6, V3)
 
     private static JournalEntryDto Traded(string id, string definition, ItemStateDto before, ItemStateDto after, string related)

@@ -290,11 +290,13 @@ namespace Game.Inventory.Server
             var settings = catalog[item.Item];
             return item.Quantity >= 1 && item.Quantity <= settings.MaxStack &&
                    item.Durability >= 0 && item.Durability <= settings.MaxDurability &&
-                   item.LoadedRounds >= 0 && item.LoadedRounds <= settings.MagazineSize &&
-                   (item.LoadedRounds == 0 || catalog.Accepts(item.Item, item.LoadedAmmo));
+                   item.LoadedRounds >= 0 && item.LoadedRounds <= catalog.MagazineSize(item) &&
+                   (item.LoadedRounds == 0 || catalog.Accepts(item.Item, item.LoadedAmmo)) &&
+                   catalog.FirstWrongPart(item.Item, item.Parts) < 0;
         }
 
-        internal static void AddUnits(Dictionary<int, long> units, in ItemInstance item, int sign)
+        /// <summary>The item, the rounds in it and the parts on it.</summary>
+        internal static void AddUnits(ItemCatalog catalog, Dictionary<int, long> units, in ItemInstance item, int sign)
         {
             if (item.IsEmpty)
             {
@@ -307,6 +309,16 @@ namespace Game.Inventory.Server
             {
                 units.TryGetValue(item.LoadedAmmo, out sum);
                 units[item.LoadedAmmo] = sum + sign * item.LoadedRounds;
+            }
+
+            for (var place = 0; place < WeaponParts.Places && !item.Parts.IsEmpty; place++)
+            {
+                if (item.Parts[place] != 0)
+                {
+                    var part = catalog.PartItem(item.Parts[place]); // -1, no item at all, never balances
+                    units.TryGetValue(part, out sum);
+                    units[part] = sum + sign;
+                }
             }
         }
 
@@ -355,7 +367,7 @@ namespace Game.Inventory.Server
                         problems.Add($"{Catalog[item.Item].Id} is worn in the {(EquipSlot)slot} slot.");
                     }
 
-                    AddUnits(units, item, 1);
+                    AddUnits(Catalog, units, item, 1);
                 }
             }
 

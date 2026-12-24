@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Contracts.GameServer;
 using Game.Inventory.Server;
 using Game.Net;
 using UnityEngine;
@@ -43,6 +44,7 @@ namespace Game.Inventory.Match
                 }
 
                 TrackGround(change);
+                _roundsFired += change.Reason == ItemChangeReason.Fired ? change.Before.LoadedRounds - change.After.LoadedRounds : 0;
                 if (change.Destroyed && _handles.Remove(change.ItemId, out var handle))
                 {
                     _items.Remove(handle);
@@ -51,9 +53,13 @@ namespace Game.Inventory.Match
         }
 
         /// <summary>Weapons and clothes everybody sees on the player; the adapter sends only what changed.</summary>
+        private readonly ulong[] _carriedParts = new ulong[4];
+
         private void ShowOnBody(Character character)
         {
             character.Player.SetCarried(character.Weapons.Carried());
+            character.Weapons.CarriedParts(_carriedParts);
+            character.Player.SetCarriedParts(_carriedParts);
             var worn = character.Items.Equipment;
             character.Player.SetWorn(WornItems.Pack(worn[(int)EquipSlot.Helmet], worn[(int)EquipSlot.Armor], worn[(int)EquipSlot.Backpack], _content.Catalog));
         }
@@ -207,8 +213,13 @@ namespace Game.Inventory.Match
             return thing;
         }
 
-        public bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items)
+        public bool DropCrate(IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items) =>
+            DropCrate(player, items, null, out _);
+
+        public bool DropCrate(
+            IInventoryPlayer player, IReadOnlyList<(string ItemId, int Amount)> items, MissionProgressDto after, out bool isSaved)
         {
+            isSaved = false;
             var specs = new List<ItemSpec>();
             foreach (var (id, amount) in items)
             {
@@ -234,6 +245,8 @@ namespace Game.Inventory.Match
                 return false;
             }
 
+            // First of all: it goes into the operation that made the crate.
+            isSaved = after != null && _characters.TryGetValue(player, out var character) && SaveMission(character.Id, after, withCrate: true);
             OnCommitted(result);
             var thing = AddContainer(GroundKind.Crate, crate.Id, InFrontOf(player, 1.2f));
             thing.Expires = _tick + (uint)(BodySeconds * TickRate);

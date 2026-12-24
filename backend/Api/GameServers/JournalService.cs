@@ -13,6 +13,12 @@ namespace Game.Api.GameServers;
 internal sealed partial class JournalService(AppDbContext db, RunService runs, TimeProvider time, ILogger<JournalService> logger)
 {
     /// <summary>
+    /// The kinds of entry this API takes beyond the first ones, sent when a run starts and with every answer to a batch. A game
+    /// server sends such a kind only after it was listed here, so list one in the same change that stores it.
+    /// </summary>
+    public static readonly string[] ExtraKinds = [JournalKinds.Mission];
+
+    /// <summary>
     /// Null: there is no such run. Otherwise <see cref="JournalResponse.code"/> tells whether it was refused. Every answer
     /// lists the reasons this API takes beyond the first ones (ADR 021 T6), so a game server learns at its next batch that an
     /// API was rolled back, not only when its run starts again.
@@ -25,6 +31,7 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
         }
 
         answer.reasons = RunService.ExtraReasons;
+        answer.kinds = ExtraKinds;
         return answer;
     }
 
@@ -249,11 +256,48 @@ internal sealed partial class JournalService(AppDbContext db, RunService runs, T
             }
         }
 
+        await WriteMissionsAsync(replay, now, cancellationToken);
         db.ItemAudit.AddRange(replay.Audit);
         await db.SaveChangesAsync(cancellationToken);
 
         // The slot constraints wait for the end of the transaction; ask now, where the answer can still be handled.
         await db.Database.ExecuteSqlAsync($"SET CONSTRAINTS ALL IMMEDIATE", cancellationToken);
+    }
+
+    /// <summary>Only the run that has the character writes its missions, and its lock is held (ADR 039).</summary>
+    private async Task WriteMissionsAsync(JournalReplay replay, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var characters = replay.Characters.Where(c => c.Value.Missions.Count > 0).Select(c => c.Key).ToList();
+        if (characters.Count == 0)
+        {
+            return;
+        }
+
+        var stored = await db.CharacterMissions.Where(m => characters.Contains(m.CharacterId))
+            .ToDictionaryAsync(m => (m.CharacterId, m.MissionId), cancellationToken);
+        foreach (var character in characters)
+        {
+            foreach (var mission in replay.Characters[character].Missions.Values)
+            {
+                var row = stored.GetValueOrDefault((character, mission.MissionId));
+                if (mission is { Step: null, OpenAgainAt: null })
+                {
+                    if (row is not null)
+                    {
+                        db.CharacterMissions.Remove(row); // as if it had never begun
+                    }
+
+                    continue;
+                }
+
+                if (row is null)
+                {
+                    db.CharacterMissions.Add(row = new CharacterMission { CharacterId = character, MissionId = mission.MissionId });
+                }
+
+                (row.Step, row.OpenAgainAt, row.UpdatedAt) = (mission.Step, mission.OpenAgainAt, now);
+            }
+        }
     }
 
     /// <summary>Kept once per place in the journal, however often the server repeats it.</summary>

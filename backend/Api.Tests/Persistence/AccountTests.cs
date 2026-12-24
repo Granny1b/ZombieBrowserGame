@@ -41,6 +41,22 @@ public sealed class AccountTests(PostgresFixture postgres)
         Assert.Empty((await api.CharactersAsync(player with { Access = login.accessToken })).characters);
     }
 
+    /// <summary>ADR 036: a code that is set later locks nobody out, and it is stored nowhere.</summary>
+    [Fact]
+    public async Task InviteCode_IsForNewAccountsOnly()
+    {
+        const string code = "a-code-only-for-this-test";
+        await using var api = await TestApi.CreateAsync(postgres, new() { ["Auth:RegistrationCode"] = code });
+        var body = new CredentialsRequest { name = "Invited", password = Password, invite = code };
+        var made = await api.OkAsync<AuthResponse>(HttpMethod.Post, ApiRoutes.Accounts, body, null);
+
+        Assert.Equal(made.accountId, (await LoginAsync(api, "Invited")).accountId);
+        await RefreshAsync(api, made.refreshToken);
+        var rows = await api.DbAsync(db => db.Database.SqlQuery<string>(
+            $"SELECT t::text AS \"Value\" FROM accounts t UNION ALL SELECT t::text FROM login_sessions t").ToListAsync(Ct));
+        Assert.DoesNotContain(rows, row => row.Contains(code, StringComparison.Ordinal));
+    }
+
     /// <summary>G5: what somebody who reads the database finds.</summary>
     [Fact]
     public async Task Database_HoldsNoPasswordAndNoToken()

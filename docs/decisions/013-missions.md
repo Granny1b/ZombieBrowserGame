@@ -18,7 +18,7 @@ The first slice is two missions: **For Whom It Rings** (St Brigid, three steps) 
 
 **M1. The server decides everything.** A client sends one thing: "I hold F for mission N" or "I let go". The server knows which step is next and checks every tick that the player is alive, near enough (horizontal distance and the same floor) and has no wall in between, and it measures the time itself. `MissionServer` is in a server-only assembly, so no client contains it.
 
-**M2. Two kinds of step.** *Hold*: keep F pressed at the place; letting go, leaving or dying starts the bar again. *Stay*: be within a distance of the place; the time pauses outside. A mission always begins with a Hold, so nobody starts one by walking past. F has to be pressed anew for each step.
+**M2. Two kinds of step.** *Hold*: keep F pressed at the place; letting go, leaving or dying starts the bar again. *Stay*: be within a distance of the place; the time pauses outside. A mission always begins with a Hold, so nobody starts one by walking past. F has to be pressed anew for each step. Things on the ground beside the place have F only while the player looks at them (since 2026-12-23): a crate that did not fit into a full backpack kept the player from the step.
 
 **M3. Progress belongs to the character and lives in the server's memory.** It survives death and a lost connection, and is gone after a server restart. Where nothing is saved, it belongs to the connection. There are no groups: two players can do the same mission side by side and each gets a crate. *Changed by [ADR 019, game half](019-party-in-the-game.md) G7 (noted 2026-12-18): party members nearby share the moment a step is done, a member who is behind catches up, and each gets an own crate (master plan correction 17).*
 

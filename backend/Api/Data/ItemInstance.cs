@@ -10,6 +10,9 @@ public sealed class ItemInstance
     public const int DefinitionIdMaxLength = 64;
     public const int ContainerMaxLength = 16;
 
+    /// <summary>Five ids and the commas between them.</summary>
+    public const int AttachmentsMaxLength = 5 * DefinitionIdMaxLength + 4;
+
     /// <summary>The UUID the game server gave it.</summary>
     public Guid Id { get; set; }
 
@@ -36,6 +39,9 @@ public sealed class ItemInstance
     public string? LoadedAmmoId { get; set; }
 
     public int LoadedRounds { get; set; }
+
+    /// <summary>The parts on a weapon (ADR 034), as in <see cref="Contracts.Items.ItemStateDto.attachments"/>. Null = none.</summary>
+    public string? Attachments { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
 }
@@ -86,6 +92,10 @@ public sealed class ItemAuditEntry
     public int LoadedRoundsBefore { get; set; }
 
     public int LoadedRoundsAfter { get; set; }
+
+    public string? AttachmentsBefore { get; set; }
+
+    public string? AttachmentsAfter { get; set; }
 
     /// <summary>The first row of this item. Unique per item, so an id can never be used for a second one.</summary>
     public bool First { get; set; }

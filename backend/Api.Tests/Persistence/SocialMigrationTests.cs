@@ -37,9 +37,9 @@ public sealed class SocialMigrationTests(PostgresFixture postgres)
          SELECT concat_ws('|', 'a', id, banned_until, created_at, name, name_key, password_hash, selected_character_id) AS "Value" FROM accounts
          UNION ALL SELECT concat_ws('|', 'c', id, account_id, created_at, deaths, health_centi_hp, kit_due, name, name_key, pos_x, pos_y, pos_z,
              yaw, state_at, map_id) FROM characters
-         UNION ALL SELECT 'i' || t::text FROM item_instances t
+         UNION ALL SELECT 'i' || (to_jsonb(t) - 'attachments')::text FROM item_instances t
          UNION ALL SELECT 'w' || t::text FROM world_sessions t UNION ALL SELECT 'l' || t::text FROM login_sessions t
-         UNION ALL SELECT 'r' || t::text FROM game_server_runs t ORDER BY 1
+         UNION ALL SELECT 'r' || (to_jsonb(t) - 'content_version')::text FROM game_server_runs t ORDER BY 1
          """).ToListAsync(Ct)));
 
     private static Task<int> SqlAsync(TestApi api, string sql) => api.DbAsync(db => db.Database.ExecuteSqlRawAsync(sql, Ct));

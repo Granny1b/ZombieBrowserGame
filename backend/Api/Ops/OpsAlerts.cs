@@ -1,4 +1,5 @@
 using System.Globalization;
+using Game.Api.GameServers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -305,7 +306,8 @@ internal static class OpsAlertRules
 
 /// <summary>The alerts of now: the database facts and the files. Scoped, like <see cref="OpsReader"/>.</summary>
 internal sealed partial class OpsAlertSource(
-    OpsReader reader, OpsHostReader host, IOptionsMonitor<OpsOptions> options, TimeProvider time, ILogger<OpsAlertSource> log)
+    OpsReader reader, OpsHostReader host, ServerStatusStore statuses, RequestTimeStore routes,
+    IOptionsMonitor<OpsOptions> options, TimeProvider time, ILogger<OpsAlertSource> log)
 {
     public const int MaxRefusals = 20;
 
@@ -339,7 +341,9 @@ internal sealed partial class OpsAlertSource(
             state.RestoreTest,
             state.RestoreProblem,
             alerts,
-            new OpsLimits(o.DiskFreeMinPercent, o.MemoryFreeMinPercent, o.MinTicksPerSecond));
+            new OpsLimits(o.DiskFreeMinPercent, o.MemoryFreeMinPercent, o.MinTicksPerSecond),
+            statuses.Read(),
+            routes.Read());
     }
 
     /// <summary>The database facts in one read-only transaction; null when they cannot be read (any reason: it is down, slow, ...).</summary>

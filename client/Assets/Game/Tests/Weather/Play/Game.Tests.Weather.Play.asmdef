@@ -1,0 +1,9 @@
+{
+    "name": "Game.Tests.Weather.Play",
+    "rootNamespace": "Game.Tests.Weather.Play",
+    "references": ["UnityEngine.TestRunner", "Game.Core", "Game.Net", "Game.Weather", "Unity.RenderPipelines.Universal.Runtime", "Unity.RenderPipelines.Core.Runtime"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"],
+    "autoReferenced": false
+}

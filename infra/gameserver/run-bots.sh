@@ -11,10 +11,11 @@
 #
 # Environment (docker-compose.yml / infra/.env):
 #   GAMESERVER_EXE      path of the executable (set by the entrypoint)
-#   BOT_COUNT           number of bot processes, 1..200 (default 3)
+#   BOT_COUNT           number of bot processes, 1..200 (default 3); more than the server has places: GAMESERVER_MAX_PLAYERS
 #   BOT_STRAFE_COUNT    how many of them (bot-01 first) run as strafing targets (-strafe), default 0
 #   BOT_CONNECT         server URL (default ws://gameserver-1:7770, the container network)
 #   BOT_ARGS            extra arguments for every bot, split on spaces (e.g. "-statsInterval 5").
+#                       {n} in them becomes the bot's number, so "-account Bot{n}" gives each its own account (ADR 043).
 #                       They come after the fixed ones and the game uses the last occurrence of a
 #                       flag, so BOT_ARGS="-connect wss://host/play/1" overrides BOT_CONNECT.
 #   BOT_START_DELAY     seconds between bot starts (default 1; spreads Unity start-up load)
@@ -65,7 +66,7 @@ run_bot() {
   local -a args=(-batchmode -nographics -logFile - -bot -connect "$BOT_CONNECT")
   tag="$(printf 'bot-%02d' "$n")"
   if (( n <= BOT_STRAFE_COUNT )); then args+=(-strafe); fi
-  args+=("${common_args[@]}")
+  args+=("${common_args[@]//\{n\}/$n}")
   while true; do
     printf '[%s] starting: %s %s\n' "$tag" "$(basename "$EXE")" "${args[*]}"
     started=$SECONDS

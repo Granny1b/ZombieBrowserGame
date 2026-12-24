@@ -272,9 +272,16 @@ namespace Game.Net.FishNet
 
             if (why == JoinRefusal.None)
             {
-                PlayerServices.Directory.Join(clientId, IdentityOf(clientId)); // before anything else can ask who it is
-                OnAuthenticationResult?.Invoke(connection, true);
-                return;
+                var who = IdentityOf(clientId);
+                why = PlayerServices.JoinGate?.Invoke(clientId, who) ?? JoinRefusal.None;
+                if (why == JoinRefusal.None)
+                {
+                    PlayerServices.Directory.Join(clientId, who); // before anything else can ask who it is
+                    OnAuthenticationResult?.Invoke(connection, true);
+                    return;
+                }
+
+                Items?.ForgetClient(clientId); // its character was loaded already
             }
 
             Tell(connection, why);

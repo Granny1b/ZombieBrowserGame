@@ -224,8 +224,8 @@ Status: in progress, plan in [ADR 005](decisions/005-weapons-and-combat.md) (Pro
 - [x] Hitscan for pistol / shotgun (pellets) / AR; simulated projectiles with drop for sniper
 - [x] Damage model: health, hitboxes (head / torso / limbs), death, kill feed
 - [x] Starter set: 2 pistols, 1 shotgun, 2 assault rifles, 1 sniper, 1 melee
-- [ ] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned). The window exists ([ADR 012](decisions/012-content-editors.md), `Tools > Weapon Creator`; second round with a checklist, starting numbers, comparison and own ammunition, and the Model Manager to switch any model: [ADR 030](decisions/030-model-manager-and-weapon-creator-2.md); not yet used by the owner); open: publishing to the API, TTK vs. armor
-- [ ] **Firing range scene:** targets at set distances, DPS/TTK readout, recoil trace overlay
+- [x] **Weapon Creator (editor window):** create/clone a weapon, edit stats with live preview graphs (damage over range, recoil pattern plot, TTK vs. armor), assign model ID / sounds / FX, validate, then **publish to API** (versioned). The window exists ([ADR 012](decisions/012-content-editors.md), `Tools > Weapon Creator`; second round with a checklist, starting numbers, comparison and own ammunition, and the Model Manager to switch any model: [ADR 030](decisions/030-model-manager-and-weapon-creator-2.md); not yet used by the owner); open: publishing to the API, TTK vs. armor Publish and pull: `Tools > Publish Weapon Numbers` ([ADR 040](decisions/040-weapon-numbers-without-a-build.md)); not online.
+- [x] **Firing range scene:** targets at set distances, DPS/TTK readout, recoil trace overlay. In the Weapon Creator, beside "Try it" ([ADR 037](decisions/037-firing-range.md))
 - **Milestone:** a 1v1 firefight in the browser, with a weapon tuned entirely through the Weapon Creator.
 
 ### Phase 4 — Inventory & loot (+ Item & Loot editors)
@@ -260,22 +260,23 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [ ] Spawning: zone-based density, player-proximity activation, despawn when unobserved
 - [x] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players. 500 alive with 20 bots: tick p99 2.9 to 3.6 ms on the PC ([ADR 025](decisions/025-more-zombies.md)); in the browser: resting zombies, limits per frame, lighter meshes far away ([ADR 026](decisions/026-zombie-crowd-cost.md)). Not online yet
 - [x] Network: compressed zombie state, relevancy-filtered (ADR 025, wire version 3). Not online yet
-- [ ] **Zombie Spawn Editor:** paint spawn zones on the map, set density / types / respawn, plus a heat-map preview
+- [x] **Zombie Spawn Editor** (Tools > Zombie Spawn Editor): paint zones on the map, number / kinds / refill per zone, heat map; the server fills each zone at its own rate ([ADR 032](decisions/032-zombie-zones.md)). Not played by a person yet, not online
+- [x] **Guards for missions and far sight** ([ADR 038](decisions/038-mission-guards-and-far-sight.md)): the eight missions with risk 4 and 5 outside Fort Kestrel each call a guard of their own, one of the artist's characters, for the last step; and through a scope of 4x or more players and zombies up to 160 m away are there. Not played by a person yet
 - **Milestone:** gunfire draws hordes; zombies make PvP fights risky.
 
 ### Phase 7 — Survival layer & world
 - [x] Health, bleeding, bandages / medkits, food & water (light, Infestation-like), stamina ([ADR 023](decisions/023-survival-layer.md); stamina stays as in Phase 2)
 - [ ] Map: a town, a military area (high-tier loot), forest, roads, plus 1 safe zone: Alder Vale Island ([ADR 008](decisions/008-playable-maps.md)), a local map with paid art; the safe zone is its Coach camp ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md) Q1); the committed grey box stays for tests
 - [x] Safe zone rules: no weapons fire, nobody is hurt inside, stash access, a quest giver ([ADR 020](decisions/020-safe-zone-stash-quest-giver.md)). A life does not start there (owner's default, Q2). Not online yet
-- [ ] Day/night (optional), basic weather (optional)
+- [ ] Weather, the same for the whole server, changed by admins in the game ([ADR 044](decisions/044-weather.md)). Stage 1 is built and off by default: clear, overcast, mist, a schedule per map, the World page, `Tools > Weather`. Not ordered: rain, falling snow and wet ground, lying snow. Time of day has a place reserved in the same message; no real night
 - [x] Breakable shop windows at Pacific Mall: every gun and the axe break them, the bullet goes on, zombies hear it, whole glass hides you from zombies and loot, repaired after 15 min with nobody near ([ADR 024](decisions/024-breakable-windows.md)). Not online yet
-- [ ] Missions at the stations of the map ([ADR 013](decisions/013-missions.md), [ADR 029](decisions/029-more-missions-and-a-mission-list.md)). Twelve of 31 done, with crates as rewards, the Mission Editor and a mission list on the map (M) and at the quest giver; not yet played by hand. Open: the other 19, special zombies, progress that survives a server restart (how: ADR 029). Parties share steps ([ADR 019, game half](decisions/019-party-in-the-game.md) G7)
+- [ ] Missions at the stations of the map ([ADR 013](decisions/013-missions.md), [ADR 029](decisions/029-more-missions-and-a-mission-list.md), [ADR 033](decisions/033-thirty-missions.md)). Thirty of 31 work, with crates as rewards, the Mission Editor and a mission list on the map (M) and at the quest giver; not yet played by hand. Open: mission 21 (both its places lie in the safe zone). Steps and waiting times survive a server restart, and a step can ask for guards ([ADR 039](decisions/039-mission-progress.md); eight missions have one, ADR 038; not online). Parties share steps ([ADR 019, game half](decisions/019-party-in-the-game.md) G7)
 - [x] The player's look: helmet, vest and backpack are seen by everybody, weapons on back and thigh, new draw, holster, aim, fire, reload and slow side steps ([ADR 028](decisions/028-the-hunters-look.md)). Not online yet; server and web page go live together
 - [x] Map on M with zones, missions and markers; markers on the compass ([ADR 018](decisions/018-map-and-compass.md)). Not online yet
 - [x] Chat: everybody, nearby (60 m) and party; the server decides who reads a line ([ADR 016](decisions/016-chat.md)). Not online yet
-- [x] Friends, party (up to 4) and lobby: start together, no harm between members, their places and health, shared missions ([ADR 019, game half](decisions/019-party-in-the-game.md)). The API for friends, blocks, parties of four, the common start, roles, mute and ban: built and tested, not online yet ([ADR 019, API half](decisions/019-friends-party-lobby.md)); the game half is package P7, the admin panel P3. A block set in the menu has no effect in the game yet (owner to decide, see the master plan's "Inspection 2026-12-18")
+- [x] Friends, party (up to 4) and lobby: start together, no harm between members, their places and health, shared missions ([ADR 019, game half](decisions/019-party-in-the-game.md)). The API for friends, blocks, parties of four, the common start, roles, mute and ban: built and tested, not online yet ([ADR 019, API half](decisions/019-friends-party-lobby.md)); the game half is package P7, the admin panel P3. A block set in the menu counts in the All and Near chat and for trade questions, both ways, not in the chat with admins ([ADR 042](decisions/042-fair-play.md)); not online
 - [x] Trade between players inside a safe zone ([ADR 021](decisions/021-trade.md)). Not online yet; the API goes live before the game servers
-- [ ] Main menu, server browser, character select, settings, death screen
+- [ ] Main menu, server browser, character select, settings, death screen. Settings and the choice of a server are done ([ADR 035](decisions/035-settings-and-server-choice.md)), not online. Keys cannot be chosen yet; there is no music and so no volume for it
 - **Milestone:** a complete core loop — spawn → loot → survive → extract to the safe zone → stash.
 
 ### Phase 8 — Synty integration
@@ -288,9 +289,10 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 
 ### Phase 9 — Ops & hosting
 - [ ] Production Docker Compose on the VM: proxy (TLS via Let's Encrypt), API, PostgreSQL, N game-server containers. Since Phase 1: proxy with Let's Encrypt, API, PostgreSQL and one game-server container on the VM
-- [ ] Server registry: game servers register/heartbeat with the API; the server list shows player counts
+- [x] Server registry: game servers register/heartbeat with the API; the server list shows player counts. The list (`GET /api/servers`) and a status every 15 s ([ADR 036](decisions/036-server-protects-itself.md)). The menu shows the list ([ADR 035](decisions/035-settings-and-server-choice.md)). Not online
 - [ ] Nightly PostgreSQL backups + restore test. The nightly backup runs on the VM since 2026-12-17; the weekly restore test is `infra/scripts/restore-test.sh` ([ADR 022](decisions/022-developer-dashboard.md) D8): tick this once its cron job (`setup-vm.sh --ops-cron`) has run on the VM
-- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only), and the server's disk, memory, containers, backups and each game server's players, tick rate and bandwidth from its stats line, with alerts to an optional webhook (phase 2); open: API latency, and the game server reporting its numbers itself instead of its log (phase 4)
+- [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only), and the server's disk, memory, containers, backups and each game server's players, tick rate and bandwidth from its stats line, with alerts to an optional webhook (phase 2); open: API latency, and the game server reporting its numbers itself instead of its log (phase 4) Since [ADR 036](decisions/036-server-protects-itself.md) it also has a day of curves per game server and the time answers take per route.
+- [x] Flood guard, 24 places, 10 connections per address, an invite code for new accounts (off) ([ADR 036](decisions/036-server-protects-itself.md)). Not online
 - [ ] Deploy script: build → upload → rolling restart; version check (client must match server)
 - [ ] Desktop client download page + auto-version check
 - **Milestone:** friends can play from a URL without you touching anything.
@@ -299,9 +301,9 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] Admin accounts and the in-game admin panel (F10, role admin only; [ADR 017](decisions/017-admin.md)). Not online yet. Open: Firefox, and "Go to" / "Teleport here" on the real map
 - [ ] **In-game admin console:** spawn item / zombie, teleport, god mode, kick / ban, inspect a player's inventory, server time scale. All but inspecting an inventory and the time scale are in the admin panel (ADR 017)
 - [ ] **Web admin panel** (API-backed): players, bans, item audit search, edit content versions, server status. Phase 1 of the developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) reads players, items with their audit, runs and the moderation log; bans stay commands, content is edited in the Unity tools
-- [ ] Anti-cheat sanity: speed / teleport checks, fire-rate checks, LOS checks on hits, rate limiting on inventory requests
-- [ ] Bug reporter (in-game F-key → screenshot + logs to the API)
-- [ ] Closed alpha with a 20-player session; collect metrics; balance pass via the Weapon Creator
+- [ ] Anti-cheat sanity: speed / teleport checks, fire-rate checks, LOS checks on hits, rate limiting on inventory requests. Since [ADR 042](decisions/042-fair-play.md) the server counts refused and odd shots, hits, kills and too much movement per account, asks in its log to look at a player (at most once in ten minutes) and shows the numbers in the admin panel; nothing is punished by itself. Not online
+- [x] Bug reporter ([ADR 041](decisions/041-bug-reports.md)): F8 or the pause menu, a sentence, a picture that can be left out, the last 200 log lines; read on the dashboard. Not online yet.
+- [ ] Closed alpha with a 20-player session; collect metrics; balance pass via the Weapon Creator. Rehearsed with 20 bots ([ADR 043](decisions/043-the-evening-rehearsed-by-bots.md), `tools/alpha-rehearsal.sh`); guide for the evening: [closed-test](guides/closed-test.md). Open: the date and the testers.
 - **Milestone:** closed alpha.
 
 ---
@@ -316,13 +318,13 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 | Bot clients / load tester | CLI + headless Unity | 1 |
 | Character definition inspectors (movement, hitboxes: validation, settings hash, Scene-view capsule/hitbox/eye gizmos) | Unity inspector | 2 (done, ADR 003 S3) |
 | **Character Tuning window** (ticket): edits movement, hitbox, camera and animation definitions live in Play Mode, shows the settings hash, warns that shared values need a server restart | Unity editor window | 2 |
-| **Weapon Creator** | Unity editor window → API | 3 (window done, ADR 012; publishing to the API open) |
-| Firing range + TTK/recoil readouts | Scene | 3 |
+| **Weapon Creator** | Unity editor window → API | 3 (done, ADR 012, 040) |
+| Firing range + TTK/recoil readouts | Scene | 3 (done, ADR 037) |
 | Item Editor | Unity editor window → API | 4 (window done, ADR 030; publishing to the API open) |
 | Model Manager (switch the model behind any id) | Unity editor window | 3 (done, ADR 030) |
 | Loot Editor (loot lists, odds, loot spots on the map) | Unity editor window | 4 (done, ADR 012; publishing to the API open) |
 | Mission Editor (texts, steps, rewards, waiting time) | Unity editor window | 7 (done, ADR 013) |
-| Content publish/version tool | Editor + API | 5 |
+| Content publish/version tool | Editor + API | 5 (weapon numbers done, ADR 040; items and loot open: a new contract, a migration and a route only game servers can read) |
 | Zombie Spawn Editor + heat map | Unity scene tool | 6 |
 | AI debug gizmos (state, perception, path) | Editor + in-game | 6 |
 | Asset Registry validator (missing IDs, missing overrides) | Editor | 8 |
@@ -377,7 +379,7 @@ Item ownership changes happen **only** in API transactions; `item_audit` makes d
 - Vehicles
 - Crafting / base building
 - Clans / groups, voice chat
-- Weapon attachments with visual changes: brought forward by the owner on 2026-12-22, [ADR 031](decisions/031-weapon-customization.md). Scope, data, rules and models first; finding, fitting and saving after the running wave
+- Weapon attachments with visual changes: done, not online: [ADR 031](decisions/031-weapon-customization.md) (scope, numbers, models) and [ADR 034](decisions/034-weapon-parts.md) (find, fit, take off, save). Open: a tab in the Weapon Creator, parts on the dashboard, a sound for the silenced shot
 - Multiple maps / server instances with matchmaking
 - Seasons / wipes, leaderboards
 - UDP transport for the desktop client

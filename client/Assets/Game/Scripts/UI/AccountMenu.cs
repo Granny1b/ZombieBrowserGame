@@ -39,6 +39,19 @@ namespace Game.UI
         void GoIn(bool isCalled);
     }
 
+    /// <summary>The screen that sends a bug report (ADR 041), for the button of the pause page.</summary>
+    public interface IReportScreen
+    {
+        /// <summary>The keys and the Escape of this frame are for it, not for the page under it.</summary>
+        bool IsOpen { get; }
+
+        /// <summary>The player is logged in, and no other report is under way.</summary>
+        bool CanOpen { get; }
+
+        /// <param name="without">Is not to be in the picture; may be null.</param>
+        void Open(GameObject without);
+    }
+
     /// <summary>
     /// The menu (ADR 011 S8): log in, the characters, the stash, what happens while the game connects, and the pause menu.
     /// Only where there is an <see cref="AccountClient"/>. It is open whenever the player is not in the game, so it only ever
@@ -60,6 +73,7 @@ namespace Game.UI
             Login,
             Characters,
             Stash,
+            Servers,
             Pause,
         }
 
@@ -73,6 +87,7 @@ namespace Game.UI
         private bool _ended; // the way into the game ended: the player decides
         private JoinRefusal _why;
         private string _message = string.Empty;
+        private bool _knowsNumbers; // a server let this page in: before, it may play with other weapon numbers (ADR 040)
         private bool _busy; // one request of the player at a time
         private bool _loaded; // the characters have been there once
         private bool _loading;
@@ -81,6 +96,12 @@ namespace Game.UI
         private string _name = string.Empty;
         private string _password = string.Empty;
         private string _newName = string.Empty;
+        private string _invite = string.Empty;
+        private bool _needsInvite; // the API has asked for a code
+        private ServerChoice _servers;
+        private LastWorld _last;
+        private int _serversShown;
+        private bool _choosesServer;
         private bool _hasAccount; // the player came in through it; the login may end while the game goes on
         private IMenuSide _side;
 
@@ -93,8 +114,11 @@ namespace Game.UI
         /// <summary>Makes what stands beside the characters. Set it in <c>BeforeSceneLoad</c>; null = nothing.</summary>
         public static Func<IMenuSide> Side { get; set; }
 
+        /// <summary>Null where nobody takes reports.</summary>
+        public static IReportScreen Report { get; set; }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => Side = null;
+        private static void ResetStatics() => (Side, Report) = (null, null);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -120,10 +144,13 @@ namespace Game.UI
             Use(AccountHost.Active, NetServices.Join);
         }
 
-        internal void Use(AccountClient account, ClientJoin join)
+        /// <param name="last">Null: the one of this browser.</param>
+        internal void Use(AccountClient account, ClientJoin join, LastWorld last = null)
         {
+            _last = last ?? LastWorld.Stored();
             _account = account;
             _join = join;
+            _servers = new ServerChoice(account, () => Time.unscaledTime);
             _join.Ended += OnEnded;
             _join.Joined += OnJoined;
             _account.Changed += OnChanged;
@@ -160,6 +187,7 @@ namespace Game.UI
             _message = why == JoinRefusal.UnknownItems ? UnknownCarried : MenuText.Of(why);
             _paused = false;
             _hasAccount = false;
+            _choosesServer = false;
             _stashOf = string.Empty;
             _account.StopPlaying();
             _loaded = false;
@@ -169,10 +197,15 @@ namespace Game.UI
 
         private void OnJoined()
         {
+            _knowsNumbers = true;
             _ended = false;
             _why = JoinRefusal.None;
             _message = string.Empty;
             _watch = default;
+            if (_hasAccount && _account.Playing.Length > 0)
+            {
+                _last.Remember(_account.Playing, _account.ServerId);
+            }
         }
 
         private void OnChanged()
@@ -182,6 +215,7 @@ namespace Game.UI
                 _of = _account.AccountId;
                 _loaded = false;
                 _stashOf = string.Empty;
+                _choosesServer = false;
                 _nextLoad = 0f;
             }
 
@@ -222,7 +256,7 @@ namespace Game.UI
             return _account.State switch
             {
                 AccountState.LoggedOut => Page.Login,
-                AccountState.LoggedIn => _stashOf.Length > 0 ? Page.Stash : Page.Characters,
+                AccountState.LoggedIn => _stashOf.Length > 0 ? Page.Stash : _choosesServer ? Page.Servers : Page.Characters,
                 _ => Page.Status,
             };
         }
@@ -233,7 +267,13 @@ namespace Game.UI
         {
             var now = Time.unscaledTime;
             var keyboard = Keyboard.current;
-            var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
+            var isReporting = Report is { IsOpen: true };
+            var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame && !SettingsScreen.HasEscape && !isReporting;
+            if (SettingsScreen.IsOpen || isReporting)
+            {
+                keyboard = null; // its keys are not for the page under it
+            }
+
             var (player, isDead) = (NetServices.LocalPlayer, ClientCombatEvents.LocalDead);
             if (player != _player || isDead && !_wasDead)
             {
@@ -276,7 +316,7 @@ namespace Game.UI
                 case Page.Login:
                     if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
                     {
-                        Enter(false);
+                        Enter(_needsInvite && _invite.Length > 0); // who has typed a code wants a new account
                     }
                     else if (keyboard != null && keyboard.tabKey.wasPressedThisFrame)
                     {
@@ -288,6 +328,15 @@ namespace Game.UI
                     if (!_loading && !_busy && now >= _nextLoad)
                     {
                         Load();
+                    }
+
+                    ShowServers();
+                    break;
+                case Page.Servers:
+                    ShowServers();
+                    if (escape)
+                    {
+                        CloseServers();
                     }
 
                     break;
@@ -321,6 +370,11 @@ namespace Game.UI
         {
             _page = page;
             var open = page != Page.None;
+            if (!open)
+            {
+                SettingsScreen.Close(); // the party went in, or the connection came back
+            }
+
             PlayerInputSampler.SetScreen(this, open);
             if (open)
             {
@@ -389,6 +443,12 @@ namespace Game.UI
                 _loaded = true;
                 if (_account.InWorld != null)
                 {
+                    var stands = _last.ServerOf(_account.InWorld.id);
+                    if (stands.Length > 0 && !_account.ServerIsChosen)
+                    {
+                        _account.UseServer(stands); // the page was loaded again while the character played there
+                    }
+
                     _nextLoad = Time.unscaledTime + PollSeconds;
                 }
                 else if (_why == JoinRefusal.InWorld)
@@ -426,14 +486,20 @@ namespace Game.UI
             {
                 if (code.Length == 0)
                 {
-                    _password = string.Empty;
+                    _password = _invite = string.Empty;
+                    _needsInvite = false;
+                }
+                else if (code == ApiErrorCodes.InviteNeeded || code == ApiErrorCodes.InviteWrong)
+                {
+                    _needsInvite = true;
+                    _focusNext = InviteField;
                 }
 
                 Say(code);
             };
             if (isNew)
             {
-                _account.Register(_name, _password, done);
+                _account.Register(_name, _password, _invite.Trim(), done);
             }
             else
             {
@@ -497,13 +563,54 @@ namespace Game.UI
             _ended = false;
             _why = JoinRefusal.None;
             _message = string.Empty;
+            _choosesServer = false;
+            var target = character.Length > 0 ? ApiAddress.To(_join.Target, _account.ServerId) : _join.Target;
             if (isCalled)
             {
-                _join.Follow(_join.Target);
+                _join.Follow(target);
             }
             else
             {
-                _join.Play(_join.Target);
+                _join.Play(target);
+            }
+        }
+
+        // ------------------------------------------------------------------ the game servers
+
+        private void ShowServers()
+        {
+            _servers.Tick();
+            if (_serversShown != _servers.Version)
+            {
+                _serversShown = _servers.Version;
+                if (_page == Page.Servers)
+                {
+                    _changed = true;
+                }
+                else
+                {
+                    SetServer(); // not the whole page: the player may be typing a name
+                }
+            }
+        }
+
+        private void OpenServers()
+        {
+            _choosesServer = true;
+            _message = string.Empty;
+        }
+
+        private void CloseServers()
+        {
+            _choosesServer = false;
+            _nextLoad = 0f;
+        }
+
+        private void ChooseServer(string id)
+        {
+            if (!_busy && _account.UseServer(id))
+            {
+                CloseServers();
             }
         }
 
@@ -601,12 +708,13 @@ namespace Game.UI
         private const string UnknownCarried =
             "The game does not know one of this character's items yet. Nothing is lost: put it into the stash, or try again later.";
 
-        /// <summary>This build has the item and the rounds in it, so a character can come in with it.</summary>
-        private static bool Knows(ItemDto item)
+        /// <summary>This build has the item, the rounds in it and the parts on it, so a character can come in with it.</summary>
+        internal static bool Knows(ItemDto item)
         {
-            var catalog = ItemContent.Active?.Catalog;
-            return catalog == null || catalog.IndexOf(item.definitionId) >= 0 &&
-                (item.loadedRounds <= 0 || catalog.IndexOf(item.loadedAmmoId) >= 0);
+            var content = ItemContent.Active;
+            return content == null || content.Catalog.IndexOf(item.definitionId) >= 0 &&
+                (item.loadedRounds <= 0 || content.Catalog.IndexOf(item.loadedAmmoId) >= 0) &&
+                InventoryActions.KnowsParts(content, item.attachments);
         }
 
         /// <summary>The cells of the stash: also one for an item above today's limit, or nobody could ever take it out.</summary>

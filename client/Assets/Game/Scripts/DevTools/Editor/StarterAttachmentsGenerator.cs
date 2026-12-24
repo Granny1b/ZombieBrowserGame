@@ -93,7 +93,7 @@ namespace Game.DevTools.Editor
 
         private static readonly AttachmentVisualDefinition.Mount[] Mounts =
         {
-            On("weapon.pistol_light", AttachmentSlotFlags.Optic, 0.077f, -0.03f, 0.7f),
+            On("weapon.pistol_light", AttachmentSlotFlags.Optic, 0.071f, 0.005f, 0.7f),
             On("weapon.pistol_light", AttachmentSlotFlags.Muzzle, 0.055f, 0.2f, 0.75f),
             On("weapon.pistol_heavy", AttachmentSlotFlags.Optic, 0.092f, 0.14f, 0.7f),
             On("weapon.pistol_heavy", AttachmentSlotFlags.Muzzle, 0.075f, 0.315f, 0.8f),

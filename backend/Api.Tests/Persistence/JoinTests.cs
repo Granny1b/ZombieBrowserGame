@@ -383,10 +383,29 @@ public sealed class JoinTests(PostgresFixture postgres)
         return player with { Access = answer.accessToken, Refresh = answer.refreshToken };
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(12)]
+    public async Task Ticket_NamesTheContentVersionTheServerPlaysWith(long version)
+    {
+        await using var api = await TestApi.CreateAsync(postgres);
+        var run = await api.OkAsync<StartRunResponse>(HttpMethod.Post, ApiRoutes.GameServerRuns,
+            new StartRunRequest { serverId = "1", mapId = "map", build = "", contentVersion = version }, TestApi.ServiceToken);
+        Assert.Equal(Game.Api.GameServers.JournalService.ExtraKinds, run.kinds);
+
+        var player = await api.RegisterAsync();
+        var ticket = await api.OkAsync<JoinTicketResponse>(HttpMethod.Post,
+            ApiRoutes.WithId(ApiRoutes.CharacterJoin, await api.CreateCharacterAsync(player)),
+            new JoinTicketRequest { serverId = "1" }, player.Access);
+        Assert.Equal(version, ticket.contentVersion);
+    }
+
     [Fact]
     public async Task StartRun_BadRequest_Is400()
     {
         await using var api = await TestApi.CreateAsync(postgres);
+        await api.RefusedAsync(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest, HttpMethod.Post, ApiRoutes.GameServerRuns,
+            new StartRunRequest { serverId = "1", mapId = "map", build = "", contentVersion = -1 }, TestApi.ServiceToken);
         foreach (var (server, map) in new[] { ("", "map"), (null, "map"), ("A", "map"), ("1 2", "map"), (new string('1', 33), "map"), ("1", ""), ("1", "a b") })
         {
             await api.RefusedAsync(HttpStatusCode.BadRequest, ApiErrorCodes.InvalidRequest, HttpMethod.Post, ApiRoutes.GameServerRuns,

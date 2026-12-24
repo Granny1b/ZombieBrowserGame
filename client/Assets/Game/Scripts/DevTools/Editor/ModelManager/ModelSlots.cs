@@ -54,10 +54,10 @@ namespace Game.DevTools.ModelManager
     /// </summary>
     public static class ModelSlots
     {
-        public const string Weapons = "Weapons", Player = "Player", Zombies = "Zombies", SafeZone = "Safe zone", Glass = "Glass",
+        public const string Weapons = "Weapons", WeaponParts = "Weapon parts", Player = "Player", Zombies = "Zombies", SafeZone = "Safe zone", Glass = "Glass",
             Effects = "Effects", Icons = "Icons", Other = "Other";
 
-        public static readonly string[] Groups = { Weapons, Player, Zombies, SafeZone, Glass, Effects, Icons, Other };
+        public static readonly string[] Groups = { Weapons, WeaponParts, Player, Zombies, SafeZone, Glass, Effects, Icons, Other };
 
         private const string CommittedPath = "Assets/Game/Content/AssetRegistry.asset";
 
@@ -96,12 +96,13 @@ namespace Game.DevTools.ModelManager
             var (items, weapons) = ItemContentGenerator.LoadItems();
             var zombies = AssetDatabase.FindAssets("t:" + nameof(ZombieDefinition), new[] { "Assets/Game/Content" })
                 .Select(guid => AssetDatabase.LoadAssetAtPath<ZombieDefinition>(AssetDatabase.GUIDToAssetPath(guid)));
-            return List(weapons, items, zombies, Committed, Local);
+            var parts = AttachmentCatalog.Load();
+            return List(weapons, items, zombies, Committed, Local, parts != null ? parts.Attachments : null);
         }
 
         /// <summary>The same from any content.</summary>
         public static List<ModelSlot> List(WeaponCatalog weapons, ItemCatalogDefinition items, IEnumerable<ZombieDefinition> zombies,
-            AssetRegistry committed, AssetRegistry local)
+            AssetRegistry committed, AssetRegistry local, IEnumerable<AttachmentDefinition> parts = null)
         {
             var slots = new List<ModelSlot>();
             var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -121,6 +122,16 @@ namespace Game.DevTools.ModelManager
                 ids.Add(WeaponModelSetup.OwnModelId(weapon));
             }
 
+            var weaponParts = (parts ?? Enumerable.Empty<AttachmentDefinition>()).Where(p => p != null).ToList();
+            foreach (var part in weaponParts)
+            {
+                Add(new ModelSlot
+                {
+                    Id = part.ModelId, Group = WeaponParts, Name = part.DisplayName, Need = ModelNeed.LookOnly,
+                    Help = "It must fit every weapon that can have it, so it is not switched here. The Weapon Creator's page Attachments shows how it sits.",
+                });
+            }
+
             foreach (var known in Known)
             {
                 Add(new ModelSlot { Id = known.Id, Group = known.Group, Name = known.Name, Need = known.Need, Help = known.Help });
@@ -136,13 +147,20 @@ namespace Game.DevTools.ModelManager
                 });
             }
 
+            void AddIcon(string id, string name) => Add(new ModelSlot
+            {
+                Id = id, Group = Icons, Name = name, Need = ModelNeed.Icon, Help = "The picture in the inventory and on the screen.",
+                IsOwnIcon = !LocalHudSetup.IsFixedIcon(id),
+            });
+
             foreach (var item in items != null ? items.Items.Where(i => i != null) : Enumerable.Empty<ItemDefinition>())
             {
-                Add(new ModelSlot
-                {
-                    Id = item.IconId, Group = Icons, Name = item.DisplayName, Need = ModelNeed.Icon, Help = "The picture in the inventory and on the screen.",
-                    IsOwnIcon = !LocalHudSetup.IsFixedIcon(item.IconId),
-                });
+                AddIcon(item.IconId, item.DisplayName);
+            }
+
+            foreach (var part in weaponParts)
+            {
+                AddIcon(part.IconId, part.DisplayName); // a part a weapon comes with has no item
             }
 
             // Whatever else is there: only what has something to show (sounds and movements are in the registry too).

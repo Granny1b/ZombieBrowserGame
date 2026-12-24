@@ -100,6 +100,7 @@ namespace Game.Net.Combat
             weapon.ReloadPerRoundTicks = Ticks(weapon.ReloadPerRoundTicks, e.Reload);
             weapon.ReloadEndTicks = Ticks(weapon.ReloadEndTicks, e.Reload);
             weapon.MagazineSize = Math.Max(1, Math.Min(byte.MaxValue, weapon.MagazineSize + e.MagazineRounds));
+            weapon.Silenced |= e.Silenced;
             return weapon;
         }
 

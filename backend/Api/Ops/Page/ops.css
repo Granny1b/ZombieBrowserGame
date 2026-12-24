@@ -10,6 +10,9 @@
   --warn: #e0a83a;
   --bad: #e05a4f;
   --link: #8fb8ff;
+  /* Curves (ADR 036): checked for colour blindness and contrast on --panel. */
+  --series-1: #3987e5;
+  --series-2: #d95926;
   color-scheme: dark;
 }
 
@@ -71,7 +74,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .badge.ok { color: var(--ok); border-color: var(--ok); }
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-input[type="text"], input[type="password"] {
+input[type="text"], input[type="password"], input[type="datetime-local"] {
   background: #0f1114;
   color: var(--text);
   border: 1px solid var(--line);
@@ -105,6 +108,10 @@ pre {
   word-break: break-all;
 }
 
+.said { font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+.words { overflow-wrap: anywhere; }
+.picture { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+
 .cmd { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .cmd code { flex: 1; background: #0f1114; border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; overflow-x: auto; white-space: nowrap; }
 
@@ -119,4 +126,28 @@ pre {
 .alert .title { font-weight: 600; }
 .alert .detail { color: var(--muted); font-size: 12.5px; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .badge.warn { color: var(--warn); border-color: var(--warn); }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; }
+.chart { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+.chart figcaption { display: flex; justify-content: space-between; gap: 8px; }
+.chart .title { color: var(--muted); font-size: 12px; }
+.chart .readout { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.legend { display: flex; gap: 12px; min-height: 18px; color: var(--muted); font-size: 12px; }
+.key { display: inline-block; width: 14px; margin-right: 5px; vertical-align: middle; border-top: 2px solid var(--series-1); }
+.key.s2 { border-top-color: var(--series-2); }
+.key.limit { border-top: 1.5px dashed var(--muted); }
+.plotrow { display: flex; gap: 6px; margin-top: 8px; }
+.axis { display: flex; flex-direction: column; justify-content: space-between; width: 40px; text-align: right; }
+.axis, .times { color: var(--muted); font-size: 11px; line-height: 1; font-variant-numeric: tabular-nums; }
+.times { display: flex; justify-content: space-between; margin: 6px 0 0 46px; }
+.plot { display: block; flex: 1; min-width: 0; height: 100px; overflow: visible; cursor: crosshair; }
+.plot * { vector-effect: non-scaling-stroke; fill: none; }
+.plot .grid { stroke: var(--line); stroke-width: 1; }
+.plot .limit { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.plot .cross { stroke: var(--text); stroke-width: 1; }
+.plot .series { stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plot .s2 { stroke: var(--series-2); }
+.nowrap { white-space: nowrap; }
+details { margin: 10px 0; }
+summary { cursor: pointer; color: var(--muted); }
+
 .keybox { max-width: 560px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; }

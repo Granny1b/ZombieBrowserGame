@@ -11,6 +11,9 @@ public sealed class RateLimitOptions
     /// <summary>New accounts per address per hour.</summary>
     public int RegisterPerHour { get; set; } = 10;
 
+    /// <summary>Invite codes tried per address per hour, right or wrong (ADR 036).</summary>
+    public int InvitePerHour { get; set; } = 30;
+
     /// <summary>Log-in attempts per address per minute.</summary>
     public int LoginPerMinute { get; set; } = 20;
 
@@ -31,6 +34,15 @@ public sealed class RateLimitOptions
 
     /// <summary>Friend requests per account per minute, also those for names that nobody has.</summary>
     public int FriendRequestPerMinute { get; set; } = 20;
+
+    /// <summary>
+    /// Bug reports sent per account per ten minutes, also refused ones (ADR 041). How many are stored is counted in the
+    /// database (<c>Reports:PerTenMinutes</c>, <c>Reports:PerDay</c>); this keeps large bodies away before they are read.
+    /// </summary>
+    public int ReportTriesPerTenMinutes { get; set; } = 10;
+
+    /// <summary>Bug reports sent per address per day, from all its accounts together, also refused ones (ADR 041).</summary>
+    public int ReportsPerAddressPerDay { get; set; } = 20;
 }
 
 /// <summary>The counters, in memory: one API process, and they start at zero with it (ADR 010 P2).</summary>
@@ -40,15 +52,20 @@ internal sealed class RateLimits : IDisposable
     {
         var limits = options.Value;
         Register = PerKey(limits.RegisterPerHour, TimeSpan.FromHours(1));
+        Invite = PerKey(limits.InvitePerHour, TimeSpan.FromHours(1));
         Login = PerKey(limits.LoginPerMinute, TimeSpan.FromMinutes(1));
         LoginNameAndAddress = PerKey(limits.LoginPerNameAndAddressPerQuarter, TimeSpan.FromMinutes(15));
         LoginName = PerKey(limits.LoginPerNamePerQuarter, TimeSpan.FromMinutes(15));
         Refresh = PerKey(limits.RefreshPerMinute, TimeSpan.FromMinutes(1));
         Player = PerKey(limits.PlayerPerMinute, TimeSpan.FromMinutes(1));
         FriendRequest = PerKey(limits.FriendRequestPerMinute, TimeSpan.FromMinutes(1));
+        ReportTry = PerKey(limits.ReportTriesPerTenMinutes, TimeSpan.FromMinutes(10));
+        ReportAddress = PerKey(limits.ReportsPerAddressPerDay, TimeSpan.FromDays(1));
     }
 
     public PartitionedRateLimiter<string> Register { get; }
+
+    public PartitionedRateLimiter<string> Invite { get; }
 
     public PartitionedRateLimiter<string> Login { get; }
 
@@ -61,6 +78,10 @@ internal sealed class RateLimits : IDisposable
     public PartitionedRateLimiter<string> Player { get; }
 
     public PartitionedRateLimiter<string> FriendRequest { get; }
+
+    public PartitionedRateLimiter<string> ReportTry { get; }
+
+    public PartitionedRateLimiter<string> ReportAddress { get; }
 
     /// <summary>Counts one request. Null = go on, else the 429 to answer with.</summary>
     public static IResult? Check(PartitionedRateLimiter<string> limiter, string key, HttpContext http)
@@ -77,12 +98,15 @@ internal sealed class RateLimits : IDisposable
     public void Dispose()
     {
         Register.Dispose();
+        Invite.Dispose();
         Login.Dispose();
         LoginNameAndAddress.Dispose();
         LoginName.Dispose();
         Refresh.Dispose();
         Player.Dispose();
         FriendRequest.Dispose();
+        ReportTry.Dispose();
+        ReportAddress.Dispose();
     }
 
     private static PartitionedRateLimiter<string> PerKey(int permits, TimeSpan window) =>

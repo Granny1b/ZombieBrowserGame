@@ -10,7 +10,8 @@
         "Game.Inventory.Match",
         "Game.Inventory.Editor",
         "Game.DevTools.Editor",
-        "Game.Weapons"
+        "Game.Weapons",
+        "Game.Zombies"
     ],
     "includePlatforms": [
         "Editor"

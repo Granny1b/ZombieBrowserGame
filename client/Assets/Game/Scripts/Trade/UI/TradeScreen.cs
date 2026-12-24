@@ -254,7 +254,7 @@ namespace Game.Trade.UI
 
         private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount)
         {
-            if (request.Kind >= InventoryRequestKind.TradeAsk && reply != InventoryReply.Done)
+            if (request.Kind.IsTrade() && reply != InventoryReply.Done)
             {
                 Notice(TradeWords.Refused(reply));
             }
@@ -439,7 +439,7 @@ namespace Game.Trade.UI
                 var item = trade.Theirs[i];
                 var isNew = _table.IsNew(i);
                 row.Text.text = (isNew ? TradeWords.New : string.Empty) +
-                                TradeWords.Item(content, item.Item, item.Quantity, item.Durability, item.LoadedRounds, item.LoadedAmmo);
+                                TradeWords.Item(content, item.Item, item.Quantity, item.Durability, item.LoadedRounds, item.LoadedAmmo, item.Parts);
                 row.Text.color = isNew ? UiKit.Amber : Color.white;
             }
         }
@@ -453,7 +453,7 @@ namespace Game.Trade.UI
                 return;
             }
 
-            row.Text.text = prefix + TradeWords.Item(content, item.Item, item.Quantity, item.Durability, item.LoadedRounds, -1);
+            row.Text.text = prefix + TradeWords.Item(content, item.Item, item.Quantity, item.Durability, item.LoadedRounds, -1, item.Parts);
             row.Button.interactable = !_inventory.Trade.Carrying;
         }
 
@@ -525,6 +525,7 @@ namespace Game.Trade.UI
                 Place(back, 50f + 2f * column, i, column);
                 var text = Label("Item", back, 18, TextAnchor.MiddleLeft, Color.white, context.Font);
                 Fill(text.rectTransform);
+                FitIn(text);
                 _theirs.Add(new Row { Text = text });
             }
 
@@ -557,8 +558,8 @@ namespace Game.Trade.UI
             text.name = name;
             text.fontSize = 18;
             text.alignment = TextAnchor.MiddleLeft;
-            text.horizontalOverflow = HorizontalWrapMode.Overflow;
             Fill(text.rectTransform);
+            FitIn(text);
             button.gameObject.SetActive(false);
             return new Row { Text = text, Button = button };
         }
@@ -568,6 +569,16 @@ namespace Game.Trade.UI
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
             rect.anchoredPosition = new Vector2(right, -(155f + index * RowHeight));
             rect.sizeDelta = new Vector2(width, RowHeight - 6f);
+        }
+
+        /// <summary>A weapon with all its parts is a long line: smaller, on two lines, but never cut off or over the next column.</summary>
+        private static void FitIn(Text text)
+        {
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 10;
+            text.resizeTextMaxSize = 18;
         }
 
         private static void Fill(RectTransform rect)
@@ -680,7 +691,7 @@ namespace Game.Trade.UI
             foreach (var item in trade.Theirs)
             {
                 var at = before.FindIndex(b => b.Item == item.Item && b.Quantity == item.Quantity && b.Durability == item.Durability &&
-                                               b.LoadedRounds == item.LoadedRounds && b.LoadedAmmo == item.LoadedAmmo);
+                                               b.LoadedRounds == item.LoadedRounds && b.LoadedAmmo == item.LoadedAmmo && b.Parts.Equals(item.Parts));
                 _new.Add(at < 0);
                 if (at >= 0)
                 {

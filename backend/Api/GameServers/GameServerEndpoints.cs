@@ -39,13 +39,15 @@ internal static class GameServerEndpoints
 
         var build = request.build ?? "";
         if (!IsServerId(request.serverId) || !IsText(request.mapId, Character.MapIdMaxLength)
-            || (build.Length > 0 && !IsText(build, GameServerRun.BuildMaxLength)))
+            || (build.Length > 0 && !IsText(build, GameServerRun.BuildMaxLength)) || request.contentVersion < 0)
         {
-            return ApiErrors.Invalid("serverId, mapId or build is missing or not allowed.");
+            return ApiErrors.Invalid("serverId, mapId, build or contentVersion is missing or not allowed.");
         }
 
-        var runId = await runs.StartAsync(request.serverId, request.mapId, build, cancellationToken);
-        return TypedResults.Json(new StartRunResponse { runId = runId.ToString(), reasons = RunService.ExtraReasons }, statusCode: StatusCodes.Status201Created);
+        var runId = await runs.StartAsync(request.serverId, request.mapId, build, request.contentVersion, cancellationToken);
+        return TypedResults.Json(
+            new StartRunResponse { runId = runId.ToString(), reasons = RunService.ExtraReasons, kinds = JournalService.ExtraKinds },
+            statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> RedeemAsync(string id, HttpContext http, JoinService joins, CancellationToken cancellationToken)
@@ -98,6 +100,7 @@ internal static class GameServerEndpoints
                     code = ApiErrorCodes.JournalInvalid,
                     error = problem ?? $"At most {GameServerRules.MaxJournalEntries} entries per batch.",
                     reasons = RunService.ExtraReasons,
+                    kinds = JournalService.ExtraKinds,
                 },
                 statusCode: StatusCodes.Status400BadRequest);
         }

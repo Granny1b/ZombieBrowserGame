@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Admin;
 using Game.Admin.Server;
+using Game.Admin.UI;
 using Game.Contracts.Api;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
@@ -339,6 +340,23 @@ namespace Game.Tests.Admin
             Assert.That(Ask(Anna, crate), Is.EqualTo(AdminAnswer.Done));
         }
 
+        /// <summary>ADR 044 W8. What a value means is the setting's business; the admin server only passes the answer on.</summary>
+        [Test]
+        public void TheWorld_IsChangedByAdmins_AndTheAnswerIsPassedOn(
+            [Values(WorldSettingResult.Done, WorldSettingResult.Wrong, WorldSettingResult.Off, WorldSettingResult.TooSoon)] WorldSettingResult result)
+        {
+            _world.WorldAnswer = result;
+            var expected = result switch
+            {
+                WorldSettingResult.Done => AdminAnswer.Done, WorldSettingResult.Off => AdminAnswer.Off,
+                WorldSettingResult.TooSoon => AdminAnswer.TooMany, _ => AdminAnswer.Wrong,
+            };
+            var request = Request(AdminAction.World);
+            request.World = new WorldSettingRequest { Value = 2, Strength = 60, Seconds = 30 };
+            Assert.That(Ask(Anna, request), Is.EqualTo(expected));
+            Assert.That(_world.Done, Is.EqualTo(new[] { "world Weather 2" }));
+        }
+
         [Test]
         public void Kick_IsForPlayers_NotForAdmins()
         {
@@ -508,6 +526,78 @@ namespace Game.Tests.Admin
             Ask(Anna, off);
             Run(60);
             Assert.That(_server.Compose(Anna, _message), Is.False);
+        }
+
+        // ------------------------------------------------------------------ numbers (ADR 042)
+
+        [Test]
+        public void TheNumbers_AreThoseOfThePlayerTheAdminLooksAt_AlsoAfterItHasLeft()
+        {
+            var records = new AdminRecords();
+            _world.Records = records;
+            records.Numbers[Account("Bob")] = new ShooterNumbers { Shots = 12, PlayerHits = 3 };
+            Ask(Anna, Request(AdminAction.Look, "Bob"));
+            Assert.That(_message.NumbersOf, Is.EqualTo(Guid.Empty), "the panel is closed: no list, no numbers");
+            Ask(Anna, Request(AdminAction.Watch));
+            Assert.That((_message.NumbersOf, _message.Numbers.Shots), Is.EqualTo((Character("Bob"), 12)));
+
+            records.Numbers[Account("Bob")] = new ShooterNumbers { Shots = 13 };
+            Run(NetworkTimings.ServerTickRate);
+            Assert.That(_server.Compose(Anna, _message) && _message.Numbers.Shots == 13, "with every list");
+            Go(Bob);
+            Run(NetworkTimings.ServerTickRate);
+            Assert.That(_server.Compose(Anna, _message) && _message.Numbers.Shots == 13, "gone, not forgotten");
+
+            Ask(Anna, Request(AdminAction.Look, "Anna"));
+            Assert.That((_message.NumbersOf, _message.Numbers), Is.EqualTo((Character("Anna"), default(ShooterNumbers))), "nothing counted yet");
+            Ask(Anna, Request(AdminAction.Look, "Nobody"));
+            Assert.That(_message.HasPlayers && _message.NumbersOf == Guid.Empty);
+            Ask(Anna, Request(AdminAction.Look));
+            Assert.That(_message.HasPlayers && _message.NumbersOf == Guid.Empty);
+        }
+
+        [Test]
+        public void OddNumbers_OnlyAskSomebodyToLook()
+        {
+            var records = new AdminRecords();
+            _world.Records = records;
+            ComeIn(Cora, "Cora", PlayerRole.Player);
+            Ask(Anna, Request(AdminAction.Watch));
+            records.Numbers[Account("Bob")] = new ShooterNumbers { Shots = 100, Refused = 9, WrongDirection = 9 };
+            records.Signs[Account("Bob")] = OddSigns.WrongDirection;
+            LogAssert.Expect(LogType.Warning, new Regex("^\\[Suspect\\] look at this player: \"Bob\" \\(account .*\\): 9 shots would have hit where it was not looking\\. .*100 shots, 9 refused"));
+            Run(NetworkTimings.ServerTickRate);
+            Assert.That(_server.Compose(Anna, _message));
+            Assert.That(_message.Players.Where(p => p.Has(AdminPlayerFlags.Odd)).Select(p => p.Name), Is.EqualTo(new[] { "Bob" }));
+            Assert.That(_world.Done, Is.Empty, "nothing is done to Bob");
+            Assert.That(_api.Asked, Is.Empty);
+            Assert.That(_server.Compose(Bob, _message), Is.False, "and Bob is not told");
+
+            var judged = records.Judged;
+            Run(10 * NetworkTimings.ServerTickRate);
+            Assert.That(records.Judged - judged, Is.EqualTo(10 * 3), "each of the three once a second");
+            Run((int)AdminServer.RememberTicks);
+            Assert.That(_server.Compose(Anna, _message) && !_message.Players.Any(p => p.Has(AdminPlayerFlags.Odd)), "ten minutes later it is an ordinary line again");
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        /// <summary>Every reason has words, and none of them is a verdict.</summary>
+        [Test]
+        public void TheWordsAboutOddNumbers_AccuseNobody()
+        {
+            var numbers = new ShooterNumbers { Shots = 200, Refused = 90, WrongDirection = 21, NotFired = 32, LateView = 43, Throttled = 54 * 30, PlayerHits = 65, Headshots = 60, HitCentimetres = 65 * 7600, Kills = 8 };
+            var shown = string.Join(" ", AdminWords.Of(numbers, true));
+            foreach (var word in new[] { "21", "32", "43", "54 s", "65", "92 %", "76 m", "Look at this player" })
+            {
+                Assert.That(shown, Does.Contain(word));
+            }
+
+            foreach (OddSigns sign in Enum.GetValues(typeof(OddSigns)))
+            {
+                var why = AdminText.Why(sign, numbers);
+                Assert.That(why.StartsWith("."), Is.EqualTo(sign == OddSigns.None), why);
+                Assert.That((why + shown).ToLowerInvariant(), Does.Not.Contain("cheat").And.Not.Contain("hack").And.Not.Contain("aimbot"));
+            }
         }
 
         [TestCase("a\nb\r\tc", "a b  c")]

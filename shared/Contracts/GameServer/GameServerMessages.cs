@@ -35,6 +35,9 @@ namespace Game.Contracts.GameServer
 
         /// <summary>The build it runs, for the records. May be empty.</summary>
         public string build;
+
+        /// <summary>The published content it plays with (ADR 040); 0 = what the build has.</summary>
+        public long contentVersion;
     }
 
     /// <summary>Answer of <c>POST</c> <see cref="Api.ApiRoutes.GameServerRuns"/> (201). The run's journal starts at number 1.</summary>
@@ -49,6 +52,9 @@ namespace Game.Contracts.GameServer
         /// <see cref="Items.ItemReasons.Trade"/>. An older API sends none: then the game server uses none of them.
         /// </summary>
         public string[] reasons;
+
+        /// <summary>The same for <see cref="JournalKinds"/> beyond the first four, such as <see cref="JournalKinds.Mission"/>.</summary>
+        public string[] kinds;
     }
 
     /// <summary>Body of <c>POST</c> <see cref="Api.ApiRoutes.GameServerJoins"/>: redeem a join ticket.</summary>
@@ -112,6 +118,9 @@ namespace Game.Contracts.GameServer
         /// null or with empty fields, see <see cref="PlayerStandingDto"/>.
         /// </summary>
         public PlayerStandingDto standing;
+
+        /// <summary>Its missions (ADR 039). An older API sends none.</summary>
+        public MissionProgressDto[] missions;
     }
 
     /// <summary>Values of <see cref="JournalEntryDto.kind"/>.</summary>
@@ -128,6 +137,30 @@ namespace Game.Contracts.GameServer
 
         /// <summary>The character left the world. The last entry about it until it joins again.</summary>
         public const string Left = "left";
+
+        /// <summary>
+        /// A mission went on, ended or was given up (ADR 039): <see cref="JournalEntryDto.characterId"/> and
+        /// <see cref="JournalEntryDto.mission"/>. Only for an API that lists it in <see cref="StartRunResponse.kinds"/>: an older
+        /// one refuses the whole batch.
+        /// </summary>
+        public const string Mission = "mission";
+    }
+
+    /// <summary>How far one character is with one mission (ADR 039).</summary>
+    [Serializable]
+    public class MissionProgressDto
+    {
+        /// <summary>The mission's id text, never its number.</summary>
+        public string missionId;
+
+        /// <summary>False: not under way (finished or given up).</summary>
+        public bool started;
+
+        /// <summary>The step to do next, from 0; only when <see cref="started"/>.</summary>
+        public int step;
+
+        /// <summary>When it can be started again, ISO-8601 UTC; empty = now.</summary>
+        public string openAgainAt;
     }
 
     /// <summary>One <c>ItemChange</c> of the game server's rules (ADR 007 I10).</summary>
@@ -168,6 +201,9 @@ namespace Game.Contracts.GameServer
 
         /// <summary><see cref="JournalKinds.State"/> only.</summary>
         public CharacterStateDto state;
+
+        /// <summary><see cref="JournalKinds.Mission"/> only.</summary>
+        public MissionProgressDto mission;
     }
 
     /// <summary>
@@ -205,5 +241,8 @@ namespace Game.Contracts.GameServer
         /// rolled back stops using a reason after its next batch. An older API sends none: then the game server uses none.
         /// </summary>
         public string[] reasons;
+
+        /// <summary>The same list as <see cref="StartRunResponse.kinds"/>, in every answer.</summary>
+        public string[] kinds;
     }
 }

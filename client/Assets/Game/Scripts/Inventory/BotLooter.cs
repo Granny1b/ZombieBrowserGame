@@ -29,7 +29,8 @@ namespace Game.Inventory
     /// What a bot does with items (ADR 007 V5): walks to things nearby, picks them up, empties bodies and crates, and now
     /// and then drops, splits, moves, swaps, equips or uses something, so every request runs while it also fights. It knows
     /// only what a client knows. With <see cref="Needs"/> it also looks after itself (ADR 023 S9): a bandage when bleeding,
-    /// a medkit below 50 HP, food below 30 % and a drink below 30 %, the first fitting stack in the backpack.
+    /// a medkit below 50 HP, food below 30 % and a drink below 30 %, the first fitting stack in the backpack. What parts it
+    /// finds it puts on its weapons and takes off again (ADR 034).
     /// </summary>
     public sealed class BotLooter
     {
@@ -82,6 +83,12 @@ namespace Game.Inventory
         /// </summary>
         public static bool WeaponBusy { get; set; }
 
+        /// <summary>Parts this bot process put on weapons and took off, and how often the server said no (ADR 034).</summary>
+        public static int PartsFitted { get; private set; }
+
+        public static int PartsTakenOff { get; private set; }
+        public static int PartsRefused { get; private set; }
+
         /// <summary>Uses the server refused.</summary>
         public static int UsesRefused { get; private set; }
 
@@ -100,6 +107,7 @@ namespace Game.Inventory
             WeaponBusy = false;
             UsesForBleeding = UsesForHealth = UsesForFood = UsesForWater = 0;
             UsesRefused = UsesUnanswered = 0;
+            PartsFitted = PartsTakenOff = PartsRefused = 0;
             StopHolding();
         }
 
@@ -119,6 +127,7 @@ namespace Game.Inventory
         private float _giveUp;
         private float _nextSearch;
         private float _nextChore;
+        private float _nextPart;
         private float _nextTreat;
         private Want _wanted;
         private float _askAt = -1f; // < 0: nothing waits to be asked for
@@ -126,6 +135,9 @@ namespace Game.Inventory
 
         /// <summary>False in tests that watch the treating alone: no random chores (a chore can be a use too).</summary>
         internal bool DoesChores { get; set; } = true;
+
+        /// <summary>It is for these items and weapon numbers only.</summary>
+        public ItemContent Content => _content;
 
         public BotLooter(ClientInventory inventory, ItemContent content, int seed)
         {
@@ -146,6 +158,7 @@ namespace Game.Inventory
             if (!HoldsFire && DoesChores)
             {
                 Chore(slotInHands, now); // a chore could drop or move what is being used
+                ChangeParts(now);
             }
 
             if (_containers.Handle != 0u)
@@ -361,6 +374,15 @@ namespace Game.Inventory
 
         private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount)
         {
+            if (request.Kind == InventoryRequestKind.Fit || request.Kind == InventoryRequestKind.Unfit)
+            {
+                var done = reply == InventoryReply.Done;
+                PartsRefused += done ? 0 : 1;
+                PartsFitted += done && request.Kind == InventoryRequestKind.Fit ? 1 : 0;
+                PartsTakenOff += done && request.Kind == InventoryRequestKind.Unfit ? 1 : 0;
+                return;
+            }
+
             if (request.Kind != InventoryRequestKind.Use || request.Handle != _useHandle || _useAskedAt < 0f ||
                 reply == InventoryReply.UseStarted)
             {
@@ -470,6 +492,44 @@ namespace Game.Inventory
                 default:
                     Equip(now);
                     break;
+            }
+        }
+
+        // Every few seconds a part goes on a weapon that takes it, or one comes off; mostly on, or there would be few to see.
+        private void ChangeParts(float now)
+        {
+            if (now < _nextPart)
+            {
+                return;
+            }
+
+            _nextPart = now + 1.5f + (float)_random.NextDouble() * 4f;
+            var gun = _inventory.Equipment[_random.Next(3)];
+            if (gun.IsEmpty || !_content.Catalog.IsItem(gun.Item))
+            {
+                return;
+            }
+
+            if (_random.Next(3) > 0)
+            {
+                foreach (var item in _inventory.Backpack)
+                {
+                    if (!item.IsEmpty && _content.Catalog.IsItem(item.Item) && _content.Catalog.PartGoesOn(gun.Item, item.Item))
+                    {
+                        _inventory.RequestFit(item.Handle, gun.Handle);
+                        return;
+                    }
+                }
+            }
+
+            var place = _random.Next(WeaponParts.Places);
+            for (var i = 0; i < WeaponParts.Places; i++, place = (place + 1) % WeaponParts.Places)
+            {
+                if (gun.Parts[place] != 0)
+                {
+                    _inventory.RequestUnfit(gun.Handle, place);
+                    return;
+                }
             }
         }
 

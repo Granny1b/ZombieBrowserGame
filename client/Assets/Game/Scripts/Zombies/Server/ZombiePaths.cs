@@ -56,14 +56,7 @@ namespace Game.Zombies.Server
         /// <summary>The paths of the loaded level, or null when it has none (zombies then walk straight and slide along walls).</summary>
         public static IZombiePaths ForLevel(MapInfo map)
         {
-            _instance.Remove(); // a server that starts again in the same process
-            if (_built != null)
-            {
-                if (Application.isPlaying) UnityEngine.Object.Destroy(_built);
-                else UnityEngine.Object.DestroyImmediate(_built);
-                _built = null;
-            }
-
+            Unload(); // a server that starts again in the same process
             // Only a generated map has places for zombies. The grey box has rules of a map and nothing baked.
             if (map != null && (map.ZombiePaths != null || map.GroundPoints.Length > 0))
             {
@@ -89,6 +82,18 @@ namespace Game.Zombies.Server
             _instance = NavMesh.AddNavMeshData(data);
             Debug.Log($"[Zombies] paths: built from {colliders} colliders in {watch.ElapsedMilliseconds} ms");
             return new NavMeshZombiePaths();
+        }
+
+        /// <summary>Takes the paths of <see cref="ForLevel"/> away again.</summary>
+        public static void Unload()
+        {
+            _instance.Remove();
+            if (_built != null)
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(_built);
+                else UnityEngine.Object.DestroyImmediate(_built);
+                _built = null;
+            }
         }
 
         /// <summary>

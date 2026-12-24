@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Net;
 using UnityEngine;
 
 namespace Game.Admin
@@ -28,6 +29,12 @@ namespace Game.Admin
 
         /// <summary>No game for <see cref="AdminRequest.Minutes"/>; 0 ends it.</summary>
         Ban = 11,
+
+        /// <summary>The panel shows this player: its numbers come with the list from now on (ADR 042). Empty = nobody's.</summary>
+        Look = 12,
+
+        /// <summary>Changes something about the world of this server, e.g. its weather (ADR 044): <see cref="AdminRequest.World"/>.</summary>
+        World = 13,
     }
 
     /// <summary>Client -> server. Which fields count depends on the action (<see cref="AdminCodec.FieldsOf"/>); the others are not sent.</summary>
@@ -50,6 +57,7 @@ namespace Game.Admin
         public byte Count;
         public int Minutes;
         public string Reason;
+        public WorldSettingRequest World;
     }
 
     /// <summary>On the wire as a byte: append only.</summary>
@@ -92,6 +100,9 @@ namespace Game.Admin
 
         /// <summary>The account service does this only to who is or was in this run of the server, and to no admin.</summary>
         NotThisRun = 12,
+
+        /// <summary>This server runs without what should be changed.</summary>
+        Off = 13,
     }
 
     [Flags]
@@ -108,6 +119,9 @@ namespace Game.Admin
 
         /// <summary>The one who reads this.</summary>
         Self = 32,
+
+        /// <summary>The server found its numbers odd in the last ten minutes: worth a look, no proof (ADR 042).</summary>
+        Odd = 64,
     }
 
     /// <summary>One line of the list of players.</summary>
@@ -144,9 +158,16 @@ namespace Game.Admin
 
         public readonly List<AdminPlayerInfo> Players = new List<AdminPlayerInfo>();
 
+        /// <summary>Only with the list: whose <see cref="Numbers"/> these are; empty = there are none.</summary>
+        public Guid NumbersOf;
+
+        public ShooterNumbers Numbers;
+
         public void Clear()
         {
             GodMode = HasPlayers = false;
+            NumbersOf = Guid.Empty;
+            Numbers = default;
             Answers.Clear();
             Players.Clear();
         }

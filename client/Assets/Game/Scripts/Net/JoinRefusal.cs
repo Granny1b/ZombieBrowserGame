@@ -33,6 +33,9 @@ namespace Game.Net
 
         /// <summary>An admin sent the player out (ADR 017). It may come back, but not by itself.</summary>
         Kicked = 9,
+
+        /// <summary>Every place is taken (ADR 036). Trying again later helps.</summary>
+        ServerFull = 10,
     }
 
     public static class JoinRefusals

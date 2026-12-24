@@ -1,4 +1,5 @@
 using System;
+using Game.Core;
 using UnityEngine;
 
 namespace Game.Zombies
@@ -47,15 +48,48 @@ namespace Game.Zombies
         [Min(0f)] public float DetailDelay = 0.5f;
 
         private static ZombieLookSettings _active;
+        private static ZombieLookSettings _ofLevel;
+        private static PictureLevel _level;
 
+        /// <summary>For the player's picture level. Medium is the asset itself, so changes to it in play mode are seen there only.</summary>
         public static ZombieLookSettings Active
         {
             get
             {
                 if (_active == null) _active = Resources.Load<ZombieLookSettings>(ResourcePath);
                 if (_active == null) _active = CreateInstance<ZombieLookSettings>();
-                return _active;
+                var level = GameSettings.Active.Picture;
+                if (level == PictureLevel.Medium) return _active;
+                if (_ofLevel == null || _level != level)
+                {
+                    if (_ofLevel != null) DestroyImmediate(_ofLevel);
+                    (_ofLevel, _level) = (_active.For(level), level);
+                }
+
+                return _ofLevel;
             }
+        }
+
+        /// <summary>
+        /// A copy with less or more work (ADR 035). Only looks: how many zombies there are, where they stand and when they
+        /// strike is the same for everybody. Those next to the player move in full on every level.
+        /// </summary>
+        public ZombieLookSettings For(PictureLevel level)
+        {
+            var copy = Instantiate(this);
+            copy.hideFlags = HideFlags.DontSave;
+            if (level == PictureLevel.Medium) return copy;
+            var isLow = level == PictureLevel.Low;
+            copy.FullMotionCount = Share(FullMotionCount, isLow ? 0.5f : 1.6f);
+            copy.FullMotionDistance = FullMotionDistance * (isLow ? 0.7f : 1.4f);
+            copy.BakesPerFrame = Share(BakesPerFrame, isLow ? 0.5f : 1.5f);
+            copy.ShadowCount = Share(ShadowCount, isLow ? 0.3f : 1f);
+            copy.ShadowDistance = ShadowDistance * (isLow ? 0.7f : 1.5f);
+            for (var i = 0; i < copy.PosesPerSecond.Length; i++) copy.PosesPerSecond[i] = PosesPerSecond[i] * (isLow ? 0.7f : 1.3f);
+            for (var i = 0; i < copy.DetailDistances.Length; i++) copy.DetailDistances[i] = DetailDistances[i] * (isLow ? 0.7f : 1.4f);
+            return copy;
+
+            int Share(int count, float share) => count > 0 ? Mathf.Max(1, Mathf.RoundToInt(count * share)) : 0;
         }
 
         public int Levels => DetailDistances.Length + 1;
@@ -78,6 +112,6 @@ namespace Game.Zombies
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => _active = null;
+        private static void ResetStatics() => _active = _ofLevel = null;
     }
 }

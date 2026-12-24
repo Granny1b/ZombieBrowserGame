@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9d25406f689e944694dd97999dd6d44, type: 3}
+  m_Name: mission.24
+  m_EditorClassIdentifier: Game.Missions::Game.Missions.MissionDefinition
+  Id: mission.24
+  Title: Shutter Time
+  Place: Pacific Mall
+  RepeatMinutes: 60
+  Steps:
+  - StationId: 24-1
+    Text: Read the van log
+    Kind: 0
+    Seconds: 3
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: 24-2
+    Text: Find the staff code
+    Kind: 0
+    Seconds: 3
+    RadiusM: 2
+    NoiseM: 0
+  - StationId: 24-3
+    Text: Reset the shutters
+    Kind: 0
+    Seconds: 5
+    RadiusM: 2
+    NoiseM: 90
+  - StationId: 24-4
+    Text: Cancel the mall alarm
+    Kind: 0
+    Seconds: 6
+    RadiusM: 2
+    NoiseM: 130
+    Guard:
+      ZombieId: zombie.floor_manager
+      Number: 1
+      When: 2
+  Rewards:
+  - ItemId: ammo.9mm
+    Amount: 60
+  - ItemId: ammo.45acp
+    Amount: 60
+  - ItemId: ammo.762
+    Amount: 20
+  - ItemId: med.medkit
+    Amount: 2
+  - ItemId: food.beans
+    Amount: 4
+  - ItemId: drink.water
+    Amount: 4

@@ -62,7 +62,7 @@ namespace Game.Net.FishNet.Admin
 
             _next = Time.time + 1f;
             var request = new AdminRequest { Reason = "bot" };
-            switch (_step++ % 14)
+            switch (_step++ % 17)
             {
                 case 0: (request.Action, request.On) = (AdminAction.Watch, true); break;
                 case 1: (request.Action, request.On) = (AdminAction.GodMode, true); break;
@@ -78,9 +78,18 @@ namespace Game.Net.FishNet.Admin
                 case 11: (request.Action, request.On) = (AdminAction.GodMode, false); break;
                 case 12: (request.Action, request.Player) = (AdminAction.Kick, Other()); break;
                 case 13: (request.Action, request.Player, request.Minutes) = (AdminAction.Ban, Other(), 1); break;
+                case 14: (request.Action, request.Player) = (AdminAction.Look, Other()); break;
+                case 15: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Value = 1, Strength = 60, Seconds = 10 }); break;
+                case 16: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Automatic = true, Seconds = 10 }); break;
             }
 
             var number = ClientAdmin.Local.Send(request);
+            if (ClientAdmin.Local.NumbersOf != Guid.Empty)
+            {
+                var n = ClientAdmin.Local.Numbers;
+                Debug.Log($"[Bot] admin numbers of {ClientAdmin.Local.NumbersOf}: {n.Shots} shots, {n.Refused} refused, {n.PlayerHits} hit players, {n.Kills} kills, {n.Throttled} throttled");
+            }
+
             Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Bot] admin request {0}: {1} for {2}, at {3:0.0} with {4} in the list, god {5}",
                 number, request.Action, request.Player, NetServices.LocalPlayer.position, ClientAdmin.Local.Players.Count, ClientAdmin.Local.GodMode));
         }

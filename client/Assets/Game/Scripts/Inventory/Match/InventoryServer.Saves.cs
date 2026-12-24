@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Game.Contracts.Common;
+using Game.Contracts.GameServer;
 using Game.Inventory.Server;
 using Game.Net;
 using Game.Persistence;
@@ -33,6 +34,8 @@ namespace Game.Inventory.Match
         internal Func<double> Clock { get; set; } = () => Time.realtimeSinceStartupAsDouble;
 
         internal SaveLink Link => _link;
+
+        public int SavesWaiting => _link != null ? (int)(_link.LastSeq - _link.StoredSeq) : 0;
         internal SaveSessions Sessions => _sessions;
 
         public Action<int, JoinRefusal> SendAway { get; set; }
@@ -99,7 +102,7 @@ namespace Game.Inventory.Match
                     clientId => SendAway?.Invoke(clientId, JoinRefusal.Banned));
             }
 
-            _link.Begin(saving.ServerId, saving.MapId, saving.Build, Clock());
+            _link.Begin(saving.ServerId, saving.MapId, saving.Build, Clock(), saving.ContentVersion);
             Debug.Log($"{SaveTag} characters are saved at {saving.ApiUrl} (server {saving.ServerId}, map {saving.MapId})");
         }
 
@@ -213,6 +216,13 @@ namespace Game.Inventory.Match
             (food, water, bleeding) = (place.Needs.Food, place.Needs.Water, place.Needs.Bleeding);
             return true;
         }
+
+        public MissionProgressDto[] TakeMissions(int clientId) => _link != null ? SessionOf(clientId)?.TakeMissions() : null;
+
+        public bool SaveMission(Guid character, MissionProgressDto progress) => SaveMission(character, progress, withCrate: false);
+
+        private bool SaveMission(Guid character, MissionProgressDto progress, bool withCrate) =>
+            _link != null && _sessions.IsHere(character) && _link.Mission(character, progress, withCrate);
 
         public SavedNeedsSource NeedsSource { get; set; }
 

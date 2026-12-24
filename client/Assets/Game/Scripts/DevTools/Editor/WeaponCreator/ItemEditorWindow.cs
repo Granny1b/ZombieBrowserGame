@@ -12,7 +12,7 @@ using Object = UnityEngine.Object;
 
 namespace Game.DevTools.WeaponCreator
 {
-    /// <summary>Medicine, food, vests, helmets and backpacks: what they do, what they weigh, where they are found, and new ones.</summary>
+    /// <summary>Medicine, food, vests, helmets, backpacks and weapon parts: what they do, what they weigh, where they are found, and new ones.</summary>
     public sealed class ItemEditorWindow : EditorWindow
     {
         private const string Title = "Item Editor";
@@ -95,7 +95,7 @@ namespace Game.DevTools.WeaponCreator
             Build();
         }
 
-        internal void Select(string itemId)
+        public void Select(string itemId)
         {
             _itemId = itemId;
             Build();
@@ -162,11 +162,16 @@ namespace Game.DevTools.WeaponCreator
         {
             var box = ToolUi.Section(ItemCreation.Name(item), ItemFields.Kind(item.Category) + ". Ctrl+Z takes a change back.");
             var name = new TextField { isDelayed = true, value = item.DisplayName };
-            name.RegisterValueChangedCallback(e => Edit(item, () => item.DisplayName = e.newValue.Trim().Length > 0 ? e.newValue.Trim() : item.DisplayName));
+            name.RegisterValueChangedCallback(e => Rename(item, e.newValue.Trim()));
             box.Add(ToolUi.Field("Name", name, "What players read.", width: ItemParts.Wide));
             foreach (var field in ItemFields.For(item))
             {
                 box.Add(ItemParts.Number(field.Name, field.Unit, field.Min, field.Max, field.Get(item), v => Edit(item, () => field.Set(item, v)), field.Help));
+            }
+
+            if (AttachmentCatalog.Load()?.Find(item.Id) is { } part && item.Category == ItemCategory.Attachment)
+            {
+                AddPart(box, part);
             }
 
             if (ItemFields.IsUsed(item))
@@ -200,6 +205,43 @@ namespace Game.DevTools.WeaponCreator
             return box;
         }
 
+        /// <summary>What a part changes is not in the item but in the attachment with the same id.</summary>
+        private void AddPart(VisualElement box, AttachmentDefinition part)
+        {
+            box.Add(ToolUi.Note($"Place on the weapon: {WeaponPlaces.Name(part.Slot).ToLowerInvariant()}. Where that is on each weapon is in the Weapon Creator under Attachments."));
+            box.Add(new Label("What it changes on the weapon"));
+            foreach (var field in PartField.All)
+            {
+                box.Add(ItemParts.Number(field.Name, field.Unit, field.Min, field.Max, field.Get(part), v => Edit(part, () => field.Set(part, v)), field.Help));
+            }
+
+            var silenced = new Toggle { value = part.Effects.Silenced };
+            silenced.RegisterValueChangedCallback(e => Edit(part, () => part.Effects.Silenced = e.newValue));
+            box.Add(ToolUi.Field("Quiet shot, no flash", silenced));
+            if (Array.Exists(AttachmentCatalog.Load().Standards, s => s.Part == part))
+            {
+                box.Add(ToolUi.Note("Some weapons come with this part. On those it changes nothing: it is in their own numbers."));
+            }
+        }
+
+        private void Rename(ItemDefinition item, string name)
+        {
+            if (name.Length > 0)
+            {
+                var part = item.Category == ItemCategory.Attachment ? AttachmentCatalog.Load()?.Find(item.Id) : null;
+                if (part != null)
+                {
+                    Edit(part, () => part.DisplayName = name);
+                }
+
+                Edit(item, () => item.DisplayName = name);
+            }
+            else
+            {
+                Build();
+            }
+        }
+
         private void Edit(Object item, Action edit)
         {
             Undo.RecordObject(item, "Change Item");
@@ -211,6 +253,13 @@ namespace Game.DevTools.WeaponCreator
         private VisualElement New(ItemCatalogDefinition catalog, ItemDefinition source)
         {
             var box = ToolUi.Section("Make a new one", $"It starts as a copy of {ItemCreation.Name(source)}. For another kind, click one of that kind on the left first.");
+            if (source.Category == ItemCategory.Attachment)
+            {
+                box.Clear();
+                box.Add(ToolUi.Note(ItemCreation.NoNewParts));
+                return box;
+            }
+
             var taken = ItemCreation.TakenIds(catalog);
             var problem = new Label();
             problem.style.color = ToolUi.Bad;

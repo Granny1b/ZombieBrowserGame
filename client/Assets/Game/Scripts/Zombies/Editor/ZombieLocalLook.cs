@@ -25,6 +25,19 @@ namespace Game.Zombies.Editor
             ("zombie.military_breacher", "Infected_Breacher"),
         };
 
+        /// <summary>The guards of the missions (ADR 038). Each costs download: measure the page before adding one.</summary>
+        private static readonly (string Id, string Prefab)[] Guards =
+        {
+            ("zombie.watch_commander", "Infected_T01_WatchCommander"),
+            ("zombie.cordon_marshal", "Infected_07_CordonMarshal"),
+            ("zombie.floor_manager", "Infected_24_FloorManager"),
+            ("zombie.freight_auditor", "Infected_06_FreightAuditor"),
+            ("zombie.bridge_guard", "Infected_14_BridgeGuard"),
+            ("zombie.isolation_orderly", "Infected_18_IsolationOrderly"),
+            ("zombie.flashover", "Infected_23_Flashover"),
+            ("zombie.salvage_diver", "Infected_25_SalvageDiver"),
+        };
+
         [MenuItem("Tools/Setup/Map Local Zombie Look", priority = 5)]
         public static void Create() => LocalAssetRegistrySetup.Apply(new ZombieLocalLook());
 
@@ -43,6 +56,19 @@ namespace Game.Zombies.Editor
 
                 registry.Set(new AssetRegistry.Entry { Id = id, Prefab = prefab, Scale = 1f, Data = BuildLighterMeshes(id, prefab) });
                 Debug.Log($"[Zombies] {id} -> {AssetDatabase.GetAssetPath(prefab)} (local only)");
+            }
+
+            foreach (var (id, name) in Guards)
+            {
+                var original = Find(name);
+                if (original == null)
+                {
+                    Debug.LogWarning($"[Zombies] no local prefab {name} with a ModularZombie; {id} stays a grey box.");
+                    continue;
+                }
+
+                registry.Set(ZombieGuardLook.Build(id, original));
+                Debug.Log($"[Zombies] {id} -> a plain copy of {AssetDatabase.GetAssetPath(original)} (local only)");
             }
         }
 

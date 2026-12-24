@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
+using Game.Contracts.Items;
 using Game.Inventory.Server;
 
 namespace Game.Persistence
@@ -31,6 +32,13 @@ namespace Game.Persistence
         public const double BatchSeconds = 1d;
         public const double SilenceSeconds = 10d; // the contract asks for a sign of life every 15 s
         public const double StalledSeconds = 30d;
+
+        /// <summary>
+        /// Entries in one batch while people play. A batch is built on the game's own thread, and the 2000 that the API takes
+        /// cost 28 ms there (ADR 043): one long tick for everybody whenever the API came back.
+        /// </summary>
+        public const int BatchEntries = 250;
+
         private const double LongestPause = 10d;
 
         private sealed class PendingRedeem
@@ -47,10 +55,13 @@ namespace Game.Persistence
         private StartRunRequest _start;
         private string _runId;
         private string[] _reasons;
+        private string[] _kinds = Array.Empty<string>();
         private double _now;
         private double _lastGood;
         private double _oldestWaiting = -1d;
         private bool _urgent;
+        private bool _isBehind; // more was waiting than went into the last batch: the next one follows at once
+        private bool _isStopping;
 
         private int _batchGroups; // operations in the batch that is sent again and again until there is an answer
         private bool _journalBusy;
@@ -74,9 +85,16 @@ namespace Game.Persistence
 
         /// <summary>
         /// Whether the API accepts this reason beyond the first ones (ADR 021 T6): only what it listed in its last answer, when
-        /// the run started or a batch was stored. An older API lists nothing, so this stops using a reason after one batch.
+        /// the run started or a batch was stored. An older API lists nothing, so this stops using a reason after one batch. One from
+        /// before the parts on weapons (ADR 034) refuses the entries themselves: a run does not start with it.
         /// </summary>
         public bool Knows(string reason) => _reasons != null && Array.IndexOf(_reasons, reason) >= 0;
+
+        /// <summary>
+        /// Whether the API accepts journal entries of this kind beyond the first ones (<see cref="JournalKinds"/>): only what it
+        /// listed in its last answer. Ask before every entry of such a kind: one the API does not know refuses the whole batch.
+        /// </summary>
+        public bool KnowsKind(string kind) => Array.IndexOf(_kinds, kind) >= 0;
 
         /// <summary>Why it <see cref="SaveState.Failed"/>, for the log.</summary>
         public string Failure { get; private set; } = string.Empty;
@@ -106,9 +124,13 @@ namespace Game.Persistence
         public event Action<string> Log;
 
         /// <summary>Registers the run; repeated until it works.</summary>
-        public void Begin(string serverId, string mapId, string build, double now)
+        /// <param name="contentVersion">The published numbers this server plays with; 0 = those of its build.</param>
+        public void Begin(string serverId, string mapId, string build, double now, long contentVersion = 0)
         {
-            _start = new StartRunRequest { serverId = serverId, mapId = mapId, build = build ?? string.Empty };
+            _start = new StartRunRequest
+            {
+                serverId = serverId, mapId = mapId, build = build ?? string.Empty, contentVersion = contentVersion,
+            };
             _now = _lastGood = now;
         }
 
@@ -171,6 +193,31 @@ namespace Game.Persistence
             }
 
             _urgent = true;
+        }
+
+        /// <summary>
+        /// A mission went on or ended (ADR 039). False, and nothing is sent, when the API does not take such entries.
+        /// </summary>
+        /// <param name="withItems">It belongs to the items that changed a moment ago, as in <see cref="Died"/>.</param>
+        public bool Mission(Guid character, MissionProgressDto progress, bool withItems)
+        {
+            if (State == SaveState.Failed || !KnowsKind(JournalKinds.Mission))
+            {
+                return false;
+            }
+
+            var entry = JournalEntries.Mission(character, progress);
+            if (withItems && _newest != null)
+            {
+                _newest.Add(entry);
+                LastSeq++;
+            }
+            else
+            {
+                Add(new List<JournalEntryDto> { entry });
+            }
+
+            return true;
         }
 
         /// <summary>The last entry about this character until it joins again.</summary>
@@ -282,17 +329,17 @@ namespace Game.Persistence
             }
         }
 
-        /// <summary>The server stops: send everything without waiting for more.</summary>
+        /// <summary>The server stops: send everything without waiting for more, and in few large batches, because nobody plays.</summary>
         public void Hurry()
         {
-            _urgent = true;
+            _urgent = _isStopping = true;
             _journalNotBefore = Math.Min(_journalNotBefore, _now + 1d);
             _redeemNotBefore = Math.Min(_redeemNotBefore, _now + 1d); // nobody may leave while one is open
         }
 
         private bool IsDue(double now) =>
             _groups.Count > 0
-                ? _urgent || _batchGroups > 0 || _redeeming || now - _oldestWaiting >= BatchSeconds
+                ? _urgent || _isBehind || _batchGroups > 0 || _redeeming || now - _oldestWaiting >= BatchSeconds
                 : now - _lastGood >= SilenceSeconds;
 
         private void SendBatch()
@@ -303,13 +350,14 @@ namespace Game.Persistence
             }
 
             // The same batch again until there is an answer, else as many whole operations as fit.
+            var most = _isStopping ? GameServerRules.MaxJournalEntries : BatchEntries;
             var entries = new List<JournalEntryDto>();
             var groups = 0;
             foreach (var group in _groups)
             {
                 if (_batchGroups > 0
                         ? groups == _batchGroups
-                        : groups > 0 && entries.Count + group.Count > GameServerRules.MaxJournalEntries)
+                        : groups > 0 && entries.Count + group.Count > most)
                 {
                     break;
                 }
@@ -319,7 +367,8 @@ namespace Game.Persistence
             }
 
             _batchGroups = groups;
-            if (groups == _groups.Count)
+            _isBehind = groups < _groups.Count;
+            if (!_isBehind)
             {
                 _urgent = false;
             }
@@ -337,6 +386,15 @@ namespace Game.Persistence
             {
                 _runId = answer.Value.runId;
                 _reasons = answer.Value.reasons ?? Array.Empty<string>();
+                _kinds = answer.Value.kinds ?? Array.Empty<string>();
+                if (!Knows(ItemReasons.Fit) && !Knows(ItemReasons.Unfit))
+                {
+                    // Every item entry has the field "attachments", and an older API refuses fields it does not know: the first
+                    // batch would end the run in the middle of the game. Better before anybody joins.
+                    Fail("this API is from before the parts on weapons (ADR 034) and would refuse every item change; update the API first");
+                    return;
+                }
+
                 _journalFailures = 0;
                 _lastGood = _now;
                 State = SaveState.Ready;
@@ -377,6 +435,7 @@ namespace Game.Persistence
                 }
 
                 _reasons = reasons;
+                _kinds = answer.Value.kinds ?? Array.Empty<string>();
                 _batchGroups = 0;
                 _journalFailures = 0;
                 _journalNotBefore = 0d;

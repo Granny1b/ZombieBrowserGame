@@ -26,8 +26,11 @@ internal static class StaticTokens
 
     /// <summary>Compares SHA-256 digests in constant time, so neither the content nor the length of the token leaks.</summary>
     public static bool Matches(HttpRequest request, string expectedToken) =>
-        BearerOf(request) is { } token
-        && CryptographicOperations.FixedTimeEquals(
-            SHA256.HashData(Encoding.UTF8.GetBytes(token)),
-            SHA256.HashData(Encoding.UTF8.GetBytes(expectedToken)));
+        BearerOf(request) is { } token && AreEqual(token, expectedToken);
+
+    /// <summary>The comparison of <see cref="Matches"/>, for two texts.</summary>
+    public static bool AreEqual(string sent, string expected) =>
+        CryptographicOperations.FixedTimeEquals(
+            SHA256.HashData(Encoding.UTF8.GetBytes(sent)),
+            SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
 }

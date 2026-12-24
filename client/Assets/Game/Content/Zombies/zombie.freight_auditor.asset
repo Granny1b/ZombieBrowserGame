@@ -1,0 +1,254 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c269cc3b0658a4a4c93e8f6ffe284b66, type: 3}
+  m_Name: zombie.freight_auditor
+  m_EditorClassIdentifier: Game.Zombies::Game.Zombies.ZombieDefinition
+  Id: zombie.freight_auditor
+  DisplayName: Infected Freight Auditor
+  AssetId: zombie.freight_auditor
+  Outfits: 00
+  MixOutfits: 0
+  SpawnMinTier: 0
+  SpawnMaxTier: 5
+  SpawnWeight: 0
+  Settings:
+    BodyHealthCentiHp: 12000
+    HeadHealthCentiHp: 5000
+    UpperArmHealthCentiHp: 4000
+    ForearmHealthCentiHp: 3000
+    HandHealthCentiHp: 1500
+    ThighHealthCentiHp: 6000
+    ShinHealthCentiHp: 4500
+    FootHealthCentiHp: 3000
+    LimbBodySharePermille: 350
+    LimbBulletPermille: 1000
+    LimbPelletPermille: 1000
+    LimbMeleePermille: 1000
+    OneShotSeversLimbs: 1
+    SeverMinCentiHp: 600
+    PelletsToSeverLimb: 1
+    MaxLimbsPerShot: 2
+    HelmetHits: 0
+    BodyArmorPermille: 0
+    WalkCmPerS: 110
+    RunCmPerS: 240
+    CrawlCmPerS: 44
+    CrawlOneHandCmPerS: 39
+    DragCmPerS: 25
+    TurnDegreesPerS: 240
+    CrawlTurnDegreesPerS: 70
+    DropToCrawlMs: 1200
+    BodyRadiusCm: 35
+    BodyHeightCm: 170
+    StepHeightCm: 35
+    SeparationCm: 80
+    SightCm: 2500
+    SightDegrees: 200
+    NoticeCm: 300
+    TrackMs: 3000
+    LoseTargetMs: 10000
+    HearingPermille: 600
+    HearingDelayMs: 700
+    SprintHeardCm: 1200
+    WanderRadiusCm: 800
+    WanderPauseMinMs: 2000
+    WanderPauseMaxMs: 7000
+    StandingAttack:
+      DamageCentiHp: 1500
+      WindupMs: 500
+      CooldownMs: 1500
+      CommitMs: 1000
+      ReachCm: 120
+      ArcDegrees: 110
+    CrawlingAttack:
+      DamageCentiHp: 1000
+      WindupMs: 500
+      CooldownMs: 1800
+      CommitMs: 1000
+      ReachCm: 130
+      ArcDegrees: 100
+    BiteDamagePermille: 600
+    BiteReachPermille: 800
+    CorpseMs: 20000
+    DebrisMs: 10000
+    StainMs: 30000
+    Stand:
+    - Part: 0
+      A: {x: 0, y: 82, z: -1}
+      B: {x: -3, y: 132, z: 5}
+      RadiusCm: 19
+    - Part: 1
+      A: {x: -5, y: 148, z: 15}
+      B: {x: -6, y: 158, z: 22}
+      RadiusCm: 15
+    - Part: 2
+      A: {x: -23, y: 131, z: 3}
+      B: {x: -29, y: 108, z: 20}
+      RadiusCm: 10
+    - Part: 3
+      A: {x: -29, y: 106, z: 22}
+      B: {x: -30, y: 97, z: 43}
+      RadiusCm: 11
+    - Part: 4
+      A: {x: -30, y: 94, z: 49}
+      B: {x: -30, y: 84, z: 50}
+      RadiusCm: 12
+    - Part: 5
+      A: {x: 18, y: 134, z: 3}
+      B: {x: 24, y: 106, z: 7}
+      RadiusCm: 10
+    - Part: 6
+      A: {x: 24, y: 103, z: 9}
+      B: {x: 26, y: 86, z: 23}
+      RadiusCm: 11
+    - Part: 7
+      A: {x: 26, y: 80, z: 25}
+      B: {x: 27, y: 72, z: 25}
+      RadiusCm: 12
+    - Part: 8
+      A: {x: -11, y: 76, z: -1}
+      B: {x: -14, y: 46, z: 5}
+      RadiusCm: 12
+    - Part: 9
+      A: {x: -12, y: 40, z: 5}
+      B: {x: -12, y: 18, z: 0}
+      RadiusCm: 11
+    - Part: 10
+      A: {x: -11, y: 8, z: -6}
+      B: {x: -12, y: 7, z: 14}
+      RadiusCm: 10
+    - Part: 11
+      A: {x: 11, y: 75, z: -3}
+      B: {x: 13, y: 44, z: -2}
+      RadiusCm: 12
+    - Part: 12
+      A: {x: 11, y: 38, z: -4}
+      B: {x: 10, y: 18, z: -12}
+      RadiusCm: 11
+    - Part: 13
+      A: {x: 10, y: 8, z: -20}
+      B: {x: 12, y: 7, z: 1}
+      RadiusCm: 10
+    Run:
+    - Part: 0
+      A: {x: 0, y: 84, z: 0}
+      B: {x: -3, y: 134, z: 11}
+      RadiusCm: 19
+    - Part: 1
+      A: {x: -5, y: 147, z: 24}
+      B: {x: -6, y: 157, z: 32}
+      RadiusCm: 15
+    - Part: 2
+      A: {x: -23, y: 133, z: 11}
+      B: {x: -29, y: 112, z: 27}
+      RadiusCm: 11
+    - Part: 3
+      A: {x: -29, y: 111, z: 30}
+      B: {x: -31, y: 105, z: 48}
+      RadiusCm: 13
+    - Part: 4
+      A: {x: -31, y: 103, z: 54}
+      B: {x: -31, y: 94, z: 57}
+      RadiusCm: 15
+    - Part: 5
+      A: {x: 18, y: 136, z: 10}
+      B: {x: 25, y: 110, z: 14}
+      RadiusCm: 11
+    - Part: 6
+      A: {x: 25, y: 107, z: 16}
+      B: {x: 28, y: 92, z: 28}
+      RadiusCm: 13
+    - Part: 7
+      A: {x: 28, y: 87, z: 30}
+      B: {x: 28, y: 79, z: 31}
+      RadiusCm: 15
+    - Part: 8
+      A: {x: -11, y: 78, z: -2}
+      B: {x: -12, y: 48, z: 5}
+      RadiusCm: 13
+    - Part: 9
+      A: {x: -9, y: 42, z: 2}
+      B: {x: -8, y: 24, z: -13}
+      RadiusCm: 13
+    - Part: 10
+      A: {x: -7, y: 14, z: -24}
+      B: {x: -8, y: 11, z: -8}
+      RadiusCm: 13
+    - Part: 11
+      A: {x: 12, y: 77, z: -2}
+      B: {x: 12, y: 46, z: 0}
+      RadiusCm: 13
+    - Part: 12
+      A: {x: 10, y: 40, z: -3}
+      B: {x: 7, y: 24, z: -19}
+      RadiusCm: 13
+    - Part: 13
+      A: {x: 6, y: 14, z: -31}
+      B: {x: 7, y: 11, z: -16}
+      RadiusCm: 13
+    Crawl:
+    - Part: 0
+      A: {x: 0, y: 20, z: -6}
+      B: {x: 0, y: 33, z: 42}
+      RadiusCm: 18
+    - Part: 1
+      A: {x: 0, y: 44, z: 60}
+      B: {x: -1, y: 49, z: 71}
+      RadiusCm: 15
+    - Part: 2
+      A: {x: -23, y: 32, z: 44}
+      B: {x: -40, y: 18, z: 50}
+      RadiusCm: 11
+    - Part: 3
+      A: {x: -41, y: 16, z: 54}
+      B: {x: -35, y: 11, z: 71}
+      RadiusCm: 10
+    - Part: 4
+      A: {x: -33, y: 9, z: 78}
+      B: {x: -34, y: 9, z: 91}
+      RadiusCm: 11
+    - Part: 5
+      A: {x: 23, y: 32, z: 43}
+      B: {x: 40, y: 18, z: 47}
+      RadiusCm: 11
+    - Part: 6
+      A: {x: 41, y: 16, z: 51}
+      B: {x: 35, y: 11, z: 67}
+      RadiusCm: 10
+    - Part: 7
+      A: {x: 33, y: 9, z: 75}
+      B: {x: 34, y: 9, z: 88}
+      RadiusCm: 11
+    - Part: 8
+      A: {x: -14, y: 16, z: -20}
+      B: {x: -21, y: 12, z: -46}
+      RadiusCm: 12
+    - Part: 9
+      A: {x: -19, y: 13, z: -54}
+      B: {x: -13, y: 17, z: -76}
+      RadiusCm: 10
+    - Part: 10
+      A: {x: -11, y: 16, z: -83}
+      B: {x: -10, y: 8, z: -89}
+      RadiusCm: 10
+    - Part: 11
+      A: {x: 14, y: 16, z: -20}
+      B: {x: 21, y: 12, z: -46}
+      RadiusCm: 12
+    - Part: 12
+      A: {x: 19, y: 13, z: -54}
+      B: {x: 13, y: 17, z: -76}
+      RadiusCm: 10
+    - Part: 13
+      A: {x: 11, y: 16, z: -83}
+      B: {x: 10, y: 8, z: -89}
+      RadiusCm: 10

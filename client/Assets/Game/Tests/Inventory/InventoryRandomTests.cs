@@ -13,12 +13,12 @@ namespace Game.Inventory.Tests
     /// </summary>
     public sealed class InventoryRandomTests
     {
-        private const int Steps = 4000;
+        private const int Steps = 6000;
 
         private static readonly string[] Operations =
         {
             "pickup", "drop", "move", "split", "equip", "use", "load", "unload", "fire", "wear", "spawn", "kit", "death",
-            "expire", "remove", "trade",
+            "expire", "remove", "trade", "fit", "unfit",
         };
 
         private InventoryWorld _world;
@@ -80,12 +80,12 @@ namespace Game.Inventory.Tests
 
             // The run only proves something if every operation also succeeded and was refused for many reasons.
             Assert.That(done.Where(d => d.Value < 20).Select(d => $"{d.Key} {d.Value}"), Is.Empty, "operations that hardly ran");
-            Assert.That(refused.Keys, Is.SupersetOf(new[]
+            Assert.That(new[]
             {
                 InventoryError.ItemGone, InventoryError.NotYours, InventoryError.NoSpace, InventoryError.TooHeavy,
                 InventoryError.WrongSlot, InventoryError.StackFull, InventoryError.SlotOccupied, InventoryError.InvalidSlot,
-                InventoryError.InvalidAmount, InventoryError.UnknownContainer,
-            }));
+                InventoryError.InvalidAmount, InventoryError.UnknownContainer, InventoryError.DoesNotFit,
+            }.Except(refused.Keys), Is.Empty, "reasons that never came");
         }
 
         private Dictionary<Guid, long> Weights() => _world.Characters.ToDictionary(c => c.Id, c => c.CarriedGrams);
@@ -99,7 +99,7 @@ namespace Game.Inventory.Tests
                 case "drop": return _world.Drop(actor, SomeItem(actor), SomeAmount());
                 case "move": return Move(actor);
                 case "split": return _world.Split(actor, SomeItem(actor, fits: i => i.Quantity > 1), Below(30) - 1);
-                case "equip": return _world.Equip(actor, SomeItem(actor));
+                case "equip": return _world.Equip(actor, SomeItem(actor, fits: i => Catalog[i.Item].EquipSlots != EquipSlotFlags.None));
                 case "use": return _world.Use(actor, SomeItem(actor, fits: i => Catalog[i.Item].Usable), 1 + Below(2));
                 case "load": return Load(actor);
                 case "unload": return _world.Unload(actor, SomeItem(actor, fits: i => i.LoadedRounds > 0));
@@ -110,6 +110,8 @@ namespace Game.Inventory.Tests
                 case "death": return Below(7) == 0 ? Die(actor) : _world.Drop(actor, Guid.Empty);
                 case "expire": return Below(2) == 0 ? _world.Expire(SomeItem(actor, mine: false)) : _world.Expire(Guid.Empty);
                 case "trade": return Trade(actor);
+                case "fit": return Fit(actor);
+                case "unfit": return Unfit(actor);
                 default: return RemoveBody();
             }
         }
@@ -121,7 +123,9 @@ namespace Game.Inventory.Tests
             if (Below(3) == 0 && _world.TryFind(item, out var from, out var moved))
             {
                 // Onto another item of the same kind: a merge, or a refusal when that stack is full.
-                var same = SomeItem(actor, fits: i => i.Item == moved.Item && i.Id != moved.Id);
+                var full = Below(2) == 0;
+                var same = SomeItem(actor, fits: i => i.Item == moved.Item && i.Id != moved.Id &&
+                                                      (!full || i.Quantity == Catalog[i.Item].MaxStack));
                 to = _world.TryFind(same, out var at, out _) ? at : from;
             }
 
@@ -141,6 +145,32 @@ namespace Game.Inventory.Tests
 
             return result;
         }
+
+        /// <summary>ADR 034: mostly a part and a weapon it goes on, now and then any two things.</summary>
+        private InventoryResult Fit(Guid actor)
+        {
+            var part = SomeItem(actor, fits: i => Catalog[i.Item].PartNumber > 0);
+            return _world.Fit(actor, part, SomeItem(actor, fits: i =>
+                _world.TryFind(part, out _, out var p) && Catalog[p.Item].PartNumber > 0 && Catalog.PartFits(i.Item, p.Item)));
+        }
+
+        /// <summary>Mostly somebody who has a weapon with a part, and the place it is in.</summary>
+        private InventoryResult Unfit(Guid actor)
+        {
+            var owners = _players.Where(p => Carried(p).Any(i => !i.Parts.IsEmpty)).ToList();
+            actor = Below(8) > 0 && owners.Count > 0 ? Any(owners) : actor;
+            var weapon = SomeItem(actor, fits: i => !i.Parts.IsEmpty);
+            var place = Below(WeaponParts.Places + 2) - 1;
+            if (Below(4) > 0 && _world.TryFind(weapon, out _, out var item) && !item.Parts.IsEmpty)
+            {
+                place = Any(Enumerable.Range(0, WeaponParts.Places).Where(n => item.Parts[n] > 0).ToList());
+            }
+
+            return _world.Unfit(actor, weapon, place);
+        }
+
+        private IEnumerable<ItemInstance> Carried(Guid who) => _world.Containers.Where(c => c.Owner.IsCharacter(who))
+            .SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(slot => c[slot])).Where(i => !i.IsEmpty);
 
         private List<ItemInstance> Offer(Guid who)
         {

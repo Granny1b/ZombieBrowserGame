@@ -126,6 +126,7 @@ namespace Game.Tests.Zombies
         public readonly List<ZombiePrey> Players = new List<ZombiePrey>();
         public readonly ZombieDefinition Definition;
         public Vector3 ClientAt = Vector3.zero;
+        public ScopeSight Sight;
         public bool ClientListens = true;
         public uint Tick = 100;
         public int LastBytes;
@@ -133,13 +134,15 @@ namespace Game.Tests.Zombies
         public readonly ZombieMessage In = new ZombieMessage();
         private readonly List<byte> _bytes = new List<byte>();
 
-        public ZombieTestWorld(int capacity = 64, uint seed = 7)
+        public ZombieTestWorld(int capacity = 64, uint seed = 7, int perClient = 0)
         {
             Definition = ScriptableObject.CreateInstance<ZombieDefinition>();
             var definitions = new[] { Definition };
             ZombieCatalog.RegisterHitShapes(definitions);
             Server = new ZombieServer(Level);
-            Server.Begin(definitions, capacity, seed);
+            var rules = ZombieCrowdRules.Default;
+            if (perClient > 0) rules.MaxPerClient = perClient;
+            Server.Begin(definitions, capacity, seed, rules);
             Validation = new HitValidationService(HitboxHistory.DefaultCapacity, Level) { LogShots = false, MatchSecret = seed };
             Validation.ResultSink = new ShotResultRouter(PlayerHits, Server);
         }
@@ -160,7 +163,7 @@ namespace Game.Tests.Zombies
                 Server.Step(Tick, Players, Validation, PlayerHits);
                 _pellets.Clear();
                 if (!ClientListens) continue;
-                if (Server.Compose(Client, ClientAt, Tick, _out)) Deliver();
+                if (Server.Compose(Client, ClientAt, Tick, _out, Sight)) Deliver();
                 else LastBytes = 0;
             }
         }

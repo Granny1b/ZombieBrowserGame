@@ -21,6 +21,7 @@ namespace Game.Inventory.Match
             public readonly Guid[] Ids = new Guid[WeaponSlots];
             public readonly int[] Items = new int[WeaponSlots];
             public readonly int[] Rounds = new int[WeaponSlots];
+            public readonly ulong[] Parts = new ulong[WeaponSlots];
 
             /// <summary>Spare rounds per ammo key, also of ammo no weapon here uses.</summary>
             public readonly int[] Spare;
@@ -32,6 +33,7 @@ namespace Game.Inventory.Match
                 Array.Copy(other.Ids, Ids, WeaponSlots);
                 Array.Copy(other.Items, Items, WeaponSlots);
                 Array.Copy(other.Rounds, Rounds, WeaponSlots);
+                Array.Copy(other.Parts, Parts, WeaponSlots);
                 Array.Copy(other.Spare, Spare, Spare.Length);
             }
         }
@@ -131,15 +133,16 @@ namespace Game.Inventory.Match
         // ------------------------------------------------------------------ announcing
 
         /// <summary>
-        /// Whether the weapon step loses something when <paramref name="changes"/> happen: a weapon leaves its slot, or fewer
-        /// spare rounds for a weapon that is carried. Then the request has to wait for its tick.
+        /// Whether the weapon step loses something when <paramref name="changes"/> happen: a weapon leaves its slot or gets
+        /// other parts (ADR 034), or fewer spare rounds for a weapon that is carried. Then the request has to wait for its tick.
         /// </summary>
         public bool TakesAway(IReadOnlyList<ItemChange> changes)
         {
             Read(_scratch, changes);
             for (var slot = 0; slot < WeaponSlots; slot++)
             {
-                if (_planned.Ids[slot] != Guid.Empty && _planned.Ids[slot] != _scratch.Ids[slot])
+                if (_planned.Ids[slot] != Guid.Empty &&
+                    (_planned.Ids[slot] != _scratch.Ids[slot] || _planned.Parts[slot] != _scratch.Parts[slot]))
                 {
                     return true;
                 }
@@ -217,6 +220,11 @@ namespace Game.Inventory.Match
             }
 
             Read(_scratch, changes);
+            if (deferred != null)
+            {
+                KeepGainsForLater();
+            }
+
             var change = Difference(null);
             if (change.IsEmpty && deferred == null && hold == null)
             {
@@ -246,6 +254,21 @@ namespace Game.Inventory.Match
         }
 
         /// <summary>
+        /// Something that waits for its tick also puts rounds in the backpack: those that do not fit in a smaller magazine
+        /// (ADR 034). How many is only known then, because the weapon can still fire, so they are announced after it ran.
+        /// </summary>
+        private void KeepGainsForLater()
+        {
+            for (var key = 0; key < _scratch.Spare.Length; key++)
+            {
+                if (_scratch.Spare[key] > _planned.Spare[key] && Uses(_planned, key))
+                {
+                    _scratch.Spare[key] = _planned.Spare[key];
+                }
+            }
+        }
+
+        /// <summary>
         /// From what the step will have to what <c>_scratch</c> says. With <paramref name="applied"/>, a change that was just
         /// applied, also a weapon it brought in whose magazine is not the announced one any more.
         /// </summary>
@@ -256,18 +279,23 @@ namespace Game.Inventory.Match
             {
                 if (_scratch.Ids[slot] == _planned.Ids[slot])
                 {
-                    if (applied != null && IsStale(applied, slot))
+                    var isRefit = _scratch.Ids[slot] != Guid.Empty && _scratch.Parts[slot] != _planned.Parts[slot];
+                    if (applied != null && (isRefit || IsStale(applied, slot)))
                     {
-                        change.Slots.Add(New(slot, _scratch));
+                        change.Slots.Add(New(slot, _scratch)); // the item's own rounds: the step may have let go of some
+                    }
+                    else if (isRefit)
+                    {
+                        change.Slots.Add(Moved(slot, slot));
                     }
 
                     continue;
                 }
 
                 var from = _scratch.Ids[slot] == Guid.Empty ? -1 : Array.IndexOf(_planned.Ids, _scratch.Ids[slot]);
-                change.Slots.Add(from >= 0
-                    ? new LoadoutChange.SlotChange { Slot = (byte)slot, From = (sbyte)from }
-                    : New(slot, _scratch));
+                change.Slots.Add(from < 0 || applied != null && _scratch.Parts[slot] != _planned.Parts[from]
+                    ? New(slot, _scratch)
+                    : Moved(slot, from));
             }
 
             for (var key = 0; key < _scratch.Spare.Length; key++)
@@ -285,6 +313,15 @@ namespace Game.Inventory.Match
                 }
             }
 
+            return change;
+        }
+
+        /// <summary>A weapon the step has already, from a slot to a slot, with other parts when they changed.</summary>
+        private LoadoutChange.SlotChange Moved(int slot, int from)
+        {
+            var change = _scratch.Parts[slot] != _planned.Parts[from] ? New(slot, _scratch) : new LoadoutChange.SlotChange();
+            change.Slot = (byte)slot;
+            change.From = (sbyte)from;
             return change;
         }
 
@@ -508,6 +545,10 @@ namespace Game.Inventory.Match
                 {
                     problems.Add($"Character {_character.Id} slot {slot}: the step has weapon {loadout.WeaponIndexAt(slot)}, the items {expected}.");
                 }
+                else if (expected >= 0 && entry.Parts != item.Parts.Packed)
+                {
+                    problems.Add($"Character {_character.Id} slot {slot}: the step has parts {entry.Parts:x}, the items {item.Parts.Packed:x}.");
+                }
                 else if (expected >= 0 && entry.AmmoKey >= 0)
                 {
                     var spare = _character.CountInBackpack(_content.ItemOfAmmo(entry.AmmoKey));
@@ -552,6 +593,15 @@ namespace Game.Inventory.Match
             }
 
             return packed;
+        }
+
+        /// <summary>The parts on them, for <see cref="IInventoryPlayer.SetCarriedParts"/>.</summary>
+        public void CarriedParts(ulong[] into)
+        {
+            for (var slot = 0; slot < WeaponSlots; slot++)
+            {
+                into[slot] = _character.Equipment[slot].Parts.Packed;
+            }
         }
 
         private void Read(Holding into, IReadOnlyList<ItemChange> changes)
@@ -605,12 +655,14 @@ namespace Game.Inventory.Match
             into.Ids[slot] = item.Id;
             into.Items[slot] = item.IsEmpty ? -1 : item.Item;
             into.Rounds[slot] = item.LoadedRounds;
+            into.Parts[slot] = item.Parts.Packed;
         }
 
         private LoadoutChange.SlotChange New(int slot, Holding holding)
         {
             var change = new LoadoutChange.SlotChange { Slot = (byte)slot, From = LoadoutChange.NotFromSlot };
-            if (holding.Ids[slot] != Guid.Empty && _content.TryGet(_content.WeaponOf(holding.Items[slot]), out change.Entry))
+            if (holding.Ids[slot] != Guid.Empty && 
+                _content.TryGet(_content.WeaponOf(holding.Items[slot]), holding.Parts[slot], out change.Entry))
             {
                 change.Entry.Magazine = (byte)holding.Rounds[slot];
             }

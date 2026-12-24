@@ -68,7 +68,39 @@ namespace Game.Tests.Admin
             return true;
         }
 
+        public WorldSettingResult WorldAnswer;
+
+        public WorldSettingResult SetWorld(in WorldSettingRequest request, out string what)
+        {
+            what = $"world {request.Setting} {request.Value}";
+            Done.Add(what);
+            return WorldAnswer;
+        }
+
         public void Kick(int clientId) => Done.Add($"kick {clientId}");
+
+        public IShooterRecords Records { get; set; }
+    }
+
+    /// <summary>Numbers as a test wants them.</summary>
+    internal sealed class AdminRecords : IShooterRecords
+    {
+        public readonly Dictionary<Guid, ShooterNumbers> Numbers = new Dictionary<Guid, ShooterNumbers>();
+        public readonly Dictionary<Guid, OddSigns> Signs = new Dictionary<Guid, OddSigns>(); // once each
+        public int Judged;
+
+        public bool TryGetNumbers(Guid account, out ShooterNumbers numbers) => Numbers.TryGetValue(account, out numbers);
+
+        public void CountKill(int entityId) => throw new NotSupportedException();
+
+        public void CountThrottled(int entityId, int ticks) => throw new NotSupportedException();
+
+        public OddSigns Judge(Guid account, uint tick, out ShooterNumbers recent)
+        {
+            Judged++;
+            Numbers.TryGetValue(account, out recent);
+            return Signs.Remove(account, out var signs) ? signs : OddSigns.None;
+        }
     }
 
     /// <summary>The API: keeps what it was asked and answers when the test says so.</summary>

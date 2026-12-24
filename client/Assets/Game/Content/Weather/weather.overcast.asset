@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4447631a38b453f44b298e55daf58c89, type: 3}
+  m_Name: weather.overcast
+  m_EditorClassIdentifier: Game.Weather::Game.Weather.WeatherDefinition
+  Id: weather.overcast
+  DisplayName: Overcast
+  SunScale: 0.4
+  ShadowScale: 0.55
+  SunColour: {r: 0.72, g: 0.74, b: 0.82, a: 1}
+  SunColourShare: 0.6
+  AmbientScale: 1.28
+  AmbientColour: {r: 0.62, g: 0.66, b: 0.74, a: 1}
+  AmbientColourShare: 0.5
+  OwnFog: 1
+  FogStart: 25
+  FogEnd: 300
+  FogColour: {r: 0.38, g: 0.39, b: 0.46, a: 1}
+  FogColourShare: 0.7
+  SkyCover: 0.92
+  SkyColour: {r: 0.23, g: 0.24, b: 0.31, a: 1}

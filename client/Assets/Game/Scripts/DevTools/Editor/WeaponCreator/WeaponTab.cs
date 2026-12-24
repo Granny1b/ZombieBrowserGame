@@ -103,6 +103,17 @@ namespace Game.DevTools.WeaponCreator
             return field;
         }
 
+        /// <summary>A field with its hint on a line of its own: beside the picture there is no room for both in one row.</summary>
+        protected static VisualElement Explained(string name, VisualElement control, string hint)
+        {
+            var note = ToolUi.Note(hint);
+            note.style.marginLeft = 173; // under the control
+            var field = new VisualElement();
+            field.Add(ToolUi.Field(name, control));
+            field.Add(note);
+            return field;
+        }
+
         protected static Label Unit(string unit)
         {
             var label = new Label(unit);

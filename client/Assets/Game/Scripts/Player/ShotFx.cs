@@ -81,11 +81,19 @@ namespace Game.Player
 
         private static bool Enabled => !GameInfo.IsDedicatedServer;
 
+        /// <summary>The weapon in the hands has a silencer (ADR 034): its shots show no flash.</summary>
+        public bool Silenced { get; set; }
+
         /// <summary>A muzzle flash at <paramref name="muzzle"/>, facing <paramref name="forward"/>.</summary>
         /// <param name="strength">The weapon's (<see cref="CameraFeel.ShotStrength"/>).</param>
         /// <param name="own">The local player's shot.</param>
         public void Flash(Vector3 muzzle, Vector3 forward, float strength = 1f, bool own = false)
         {
+            if (Silenced)
+            {
+                return;
+            }
+
             if (CombatFx.Instance is CombatFx fx)
             {
                 fx.Flash(muzzle, forward, strength, own);

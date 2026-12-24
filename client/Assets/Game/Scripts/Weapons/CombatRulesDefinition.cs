@@ -47,7 +47,7 @@ namespace Game.Weapons
         [Tooltip("Placeholder armor tiers (permille absorbed) for the TTK graph until Phase 4's armor.")]
         public int[] ArmorPreviewTiersPermille = { 0, 250, 400, 550 };
 
-        [Tooltip("Assumed fraction of shotgun pellets that hit a torso by distance (permille), until the range measures it.")]
+        [Tooltip("Not used any more: the share of the pellets that arrives is worked out from the weapon's spread (PelletModel, ADR 037). Kept because it is part of the content hash and of published content.")]
         public FalloffKey[] PelletHitFractions = CombatRulesSettings.Default.PelletHitFractions;
 
         [Tooltip("Firing-range target bots respawn at once instead of after the death screen.")]

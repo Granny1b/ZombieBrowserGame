@@ -74,7 +74,7 @@ MonoBehaviour:
   ReachCm: 0
   SweepRadiusCm: 0
   NoiseRadiusCm: 7500
-  AttachmentSlots: 0
+  AttachmentSlots: 3
   ModelId: weapon.pistol_heavy
   IconId: icon.weapon.pistol_heavy
   FireSoundId: sfx.weapon.pistol_heavy.fire

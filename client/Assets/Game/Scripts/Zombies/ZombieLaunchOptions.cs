@@ -13,7 +13,9 @@ namespace Game.Zombies
     /// farther than M metres from every player move in longer steps (<see cref="ZombieCrowdRules.FastRateM"/>), and with
     /// <c>-zombieRareRate M</c> in the longest ones (<see cref="ZombieCrowdRules.RareRateM"/>). Like <c>LaunchOptions</c> the last occurrence wins,
     /// so <c>GAMESERVER_ARGS</c> can override. <c>-zombiesPerClient N</c> (default 60) and <c>-zombieEntersPerUpdate N</c> (default 12)
-    /// set how many of them a player is sent (<see cref="ZombieCrowdRules"/>, ADR 025). <c>-zombieType ID</c> makes every one of them that type, for tests. The spawn editor of Phase 6 replaces this.
+    /// set how many of them a player is sent (<see cref="ZombieCrowdRules"/>, ADR 025). <c>-zombieType ID</c> makes every one of them that type, for tests.
+    /// <c>-zombieZones 0</c> ignores the map's painted zones (<see cref="ZombieZoneLayout"/>, ADR 032) and spreads the zombies as before
+    /// them; <c>-zombieZoneStats S</c>: how often the stats line lists the zones (default 60 s).
     /// </summary>
     public struct ZombieLaunchOptions
     {
@@ -35,6 +37,12 @@ namespace Game.Zombies
 
         public ZombieCrowdRules Rules;
 
+        /// <summary>False = the map's painted zones are not used.</summary>
+        public bool UseZones;
+
+        /// <summary>Seconds between two lists of the zones in the stats line, which would otherwise be half again as long.</summary>
+        public float ZoneStatsS;
+
         public static ZombieLaunchOptions Parse(IReadOnlyList<string> args, Func<string, string> env, List<string> warnings = null)
         {
             var rules = ZombieCrowdRules.Default;
@@ -51,6 +59,8 @@ namespace Game.Zombies
                 AreaM = Read(args, "-zombieArea", null, 40f, 1f, 190f, warnings),
                 RefillPerS = Read(args, "-zombieRefill", null, refill, 0f, ZombieRefill.MaxPerSecond, warnings),
                 Type = Text(args, "-zombieType"),
+                UseZones = Read(args, "-zombieZones", null, 1f, 0f, 1f, warnings) >= 0.5f,
+                ZoneStatsS = Read(args, "-zombieZoneStats", null, 60f, 0f, 3600f, warnings),
             };
         }
 

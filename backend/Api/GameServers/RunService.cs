@@ -17,14 +17,19 @@ internal sealed partial class RunService(
 {
     /// <summary>
     /// What this API accepts beyond the reasons every game server knows (ADR 021 T6), sent when a run starts and with every
-    /// journal answer. The game server only uses a reason listed in the last answer it had, so a rolled-back API turns trading
-    /// off at the next stored batch. Trades already waiting in the queue would still be refused: stop the game servers before
-    /// rolling the API back. A new journal reason goes here.
+    /// journal answer. The game server only uses a reason listed in the last answer it had, so a rolled-back API that knows
+    /// fewer reasons turns those off at the next stored batch. Those already waiting in the queue would still be refused: stop
+    /// the game servers before rolling the API back. A new journal reason goes here.
+    /// <para>
+    /// This covers reasons, not fields. An API from before the parts on weapons (ADR 034) refuses every item entry of a newer
+    /// game server, because it does not know <c>attachments</c>: going back behind that means API and game server together. The
+    /// game server looks for fit and unfit here when its run starts, and stops when neither is listed.
+    /// </para>
     /// </summary>
-    public static readonly string[] ExtraReasons = [ItemReasons.Trade];
+    public static readonly string[] ExtraReasons = [ItemReasons.Trade, ItemReasons.Fit, ItemReasons.Unfit];
 
     /// <summary>Starts a run; the server's previous one, if it is still open, ends in the same transaction.</summary>
-    public async Task<Guid> StartAsync(string serverId, string mapId, string build, CancellationToken cancellationToken)
+    public async Task<Guid> StartAsync(string serverId, string mapId, string build, long contentVersion, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var now = time.GetUtcNow();
@@ -47,6 +52,7 @@ internal sealed partial class RunService(
             ServerId = serverId,
             MapId = mapId,
             Build = build,
+            ContentVersion = contentVersion,
             StartedAt = now,
             LastSeenAt = now,
         };
@@ -123,9 +129,9 @@ internal sealed partial class RunService(
              WITH gone AS (DELETE FROM item_instances WHERE world_run_id = {run.Id} RETURNING *)
              INSERT INTO item_audit (item_id, definition_id, reason, from_owner, from_id, to_owner,
                  quantity_before, quantity_after, durability_before, durability_after,
-                 loaded_ammo_before, loaded_rounds_before, loaded_rounds_after, first, run_id, at)
+                 loaded_ammo_before, loaded_rounds_before, loaded_rounds_after, attachments_before, first, run_id, at)
              SELECT id, definition_id, {ItemReasons.ServerStopped}, {ItemOwners.World}, {run.Id}, {ItemOwners.None},
-                 quantity, 0, durability, 0, loaded_ammo_id, loaded_rounds, 0, false, {run.Id}, {now}
+                 quantity, 0, durability, 0, loaded_ammo_id, loaded_rounds, 0, attachments, false, {run.Id}, {now}
              FROM gone
              """, cancellationToken);
     }

@@ -32,6 +32,7 @@ Your choice stays, also after *Apply All Local Looks*. It is kept on this comput
 4. Type the **name** and press **Make the weapon**. With "Put the hands on it right away" this takes a while; a bar shows how far it is.
 5. The first page now shows **What is still missing**: hands, sounds, where players find it. The button behind a line brings you there.
 6. **Try it** starts the game with the weapon in your hands. That can take a minute.
+7. **Firing range** does the same, in front of targets at 5, 10, 25, 50, 80 and 150 metres.
 
 Did you not like it? **Ctrl+Z** takes the whole weapon away again. That works until it is in git or in a server build. After that a player may own one, so you can only take it out of the loot.
 
@@ -41,16 +42,49 @@ Did you not like it? **Ctrl+Z** takes the whole weapon away again. That works un
 
 **Ammo:** page **Handling > Kinds of ammo...** changes what ammo does and makes new ammo. Then choose it for the weapon on the same page, and put it in a loot list, or nobody can find it.
 
+## Measure a weapon on the firing range
+
+Press **Firing range** in the Weapon Creator. Walk to the orange line and shoot. The rounds never run out. The panel on the left shows:
+
+- how many shots hit, and where: head, body or legs;
+- the damage, and the damage per second;
+- the last kill: how many shots and seconds it took, beside what it should take **on paper**. Paper means every shot in the body. Headshots make you faster than paper, misses slower;
+- **how the shots climbed**: grey is what the weapon does by itself, amber is what you did. Pull the mouse down and the amber dots stay low.
+
+**J** changes the armour on the targets: none, light vest, heavy. Heavy is only for testing, there is no such vest in the game yet. **K** starts the numbers over.
+
+There is no internet delay on the range, so real fights are a little harder. The range is only in Unity; players never see it.
+
 ## Change or make other items
 
 **Tools > Item Editor**. Click an item and change its numbers. For a new one, click an item of the same kind first, then type a name under **Make a new one**. A new vest, helmet or backpack works, but it cannot be seen on the body yet: that needs a fitted model.
 
 ## When do players see it?
 
-Not at once. They get it with the next build:
+Not at once.
 
-- another model: a new **web page**;
-- a weapon, ammo or item: a new **server and web page**, put online together.
+- **Only numbers of weapons, ammo or the rules** (damage, range, recoil, magazine): publish them, see below. No build is needed.
+- Another model: a new **web page**.
+- A new weapon, ammo or item, a name, weapon parts, or numbers of other items: a new **server and web page**, put online together.
+
+## Publish weapon numbers
+
+1. **Tools > Publish Weapon Numbers**, or **Publish...** in the Weapon Creator.
+2. Open the tunnel to the game's computer (`infra/README.md`). The address is then `http://localhost:8001`.
+3. Type the password once and press **Remember it**. It is `CONTENT_ADMIN_TOKEN` in `infra/.env` on the game's computer. It stays on this computer.
+4. **Compare** shows what is different. Nothing is sent yet.
+5. Write what you changed and press **Publish these numbers**. You get a version number.
+6. On the game's computer, put that number into `GAMESERVER_CONTENT_VERSION` in `infra/.env` and start the game server again: `docker compose up -d gameserver-1`. Players come back by themselves and have the new numbers; they do not have to load the page again.
+
+**Go back:** put the older number there and start the server again. `0` means the numbers of the build.
+
+**Work with an older version:** *Older versions > What is different? > Put the numbers of version ... into my weapons*. Ctrl+Z takes that back.
+
+After a build with a **new weapon**, publish once. Older versions do not know that weapon, so the new server refuses them and plays with the numbers of its build.
+
+## Look at the parts of a weapon
+
+The page **Attachments** in the Weapon Creator shows the weapon with its places. Tick *Parts can go here* to allow parts in a place, and choose a part to see how it sits. What a part does is in **Tools > Item Editor** under *Weapon parts*.
 
 ## Good to know
 

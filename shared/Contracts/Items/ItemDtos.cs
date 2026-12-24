@@ -79,6 +79,15 @@ namespace Game.Contracts.Items
         /// <see cref="GameServer.StartRunResponse.reasons"/>, and then the game server does not trade.
         /// </summary>
         public const string Trade = "trade";
+
+        /// <summary>
+        /// A part was used up and sits on a weapon now (ADR 034): the weapon's <c>attachments</c> changed. Like
+        /// <see cref="Trade"/>, only for an API that lists it.
+        /// </summary>
+        public const string Fit = "fit";
+
+        /// <summary>A part came off a weapon and is an item of its own, with a new UUID (ADR 034). Listed together with <see cref="Fit"/>.</summary>
+        public const string Unfit = "unfit";
     }
 
     /// <summary>An item at one moment: owner, place and amounts. Compared field by field with what the API has.</summary>
@@ -108,6 +117,12 @@ namespace Game.Contracts.Items
 
         /// <summary>Rounds in the weapon.</summary>
         public int loadedRounds;
+
+        /// <summary>
+        /// The parts on the weapon (ADR 034): item ids with a comma between them, in the order of their places. Empty = none.
+        /// Null = the sender does not know of parts: what is stored stays.
+        /// </summary>
+        public string attachments;
     }
 
     /// <summary>A stored item of one character or stash.</summary>
@@ -137,5 +152,8 @@ namespace Game.Contracts.Items
 
         /// <summary>Rounds in the weapon.</summary>
         public int loadedRounds;
+
+        /// <summary>The parts on the weapon: item ids with a comma between them, in the order of their places. Empty = none.</summary>
+        public string attachments;
     }
 }

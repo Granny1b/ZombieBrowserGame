@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Game.Inventory;
 using Game.Player;
 using UnityEngine;
@@ -74,6 +75,13 @@ namespace Game.UI
         private int _page;
         private bool _turned; // another page: what is on it did not just arrive
         private uint _clicked;
+        private Slot _clickedSlot;
+        private uint _chosen; // the weapon the player clicked on
+        private uint _shownWeapon; // the weapon whose places are shown
+        private int _shownHeld = -1;
+        private string _partNotice;
+        private float _partNoticeUntil = -1f; // -1 = from the next frame on
+        private const float PartNoticeSeconds = 2.5f;
         private float _clickedAt;
         private float _nextTake;
         private float _nextWheel;
@@ -109,6 +117,9 @@ namespace Game.UI
             }
 
             GameScreens.Open(this);
+            _inventory.Answered += OnAnswered;
+            _partNotice = null;
+            _chosen = 0u;
             _openedAt = now;
             _cells.Clear();
             _takeAll.Clear();
@@ -149,8 +160,24 @@ namespace Game.UI
 
         public void Close(bool capture) => GameScreens.Close(this, capture);
 
+        /// <summary>Why a part did not go on or come off.</summary>
+        private void OnAnswered(InventoryRequest request, InventoryReply reply, int amount)
+        {
+            if (request.Kind == InventoryRequestKind.Fit || request.Kind == InventoryRequestKind.Unfit)
+            {
+                TellOfParts(reply);
+            }
+        }
+
+        private void TellOfParts(InventoryReply reply)
+        {
+            _partNotice = InventoryActions.PartNotice(reply);
+            _partNoticeUntil = -1f;
+        }
+
         void IGameScreen.OnClosed()
         {
+            _inventory.Answered -= OnAnswered;
             EndDrag();
             _pressed = _hover = null;
             _clicked = 0u;
@@ -166,6 +193,7 @@ namespace Game.UI
 
                 _closing = _container;
                 _container = 0u;
+                _containerSeen = false; // or a right click next time still means "put in"
                 LetGo();
             }
         }
@@ -304,6 +332,13 @@ namespace Game.UI
 
             TakeNext(now);
             Animate(now);
+            if (_partNotice != null)
+            {
+                _partNoticeUntil = _partNoticeUntil < 0f ? now + PartNoticeSeconds : _partNoticeUntil;
+                notice = now < _partNoticeUntil ? _partNotice : notice;
+                _partNotice = now < _partNoticeUntil ? _partNotice : null;
+            }
+
             if (!ReferenceEquals(_notice.text, notice))
             {
                 _notice.text = notice;
@@ -370,7 +405,8 @@ namespace Game.UI
         internal void Refresh(ItemContent content, Vector3 feet, Vector3 eye, float now)
         {
             var moved = FindNear(feet, eye);
-            if (!moved && _shownVersion == _inventory.Version && _shownPending == _inventory.Pending && _shownRounds == _held.Rounds)
+            if (!moved && _shownVersion == _inventory.Version && _shownPending == _inventory.Pending && _shownRounds == _held.Rounds &&
+                _shownHeld == _held.Slot)
             {
                 return;
             }
@@ -378,6 +414,9 @@ namespace Game.UI
             _shownVersion = _inventory.Version;
             _shownPending = _inventory.Pending;
             _shownRounds = _held.Rounds;
+            _shownHeld = _held.Slot;
+            var weapon = ShownWeapon(content);
+            _shownWeapon = weapon.Handle;
             if (!IsStash)
             {
                 _cells.Show(_near);
@@ -395,6 +434,16 @@ namespace Game.UI
                     FillLeft(i, slot, out item, out container);
                     slot.Lock = IsStash ? _inventory.LockOf(slot.Spot.Slot) : StashLock.None;
                     SetActive(slot.Root.gameObject, !IsStash || !item.IsEmpty || slot.Lock != StashLock.None || slot.Spot.Slot < _inventory.OpenUsable);
+                }
+                else if (slot.Spot.Area == ItemArea.Parts)
+                {
+                    var place = slot.Spot.Slot;
+                    item = InventoryActions.PartOn(content, weapon, place);
+                    SetText(slot.Label, !weapon.IsEmpty && InventoryActions.OwnPart(content, weapon.Item, place) >= 0
+                        ? "Own " + InventoryActions.PlaceNames[place].ToLowerInvariant()
+                        : InventoryActions.PlaceNames[place]);
+                    slot.InPack = item.IsEmpty ? InventoryActions.PartsInPack(_inventory, content, weapon, place, out _) : 0;
+                    SetActive(slot.Root.gameObject, !weapon.IsEmpty && InventoryActions.PartsFor(content, weapon.Item, place).Any());
                 }
                 else
                 {
@@ -417,11 +466,36 @@ namespace Game.UI
 
             _turned = false;
             ShowTitles(content, packed, usable);
+            SetText(_partsTitle, weapon.IsEmpty ? string.Empty : "Parts: " + content.NameOf(weapon.Item));
             if (_hover != null)
             {
                 ShowTip(content, _hover);
             }
         }
+
+        /// <summary>The weapon whose places are shown: the one clicked on, else the one in the hands, else the first that takes parts.</summary>
+        private ItemView ShownWeapon(ItemContent content)
+        {
+            var chosen = InventoryActions.OwnWeapon(_inventory, content, _chosen);
+            if (!chosen.IsEmpty)
+            {
+                return chosen;
+            }
+
+            for (var i = -1; i < 4; i++)
+            {
+                var slot = i < 0 ? _held.Slot : i;
+                if (slot >= 0 && slot < 4 && TakesParts(content, _inventory.Equipment[slot]))
+                {
+                    return _inventory.Equipment[slot];
+                }
+            }
+
+            return default;
+        }
+
+        private static bool TakesParts(ItemContent content, in ItemView item) =>
+            !item.IsEmpty && content.WeaponOf(item.Item) >= 0 && InventoryActions.PartsFor(content, item.Item, -1).Any();
 
         private void ShowTitles(ItemContent content, int packed, int usable)
         {
@@ -530,7 +604,7 @@ namespace Game.UI
             var before = slot.Item;
             var changed = slot.Handle != (item.IsEmpty ? container : item.Handle) || before.Quantity != item.Quantity || before.Item != item.Item;
             var again = changed || before.LoadedRounds != item.LoadedRounds || before.Durability != item.Durability ||
-                        slot.DrawnLock != slot.Lock || slot.Version < 0;
+                        before.Parts.Packed != item.Parts.Packed || slot.DrawnLock != slot.Lock || slot.DrawnInPack != slot.InPack || slot.Version < 0;
             slot.Version = _shownVersion;
             slot.Item = item;
             slot.Container = container;
@@ -553,6 +627,7 @@ namespace Game.UI
             var item = slot.Item;
             var isItem = !item.IsEmpty && content.Catalog.IsItem(item.Item);
             slot.DrawnLock = slot.Lock;
+            slot.DrawnInPack = slot.InPack;
             var settings = isItem ? content.Catalog[item.Item] : null;
             var icon = isItem ? IconOf(content, item.Item) : null;
             slot.Icon.sprite = icon;
@@ -569,8 +644,8 @@ namespace Game.UI
                 : string.Empty);
 
             // What lies on the ground does not tell how many rounds are in it.
-            SetText(slot.Count, !isItem ? string.Empty
-                : settings.MagazineSize > 0 ? slot.Spot.Area == ItemArea.Ground ? string.Empty : $"{item.LoadedRounds}/{settings.MagazineSize}"
+            SetText(slot.Count, !isItem ? slot.InPack > 0 ? "+" + slot.InPack : string.Empty
+                : settings.MagazineSize > 0 ? slot.Spot.Area == ItemArea.Ground ? string.Empty : $"{item.LoadedRounds}/{content.Catalog.MagazineSize(item.Item, item.Parts)}"
                 : settings.MaxDurability > 0 ? slot.Spot.Area == ItemArea.Ground ? string.Empty
                     : $"{Mathf.CeilToInt(item.Durability * 100f / settings.MaxDurability)}%"
                 : item.Quantity > 1 ? item.Quantity.ToString() : string.Empty);
@@ -590,7 +665,7 @@ namespace Game.UI
 
             if (slot.Label != null)
             {
-                slot.Label.enabled = !isItem || slot.Spot.Slot < 4; // the number of a weapon slot stays
+                slot.Label.enabled = !isItem || slot.Spot.Area == ItemArea.Equipment && slot.Spot.Slot < 4; // the number of a weapon slot stays
             }
         }
 
@@ -654,9 +729,13 @@ namespace Game.UI
                 {
                     TakeAll(now);
                 }
+                else if (slot != null && slot.Spot.Area == ItemArea.Parts && slot.IsEmpty)
+                {
+                    FitFromPack(content, slot);
+                }
             }
 
-            if (_pressed != null && (_dragging ? Dragged.IsEmpty : _pressed.Handle != _pressedHandle))
+            if (_pressed != null && (_dragging ? DraggedIn(content).IsEmpty : _pressed.Handle != _pressedHandle))
             {
                 EndDrag(); // it is not there any more; something else may be
                 _pressed = null;
@@ -678,6 +757,11 @@ namespace Game.UI
                 Release(content, at, slot, shift, now);
             }
 
+            if (input.Right && !_dragging && slot != null && slot.IsEmpty && slot.Spot.Area == ItemArea.Parts)
+            {
+                FitFromPack(content, slot);
+            }
+
             if (input.Right && !_dragging && slot != null && !slot.IsEmpty)
             {
                 if (shift && slot.Spot.Area == ItemArea.Backpack && slot.Item.Quantity > 1)
@@ -695,11 +779,11 @@ namespace Game.UI
         {
             if (_dragging)
             {
-                Send(InventoryActions.Drag(_inventory, content, _dragFrom, Dragged, TargetAt(at, slot), shift));
+                Send(InventoryActions.Drag(_inventory, content, _dragFrom, DraggedIn(content), TargetAt(at, slot), shift, _shownWeapon));
             }
             else if (_pressed != null && slot == _pressed)
             {
-                if (slot.Container != 0u || slot.Handle == _clicked && now - _clickedAt < DoubleClickSeconds)
+                if (slot.Container != 0u || slot.Handle == _clicked && slot == _clickedSlot && now - _clickedAt < DoubleClickSeconds)
                 {
                     Quick(content, slot, now);
                     _clicked = 0u;
@@ -707,7 +791,13 @@ namespace Game.UI
                 else
                 {
                     _clicked = slot.Handle;
+                    _clickedSlot = slot;
                     _clickedAt = now;
+                    if (slot.Spot.IsOwn && TakesParts(content, slot.Item))
+                    {
+                        _chosen = slot.Handle;
+                        _shownVersion = -1;
+                    }
                 }
             }
 
@@ -723,7 +813,17 @@ namespace Game.UI
             }
             else
             {
-                Send(InventoryActions.Transfer(_inventory, content, slot.Spot, slot.Item, _containerSeen, _held.Slot));
+                Send(InventoryActions.Transfer(_inventory, content, slot.Spot, slot.Item, _containerSeen, _held.Slot, _shownWeapon));
+            }
+        }
+
+        /// <summary>A click on an empty place: the first part in the backpack that goes there.</summary>
+        private void FitFromPack(ItemContent content, Slot slot)
+        {
+            var weapon = InventoryActions.OwnWeapon(_inventory, content, _shownWeapon);
+            if (InventoryActions.PartsInPack(_inventory, content, weapon, slot.Spot.Slot, out var part) > 0)
+            {
+                Send(InventoryActions.Fit(_inventory, content, new ItemSpot(ItemArea.Backpack), part, _shownWeapon));
             }
         }
 
@@ -747,7 +847,7 @@ namespace Game.UI
             if (input.WeaponSlot > 0)
             {
                 Send(InventoryActions.Drag(_inventory, content, _hover.Spot, _hover.Item,
-                    new ItemSpot(ItemArea.Equipment, input.WeaponSlot - 1), false));
+                    new ItemSpot(ItemArea.Equipment, input.WeaponSlot - 1), false, _shownWeapon));
             }
         }
 
@@ -803,6 +903,12 @@ namespace Game.UI
         {
             if (!plan.Send(_inventory) && plan.Reason != InventoryError.None)
             {
+                if (plan.Reason == InventoryError.DoesNotFit || plan.Reason == InventoryError.NothingToDo && plan.Weapon != 0u)
+                {
+                    TellOfParts((InventoryReply)plan.Reason);
+                    return;
+                }
+
                 Refused?.Invoke((InventoryReply)plan.Reason);
             }
         }
@@ -839,16 +945,15 @@ namespace Game.UI
         private static bool Contains(RectTransform rect, Vector2 at) => RectTransformUtility.RectangleContainsScreenPoint(rect, at, null);
 
         /// <summary>What is being dragged as it is now; empty when it is not where it was any more.</summary>
-        private ItemView Dragged
+        private ItemView DraggedIn(ItemContent content)
         {
-            get
-            {
-                var item = _dragFrom.Area != ItemArea.Ground ? InventoryActions.At(_inventory, _dragFrom)
-                    : _inventory.Ground.TryGetValue(_pressedHandle, out var thing)
-                        ? new ItemView { Handle = thing.Handle, Item = thing.Item, Quantity = thing.Quantity }
-                        : default;
-                return item.Handle == _pressedHandle ? item : default;
-            }
+            var item = _dragFrom.Area == ItemArea.Parts
+                ? InventoryActions.PartOn(content, InventoryActions.OwnWeapon(_inventory, content, _pressedHandle), _dragFrom.Slot)
+                : _dragFrom.Area != ItemArea.Ground ? InventoryActions.At(_inventory, _dragFrom)
+                : _inventory.Ground.TryGetValue(_pressedHandle, out var thing)
+                    ? new ItemView { Handle = thing.Handle, Item = thing.Item, Quantity = thing.Quantity }
+                    : default;
+            return item.Handle == _pressedHandle ? item : default;
         }
 
         /// <summary>-1 = back, 1 = next, 0 = neither.</summary>
@@ -878,10 +983,10 @@ namespace Game.UI
         {
             foreach (var slot in _slots)
             {
-                var colour = slot == over ? Hover : Plain;
-                if (_dragging && (slot.Spot.Area != _dragFrom.Area || slot.Spot.Slot != _dragFrom.Slot) && (slot == over || slot.Spot.Area == ItemArea.Equipment))
+                var colour = slot == over ? Hover : slot.Spot.IsOwn && _shownWeapon != 0u && slot.Item.Handle == _shownWeapon ? ChosenBack : Plain;
+                if (_dragging && (slot.Spot.Area != _dragFrom.Area || slot.Spot.Slot != _dragFrom.Slot) && (slot == over || slot.Spot.Area == ItemArea.Equipment || slot.Spot.Area == ItemArea.Parts))
                 {
-                    var plan = InventoryActions.Drag(_inventory, content, _dragFrom, Dragged, slot.Spot, shift);
+                    var plan = InventoryActions.Drag(_inventory, content, _dragFrom, DraggedIn(content), slot.Spot, shift, _shownWeapon);
                     colour = plan.Valid ? Good : slot == over && plan.Reason != InventoryError.None ? Bad : colour;
                 }
 
@@ -904,6 +1009,14 @@ namespace Game.UI
                 return;
             }
 
+            if (slot != null && slot.Spot.Area == ItemArea.Parts && slot.Item.IsEmpty && !_dragging)
+            {
+                SetActive(_tip.gameObject, true);
+                _tip.sizeDelta = new Vector2(330f, 142f);
+                ShowEmptyPlace(content, slot.Spot.Slot);
+                return;
+            }
+
             if (!show)
             {
                 return;
@@ -911,19 +1024,39 @@ namespace Game.UI
 
             var item = slot.Item;
             var settings = content.Catalog[item.Item];
+            _tip.sizeDelta = new Vector2(330f, settings.PartNumber > 0 || !item.Parts.IsEmpty ? 206f : 142f);
             SetText(_tipName, item.Quantity > 1 ? $"{content.NameOf(item.Item)}  x{item.Quantity}" : content.NameOf(item.Item));
             // What lies on the ground tells neither its rounds nor its condition.
             var about = slot.Spot.Area == ItemArea.Ground && (settings.Category == ItemCategory.Weapon || settings.MaxDurability > 0)
                 ? string.Empty
                 : InventoryActions.Describe(content, item);
-            var weight = InventoryActions.Weight((long)settings.WeightGrams * item.Quantity);
-            var hint = !slot.Spot.IsOwn ? "Right-click: take"
+            var weight = InventoryActions.Weight((long)settings.WeightGrams * item.Quantity + InventoryActions.PartGrams(content, item.Parts));
+            var hint = slot.Spot.Area == ItemArea.Parts ? "Right-click: take off"
+                : !slot.Spot.IsOwn ? "Right-click: take"
                 : _containerSeen ? "Right-click: put in"
                 : slot.Spot.Area == ItemArea.Equipment ? "Right-click: take off"
+                : settings.PartNumber > 0 ? "Right-click: put on the weapon"
                 : InventoryActions.CanUse(settings) ? "Right-click: use"
                 : settings.EquipSlots != EquipSlotFlags.None ? "Right-click: wear"
                 : "G: drop";
             SetText(_tipText, about.Length > 0 ? $"{weight}\n{about}\n{hint}" : $"{weight}\n{hint}");
+        }
+
+        private void ShowEmptyPlace(ItemContent content, int place)
+        {
+            var weapon = InventoryActions.OwnWeapon(_inventory, content, _shownWeapon);
+            var own = weapon.IsEmpty ? -1 : InventoryActions.OwnPart(content, weapon.Item, place);
+            var now = own >= 0 ? $"Its own: {content.NameOf(own)}" : "Nothing is on it";
+            SetText(_tipName, InventoryActions.PlaceNames[place]);
+            if (InventoryActions.PartsInPack(_inventory, content, weapon, place, out var part) > 0)
+            {
+                SetText(_tipText, $"{now}\nIn your backpack: {content.NameOf(part.Item)}\nClick: put it on");
+                return;
+            }
+
+            var fits = weapon.IsEmpty ? string.Empty
+                : string.Join(", ", InventoryActions.PartsFor(content, weapon.Item, place).Select(content.NameOf));
+            SetText(_tipText, $"{now}\nWhat goes here: {fits}");
         }
 
         private void Place(RectTransform rect, Vector2 at, bool inside)

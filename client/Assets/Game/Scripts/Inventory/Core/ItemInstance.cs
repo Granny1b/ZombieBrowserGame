@@ -20,15 +20,20 @@ namespace Game.Inventory
         /// <summary>Rounds in the weapon.</summary>
         public readonly int LoadedRounds;
 
+        /// <summary>What is fitted to the weapon (ADR 034). It belongs to it like its rounds and goes wherever it goes.</summary>
+        public readonly WeaponParts Parts;
+
         private readonly int _loadedAmmoPlusOne;
 
-        public ItemInstance(Guid id, int item, int quantity, int durability = 0, int loadedAmmo = -1, int loadedRounds = 0)
+        public ItemInstance(Guid id, int item, int quantity, int durability = 0, int loadedAmmo = -1, int loadedRounds = 0,
+            WeaponParts parts = default)
         {
             Id = id;
             Item = item;
             Quantity = quantity;
             Durability = durability;
             LoadedRounds = loadedRounds;
+            Parts = parts;
 
             // One way to write "empty", so equal items compare equal.
             _loadedAmmoPlusOne = loadedRounds == 0 ? 0 : loadedAmmo + 1;
@@ -40,24 +45,27 @@ namespace Game.Inventory
         public int LoadedAmmo => _loadedAmmoPlusOne - 1;
 
         public ItemInstance WithQuantity(int quantity) =>
-            new ItemInstance(Id, Item, quantity, Durability, LoadedAmmo, LoadedRounds);
+            new ItemInstance(Id, Item, quantity, Durability, LoadedAmmo, LoadedRounds, Parts);
 
         public ItemInstance WithDurability(int durability) =>
-            new ItemInstance(Id, Item, Quantity, durability, LoadedAmmo, LoadedRounds);
+            new ItemInstance(Id, Item, Quantity, durability, LoadedAmmo, LoadedRounds, Parts);
 
         public ItemInstance WithLoaded(int ammo, int rounds) =>
-            new ItemInstance(Id, Item, Quantity, Durability, ammo, rounds);
+            new ItemInstance(Id, Item, Quantity, Durability, ammo, rounds, Parts);
+
+        public ItemInstance WithParts(WeaponParts parts) =>
+            new ItemInstance(Id, Item, Quantity, Durability, LoadedAmmo, LoadedRounds, parts);
 
         public bool Equals(ItemInstance o) =>
             Id == o.Id && Item == o.Item && Quantity == o.Quantity && Durability == o.Durability &&
-            LoadedRounds == o.LoadedRounds && _loadedAmmoPlusOne == o._loadedAmmoPlusOne;
+            LoadedRounds == o.LoadedRounds && _loadedAmmoPlusOne == o._loadedAmmoPlusOne && Parts.Equals(o.Parts);
 
         public override bool Equals(object obj) => obj is ItemInstance other && Equals(other);
 
         public override int GetHashCode() => Id.GetHashCode();
 
         public override string ToString() =>
-            IsEmpty ? "empty" : $"{Id} #{Item} x{Quantity} d{Durability} {LoadedRounds}@{LoadedAmmo}";
+            IsEmpty ? "empty" : $"{Id} #{Item} x{Quantity} d{Durability} {LoadedRounds}@{LoadedAmmo}{(Parts.IsEmpty ? string.Empty : $" parts {Parts}")}";
     }
 
     /// <summary>An item to create: a loot roll or a line of the starter kit. Amounts above the stack size become several stacks.</summary>

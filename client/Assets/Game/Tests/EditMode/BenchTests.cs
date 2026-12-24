@@ -1,6 +1,8 @@
 using System.Linq;
+using Game.Core;
 using Game.DevTools;
 using Game.DevTools.Editor;
+using Game.Zombies;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -44,10 +46,27 @@ namespace Game.Tests.EditMode
         [TestCase("settle=90")]
         [TestCase("shadow=far")]
         [TestCase("lod=0")]
+        [TestCase("picture=pretty")]
         public void AWrongNumber_IsNamed_AndNotReplacedInSilence(string asked)
         {
             BenchPlan.Parse("http://localhost/?bench=town&" + asked, out var problem);
             Assert.That(problem, Does.StartWith(asked + " "));
+        }
+
+        [TestCase("", PictureLevel.Medium)]
+        [TestCase("&picture=low", PictureLevel.Low)]
+        [TestCase("&picture=High", PictureLevel.High)]
+        public void ThePicture_IsWhatTheAddressSays(string asked, PictureLevel expected)
+        {
+            Assert.That(BenchPlan.Parse("http://localhost/?bench=town" + asked, out var problem).Picture, Is.EqualTo(expected));
+            Assert.That(problem, Is.Null);
+        }
+
+        [Test]
+        public void TheWeather_IsClear_UnlessTheAddressSaysOtherwise()
+        {
+            Assert.That(BenchPlan.Parse("http://localhost/?bench=all", out _).Weather, Is.Null);
+            Assert.That(BenchPlan.Parse("http://localhost/?bench=all&weather=overcast", out _).Weather, Is.EqualTo("overcast"));
         }
 
         [Test]
@@ -64,6 +83,14 @@ namespace Game.Tests.EditMode
             Assert.That(eighty.Take(40), Is.EqualTo(forty));
             Assert.That(eighty.All(p => p.magnitude > 3.9f && p.magnitude < 55.1f && p.x <= 30f));
             Assert.That(BenchCrowd.Places(Vector3.zero, 0f, 40, _ => null), Is.Empty, "no ground at all: it gives up");
+        }
+
+        [Test]
+        public void TheCrowd_HasNoGuardsOfMissions_SoThatBuildsCanBeCompared()
+        {
+            var types = BenchCrowd.OrdinaryTypes(ZombieCatalog.Active);
+            Assert.That(types, Is.EqualTo(new[] { 0, 1, 2, 3 }), "another crowd: numbers from before cannot be compared with new ones");
+            Assert.That(ZombieCatalog.Active.Definitions.Length, Is.GreaterThan(types.Length));
         }
 
         [Test]

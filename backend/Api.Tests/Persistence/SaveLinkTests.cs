@@ -1,5 +1,6 @@
 #if GAME_RULES
 using System.Net;
+using Game.Api.GameServers;
 using Game.Contracts.Api;
 using Game.Contracts.Characters;
 using Game.Contracts.Common;
@@ -39,7 +40,7 @@ public sealed class SaveLinkTests(PostgresFixture postgres)
 }
 
 /// <summary>The same on the journal rules alone, and the timing rules, without API and database.</summary>
-public sealed class SaveLinkWithoutDatabaseTests
+public sealed partial class SaveLinkWithoutDatabaseTests
 {
     [Fact]
     public async Task RandomJoinsAndPlay_AreAcceptedByTheJournalRules()
@@ -58,11 +59,8 @@ public sealed class SaveLinkWithoutDatabaseTests
     {
         var api = new HandApi();
         var link = api.Started();
-        for (var i = 0; i < 700; i++)
-        {
-            link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1), new ItemSpec(0, 1), new ItemSpec(0, 1)]);
-        }
-
+        SpawnThrees(link, 700);
+        link.Hurry(); // the server stops: as much as the API takes
         link.Tick(10);
         var first = Assert.Single(api.Batches);
         Assert.Equal((1L, 1998), (first.Request.firstSeq, first.Request.entries.Length));
@@ -71,6 +69,60 @@ public sealed class SaveLinkWithoutDatabaseTests
         HandApi.Store(first);
         link.Tick(13);
         Assert.Equal((1999L, 102), (api.Batches[1].Request.firstSeq, api.Batches[1].Request.entries.Length));
+    }
+
+    [Fact]
+    public void WhilePeoplePlay_WhatWaited_GoesInSmallBatches_OneRightAfterTheOther()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        SpawnThrees(link, 1);
+        link.Tick(2);
+        api.Batches[0].Answer(new ApiAnswer<JournalResponse>(503, null!)); // the API goes away
+        SpawnThrees(link, 199);
+
+        link.Tick(4);
+        Assert.Equal(3, api.Batches[1].Request.entries.Length); // the same again, although much more waits
+        HandApi.Store(api.Batches[1]);
+        foreach (var (firstSeq, length) in new[] { (4L, 249), (253L, 249), (502L, 99) })
+        {
+            link.Tick(4); // no time passes: nothing waits for its second
+            Assert.Equal((firstSeq, length), (api.Batches[^1].Request.firstSeq, api.Batches[^1].Request.entries.Length));
+            HandApi.Store(api.Batches[^1]);
+        }
+
+        Assert.True(link.IsStored);
+        SpawnThrees(link, 1);
+        link.Tick(4.5);
+        Assert.Equal(5, api.Batches.Count); // caught up: a second of play in one batch again
+        link.Tick(5.6);
+        Assert.Equal(6, api.Batches.Count);
+    }
+
+    [Fact]
+    public void AnOperationLongerThanASmallBatch_GoesAlone_AndWhole()
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        SpawnThrees(link, 1);
+        link.World.Spawn(link.World.Ground.Id, [.. Enumerable.Repeat(new ItemSpec(0, 1), SaveLink.BatchEntries + 50)]);
+        SpawnThrees(link, 1);
+        foreach (var length in new[] { 3, SaveLink.BatchEntries + 50, 3 })
+        {
+            link.Tick(10);
+            Assert.Equal(length, api.Batches[^1].Request.entries.Length);
+            HandApi.Store(api.Batches[^1]);
+        }
+
+        Assert.True(link.IsStored);
+    }
+
+    private static void SpawnThrees(SaveLink link, int times)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1), new ItemSpec(0, 1), new ItemSpec(0, 1)]);
+        }
     }
 
     [Fact]
@@ -299,6 +351,21 @@ public sealed class SaveLinkWithoutDatabaseTests
         public void Append(IReadOnlyList<ItemChange> changes) => into.AddRange(changes);
     }
 
+    [Fact]
+    public void AKindOfEntry_IsKnownOnlyWhileTheLastAnswerListsIt()
+    {
+        var api = new HandApi { Kinds = ["mission"], ContentVersionSeen = -1 };
+        var link = api.Started();
+        Assert.True(link.KnowsKind("mission"));
+        Assert.False(link.KnowsKind("weather"));
+        Assert.Equal(7, api.ContentVersionSeen);
+
+        link.Died(Guid.NewGuid(), itemsFell: false);
+        link.Tick(SaveLink.BatchSeconds);
+        HandApi.Store(Assert.Single(api.Batches)); // an older API: it lists no kinds
+        Assert.False(link.KnowsKind("mission"));
+    }
+
     /// <summary>An API whose answers the test gives by hand.</summary>
     private sealed class HandApi : ISaveApi
     {
@@ -306,12 +373,16 @@ public sealed class SaveLinkWithoutDatabaseTests
 
         public List<(RedeemTicketRequest Request, Action<ApiAnswer<RedeemTicketResponse>> Answer)> Redeems { get; } = [];
 
+        public string[]? Kinds { get; init; }
+
+        public long ContentVersionSeen { get; set; }
+
         public SaveLink Started()
         {
             var link = new SaveLink(this);
             link.World = new InventoryWorld(
                 new ItemCatalog([new ItemSettings { Id = "ammo.a", Category = ItemCategory.Ammo }]), new CarrySettings(4, 1000), link);
-            link.Begin("1", "map", "", 0);
+            link.Begin("1", "map", "", 0, contentVersion: 7);
             link.Tick(0);
             return link;
         }
@@ -319,8 +390,12 @@ public sealed class SaveLinkWithoutDatabaseTests
         public static void Store((JournalRequest Request, Action<ApiAnswer<JournalResponse>> Answer) batch) => batch.Answer(
             new ApiAnswer<JournalResponse>(200, new JournalResponse { lastSeq = batch.Request.firstSeq + batch.Request.entries.Length - 1, code = "" }));
 
-        public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer) =>
-            answer(new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = Guid.NewGuid().ToString() }));
+        public void StartRun(StartRunRequest request, Action<ApiAnswer<StartRunResponse>> answer)
+        {
+            ContentVersionSeen = request.contentVersion;
+            answer(new ApiAnswer<StartRunResponse>(
+                201, new StartRunResponse { runId = Guid.NewGuid().ToString(), reasons = RunService.ExtraReasons, kinds = Kinds }));
+        }
 
         public void SendJournal(string runId, JournalRequest request, Action<ApiAnswer<JournalResponse>> answer) => Batches.Add((request, answer));
 
@@ -435,7 +510,7 @@ internal sealed class MemorySaves : ISaves
     {
         await _store.StartServerAsync();
         _run = Guid.NewGuid();
-        return new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = _run.ToString(), reasons = [ItemReasons.Trade] });
+        return new ApiAnswer<StartRunResponse>(201, new StartRunResponse { runId = _run.ToString(), reasons = RunService.ExtraReasons });
     }
 
     public async Task<ApiAnswer<JournalResponse>> SendAsync(string runId, JournalRequest request)
@@ -479,7 +554,7 @@ internal sealed class MemorySaves : ISaves
 
     public async Task<List<Seen>> CarriedAsync(string character) =>
         [.. (await _store.ItemsAsync()).Where(i => i.CharacterId == Guid.Parse(character) || i.StashAccountId == Guid.Parse(_accounts[character])).Select(i => new Seen(
-            i.DefinitionId, i.CharacterId is null ? ItemOwners.Stash : ItemOwners.Character, i.CharacterId is null ? _accounts[character] : character, i.Container ?? "", i.Slot ?? 0, i.Quantity, i.Durability, i.LoadedAmmoId ?? "", i.LoadedRounds))];
+            i.DefinitionId, i.CharacterId is null ? ItemOwners.Stash : ItemOwners.Character, i.CharacterId is null ? _accounts[character] : character, i.Container ?? "", i.Slot ?? 0, i.Quantity, i.Durability, i.LoadedAmmoId ?? "", i.LoadedRounds, i.Attachments ?? ""))];
 
     public Task<HashSet<string>> InWorldAsync() => Task.FromResult(_store.Present());
 }
@@ -493,6 +568,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
     [
         "connect", "connect", "connect", "connect", "drop out", "drop out", "take over", "stayed out", "spawn", "spawn", "spawn", "body goes", "body goes",
         "death", "respawn", "pickup", "pickup", "pickup", "drop", "move", "move", "stash in", "stash in", "stash out", "load", "fire", "loot", "loot", "checkpoint", "trade", "trade",
+        "fit", "fit", "fit", "unfit",
         "deliver", "deliver", "deliver", "deliver", "deliver", "deliver", "request lost", "answer lost", "answer lost", "crash",
     ];
 
@@ -502,6 +578,8 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
         new ItemSettings { Id = Journal.Rifle, Category = ItemCategory.Weapon, EquipSlots = EquipSlotFlags.LongGun, MagazineSize = 30, AmmoIds = [Journal.Ammo] },
         new ItemSettings { Id = Journal.Vest, Category = ItemCategory.Armor, EquipSlots = EquipSlotFlags.Armor, MaxDurability = 100, ArmorPermille = 250 },
         new ItemSettings { Id = "backpack.small", Category = ItemCategory.Backpack, EquipSlots = EquipSlotFlags.Backpack, ExtraSlots = 4 },
+        new ItemSettings { Id = Journal.Silencer, Category = ItemCategory.Attachment, PartNumber = 1, PartPlace = 1, PartWeaponIds = [Journal.Rifle] },
+        new ItemSettings { Id = Journal.LongMagazine, Category = ItemCategory.Attachment, PartNumber = 2, PartPlace = 3, PartRounds = 10, PartWeaponIds = [Journal.Rifle] },
     ]);
 
     private sealed class Body
@@ -642,8 +720,10 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
 
     private List<Body> Bodies() => [.. _sessions.All.Select(s => s.Body).OfType<Body>()];
 
-    private ItemSpec Loot() => random.Next(4) switch
+    private ItemSpec Loot() => random.Next(6) switch
     {
+        4 => new ItemSpec(4),
+        5 => new ItemSpec(5),
         0 => new ItemSpec(1, 1, random.Next(31)),
         1 => new ItemSpec(2, 1, 0, random.Next(1, 101)),
         2 => new ItemSpec(3),
@@ -803,6 +883,15 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
 
                 var traded = _world.Trade(actor, Offer(actor), partner.Session.Character, Offer(partner.Session.Character));
                 return traded.Ok && traded.Changes.Count > 0;
+            case "fit": // ADR 034: one part becomes a byte of the weapon, and the other way round, whatever crashes between
+            case "unfit":
+                var own = _world.FindCharacter(actor);
+                var carried = new[] { own.Equipment, own.Backpack }.SelectMany(c => Enumerable.Range(0, c.SlotCount).Select(s => c[s]))
+                    .Where(i => !i.IsEmpty).OrderBy(_ => random.Next()).ToList();
+                var part = carried.FirstOrDefault(i => Catalog[i.Item].PartNumber > 0);
+                var gun = carried.FirstOrDefault(i => i.Item == 1 && (operation == "fit" || !i.Parts.IsEmpty));
+                var changed = operation == "fit" ? _world.Fit(actor, part.Id, gun.Id) : _world.Unfit(actor, gun.Id, gun.Parts[1] != 0 ? 1 : 3);
+                return changed.Ok && changed.Changes.Count > 0;
             case "checkpoint":
                 _sessions.Checkpoint(body.Session, new CharacterPlace(random.Next(10) == 0 ? float.NaN : 1, 2, 3, 4, 5000, Needs()));
                 return true;
@@ -860,7 +949,8 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
                 if (!item.IsEmpty)
                 {
                     items.Add(new Seen(Catalog[item.Item].Id, name.Length > 0 ? ItemOwners.Character : ItemOwners.Stash, container.Owner.Id.ToString(), name, slot, item.Quantity,
-                        item.Durability, item.LoadedRounds > 0 ? Catalog[item.LoadedAmmo].Id : "", item.LoadedRounds));
+                        item.Durability, item.LoadedRounds > 0 ? Catalog[item.LoadedAmmo].Id : "", item.LoadedRounds,
+                        string.Join(',', Enumerable.Range(0, WeaponParts.Places).Where(p => item.Parts[p] != 0).Select(p => Catalog[Catalog.PartItem(item.Parts[p])].Id))));
                 }
             }
         }
@@ -919,6 +1009,7 @@ internal sealed class SavingGame(ISaves saves, Random random) : ISaveApi
         await DeliverAsync(false, false);
         Assert.Equal(SaveState.Ready, _link.State);
         Assert.True(_link.Knows(ItemReasons.Trade), "the API says it takes trades (ADR 021 T6)");
+        Assert.True(_link.Knows(ItemReasons.Fit) && _link.Knows(ItemReasons.Unfit), "and parts (ADR 034)");
         Assert.False(_link.Knows("barter"));
         foreach (var character in _characters)
         {

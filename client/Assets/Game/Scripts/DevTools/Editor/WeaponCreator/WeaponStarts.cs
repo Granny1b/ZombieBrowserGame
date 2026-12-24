@@ -54,7 +54,7 @@ namespace Game.DevTools.WeaponCreator
                 {
                     Fires(w, FireMode.Semi, 180, 1300);
                     Magazine(w, 2, 2200, 2600);
-                    w.EffectiveRangeCm = 1200;
+                    w.EffectiveRangeCm = 900; // beyond that its two shots do not kill
                 },
             },
             new WeaponStart

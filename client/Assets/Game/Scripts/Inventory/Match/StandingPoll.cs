@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Game.Contracts.Api;
 using Game.Contracts.GameServer;
@@ -8,7 +9,7 @@ using UnityEngine;
 namespace Game.Inventory.Match
 {
     /// <summary>
-    /// Asks the API again and again how the players in this run stand: role, party, mute and ban change while they play. With
+    /// Asks the API again and again how the players in this run stand: role, party, mute, ban and blocks change while they play. With
     /// no answer everybody keeps what was said last.
     /// </summary>
     internal sealed class StandingPoll
@@ -84,7 +85,27 @@ namespace Game.Inventory.Match
                 Party = Guid.TryParse(standing.partyId, out var party) ? party : Guid.Empty,
                 MutedUntilUtc = Time(standing.mutedUntil),
                 BannedUntilUtc = Time(standing.bannedUntil),
+                ApartFrom = Characters(standing.apartFrom),
             };
+
+        private static Guid[] Characters(string[] ids)
+        {
+            if (ids == null || ids.Length == 0)
+            {
+                return null;
+            }
+
+            var characters = new List<Guid>(ids.Length);
+            foreach (var id in ids)
+            {
+                if (Guid.TryParse(id, out var character))
+                {
+                    characters.Add(character);
+                }
+            }
+
+            return characters.Count > 0 ? characters.ToArray() : null;
+        }
 
         private static DateTime Time(string text) =>
             DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time)

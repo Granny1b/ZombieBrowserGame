@@ -517,7 +517,7 @@ namespace Game.Inventory.Tests
         public void SwappingWithBodies_KeepsTheBooks([Values(1, 2, 3, 4, 5, 6, 7, 8)] int seed) =>
             RandomMatch(seed, seed % 4, margin: 4 + 15 * (seed % 3), bodies: true);
 
-        private static TestMatch RandomMatch(int seed, int delay, int margin, bool bodies = false)
+        internal static TestMatch RandomMatch(int seed, int delay, int margin, bool bodies = false, bool parts = false)
         {
             var random = new System.Random(seed);
             var match = new TestMatch();
@@ -527,6 +527,15 @@ namespace Game.Inventory.Tests
                 var p = match.Join(new Vector3(i % 2, 0f, i / 2), Content.WeaponOf(Item(guns[i])));
                 p.Delay = delay;
                 p.Margin = margin;
+            }
+
+            if (parts)
+            {
+                match.Run(10);
+                foreach (var p in match.Players)
+                {
+                    Assert.That(match.Server.DropCrate(p, Content.Parts.Attachments.Select(a => (a.Id, 1)).ToArray()));
+                }
             }
 
             var wanted = new Dictionary<TestPlayer, WeaponInput>();
@@ -557,7 +566,11 @@ namespace Game.Inventory.Tests
 
                 foreach (var p in match.Players)
                 {
-                    if (random.Next(8) == 0)
+                    if (parts && random.Next(12) == 0)
+                    {
+                        RandomPart(p, random);
+                    }
+                    else if (random.Next(8) == 0)
                     {
                         RandomRequest(p, random, bodies);
                     }
@@ -579,7 +592,7 @@ namespace Game.Inventory.Tests
                 }
             }
 
-            match.Run(bodies ? 200 : 60); // every announced change has happened and the hands are still
+            match.Run(bodies || parts ? 200 : 60); // every announced change has happened and the hands are still
             match.AssertBooksBalance();
             foreach (var p in match.Players)
             {
@@ -587,12 +600,40 @@ namespace Game.Inventory.Tests
                 {
                     Assert.That(p.OwnerLoadout.WeaponIndexAt(slot), Is.EqualTo(p.Loadout.WeaponIndexAt(slot)));
                     Assert.That(p.OwnerLoadout.Get(slot).Reserve, Is.EqualTo(p.Loadout.Get(slot).Reserve));
+                    Assert.That(p.OwnerLoadout.Get(slot).Parts, Is.EqualTo(p.Loadout.Get(slot).Parts));
                 }
 
                 Assert.That(p.OwnerState, Is.EqualTo(p.State));
             }
 
             return match;
+        }
+
+        /// <summary>ADR 034: any part on any weapon, mostly one it goes on, or any part off.</summary>
+        private static void RandomPart(TestPlayer p, System.Random random)
+        {
+            var mine = p.Inventory.Equipment.Concat(p.Inventory.Backpack).Where(i => !i.IsEmpty).ToArray();
+            var guns = mine.Where(i => Content.WeaponOf(i.Item) >= 0).ToArray();
+            if (guns.Length == 0)
+            {
+                return;
+            }
+
+            var gun = guns[random.Next(guns.Length)];
+            var parts = mine.Where(i => Content.Catalog[i.Item].PartNumber > 0 &&
+                                        (random.Next(10) == 0 || Content.Catalog.PartFits(gun.Item, i.Item))).ToArray();
+            if (parts.Length > 0 && random.Next(3) > 0)
+            {
+                p.Inventory.RequestFit(parts[random.Next(parts.Length)].Handle, gun.Handle);
+            }
+            else
+            {
+                var places = Enumerable.Range(0, WeaponParts.Places).Where(n => gun.Parts[n] != 0 || random.Next(20) == 0).ToArray();
+                if (places.Length > 0)
+                {
+                    p.Inventory.RequestUnfit(gun.Handle, places[random.Next(places.Length)]);
+                }
+            }
         }
 
         private static void RandomRequest(TestPlayer p, System.Random random, bool bodies)

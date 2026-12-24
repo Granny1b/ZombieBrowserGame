@@ -325,6 +325,13 @@ namespace Game.DevTools.ModelManager
 
             if (slot.Need == ModelNeed.Icon && slot.IsOwnIcon)
             {
+                var parts = AttachmentCatalog.Load();
+                var part = parts != null ? Array.Find(parts.Attachments, p => p != null && p.IconId == slot.Id) : null;
+                if (part != null)
+                {
+                    return LocalHudSetup.MakeIconOfPart(part);
+                }
+
                 var weapon = Weapons().Find(w => w.IconId == slot.Id);
                 return weapon == null ? "No weapon has this icon any more." : LocalHudSetup.MakeIcon(slot.Id, weapon.ModelId);
             }

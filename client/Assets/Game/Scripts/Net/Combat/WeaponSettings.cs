@@ -126,6 +126,9 @@ namespace Game.Net.Combat
         /// <summary>Stored for Phase 6 (zombies hear shots); unused in Phase 3.</summary>
         public int NoiseRadiusCm;
 
+        /// <summary>A fitted part hides the muzzle flash and makes the shot sound quiet (ADR 034).</summary>
+        public bool Silenced;
+
         public bool IsMelee => Class == WeaponClass.Melee;
 
         public bool Supports(FireMode mode) => FireModes.Has(mode);

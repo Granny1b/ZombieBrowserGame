@@ -6,6 +6,7 @@ using Game.Net.Combat;
 using UnityEngine;
 
 [assembly: InternalsVisibleTo("Game.Tests.Zombies")]
+[assembly: InternalsVisibleTo("Game.Zombies.Editor")]
 
 namespace Game.Zombies.Server
 {
@@ -43,6 +44,10 @@ namespace Game.Zombies.Server
 
         private readonly List<Noise> _noises = new List<Noise>(16);
         private readonly bool _findsPaths;
+        private bool _hasLevelPaths;
+
+        /// <summary>Of the process and not of this crowd: a handle from before the server started again must not fit a new zombie.</summary>
+        private static uint _lives;
 
         /// <summary>A shot of this tick, as a zombie hears it.</summary>
         private struct Noise
@@ -129,11 +134,13 @@ namespace Game.Zombies.Server
             _timings.Clear();
             if (_findsPaths)
             {
-                _brain.Paths = NavMeshZombiePaths.ForLevel(MapInfo.Active);
+                var paths = NavMeshZombiePaths.ForLevel(MapInfo.Active);
+                _brain.Paths = paths;
+                _hasLevelPaths = paths != null;
             }
         }
 
-        /// <summary>Tests: paths of their own.</summary>
+        /// <summary>Tests and the spawn editor: paths of their own.</summary>
         internal IZombiePaths Paths { set => _brain.Paths = value; }
 
         public bool TrySpawn(int definition, Vector3 feet, float yaw, uint tick, out int index)
@@ -165,6 +172,8 @@ namespace Game.Zombies.Server
             var z = _zombies[index];
             z.Active = true;
             z.DefinitionIndex = definition;
+            z.Zone = -1;
+            z.Generation = ++_lives == 0u ? ++_lives : _lives;
             z.Settings = settings;
             z.Outfit = _definitions[definition].Outfit(_random >> 8);
             z.Loss = LimbLoss.None;
@@ -200,6 +209,39 @@ namespace Game.Zombies.Server
             _interest.OnSpawned(index);
             _stats.Spawned++;
             return true;
+        }
+
+        public bool CanStand(Vector3 feet) => ZombiePlaceCheck.HasRoom(feet) && (!_hasLevelPaths || ZombiePlaceCheck.OnPaths(feet));
+
+        public bool TryStandNear(Vector3 wanted, out Vector3 feet) =>
+            ZombiePlaceCheck.TryStandNear(wanted, _hasLevelPaths, out feet) && CanStand(feet);
+
+        public bool TryWay(Vector3 from, Vector3 to, float longest, out Vector3 end)
+        {
+            end = to;
+            return !_hasLevelPaths || ZombiePlaceCheck.TryWay(from, to, longest, out end);
+        }
+
+        public void SetHome(int index, Vector3 home)
+        {
+            var z = _zombies[index];
+            z.Home = home;
+            z.PauseUntil = 0u; // on its way at once
+        }
+
+        public uint GenerationOf(int index) =>
+            (uint)index < (uint)_used && _zombies[index].Alive ? _zombies[index].Generation : 0u;
+
+        public void SetZone(int index, int zone) => _zombies[index].Zone = zone;
+
+        public void CountZones(int[] alive)
+        {
+            Array.Clear(alive, 0, alive.Length);
+            for (var i = 0; i < _used; i++)
+            {
+                var z = _zombies[i];
+                if (z.Alive && (uint)z.Zone < (uint)alive.Length) alive[z.Zone]++;
+            }
         }
 
         /// <summary>Every shot that was really fired is heard, whatever it hit.</summary>
@@ -417,8 +459,8 @@ namespace Game.Zombies.Server
             _timings.Add(ZombiePhase.Record, clock);
         }
 
-        public bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message) =>
-            _interest.Compose(clientId, position, tick, _zombies, _used, _awake, _awakeCount, _events, _results, message, ref _stats);
+        public bool Compose(int clientId, Vector3 position, uint tick, ZombieMessage message, in ScopeSight sight = default) =>
+            _interest.Compose(clientId, position, sight, tick, _zombies, _used, _awake, _awakeCount, _events, _results, message, ref _stats);
 
         public void ForgetClient(int clientId) => _interest.Forget(clientId);
 

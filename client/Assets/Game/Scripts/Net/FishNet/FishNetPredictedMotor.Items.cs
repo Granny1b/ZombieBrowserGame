@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using FishNet.Connection;
 using FishNet.Object;
 using FishNet.Object.Synchronizing;
@@ -41,6 +43,17 @@ namespace Game.Net.FishNet
         private readonly SyncVar<uint> _carried =
             new SyncVar<uint>(NothingCarried, new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.Observers));
 
+        // Server -> everyone: the parts on them (ADR 034), only while there are any, with the slot in the hands in front: two
+        // equal guns may have different parts. At most 25 B, on a change or a switch. Null = none.
+        private readonly SyncVar<byte[]> _carriedParts =
+            new SyncVar<byte[]>(null, new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.Observers));
+
+        private readonly ulong[] _serverParts = new ulong[4];
+        private readonly List<byte> _partsBytes = new List<byte>(25);
+        private readonly ulong[] _shownParts = new ulong[4]; // a remote player's, read from _readParts
+        private byte[] _readParts;
+        private int _shownSlot = -1;
+
         // Server -> everyone, the owner too: helmet, vest and backpack (WornItems). 4 B, only on a change.
         private readonly SyncVar<uint> _worn =
             new SyncVar<uint>(WornItems.Unknown, new SyncTypeSettings(WritePermission.ServerOnly, ReadPermission.Observers));
@@ -51,6 +64,7 @@ namespace Game.Net.FishNet
         private int _clientId = -1;
         private uint _lastInputTick; // server: the newest input tick it simulated
         private NetRoundTrip _netRoundTrip;
+        private LoadoutChangeWatch _changeWatch; // null = not a bot
 
         // Owner: the state and weapons right after the step that fired, before a loadout change of the same tick.
         private MotorState _firedState;
@@ -124,6 +138,43 @@ namespace Game.Net.FishNet
             }
         }
 
+        void IInventoryPlayer.SetCarriedParts(ulong[] parts)
+        {
+            Array.Copy(parts, _serverParts, _serverParts.Length);
+            SendCarriedParts();
+        }
+
+        /// <summary>Server: after the parts changed, or the weapon in the hands.</summary>
+        private void SendCarriedParts()
+        {
+            var bytes = WeaponsParts.Write(_state.Weapon.Slot, _serverParts, _partsBytes);
+            if (!WeaponsParts.Same(bytes, _carriedParts.Value))
+            {
+                _carriedParts.Value = bytes?.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// The parts on the weapon in a slot, for the picture: a remote player's from the server, else from the loadout. Slot
+        /// -1 = the weapon in the hands.
+        /// </summary>
+        private ulong PartsAt(int slot)
+        {
+            if (!_isRemoteView)
+            {
+                return _loadout.Get(slot < 0 ? _state.Weapon.Slot : slot).Parts;
+            }
+
+            if (!IsDeadView && !ReferenceEquals(_readParts, _carriedParts.Value)) // a dead player's weapon keeps its parts
+            {
+                _readParts = _carriedParts.Value;
+                _shownSlot = WeaponsParts.TryRead(_readParts, _shownParts);
+            }
+
+            slot = slot < 0 ? _shownSlot : slot;
+            return slot >= 0 ? _shownParts[slot] : 0UL;
+        }
+
         public void SetWorn(uint worn)
         {
             if (_worn.Value != worn)
@@ -166,7 +217,32 @@ namespace Game.Net.FishNet
             }
 
             // Late = the owner already predicted that tick without it; the replays of the next reconcile put it right.
-            _predictionStats?.Weapon.ReportLoadoutChange(_ammoHistory.OnChange(change));
+            var late = _ammoHistory.OnChange(change);
+            _predictionStats?.Weapon.ReportLoadoutChange(late);
+            _changeWatch?.Arrived(change, late, TimeManager.LocalTick);
+        }
+
+        /// <summary>Bots only (<see cref="LoadoutChangeWatch"/>): on every reconcile, before it is applied.</summary>
+        private void WatchChanges(uint tick, in MotorState predicted, in MotorState reconciled)
+        {
+            if (IsDeadView)
+            {
+                _changeWatch.Reset();
+                return;
+            }
+
+            _changeWatch.Reconciled(tick, predicted.Weapon.Slot == reconciled.Weapon.Slot &&
+                                          predicted.Weapon.Magazine == reconciled.Weapon.Magazine, TimeManager.LocalTick);
+            var content = ItemContent.Active;
+            var same = true;
+            for (var slot = 0; content != null && slot < 4; slot++)
+            {
+                var item = ClientInventory.Local.Equipment[slot];
+                var weapon = item.IsEmpty ? -1 : content.WeaponOf(item.Item);
+                same &= weapon == _loadout.WeaponIndexAt(slot) && (weapon < 0 || item.Parts.Packed == _loadout.Get(slot).Parts);
+            }
+
+            _changeWatch.Compared(same, TimeManager.LocalTick);
         }
 
         // ------------------------------------------------------------------ spawn
@@ -178,6 +254,8 @@ namespace Game.Net.FishNet
             _clientId = Owner.IsValid ? Owner.ClientId : -1;
             _carried.Value = NothingCarried;
             _worn.Value = WornItems.Unknown;
+            _carriedParts.Value = null;
+            Array.Clear(_serverParts, 0, _serverParts.Length);
             _spawnLoadout.Value = null;
             _state.Position = transform.position; // the spawn state is built after this; items may have to go to the ground here
             _items = null;

@@ -191,6 +191,12 @@ namespace Game.Player
         private GameAudio.Voice Say(string id, bool local, float gain = 1f, float pitch = 1f) =>
             local ? GameAudio.PlayOwn(id, gain, pitch) : GameAudio.Play(id, transform, Hands, gain, pitch);
 
+        /// <summary>The weapon in the hands has a silencer (ADR 034).</summary>
+        public bool Silenced { get; set; }
+
+        // The packs have no silenced shot: until the owner picks one it is the weapon's own, quieter and lower, and not heard far off.
+        private const float SilencedGain = 0.35f, SilencedPitch = 0.8f;
+
         /// <summary>A shot was drawn. <paramref name="listenerDistance"/> decides between the crack and the far rumble.</summary>
         public void Shot(int weaponIndex, Vector3 muzzle, bool local)
         {
@@ -203,13 +209,19 @@ namespace Game.Player
             _cycleAt = Time.time + sounds.CycleDelay;
             if (local)
             {
-                GameAudio.PlayOwn(sounds.Fire);
+                GameAudio.PlayOwn(sounds.Fire, Silenced ? SilencedGain : 1f, Silenced ? SilencedPitch : 1f);
                 return;
             }
 
             var ears = Camera.main;
             var distance = ears != null ? Vector3.Distance(ears.transform.position, muzzle) : 0f;
             var far = FarShare(distance);
+            if (Silenced)
+            {
+                GameAudio.Play(sounds.Fire, muzzle, SilencedGain * Mathf.Sqrt(1f - far), SilencedPitch);
+                return;
+            }
+
             GameAudio.Play(sounds.Fire, muzzle, Mathf.Sqrt(1f - far));
             GameAudio.Play(sounds.Far, muzzle, Mathf.Sqrt(far));
         }

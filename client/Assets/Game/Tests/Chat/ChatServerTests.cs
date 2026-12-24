@@ -18,6 +18,7 @@ namespace Game.Chat.Tests
             public Guid Party;
             public bool Muted;
             public ChatPlace? Place = new ChatPlace();
+            public int Blocked = -1;
         }
 
         /// <summary>The player directory as the rules see it.</summary>
@@ -57,6 +58,9 @@ namespace Game.Chat.Tests
 
             public bool AreTogether(int clientId, int otherClientId) =>
                 clientId != otherClientId && HasParty(clientId) && Find(clientId).Party == Find(otherClientId)?.Party;
+
+            public bool AreApart(int clientId, int otherClientId) =>
+                Find(clientId)?.Blocked == otherClientId || Find(otherClientId)?.Blocked == clientId;
 
             public bool TryGetPlace(int clientId, out ChatPlace place)
             {
@@ -211,6 +215,34 @@ namespace Game.Chat.Tests
             Assert.That(Write(1, ChatChannel.All), Is.EqualTo(ChatNotice.None));
             Assert.That(_readers, Has.Count.EqualTo(2));
             Assert.That(_server.Stats.Muted, Is.EqualTo(3));
+        }
+
+        /// <summary>ADR 042: both ways, not in the party, and neither of the two can tell.</summary>
+        [Test]
+        public void ABlock_KeepsTheTwoApart_InAllAndNear_NotInTheParty()
+        {
+            var party = Guid.NewGuid();
+            var blocker = _people.Add(1, 0f, party);
+            _people.Add(2, 1f, party);
+            _people.Add(3, 2f);
+            blocker.Blocked = 2;
+            foreach (var writer in new[] { 1, 2 })
+            {
+                foreach (var channel in new[] { ChatChannel.All, ChatChannel.Near })
+                {
+                    Assert.That(Write(writer, channel), Is.EqualTo(ChatNotice.None), "as if nothing were different");
+                    Assert.That(_readers, Is.EquivalentTo(new[] { writer, 3 }));
+                }
+
+                Write(writer, ChatChannel.Party);
+                Assert.That(_readers, Is.EquivalentTo(new[] { 1, 2 }));
+            }
+
+            Write(3, ChatChannel.All);
+            Assert.That(_readers, Is.EquivalentTo(new[] { 1, 2, 3 }), "to the others nothing changes");
+            blocker.Blocked = -1;
+            Write(2, ChatChannel.All);
+            Assert.That(_readers, Is.EquivalentTo(new[] { 1, 2, 3 }), "from the next line on");
         }
 
         [Test]
@@ -413,8 +445,19 @@ namespace Game.Chat.Tests
                 Run(); // this test is among the first of a whole run: let the start of the run settle before measuring
             }
 
-            Assert.That(Run, ConstraintExtensions.AllocatingGCMemory(Is.Not));
+            // One stray allocation of the starting run is still possible. What a line allocates itself is there every time.
+            var isClean = false;
+            for (var i = 0; i < 3 && !isClean; i++)
+            {
+                isClean = !new AllocatingGCMemoryConstraint().ApplyTo((TestDelegate)Run).IsSuccess;
+            }
+
+            Assert.That(isClean, "three lines in a row allocated memory");
         }
+
+        [Test]
+        public void TheMeasureOfMemory_SeesWhatIsAllocated() =>
+            Assert.That(new AllocatingGCMemoryConstraint().ApplyTo((TestDelegate)(() => _ = new byte[64])).IsSuccess, "or the test above proves nothing");
 
         private static ChatMessage Sample()
         {

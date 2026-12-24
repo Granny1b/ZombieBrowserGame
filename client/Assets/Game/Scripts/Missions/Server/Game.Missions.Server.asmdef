@@ -2,6 +2,7 @@
     "name": "Game.Missions.Server",
     "rootNamespace": "Game.Missions.Server",
     "references": [
+        "Game.Contracts",
         "Game.Core",
         "Game.Net",
         "Game.Missions"

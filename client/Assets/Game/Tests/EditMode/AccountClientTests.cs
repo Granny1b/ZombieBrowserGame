@@ -31,7 +31,7 @@ namespace Game.Tests.EditMode
 
             public void Get(string route, string bearer, Action<int, string> answer) => Post(route, bearer, null, answer);
 
-            public void Post(string route, string bearer, object body, Action<int, string> answer) =>
+            public void Post(string route, string bearer, object body, Action<int, string> answer, float seconds = 0f) =>
                 Open.Add(new Call { Route = route, Bearer = bearer, Body = body, Answer = answer });
 
             public Call Take(string route)
@@ -107,6 +107,7 @@ namespace Game.Tests.EditMode
             Assert.That(_account.State, Is.EqualTo(expected));
             Assert.That(ticket().Value.Why, Is.EqualTo(JoinRefusal.None), "a server that does not save lets everybody in");
             Assert.That(ticket().Value.Ticket, Is.Empty);
+            Assert.That(ticket().Value.HasNoLogin, Is.True, "so \"another version\" is not believed yet");
         }
 
         [Test]
@@ -344,6 +345,28 @@ namespace Game.Tests.EditMode
         {
             Assert.That(ApiAddress.Of(api, server, out var id), Is.EqualTo(origin));
             Assert.That(id, Is.EqualTo(serverId));
+        }
+
+        [TestCase("wss://game.example/play/1", "2", "wss://game.example:443/play/2")]
+        [TestCase("wss://game.example/play/1", "../admin", "wss://game.example:443/play/1")]
+        [TestCase("ws://127.0.0.1:7770", "2", "ws://127.0.0.1:7770/")]
+        [TestCase("udp://127.0.0.1:7771", "2", "udp://127.0.0.1:7771")]
+        public void AnotherServer_IsAnotherPathOfTheProxy(string address, string server, string expected)
+        {
+            Assert.That(NetEndpoint.TryParse(address, out var target, out _), Is.True);
+            Assert.That(ApiAddress.To(target, server).Url, Is.EqualTo(expected));
+            Assert.That(ApiAddress.To(default, server).Path, Is.Null.Or.Empty);
+        }
+
+        [Test]
+        public void TheServer_ChangesOnlyInTheMenu_AndTheTicketsGoWithIt()
+        {
+            LogIn();
+            Assert.That(_account.UseServer("Not an id"), Is.False);
+            Assert.That(_account.UseServer("2") && _account.ServerId == "2", Is.True);
+            _account.Play("c1");
+            Assert.That(_account.UseServer("1"), Is.False, "the character has to come back to where it is");
+            Assert.That(_account.ServerId, Is.EqualTo("2"));
         }
 
         // ------------------------------------------------------------------ the menu's rules
