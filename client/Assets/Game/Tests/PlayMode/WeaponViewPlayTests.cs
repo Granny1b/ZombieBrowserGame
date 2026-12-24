@@ -270,6 +270,113 @@ namespace Game.Tests.PlayMode
             }
         }
 
+        /// <summary>
+        /// ADR 046, K7: reloaded from empty the old magazine falls, once, and lies on the ground; with rounds left it stays in the
+        /// hand. Without the art the stand-ins do the same.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TheEmptyMagazine_FallsToTheGround_Once_AndIsGoneAfterAWhile()
+        {
+            IgnoreOnTheServer();
+            var floor = new GameObject("Floor", typeof(BoxCollider)) { layer = GameLayers.Level };
+            floor.transform.position = new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+            _camera.tag = "MainCamera"; // they fall only near it
+            var view = Create(AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset"), out var driver);
+            var visuals = AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>(Content + "Weapons/WeaponVisuals.asset");
+            var late = _player.AddComponent<AfterAnimation>();
+            var input = new WeaponViewInput { Anim = Ready(false) };
+            late.Do = () =>
+            {
+                driver.Drive(new CharacterAnimInput { Grounded = true }, 1f / 30f);
+                view.Show(input, 1f / 30f);
+            };
+
+            IEnumerator Reload(int index, bool empty, bool known)
+            {
+                input.WeaponIndex = index;
+                input.Anim = Ready(false);
+                input.Anim.StageSecondsLeft = known ? 0f : -1f;
+                for (var i = 0; i < 45; i++)
+                {
+                    yield return null;
+                }
+
+                var weapon = _catalog.Weapons[index];
+                (input.Anim.Phase, input.Anim.MagazineEmpty) = (WeaponPhase.Reloading, empty);
+                for (var left = (empty ? weapon.ReloadEmptyMs : weapon.ReloadTacticalMs) / 1000f; left > 0f; left -= 1f / 30f)
+                {
+                    input.Anim.StageSecondsLeft = known ? left : -1f;
+                    yield return null;
+                }
+
+                input.Anim = Ready(false);
+                input.Anim.StageSecondsLeft = known ? 0f : -1f;
+                yield return null;
+            }
+
+            var before = Time.timeScale;
+            var dropping = 0;
+            try
+            {
+                for (var index = 0; index < _catalog.Weapons.Length; index++)
+                {
+                    var weapon = _catalog.Weapons[index];
+                    if (weapon.IsMelee || weapon.PerShellReload)
+                    {
+                        continue;
+                    }
+
+                    Assert.IsTrue(visuals.TryFind(weapon.ModelId, string.Empty, out var entry));
+                    Assert.IsTrue(visuals.TryFindFeel(weapon.ModelId, entry.Hold, out var feel));
+                    yield return Reload(index, false, true);
+                    Assert.AreEqual(0, FallingMagazines.Shown, weapon.Id + ": there were rounds in it");
+                    yield return Reload(index, false, false);
+                    Assert.AreEqual(0, FallingMagazines.Shown, weapon.Id + ": of another player nobody knows");
+                    yield return Reload(index, true, true);
+                    Assert.AreEqual(feel.DropsMagazine ? 1 : 0, FallingMagazines.Shown, weapon.Id);
+                    if (!feel.DropsMagazine)
+                    {
+                        continue;
+                    }
+
+                    dropping++;
+                    yield return new WaitForSeconds(1f);
+                    var magazine = GameObject.Find("Magazines on the ground").GetComponentInChildren<MeshRenderer>();
+                    Assert.AreEqual(0f, magazine.bounds.min.y, 0.02f, weapon.Id + ": on the floor");
+                    Assert.Less(magazine.bounds.size.y, 0.09f, weapon.Id + ": on its side");
+                    Assert.Less(new Vector2(magazine.bounds.center.x, magazine.bounds.center.z).magnitude, 1.5f, weapon.Id + ": beside the player");
+                    Assert.IsNull(magazine.GetComponent<Collider>());
+                    Time.timeScale = 20f;
+                    yield return new WaitForSeconds(FallingMagazines.Seconds);
+                    Time.timeScale = before;
+                    yield return null;
+                    Assert.AreEqual(0, FallingMagazines.Shown, weapon.Id + ": gone");
+                }
+
+                Assert.AreEqual(3, dropping, "carbine, battle rifle, light pistol");
+
+                // A handful at most, and once they are made a new one costs nothing.
+                var part = view.Weapon.GetComponentInChildren<MeshRenderer>();
+                var camera = part.bounds.center;
+                for (var i = 0; i < FallingMagazines.Most + 2; i++)
+                {
+                    Assert.IsTrue(FallingMagazines.Drop(part, 0f, camera));
+                    yield return null;
+                }
+
+                Assert.AreEqual(FallingMagazines.Most, FallingMagazines.Shown);
+                Assert.That(() => { FallingMagazines.Drop(part, 0f, camera); }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+                Assert.IsFalse(FallingMagazines.Drop(part, 0f, camera + Vector3.right * (FallingMagazines.Near + 1f)), "nobody would see it");
+            }
+            finally
+            {
+                Time.timeScale = before;
+                Object.Destroy(floor);
+                Object.Destroy(GameObject.Find("Magazines on the ground"));
+            }
+        }
+
         /// <summary>A remote player swaps the gun in the hands with one in its backpack: the old one is not carried any more.</summary>
         [UnityTest]
         public IEnumerator AWeaponThatWentIntoTheBackpack_DoesNotStayOnTheBack()

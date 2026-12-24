@@ -764,6 +764,7 @@ namespace Game.Player
             {
                 _rightKnown = false;
                 _rightSeam = _leftSeam = default;
+                DropMagazine(pose);
                 return; // nobody sees the arms; the weapon stays placed for the muzzle
             }
 
@@ -795,6 +796,8 @@ namespace Game.Player
                     Feed(pose);
                 }
             }
+
+            DropMagazine(pose);
         }
 
         /// <summary>
