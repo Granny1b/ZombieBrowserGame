@@ -47,6 +47,30 @@ Corrections in the bot runs come from bots pushing each other and from deaths, a
 
 Not measured: slower computers, real players, and the VM under 20 players.
 
+## Addition 2026-12-24: the browser build carries less
+
+A look at the build found four kinds of ballast: about 350 MB of merged shapes that stay in main memory after the graphics card has them, about 68 MB of tangents and texture coordinates their material never reads, eleven pictures at 4096, and 23 characters nobody ever sees. (Calculated from the files.) Now committed build code takes them out, for every map and only for the browser. The server, the Windows client and the bought files stay as they are.
+
+1. **Shapes** (`WebMeshes`, run by `WebSceneProcessor` after the map's own pass). A readable mesh that is only drawn is replaced in the build's scene by a copy that is not readable. What a collider, a particle system or a script in the scene uses stays readable: colliders are cooked in the browser.
+2. **Tangents, vertex colours and further texture coordinates** go only where we know that nothing reads them. The code looks through the shader graph itself: a node it does not know, or another texture channel, and the mesh keeps everything (the log names the shader). Tangents also stay where the normal map shows anywhere on the mesh, by the same check the bodies have (`SlimMesh`, [ADR 028](028-the-hunters-look.md)).
+3. **Pictures** (`WebTextures`). One larger than 2048 gets a copy in `Assets/AssetRegistry/Local/Web`: 2048 for colour, 1024 for normal maps and glow. In the scene the copies are put in while it is built, in every group of the map, so also in one that `ValeWeb.cs` does not name. The local registry (weapons, soldiers, chest) has no scene. While a browser build runs, a copy of it stands in its place, with copies of the prefabs and materials that show such a picture. Afterwards the copy is deleted and the registry moved back, also when the build fails; after a crash the next start of the editor does it.
+4. **People.** `Tools > Setup > Map Local Safe Zone Look` saves the quest giver without the other characters of his pack. The people in the camp lose theirs while the scene is built, but only where no script and no animation could switch one on.
+
+Every step writes one line that starts with `[Browser build]`. After the build `BuildTools` warns about any picture above 2048, and about any file with 2 MB or more of readable meshes that nobody needs.
+
+**Not chosen:** smaller import settings on the bought pictures themselves (simple, but it changes files that are not ours and gets lost when a pack is imported again), and Unity's own "Optimize Mesh Data" (it goes by what a shader could read, and this one can always read a normal map).
+
+**Measured** with `tools/bench` (Chrome, 1920x1080, three runs each, 2026-12-24), against the build before:
+
+| | before | now |
+|---|---|---|
+| Browser memory in the town, without zombies | 609 MB | 212 MB |
+| In the mall and the field, 40 zombies | 634 and 637 MB | 237 and 240 MB |
+| Download (measuring build) | 92.9 MB | 83.9 MB |
+| Work per picture, draws, triangles | 2.4 to 5.0 ms | the same |
+
+From the build's own log: 1730 shapes (384.8 MB) no longer stay in main memory, 97 still do. The eleven pictures take about 23 instead of 149 MB on the graphics card. The pictures of the three places are the same to the eye.
+
 ## Consequences
 
 - CI and clean clones cannot build the map. Only the owner's PC can make a build for the live server.

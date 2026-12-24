@@ -158,7 +158,10 @@ namespace Game.DevTools.Editor
                 || assetPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Renames the local Resources folder for a server build; dispose to rename it back.</summary>
-        public static IDisposable ExcludeForServerBuild()
+        public static IDisposable ExcludeForServerBuild() => MoveAside("the server build");
+
+        /// <summary>The same for any build that must not get the folder as it is (<see cref="WebTextures"/> puts a copy in its place).</summary>
+        internal static IDisposable MoveAside(string build)
         {
             RestoreAfterServerBuild();
             if (!AssetDatabase.IsValidFolder(LocalAssetRegistrySetup.ResourcesFolder))
@@ -167,13 +170,21 @@ namespace Game.DevTools.Editor
             }
 
             Move(LocalAssetRegistrySetup.ResourcesFolder, ExcludedFolder);
-            Debug.Log($"[Build] {LocalAssetRegistrySetup.ResourcesFolder} moved aside for the server build");
+            Debug.Log($"[Build] {LocalAssetRegistrySetup.ResourcesFolder} moved aside for {build}");
             return new Restore(true);
         }
 
-        /// <summary>Renames a folder left by an interrupted server build back to Resources. Safe to call any time.</summary>
+        /// <summary>
+        /// Renames a folder left by an interrupted server or browser build back to Resources, and deletes the copy a browser build
+        /// used instead. Safe to call any time.
+        /// </summary>
         public static void RestoreAfterServerBuild()
         {
+            if (AssetDatabase.IsValidFolder(WebTextures.BuildFolder))
+            {
+                AssetDatabase.DeleteAsset(WebTextures.BuildFolder);
+            }
+
             if (AssetDatabase.IsValidFolder(ExcludedFolder) && !AssetDatabase.IsValidFolder(LocalAssetRegistrySetup.ResourcesFolder))
             {
                 Move(ExcludedFolder, LocalAssetRegistrySetup.ResourcesFolder);
@@ -308,7 +319,8 @@ namespace Game.DevTools.Editor
                 }
 
                 if (!server && AssetDatabase.IsValidFolder(ExcludedFolder)
-                            && !AssetDatabase.IsValidFolder(LocalAssetRegistrySetup.ResourcesFolder))
+                            && !AssetDatabase.IsValidFolder(LocalAssetRegistrySetup.ResourcesFolder)
+                            && !AssetDatabase.IsValidFolder(WebTextures.BuildFolder))
                 {
                     Debug.LogWarning($"[Build] {ExcludedFolder} is still moved aside (an interrupted server build): this " +
                                      "client build shows the placeholder capsule. Reopen the editor or run Tools > Setup > " +

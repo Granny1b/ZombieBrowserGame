@@ -89,15 +89,28 @@ namespace Game.DevTools.Editor
 
         private static bool FlatOn(Mesh mesh, string path)
         {
-            var picture = new Texture2D(2, 2, TextureFormat.RGBA32, false, true); // the file itself: the import may have packed it
+            var picture = Picture(path);
             try
             {
-                return File.Exists(path) && picture.LoadImage(File.ReadAllBytes(path)) && FlatOn(mesh, picture);
+                return picture != null && FlatOn(mesh, picture);
             }
             finally
             {
                 Object.DestroyImmediate(picture);
             }
+        }
+
+        /// <summary>The picture in the file itself: the import may have packed it. Null when it cannot be read. Destroy it after use.</summary>
+        public static Texture2D Picture(string path)
+        {
+            var picture = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+            if (File.Exists(path) && picture.LoadImage(File.ReadAllBytes(path)))
+            {
+                return picture;
+            }
+
+            Object.DestroyImmediate(picture);
+            return null;
         }
 
         /// <summary>Looks at a grid of points on every triangle.</summary>

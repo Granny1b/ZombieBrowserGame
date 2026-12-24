@@ -8,13 +8,15 @@ namespace Game.SafeZone.Editor
     /// <summary>
     /// The bought look of the quest giver and the stash chest (ADR 020 Z7), in the git-ignored registry of this PC: the prefabs
     /// are found by name under the paid folders, so nothing committed refers to them. Without them the simple shapes stay. The
-    /// quest giver stands idle with the player's generated controller when this PC has it.
+    /// quest giver stands idle with the player's generated controller when this PC has it, and is a copy without the other
+    /// characters of the pack.
     /// Batch: <c>-executeMethod Game.SafeZone.Editor.SafeZoneLocalLook.CreateFromCommandLine</c>; also part of
     /// Tools &gt; Setup &gt; Apply All Local Looks. Its own assembly: Game.DevTools.Editor already refers to Game.SafeZone.Editor.
     /// </summary>
     public sealed class SafeZoneLocalLook : ILocalLook
     {
         private const string Tag = "[Safe zone look]";
+        private const string Folder = LocalAssetRegistrySetup.LocalFolder + "/Characters";
 
         // Id in the game, name of the bought prefab, whether it is a person (then it gets the idle controller).
         internal static readonly (string Id, string Prefab, bool Person)[] Looks =
@@ -38,6 +40,11 @@ namespace Game.SafeZone.Editor
                 {
                     Debug.LogWarning($"{Tag} no local prefab {name}; {id} keeps its simple shape.");
                     continue;
+                }
+
+                if (person)
+                {
+                    prefab = LocalAssetRegistrySetup.SaveWithoutUnseen(prefab, $"{Folder}/{id}.prefab");
                 }
 
                 registry.Set(new AssetRegistry.Entry { Id = id, Prefab = prefab, Controller = person ? idle : null, Scale = 1f });

@@ -28,6 +28,8 @@ namespace Game.DevTools.Editor
     /// (WebGL only): see <see cref="BenchFlag"/> and <see cref="CodeFlag"/>.
     /// Every build gets a <c>licenses/</c> folder with the notices of the redistributed netcode packages
     /// (<see cref="LicenseFiles"/>); a missing file fails the build.
+    /// A browser build gets smaller pictures and lighter shapes (<see cref="WebTextures"/>, <see cref="WebSceneProcessor"/>),
+    /// and a warning when a large picture or a readable mesh that nobody needs comes back.
     /// Paid art: the git-ignored local asset registry override (<see cref="LocalAssetRegistrySetup"/>) is packed into
     /// client builds made on this PC and kept out of the Linux server build (<see cref="LocalAssetBuildRules"/>: its
     /// Resources folder is moved aside during the build, and the build report is checked; any packed asset from
@@ -330,7 +332,7 @@ namespace Game.DevTools.Editor
             void Listen(string text, string stack, LogType type) => sizePass |= text.StartsWith("[Alder Vale] Stripped", StringComparison.Ordinal);
             Application.logMessageReceived += Listen;
             LocalAssetBuildRules.RestoreAfterServerBuild();
-            using (job.Server ? LocalAssetBuildRules.ExcludeForServerBuild() : null)
+            using (job.Server ? LocalAssetBuildRules.ExcludeForServerBuild() : job.Target == BuildTarget.WebGL ? WebTextures.Prepare(scenes) : null)
             {
                 report = BuildPipeline.BuildPlayer(options);
             }
@@ -354,6 +356,12 @@ namespace Game.DevTools.Editor
                     throw new InvalidOperationException($"The browser build of the map is not usable: its size pass " +
                                                         $"{(sizePass ? "ran" : "did not run")}, {FormatBytes(DirectorySize(outputDir))}. " +
                                                         "See ADR 008 (the map's own ValeWeb.cs must know the generated scene).");
+                }
+
+                if (job.Target == BuildTarget.WebGL)
+                {
+                    WebTextures.Check(report, tag);
+                    WebMeshes.Check(report, tag);
                 }
 
                 CopyLicenses(outputDir, tag);
