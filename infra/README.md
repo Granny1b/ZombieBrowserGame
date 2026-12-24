@@ -505,7 +505,8 @@ docker compose exec api dotnet Api.dll unmute <account or character>
 - The account name is what somebody logs in with. If a name is one player's account and another player's
   character, the command refuses and says what to write instead (`account:Name` or `character:Name`).
 - The last line says which account it was, with its characters. Each change is in the table `moderation_log`.
-- Players of a run before a server restart can only be banned or muted with these commands. A mute or ban of a player
+- Players of a run before a server restart can only be banned or muted with these commands. Ending is easier: an admin in
+  the game sees every ban and mute that still lasts, and can end each of them there (ADR 045). A mute or ban of a player
   who is in the game reaches the game server within about 2 seconds.
 - Admins cannot be banned or muted: take the role away first.
 - Optional setting: `FRIEND_REQUESTS_PER_MINUTE` (default 20).
@@ -518,7 +519,8 @@ docker compose exec api dotnet Api.dll unmute <account or character>
 - `GAMESERVER_CONTENT_VERSION` (0 = the weapon numbers of the build, a number = that published version, `latest`; ADR 040).
   With a version the game server opens its port only once the API gave it that version (normally within 2 s of its start).
   Without an answer it waits 3 minutes, then plays with the numbers of its build: look for `[Content]` in its log.
-  Prefer a number: with `latest` any restart takes whatever was published last.
+  With `latest` every restart takes whatever was published last. The admin panel's page "Weapons" (ADR 045) needs `latest`:
+  it publishes, counts down and restarts the server by itself. With a number that page only shows why it cannot.
 - `REGISTRATION_CODE`: with one, only people who have it can make an account. Players who have an account do not notice.
   Change it to stop people who know it.
 - After a change: `docker compose up -d api` and `docker compose --profile gameserver up -d gameserver-1`.

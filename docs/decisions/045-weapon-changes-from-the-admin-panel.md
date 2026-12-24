@@ -1,0 +1,47 @@
+# ADR 045: Weapon changes from the admin panel, and better tools for admins
+
+| | |
+|---|---|
+| **Status** | Accepted (asked for by the owner, 2026-12-24); not online |
+| **Date** | 2026-12-24 |
+| **Builds on** | ADR 005 (weapons, content API), ADR 017 (admin panel), ADR 019 API half (moderation), ADR 040 (weapon numbers without a build) |
+| **Changes** | ADR 017 and ADR 019: a ban or a mute can be ended in the game for every player, not only for one of this run |
+
+## Context
+
+Since ADR 040 a changed weapon number needs no build, but it still needs Unity, the content password, a tunnel to the server and a restart by hand. The owner wants to change weapons while playing. Other things an admin needs were only possible on the server's command line, or not at all.
+
+What makes it hard is a rule we keep: **a version of the numbers never changes while a server runs** (ADR 040, P5). Shots are predicted in the client and decided on the server; two sets of numbers at the same time give wrong hits that nobody can explain.
+
+## Decisions
+
+**D1. Publish, count down, restart.** The page "Weapons" (F10) sends only the changes (which weapon, which number, the new value) and the version the admin saw. The game server puts them into a copy of the numbers it runs, checks them with the game's own rules, and publishes the result through the API as a new version. Only after the API has stored it does a countdown start (10, 30 or 60 seconds, with a line for everybody). At the end the server saves, stops with exit code 0, and Docker starts it again with the newest version. The players' games connect again by themselves.
+
+**D2. Say no before anything is disturbed.** Nothing is published and nothing restarts when: `GAMESERVER_CONTENT_VERSION` is not `latest`; the server does not run the newest version; saving is not in order; a restart is already planned; a number breaks a rule. The admin reads the reason in plain words.
+
+**D3. Going back is a new version.** "Go back to version N" puts the numbers of N into the present list of weapons and publishes that. Versions are never changed or deleted.
+
+**D4. Who did it stays inside.** `publishedBy` and `notes` of a version can be read by anybody, so the API writes "in the game" and no notes, whatever was sent. The admin's account goes into `moderation_log` (`publish_weapons`, "content version N") in the same transaction. No migration.
+
+**D5. The API decides who is an admin.** `RunAdmin` checks the run and the acting account for every such call: publish, list of bans, mute and ban. The game server's own check comes on top. The content password is never on the game server.
+
+**D6. The restart belongs to the server, not to an admin.** `ServerRestart`: one countdown at a time; any admin can stop it; not in the first 60 seconds after a start; not while the server does not save. If the API goes away during the countdown, the end waits until saving works again. Everybody is sent away with the reason `Restarting` (11), and `ClientJoin` tries every 2 seconds for a minute.
+
+**D7. Limits.** `WeaponTuning` is the list of numbers that can be changed in the game, each with its words, its unit and fixed outer limits. The server enforces those limits and all rules of the game. How far one weapon can go with the other changes made so far (`WeaponTuning.Room`) is only a help on the page. Recoil is a percentage of the pattern in the build.
+
+**D8. More for admins.** See what a player carries (to look at, never to change); a crate with any item and amount; a message to everybody, which is not chat and is never logged with its text; remove the zombies near you (guards of missions stay; the zones fill up again as usual); restart with a countdown; the list of all bans and mutes that still last, by character name, each with a button that ends it.
+
+**D9. One new version of the admin protocol** (`AdminCodec.Version` 3). Server and web page go online together, the API before them. The role is checked for every request, as before.
+
+## Consequences
+
+- The live server must be set to `GAMESERVER_CONTENT_VERSION=latest`. From then on **every** restart takes what was published last, also when it was published from Unity.
+- A restart ends rides, trades and missions' guards; characters, items and mission steps are saved.
+- After a change from the game, the weapon files in the project are older than the game. Pull the newest numbers in `Tools > Publish Weapon Numbers` before publishing from Unity; the API refuses it otherwise.
+- A build with a new weapon needs one publish from Unity first (ADR 040, P3). Until then the server plays with the build's numbers and the page says why nothing can be changed.
+- A smaller magazine takes the rounds that no longer fit out of guns players already have. The page says so beside the number.
+- New balancing numbers need a line in `WeaponTuning` beside the contract, the mapper and `ContentDifferences`.
+
+## Checked
+
+Filled in when the tests of the joined work are done.
