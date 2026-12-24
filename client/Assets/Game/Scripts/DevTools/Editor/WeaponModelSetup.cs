@@ -553,18 +553,26 @@ namespace Game.DevTools.Editor
                 return result;
             }
 
-            return Put(weapon, entry, placeholder, result);
+            Put(weapon, entry, placeholder, result);
+            var feel = JsonUtility.FromJson<Remembered>(numbers).Feel;
+            if (result.Done && !string.IsNullOrEmpty(feel.ModelId))
+            {
+                WeaponFeels.Put(WeaponVisualsGenerator.Ensure(), entry.ModelId, feel);
+            }
+
+            return result;
         }
 
         [Serializable]
         private sealed class Remembered
         {
             public Entry Entry;
+            public WeaponFeel Feel; // no model id: it was remembered before weapons had one
         }
 
-        /// <summary>How the weapon's model is held, as text to keep; empty when it has none of its own.</summary>
+        /// <summary>How the weapon's model is held and how it feels, as text to keep; empty when it has none of its own.</summary>
         public static string Numbers(WeaponDefinition weapon) =>
-            TryFindOwn(weapon, out var entry) ? JsonUtility.ToJson(new Remembered { Entry = entry }) : string.Empty;
+            TryFindOwn(weapon, out var entry) ? JsonUtility.ToJson(new Remembered { Entry = entry, Feel = WeaponFeels.Of(WeaponVisualsGenerator.Ensure(), weapon.ModelId) }) : string.Empty;
 
         /// <summary>The numbers of the model that was chosen for this weapon.</summary>
         public static bool TryFindOwn(WeaponDefinition weapon, out Entry entry)
@@ -588,10 +596,11 @@ namespace Game.DevTools.Editor
             var ownId = entry.ModelId;
             placeholder.ModelId = ownId;
 
-            var (oldEntries, oldModel, oldIcon) = (visuals.Entries, weapon.ModelId, weapon.IconId);
+            var (oldEntries, oldFeels, oldModel, oldIcon) = (visuals.Entries, visuals.Feels, weapon.ModelId, weapon.IconId);
             Undo.RecordObject(visuals, "Choose weapon model");
             Undo.RecordObject(weapon, "Choose weapon model");
             visuals.Entries = oldEntries.Where(e => e.ModelId != ownId).Append(entry).Append(placeholder).ToArray();
+            WeaponFeels.Copy(visuals, oldModel, ownId, entry.Hold);
             weapon.ModelId = ownId;
             weapon.IconId = OwnIconId(weapon);
             EditorUtility.SetDirty(visuals);
@@ -601,6 +610,7 @@ namespace Game.DevTools.Editor
             if (problem != null)
             {
                 visuals.Entries = oldEntries;
+                visuals.Feels = oldFeels;
                 weapon.ModelId = oldModel;
                 weapon.IconId = oldIcon;
                 AssetDatabase.SaveAssets();
@@ -690,6 +700,7 @@ namespace Game.DevTools.Editor
                 var visuals = WeaponVisualsGenerator.Ensure();
                 Undo.RecordObject(visuals, "Use another look");
                 visuals.Entries = visuals.Entries.Where(e => e.ModelId != ownId).ToArray();
+                WeaponFeels.Remove(visuals, ownId);
                 EditorUtility.SetDirty(visuals);
             }
 

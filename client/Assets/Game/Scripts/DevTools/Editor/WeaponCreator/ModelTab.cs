@@ -242,10 +242,7 @@ namespace Game.DevTools.WeaponCreator
             {
                 box.Add(Place("Place while aiming", () => Mine().AdsOffset, v => Edit("Move Weapon While Aiming", (ref Entry e) => e.AdsOffset = v), 40f));
                 box.Add(Place("End of the barrel", () => Mine().MuzzlePosition, v => Edit("Move Muzzle", (ref Entry e) => e.MuzzlePosition = v), 150f));
-                box.Add(Explained("Jumps back", ToolUi.Row(SlideField(0f, 30f, () => Mine().KickBack * 100f,
-                    v => Edit("Change Kick", (ref Entry e) => e.KickBack = Mathf.Min(0.3f, v / 100f))), Unit("cm")), "With every shot. Only a picture."));
-                box.Add(Explained("Jumps up", ToolUi.Row(SlideField(0f, 45f, () => Mine().KickPitch,
-                    v => Edit("Change Kick", (ref Entry e) => e.KickPitch = v)), Unit("degrees")), "The recoil of the aim is under Handling."));
+                box.Add(ToolUi.Note("How far it jumps with a shot is on the tab Handling, under \"How it feels\"."));
             }
 
             return box;
