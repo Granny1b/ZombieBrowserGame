@@ -31,7 +31,22 @@ namespace Game.DevTools.Editor
             [Tooltip("Where in its cycle each clip starts, 0..1, in the order of All(): so that it steps in time with the ring outside it. Empty = at 0.")]
             public float[] Phases = Array.Empty<float>();
 
+            [Tooltip("The speed each clip is placed and played at, m/s, in the order of All(), when they were not all made for one. " +
+                     "Empty or 0 = the ring's.")]
+            public float[] Speeds = Array.Empty<float>();
+
+            [Tooltip("Forward up and down a hill of SlopeDegrees, blended with Forward (LocalFootworkSetup).")]
+            public AnimationClip Uphill, Downhill;
+
+            /// <summary>The slope <see cref="Uphill"/> and <see cref="Downhill"/> were made for.</summary>
+            public const float SlopeDegrees = 15f;
+
+            /// <summary>Where <see cref="Uphill"/> and <see cref="Downhill"/> are in <see cref="Phases"/>: after the eight directions.</summary>
+            public const int UphillAt = 8, DownhillAt = 9;
+
             public float Phase(int i) => Phases != null && i < Phases.Length ? Phases[i] : 0f;
+
+            public float Speed(int i) => Speeds != null && i < Speeds.Length ? Speeds[i] : 0f;
 
             /// <summary>The clips with their unit direction (x = right, y = forward), in a fixed order.</summary>
             public (Vector2 Direction, AnimationClip Clip)[] All()
@@ -44,6 +59,17 @@ namespace Game.DevTools.Editor
                     (new Vector2(-1f, 0f), Left), (new Vector2(-d, d), ForwardLeft),
                 };
             }
+        }
+
+        /// <summary>Clips of one posture that play once; without them the controller is what it was before (LocalFootworkSetup).</summary>
+        [Serializable]
+        public sealed class Once
+        {
+            public AnimationClip LandSoft, LandHard, StopLeft, StopRight, SprintBrake;
+
+            public bool Lands => LandSoft != null && LandHard != null;
+
+            public bool Stops => StopLeft != null && StopRight != null && SprintBrake != null;
         }
 
         [Header("Standing locomotion (layer 0)")]
@@ -61,10 +87,13 @@ namespace Game.DevTools.Editor
         [Tooltip("Ground speed the sprint clip was authored at, m/s. 0 = unknown.")]
         public float SprintNaturalSpeed;
 
-        [Tooltip("Slow side and back steps, played at the speed they were made for, inside the walk and the crouch ring (LocalFootworkSetup).")]
+        [Tooltip("Slow steps, played at the speed they were made for, inside the walk and the crouch ring (LocalFootworkSetup).")]
         public Directional Step = new Directional();
 
         public Directional CrouchStep = new Directional();
+
+        public Once Standing = new Once();
+        public Once Crouched = new Once();
 
         [Header("Air")]
         public AnimationClip JumpStart;

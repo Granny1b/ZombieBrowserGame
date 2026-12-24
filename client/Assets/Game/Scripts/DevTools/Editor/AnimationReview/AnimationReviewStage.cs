@@ -28,7 +28,8 @@ namespace Game.DevTools.AnimationReview
         private readonly List<Object> _made = new List<Object>();
         private readonly Camera[] _cameras = new Camera[Views.Length];
         private readonly ThirdPersonCameraSettings _rig;
-        private float _aim;
+        private float _aim, _slope;
+        private Transform _ground;
 
         public Transform Root { get; private set; }
 
@@ -76,9 +77,23 @@ namespace Game.DevTools.AnimationReview
             }
         }
 
-        /// <summary>A fresh player at the origin.</summary>
-        public void Spawn()
+        /// <summary>The ground's height under <paramref name="at"/>.</summary>
+        public float GroundAt(Vector3 at) => at.z * Mathf.Tan(_slope * Mathf.Deg2Rad);
+
+        /// <summary>Moves the player over the ground, <paramref name="height"/> metres above it.</summary>
+        public void Move(Vector3 by, float height, float yaw)
         {
+            var at = Root.position + by;
+            at.y = GroundAt(at) + height;
+            Root.SetPositionAndRotation(at, Quaternion.Euler(0f, yaw, 0f));
+        }
+
+        /// <summary>A fresh player at the origin, on ground that rises by <paramref name="slope"/> degrees along +Z.</summary>
+        public void Spawn(float slope = 0f)
+        {
+            _slope = slope;
+            _ground.rotation = Quaternion.Euler(-slope, 0f, 0f);
+            Physics.SyncTransforms();
             if (Root != null)
             {
                 Object.DestroyImmediate(Root.gameObject);
@@ -125,10 +140,10 @@ namespace Game.DevTools.AnimationReview
 
             var s = CameraRigMath.ShoulderOffset(_rig, 1f, _aim);
             var pivot = feet + Vector3.up * HitboxLayout.Active.EyeHeight(m.Body.Posture);
-            var look = Quaternion.Euler(-m.Body.AimPitch, 0f, 0f);
+            var look = Quaternion.Euler(-m.Body.AimPitch, m.Body.Yaw, 0f);
             var game = _cameras[4].transform;
             game.rotation = look;
-            game.position = CameraRigMath.ShoulderPoint(pivot, 0f, s) - look * Vector3.forward * CameraRigMath.Distance(_rig, _aim);
+            game.position = CameraRigMath.ShoulderPoint(pivot, m.Body.Yaw, s) - look * Vector3.forward * CameraRigMath.Distance(_rig, _aim);
             _cameras[4].fieldOfView = CameraRigMath.FieldOfView(_rig, _aim);
         }
 
@@ -204,6 +219,7 @@ namespace Game.DevTools.AnimationReview
             var ground = Keep(GameObject.CreatePrimitive(PrimitiveType.Plane));
             ground.name = "Review Ground (1 m grid)";
             ground.transform.localScale = new Vector3(10f, 1f, 10f); // 100 m
+            _ground = ground.transform;
             var material = Keep(new Material(Shader.Find("Universal Render Pipeline/Lit")) { mainTexture = texture, mainTextureScale = new Vector2(100f, 100f) });
             material.SetFloat("_Smoothness", 0f);
             ground.GetComponent<MeshRenderer>().sharedMaterial = material;

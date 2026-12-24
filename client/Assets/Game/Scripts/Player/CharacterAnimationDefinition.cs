@@ -31,6 +31,21 @@ namespace Game.Player
                  "upper body follows the look pitch (1 = all of it).")]
         public float UpperChestPitchWeight;
 
+        [Header("Landing and stopping (only with the clips for them)")]
+        [Tooltip("Metres a second at the end of a fall up to which a landing is soft. A jump on level ground lands at the jump speed (5.5).")]
+        public float SoftLandingSpeed;
+
+        [Tooltip("Metres a second at the end of a fall from which a landing is as hard as it gets.")]
+        public float HardLandingSpeed;
+
+        [Tooltip("The hips settle after a stop from at least this speed (m/s), and after one from BrakeSpeed as out of a sprint.")]
+        public float StopSpeed;
+
+        public float BrakeSpeed;
+
+        [Tooltip("Metres a second below which the slow steps are shown (aiming at a walk). At or above it the walk and the run play alone.")]
+        public float SlowSpeed;
+
         public static CharacterAnimationSettings Default => new CharacterAnimationSettings
         {
             MoveSmoothTime = 0.1f,
@@ -39,6 +54,11 @@ namespace Game.Player
             SpinePitchWeight = 0.3f,
             ChestPitchWeight = 0.3f,
             UpperChestPitchWeight = 0.4f,
+            SoftLandingSpeed = 6f,
+            HardLandingSpeed = 11f,
+            StopSpeed = 3f,
+            BrakeSpeed = 5.5f,
+            SlowSpeed = 1.8f,
         };
 
         /// <summary>How far the upper body follows the aim pitch in total (the three bone shares).</summary>
@@ -79,6 +99,10 @@ namespace Game.Player
                 problems.Add($"The pitch weights add up to {s.TotalPitchWeight:0.##}: the upper body would bend further than the look pitch.");
             }
 
+            if (!(s.SoftLandingSpeed > 0f) || !(s.HardLandingSpeed > s.SoftLandingSpeed)) problems.Add("The hard landing speed must lie above the soft one, and both above 0.");
+            if (!(s.StopSpeed > 0f) || !(s.BrakeSpeed >= s.StopSpeed)) problems.Add("The brake speed must not lie below the stop speed, and both above 0.");
+
+            if (!(s.SlowSpeed > 0f)) problems.Add("The slow speed must be above 0, or the slow steps never show.");
             return problems;
         }
     }

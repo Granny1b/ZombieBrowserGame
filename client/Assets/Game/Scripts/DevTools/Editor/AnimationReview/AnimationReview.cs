@@ -19,6 +19,7 @@ namespace Game.DevTools.AnimationReview
     /// models). Menu <c>Tools &gt; Animation &gt; Review</c>, or in batch, without -quit:
     /// <c>-executeMethod Game.DevTools.AnimationReview.AnimationReview.RunFromCommandLine [-reviewOut folder]
     /// [-reviewWeapons ar_carbine,...] [-reviewStates idle,...] [-reviewPictures on|off] [-reviewKeys seconds,...]
+    /// [-reviewSkin on|off (off = without what is measured on the skin: much faster)]
     /// [-reviewWear helmet.combat,armor.vest_light,backpack.large[,broken][;another set;...]]</c>.
     /// </summary>
     public static class AnimationReview
@@ -35,6 +36,7 @@ namespace Game.DevTools.AnimationReview
             public string[] Weapons = Array.Empty<string>();
             public string[] States = Array.Empty<string>();
             public bool Pictures = true;
+            public bool Skin = true;
             public float[] Keys = Array.Empty<float>(); // pictures at these seconds instead of the scenario's moments
             public string[] Wear = { string.Empty }; // sets of item ids and "broken", everything is reviewed in each
             public bool Exit;
@@ -74,6 +76,7 @@ namespace Game.DevTools.AnimationReview
                     case "-reviewStates": o.States = args[i + 1].Split(','); break;
                     case "-reviewWear": o.Wear = args[i + 1].Split(';'); break;
                     case "-reviewPictures": o.Pictures = args[i + 1] != "off"; break;
+                    case "-reviewSkin": o.Skin = args[i + 1] != "off"; break;
                     case "-reviewKeys": o.Keys = Array.ConvertAll(args[i + 1].Split(','), k => float.Parse(k, System.Globalization.CultureInfo.InvariantCulture)); break;
                 }
             }
@@ -194,15 +197,21 @@ namespace Game.DevTools.AnimationReview
                     continue;
                 }
 
-                foreach (var (scenario, look, title) in Dressed(ReviewScenario.All(weapon, stage.Catalog.Weapons[other]), o.Wear))
+                var scenarios = ReviewScenario.All(weapon, stage.Catalog.Weapons[other]);
+                if (Array.Exists(o.States, s => s.StartsWith("legs", StringComparison.Ordinal)))
                 {
-                    if (o.States.Length > 0 && Array.IndexOf(o.States, scenario.Name) < 0)
+                    scenarios.AddRange(ReviewScenario.Legs());
+                }
+
+                foreach (var (scenario, look, title) in Dressed(scenarios, o.Wear))
+                {
+                    if (o.States.Length > 0 && !Array.Exists(o.States, s => scenario.Name == s || s.StartsWith("legs", StringComparison.Ordinal) && scenario.Name.StartsWith(s + "_", StringComparison.Ordinal)))
                     {
                         continue;
                     }
 
                     _errors = 0;
-                    stage.Spawn();
+                    stage.Spawn(scenario.Slope);
                     stage.Catalog.StarterKit.TryBuild(stage.Catalog, w, out var kit, out _); // everything a player has on the body, as in the game
                     stage.View.Carry(kit.Primary.HasWeapon ? kit.Primary.WeaponIndex : -1, kit.Secondary.HasWeapon ? kit.Secondary.WeaponIndex : -1,
                         kit.Sidearm.HasWeapon ? kit.Sidearm.WeaponIndex : -1, kit.Melee.HasWeapon ? kit.Melee.WeaponIndex : -1);
@@ -232,9 +241,11 @@ namespace Game.DevTools.AnimationReview
                     {
                         var t = i * Dt;
                         var m = scenario.At(t);
+                        var fall = m.Body.Velocity.y;
+                        m.Body.Velocity.y = 0f;
                         velocity = Vector3.MoveTowards(velocity, m.Body.Velocity, acceleration * Dt); // as the motor speeds up
-                        m.Body.Velocity = velocity;
-                        stage.Root.position += velocity * Dt;
+                        m.Body.Velocity = velocity + Vector3.up * fall;
+                        stage.Move(velocity * Dt, m.Height, m.Body.Yaw);
                         stage.Driver.Drive(m.Body, Dt);
                         if (m.Shot)
                         {
@@ -249,7 +260,7 @@ namespace Game.DevTools.AnimationReview
                         stage.Frame(m, Dt);
                         if (i >= 0)
                         {
-                            recording.Add(m, t, Dt, i % DeepEvery == 0);
+                            recording.Add(m, t, Dt, i % DeepEvery == 0, o.Skin);
                             if (o.Pictures && key < columns && t >= keys[key] * scenario.Seconds - 1e-4f)
                             {
                                 stage.Read(whole, close, key++);
