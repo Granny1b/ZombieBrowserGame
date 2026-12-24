@@ -163,9 +163,10 @@ namespace Game.Player
             _down = Rise(0f, 70f, -_angle);
             _up = Rise(0f, 60f, _angle);
             _calm = _feels ? 1f - _low * feel.CrouchBrace : 1f;
-            _sway = _feels ? input.Sway * (held * (1f - input.Carry) * (1f - 0.5f * _low)) : Vector2.zero;
-            _air = _feels ? Mathf.Sin(2f * Mathf.PI * input.Breath) * held * (1f - input.Carry) : 0f;
             Shot(input, whole, empty, held);
+            var free = _feels ? held * (1f - _work) * (1f - Rise(0f, 0.4f, input.Carry)) : 0f; // a hand on its way has enough to do
+            _sway = input.Sway * (free * (1f - 0.5f * _low));
+            _air = Mathf.Sin(2f * Mathf.PI * input.Breath) * free;
 
             var transfer = empty ? 0.535f : 0.682f;
             _seat = _part == ReloadPart.ShellRound ? Bump(0.32f, 0.465f, 0.61f, _t)
@@ -387,7 +388,10 @@ namespace Game.Player
             else
             {
                 ready += new Vector3(-0.005f, -0.172f, -0.042f) * _fold + new Vector3(-0.027f, 0.055f, -0.164f) * bent + new Vector3(0.001f, 0.084f + 0.03f * _low, 0.067f + 0.03f * _low) * _check;
-                readyTurn += new Vector3(_feel.WallPitch - (_bolt ? 10f : 0f), -16f, 35f) * _fold + new Vector3(_bolt ? -10f : 10f, 6f, -2f) * bent // the long one off the ground
+                ready.y += 0.004f * _low; // room for the steps between the stock and the forearm
+                // The long one less far down: standing the left elbow would turn over, crouched it would be in the ground.
+                readyTurn += (_bolt ? new Vector3(_feel.WallPitch - 21f, -16f, 17f) : new Vector3(_feel.WallPitch, -16f, 35f)) * _fold
+                    + (_bolt ? new Vector3(1f, 6f, 16f) : new Vector3(10f, 6f, -2f)) * bent
                     + new Vector3(-4f, -16f, 31.5f) * _check + new Vector3(14f, -12.5f, -37.5f) * _flip;
             }
         }
