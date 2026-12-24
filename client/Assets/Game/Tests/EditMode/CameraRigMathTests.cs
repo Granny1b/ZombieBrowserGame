@@ -119,7 +119,7 @@ namespace Game.Tests.EditMode
         {
             var right = CameraRigMath.ShoulderOffset(S, 1f, 0f);
             var left = CameraRigMath.ShoulderOffset(S, -1f, 0f);
-            Assert.That(right, Is.EqualTo(new Vector2(0.6f, 0.3f)));
+            Assert.That(right, Is.EqualTo(new Vector2(0.61f, 0.225f)));
             Assert.That(left.x, Is.EqualTo(-right.x));
             Assert.That(left.y, Is.EqualTo(right.y));
             Assert.That(CameraRigMath.ShoulderOffset(S, 0f, 0f).x, Is.EqualTo(0f), "half-way through a swap: centred");
@@ -141,8 +141,8 @@ namespace Game.Tests.EditMode
             var state = default(CameraRigState);
             var pose = CameraRigMath.Step(ref state, S, Input(), Nothing, Dt);
             AssertNear(pose.Pivot, new Vector3(0f, Eye, 0f));
-            AssertNear(pose.Shoulder, new Vector3(0.6f, Eye + 0.3f, 0f));
-            AssertNear(pose.Position, new Vector3(0.6f, Eye + 0.3f, -4f));
+            AssertNear(pose.Shoulder, new Vector3(0.61f, Eye + 0.225f, 0f));
+            AssertNear(pose.Position, new Vector3(0.61f, Eye + 0.225f, -3.63f));
             Assert.That(pose.FieldOfView, Is.EqualTo(60f));
             Assert.That(pose.SensitivityScale, Is.EqualTo(1f).Within(1e-6f));
             Assert.That(pose.HideCharacter, Is.False);
@@ -150,7 +150,7 @@ namespace Game.Tests.EditMode
             // Looking down 30 degrees: the camera rises behind the shoulder, the distance stays.
             pose = CameraRigMath.Step(ref state, S, Input(pitch: 30f), Nothing, Dt);
             Assert.That(pose.Position.y, Is.GreaterThan(pose.Shoulder.y));
-            Assert.That(BackDistance(pose), Is.EqualTo(4f).Within(1e-4f));
+            Assert.That(BackDistance(pose), Is.EqualTo(3.63f).Within(1e-4f));
         }
 
         [Test]
@@ -196,12 +196,12 @@ namespace Game.Tests.EditMode
             Assert.That(CameraRigMath.Distance(S, 1f), Is.EqualTo(1.6f).Within(1e-6f));
             Assert.That(CameraRigMath.FieldOfView(S, 1f), Is.EqualTo(45f).Within(1e-6f));
             Assert.That(CameraRigMath.ShoulderOffset(S, 1f, 1f).x, Is.EqualTo(0.58f).Within(1e-6f));
-            Assert.That(CameraRigMath.Distance(S, 0.5f), Is.EqualTo(2.8f).Within(1e-5f));
+            Assert.That(CameraRigMath.Distance(S, 0.5f), Is.EqualTo(2.615f).Within(1e-5f));
 
             var state = default(CameraRigState);
             CameraRigMath.Step(ref state, S, Input(), Nothing, Dt);
             var midway = CameraRigMath.Step(ref state, S, Input(aiming: true), Nothing, Dt);
-            Assert.That(BackDistance(midway), Is.LessThan(4f).And.GreaterThan(1.6f));
+            Assert.That(BackDistance(midway), Is.LessThan(3.63f).And.GreaterThan(1.6f));
 
             var aimed = Run(ref state, Input(aiming: true), Nothing, S.AimBlendTime + 2 * Dt);
             Assert.That(BackDistance(aimed), Is.EqualTo(1.6f).Within(1e-4f));
@@ -212,7 +212,7 @@ namespace Game.Tests.EditMode
 
             // Releasing follows the aim blend time, not the (slower) collision recovery.
             var released = Run(ref state, Input(), Nothing, S.AimBlendTime + 2 * Dt);
-            Assert.That(BackDistance(released), Is.EqualTo(4f).Within(1e-4f));
+            Assert.That(BackDistance(released), Is.EqualTo(3.63f).Within(1e-4f));
         }
 
         [Test]
@@ -237,16 +237,16 @@ namespace Game.Tests.EditMode
             // Wall gone: eases back out, monotonically, never overshooting.
             var previous = BackDistance(hit);
             var next = CameraRigMath.Step(ref state, S, Input(), Nothing, Dt);
-            Assert.That(BackDistance(next), Is.GreaterThan(previous).And.LessThan(4f));
+            Assert.That(BackDistance(next), Is.GreaterThan(previous).And.LessThan(S.Distance));
             Assert.That(BackDistance(next) - previous, Is.LessThan(0.5f), "no pop out");
             for (var i = 0; i < 120; i++)
             {
                 previous = BackDistance(next);
                 next = CameraRigMath.Step(ref state, S, Input(), Nothing, Dt);
-                Assert.That(BackDistance(next), Is.GreaterThanOrEqualTo(previous - 1e-5f).And.LessThanOrEqualTo(4f + 1e-5f));
+                Assert.That(BackDistance(next), Is.GreaterThanOrEqualTo(previous - 1e-5f).And.LessThanOrEqualTo(S.Distance + 1e-5f));
             }
 
-            Assert.That(BackDistance(next), Is.EqualTo(4f).Within(0.01f), "back out after 2 s");
+            Assert.That(BackDistance(next), Is.EqualTo(S.Distance).Within(0.01f), "back out after 2 s");
         }
 
         [Test]
@@ -255,7 +255,7 @@ namespace Game.Tests.EditMode
             // A thin pole right behind the shoulder, which the pivot -> camera line passes: the camera stays at the minimum.
             CameraSphereCast pole = (Vector3 origin, Vector3 direction, float radius, float maxDistance, out float hitDistance) =>
             {
-                var fromShoulder = Vector3.Distance(origin, new Vector3(0.6f, Eye + 0.3f, 0f)) < 1e-3f;
+                var fromShoulder = Vector3.Distance(origin, new Vector3(0.61f, Eye + 0.225f, 0f)) < 1e-3f;
                 hitDistance = fromShoulder ? 0.05f : maxDistance;
                 return fromShoulder;
             };
@@ -333,18 +333,18 @@ namespace Game.Tests.EditMode
         public void WallAtTheShoulder_PullsTheShoulderIn()
         {
             // Standing with the right side 0.4 m from a wall: the shoulder sphere stops 0.2 m from the pivot sideways
-            // (0.2236 m along the pivot -> shoulder line), minus the skin.
+            // (0.213 m along the pivot -> shoulder line), minus the skin.
             var state = default(CameraRigState);
             var pose = CameraRigMath.Step(ref state, S, Input(), Wall(new Vector3(0.4f, 0f, 0f), Vector3.left), Dt);
-            var along = new Vector2(0.6f, 0.3f).normalized;
+            var along = S.ShoulderOffset.normalized;
             var reach = 0.2f / along.x - CameraRigMath.CollisionSkin;
             Assert.That(pose.Shoulder.x, Is.EqualTo(reach * along.x).Within(1e-4f));
             Assert.That(pose.Shoulder.y - pose.Pivot.y, Is.EqualTo(reach * along.y).Within(1e-4f), "along the pivot -> shoulder line");
-            Assert.That(BackDistance(pose), Is.EqualTo(4f).Within(1e-4f), "the wall is beside, not behind");
+            Assert.That(BackDistance(pose), Is.EqualTo(S.Distance).Within(1e-4f), "the wall is beside, not behind");
 
             // Swapping to the free left shoulder is not held back by the old limit.
             var left = Run(ref state, Input(left: true), Wall(new Vector3(0.4f, 0f, 0f), Vector3.left), 2f);
-            Assert.That(left.Shoulder.x, Is.EqualTo(-0.6f).Within(1e-3f));
+            Assert.That(left.Shoulder.x, Is.EqualTo(-0.61f).Within(1e-3f));
         }
 
         [Test]
@@ -441,7 +441,7 @@ namespace Game.Tests.EditMode
         public void CrouchedUnderALowCeiling_NoPointOfTheRigEndsInsideIt(float pitch)
         {
             // The grey box's crouch tunnel: ceiling underside 1.3 m, the crouched eye 1.1 m, cast radius 0.2 m, so the
-            // pivot's sphere would touch the ceiling and the shoulder (0.3 m higher) would be inside it, and every cast
+            // pivot's sphere would touch the ceiling and the shoulder (0.225 m higher) would be inside it, and every cast
             // starting there would miss it. The pivot stops below the ceiling first, so pivot, shoulder and camera all
             // stay below it, every frame, while the eye height is still coming down from standing and once settled.
             const float ceiling = 1.3f;

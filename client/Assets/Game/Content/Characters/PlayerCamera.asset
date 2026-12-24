@@ -13,16 +13,24 @@ MonoBehaviour:
   m_Name: PlayerCamera
   m_EditorClassIdentifier: Game.Player::Game.Player.ThirdPersonCameraDefinition
   Settings:
-    ShoulderOffset: {x: 0.6, y: 0.3}
-    Distance: 4
+    ShoulderOffset: {x: 0.61, y: 0.225}
+    Distance: 3.63
     FieldOfView: 60
-    EyeHeightSmoothTime: 0.2
-    ShoulderSwapTime: 0.15
+    EyeHeightSmoothTime: 0.157
+    ShoulderSwapTime: 0.16
     AimShoulderOffset: {x: 0.58, y: 0.3}
     AimDistance: 1.6
     AimFieldOfView: 45
     AimBlendTime: 0.15
     ScopeOpenTime: 0.12
+    SwapRise: 0.231
+    CrouchSwapRise: 0.18
+    CrouchBack: 0.13
+    CrouchUp: 0.045
+    ReloadBack: 0.33
+    ReloadFieldOfView: 2.25
+    WallBack: 0.16
+    WeaponBlendTime: 0.3
     MouseDegreesPerPixel: 0.12
     CollisionRadius: 0.2
     MinDistance: 0.3
@@ -40,5 +48,6 @@ MonoBehaviour:
       ShotFov: 2.2
       ShotPush: 0.07
       ShotRoll: 0.9
+      CrouchCalm: 0.24
       HurtRoll: 5
       Dip: 0.14

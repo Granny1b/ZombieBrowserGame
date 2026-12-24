@@ -290,6 +290,9 @@ namespace Game.DevTools.Editor
             asset.Feels = Feels.Concat((asset.Feels ?? Array.Empty<WeaponFeel>()).Where(f => !IsStarter(f.ModelId))).ToArray();
         }
 
+        /// <summary>The feel one of the first weapons came with.</summary>
+        public static WeaponFeel StarterFeel(string weaponId) => Array.Find(Feels, f => f.ModelId == weaponId);
+
         /// <summary>The artist's numbers for the starter weapons (HUNTER_HANDLING of 2026-12-24, ADR 046).</summary>
         private static readonly WeaponFeel[] Feels =
         {

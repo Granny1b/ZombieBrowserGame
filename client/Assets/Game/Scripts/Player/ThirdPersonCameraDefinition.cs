@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Net;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Player
@@ -10,7 +11,7 @@ namespace Game.Player
     /// <see cref="CameraRigMath"/>). Client-only feel: they never reach the simulation. The rig: pivot = smoothed
     /// graphics position + the eye height it is given; shoulder = pivot + the shoulder offset (rotated by yaw, mirrored by
     /// the shoulder side); camera = shoulder + distance backwards along the look rotation. Aiming (right mouse held)
-    /// blends every "Aim" value in.
+    /// blends every "Aim" value in. Those are for empty hands: a weapon brings its own (<see cref="WeaponCamera"/>).
     /// </summary>
     [Serializable]
     public struct ThirdPersonCameraSettings
@@ -47,6 +48,31 @@ namespace Game.Player
 
         [Tooltip("With a scope: how long its picture takes to open once the weapon is up, seconds.")]
         public float ScopeOpenTime;
+
+        [Header("With a weapon (its own numbers are its feel in WeaponVisuals)")]
+        [Tooltip("During a change of shoulder the camera goes over the head: this much higher in the middle, metres.")]
+        public float SwapRise;
+
+        [Tooltip("The same, on top of it when crouched, metres.")]
+        public float CrouchSwapRise;
+
+        [Tooltip("Aiming crouched: the camera stands this much farther back, metres.")]
+        public float CrouchBack;
+
+        [Tooltip("Aiming crouched: and this much higher, metres.")]
+        public float CrouchUp;
+
+        [Tooltip("Aiming during a reload: this much farther back, metres.")]
+        public float ReloadBack;
+
+        [Tooltip("Aiming during a reload: the field of view opens by this, degrees.")]
+        public float ReloadFieldOfView;
+
+        [Tooltip("Aiming with the weapon folded in front of a wall: this much farther back, metres.")]
+        public float WallBack;
+
+        [Tooltip("Time in which a change of weapon, crouching and a reload move the camera, seconds.")]
+        public float WeaponBlendTime;
 
         [Header("Look")]
         [Tooltip("Mouse look at the normal field of view, degrees per pixel. (The pitch limits are shared with the server " +
@@ -98,16 +124,24 @@ namespace Game.Player
 
         public static ThirdPersonCameraSettings Default => new ThirdPersonCameraSettings
         {
-            ShoulderOffset = new Vector2(0.6f, 0.3f),
-            Distance = 4f,
+            ShoulderOffset = new Vector2(0.61f, 0.225f),
+            Distance = 3.63f,
             FieldOfView = 60f,
-            EyeHeightSmoothTime = 0.2f,
-            ShoulderSwapTime = 0.15f,
+            EyeHeightSmoothTime = 0.157f,
+            ShoulderSwapTime = 0.16f,
             AimShoulderOffset = new Vector2(0.58f, 0.3f),
             AimDistance = 1.6f,
             AimFieldOfView = 45f,
             AimBlendTime = 0.15f,
             ScopeOpenTime = 0.12f,
+            SwapRise = 0.231f,
+            CrouchSwapRise = 0.18f,
+            CrouchBack = 0.13f,
+            CrouchUp = 0.045f,
+            ReloadBack = 0.33f,
+            ReloadFieldOfView = 2.25f,
+            WallBack = 0.16f,
+            WeaponBlendTime = 0.3f,
             MouseDegreesPerPixel = 0.12f,
             CollisionRadius = 0.2f,
             MinDistance = 0.3f,
@@ -152,8 +186,11 @@ namespace Game.Player
             if (!ValidFov(s.FieldOfView)) problems.Add($"Field of view {s.FieldOfView} must be between 1 and 179 degrees.");
             if (!ValidFov(s.AimFieldOfView)) problems.Add($"Aim field of view {s.AimFieldOfView} must be between 1 and 179 degrees.");
             if (s.AimFieldOfView > s.FieldOfView) problems.Add("Aim field of view is wider than the normal one: aiming would zoom out.");
-            if (s.EyeHeightSmoothTime < 0f || s.ShoulderSwapTime < 0f || s.AimBlendTime < 0f || s.ScopeOpenTime < 0f || s.CollisionRecoveryTime < 0f)
+            if (s.EyeHeightSmoothTime < 0f || s.ShoulderSwapTime < 0f || s.AimBlendTime < 0f || s.ScopeOpenTime < 0f || s.CollisionRecoveryTime < 0f || s.WeaponBlendTime < 0f)
                 problems.Add("Smoothing and blend times must not be negative.");
+            if (s.SwapRise < 0f || s.CrouchSwapRise < 0f || s.CrouchBack < 0f || s.CrouchUp < 0f || s.ReloadBack < 0f || s.ReloadFieldOfView < 0f || s.WallBack < 0f)
+                problems.Add("The values with a weapon must not be negative.");
+            if (s.Feel.CrouchCalm < 0f || s.Feel.CrouchCalm > 1f) problems.Add($"Crouch calm {s.Feel.CrouchCalm} must be in [0, 1].");
             if (s.MouseDegreesPerPixel <= 0f) problems.Add("Mouse degrees per pixel must be positive.");
             if (s.HideCharacterDistance < 0f) problems.Add("Hide character distance must not be negative.");
             if (s.CrosshairSize < 0f) problems.Add("Crosshair size must not be negative.");
@@ -171,24 +208,54 @@ namespace Game.Player
         private static bool ValidFov(float fov) => fov >= 1f && fov <= 179f;
 
         /// <summary>
-        /// The farthest the camera ray passes from the eye it is re-based on (<see cref="AimResolver.RebaseCamera"/>): the
-        /// larger shoulder offset, normal or aiming, metres.
+        /// The farthest the camera ray passes from the eye it is re-based on (<see cref="AimResolver.RebaseCamera"/>), metres:
+        /// the largest shoulder offset, normal or aiming, standing or crouched, at every point of a change of shoulder.
         /// </summary>
-        public static float LargestShoulderOffset(in ThirdPersonCameraSettings s) =>
-            Mathf.Max(s.ShoulderOffset.magnitude, s.AimShoulderOffset.magnitude);
+        public static float LargestShoulderOffset(in ThirdPersonCameraSettings s) => LargestShoulderOffset(s, default(WeaponCameraInput));
+
+        /// <summary>The same with one weapon in the hands.</summary>
+        public static float LargestShoulderOffset(in ThirdPersonCameraSettings s, in WeaponFeel feel) =>
+            LargestShoulderOffset(s, new WeaponCameraInput { HasFeel = true, Feel = feel });
+
+        private static float LargestShoulderOffset(in ThirdPersonCameraSettings s, in WeaponCameraInput input)
+        {
+            const int sides = 100;
+            var largest = 0f;
+            for (var crouch = 0; crouch <= 1; crouch++)
+            {
+                var with = WeaponCamera.With(s, input, crouch);
+                for (var i = 0; i <= sides; i++)
+                {
+                    var side = i / (float)sides;
+                    largest = Mathf.Max(largest, CameraRigMath.ShoulderOffset(with, side, 0f).magnitude, CameraRigMath.ShoulderOffset(with, side, 1f).magnitude);
+                }
+            }
+
+            return largest;
+        }
 
         /// <summary>
         /// Cross-check with the shared hitbox definition (review round 4): the server allows a shot direction off the
         /// input's look by asin(<see cref="ShotRules.ParallaxRadius"/> / d) + the tolerance, which only covers an aim
         /// point picked by a camera ray at most that far from the eye. A larger shoulder offset makes honest close-range
-        /// shots fail the server's direction check. Null when fine.
+        /// shots fail the server's direction check. Looks at empty hands and at every weapon of <paramref name="feels"/>.
+        /// Null when fine.
         /// </summary>
-        public static string ParallaxProblem(in ThirdPersonCameraSettings s, in ShotRules shots)
+        public static string ParallaxProblem(in ThirdPersonCameraSettings s, in ShotRules shots, IReadOnlyList<WeaponFeel> feels = null)
         {
-            var offset = LargestShoulderOffset(s);
+            var (offset, whose) = (LargestShoulderOffset(s), string.Empty);
+            for (var i = 0; feels != null && i < feels.Count; i++)
+            {
+                var with = LargestShoulderOffset(s, feels[i]);
+                if (with > offset)
+                {
+                    (offset, whose) = (with, $" with {feels[i].ModelId}");
+                }
+            }
+
             return offset > shots.ParallaxRadius
-                ? $"Shoulder offset {offset:0.###} m is beyond the hitbox definition's parallax radius ({shots.ParallaxRadius:0.###} m): " +
-                  "the server would reject honest close-range shots. Raise ParallaxRadius in PlayerHitboxes (shared) or reduce the offset."
+                ? $"Shoulder offset {offset:0.###} m{whose} is beyond the hitbox definition's parallax radius ({shots.ParallaxRadius:0.###} m): " +
+                  "the server would reject honest close-range shots. Reduce the offset, or raise ParallaxRadius in PlayerHitboxes (shared)."
                 : null;
         }
     }

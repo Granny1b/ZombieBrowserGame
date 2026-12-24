@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Game.Net;
 using Game.Player;
+using Game.Weapons;
 using UnityEditor;
 using UnityEngine;
 
@@ -283,9 +284,15 @@ namespace Game.DevTools.Editor
                 $"Aim sensitivity x{CameraRigMath.SensitivityScale(s.AimFieldOfView, s.FieldOfView):0.###} " +
                 $"({s.MouseDegreesPerPixel * CameraRigMath.SensitivityScale(s.AimFieldOfView, s.FieldOfView):0.####} deg/px)",
                 EditorStyles.miniLabel);
+            var largest = ThirdPersonCameraDefinition.LargestShoulderOffset(s);
+            foreach (var feel in CharacterPreview.Feels())
+            {
+                largest = Mathf.Max(largest, ThirdPersonCameraDefinition.LargestShoulderOffset(s, feel));
+            }
+
             EditorGUILayout.LabelField(
-                $"Largest shoulder offset {ThirdPersonCameraDefinition.LargestShoulderOffset(s):0.###} m (the server's " +
-                "ParallaxRadius in PlayerHitboxes must cover it)", EditorStyles.miniLabel);
+                $"Largest shoulder offset {largest:0.###} m, with every weapon (the server's ParallaxRadius in PlayerHitboxes " +
+                "must cover it)", EditorStyles.miniLabel);
             CharacterPreview.Problems(definition.Validate());
             CharacterPreview.Problems(CharacterPreview.ParallaxProblems());
             CharacterPreview.Footer(definition, () => definition.Settings = ThirdPersonCameraSettings.Default,
@@ -423,14 +430,31 @@ namespace Game.DevTools.Editor
             }
         }
 
+        /// <summary>How each weapon feels, of every weapon-look asset: aiming, the camera stands where they say.</summary>
+        public static List<WeaponFeel> Feels()
+        {
+            var feels = new List<WeaponFeel>();
+            foreach (var guid in AssetDatabase.FindAssets("t:" + nameof(WeaponVisualDefinition)))
+            {
+                var visuals = AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>(AssetDatabase.GUIDToAssetPath(guid));
+                if (visuals != null && visuals.Feels != null)
+                {
+                    feels.AddRange(visuals.Feels);
+                }
+            }
+
+            return feels;
+        }
+
         /// <summary>
-        /// Every camera definition's largest shoulder offset against every hitbox definition's parallax radius
+        /// Every camera definition's largest shoulder offset, with every weapon, against every hitbox definition's parallax radius
         /// (<see cref="ThirdPersonCameraDefinition.ParallaxProblem"/>): the two live in different assets (one client-only,
         /// one shared), so each inspector shows the cross-check.
         /// </summary>
         public static List<string> ParallaxProblems()
         {
             var problems = new List<string>();
+            var feels = Feels();
             foreach (var cameraGuid in AssetDatabase.FindAssets("t:" + nameof(ThirdPersonCameraDefinition)))
             {
                 var camera = AssetDatabase.LoadAssetAtPath<ThirdPersonCameraDefinition>(AssetDatabase.GUIDToAssetPath(cameraGuid));
@@ -438,7 +462,7 @@ namespace Game.DevTools.Editor
                 {
                     var hitboxes = AssetDatabase.LoadAssetAtPath<HitboxLayoutDefinition>(AssetDatabase.GUIDToAssetPath(hitboxGuid));
                     var problem = camera != null && hitboxes != null
-                        ? ThirdPersonCameraDefinition.ParallaxProblem(camera.Settings, hitboxes.Shots)
+                        ? ThirdPersonCameraDefinition.ParallaxProblem(camera.Settings, hitboxes.Shots, feels)
                         : null;
                     if (problem != null)
                     {

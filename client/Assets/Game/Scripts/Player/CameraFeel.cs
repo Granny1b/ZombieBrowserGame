@@ -12,7 +12,8 @@ namespace Game.Player
                  "shot goes, so keep it well under the time between two shots.")]
         public float RecoilFollowTime;
 
-        [Tooltip("Field of view a shot of strength 1 opens, degrees.")]
+        [Tooltip("Field of view a shot of strength 1 opens, degrees. A weapon brings its own three numbers; these are for the rest: " +
+                 "pain, a kill, and shots through a scope.")]
         public float ShotFov;
 
         [Tooltip("How far a shot of strength 1 pushes the camera back, metres.")]
@@ -20,6 +21,9 @@ namespace Game.Player
 
         [Tooltip("Roll of a shot of strength 1, degrees.")]
         public float ShotRoll;
+
+        [Tooltip("0..1: how much calmer a weapon's shot is when crouched.")]
+        public float CrouchCalm;
 
         [Tooltip("Roll of a full hit taken from the side, degrees.")]
         public float HurtRoll;
@@ -33,6 +37,7 @@ namespace Game.Player
             ShotFov = 2.2f,
             ShotPush = 0.07f,
             ShotRoll = 0.9f,
+            CrouchCalm = 0.24f,
             HurtRoll = 5f,
             Dip = 0.14f,
         };
@@ -94,8 +99,8 @@ namespace Game.Player
         public void Shot(in CameraFeelSettings s, float strength)
         {
             // Offsets at once, so the first frame after the shot already shows it; limited for automatic fire.
-            _fov.Value = Mathf.Min(_fov.Value + s.ShotFov * strength, s.ShotFov * 2f);
-            _push.Value = Mathf.Min(_push.Value + s.ShotPush * strength, s.ShotPush * 2f);
+            _fov.Value = Mathf.Max(_fov.Value, Mathf.Min(_fov.Value + s.ShotFov * strength, s.ShotFov * 2f));
+            _push.Value = Mathf.Max(_push.Value, Mathf.Min(_push.Value + s.ShotPush * strength, s.ShotPush * 2f));
             _rollLeft = !_rollLeft;
             _roll.Speed += (_rollLeft ? 1f : -1f) * s.ShotRoll * strength * 40f;
         }
