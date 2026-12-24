@@ -281,6 +281,7 @@ namespace Game.Tests.PlayMode
             var floor = new GameObject("Floor", typeof(BoxCollider)) { layer = GameLayers.Level };
             floor.transform.position = new Vector3(0f, -0.5f, 0f);
             floor.transform.localScale = new Vector3(20f, 1f, 20f);
+            Physics.SyncTransforms(); // FishNet, in a test before this one, left Unity's own physics steps off
             _camera.tag = "MainCamera"; // they fall only near it
             var view = Create(AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset"), out var driver);
             var visuals = AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>(Content + "Weapons/WeaponVisuals.asset");
