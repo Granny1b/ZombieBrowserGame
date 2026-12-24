@@ -2,14 +2,13 @@ using System;
 using System.Collections.Generic;
 using Game.Net;
 using Game.Net.Combat;
-using Game.Weapons;
 using UnityEngine;
 
-namespace Game.DevTools.WeaponCreator
+namespace Game.Weapons
 {
     /// <summary>
     /// What a weapon does, from the same models the server runs (<see cref="DamageModel"/>, <see cref="TtkModel"/>), for the
-    /// numbers and charts of the Weapon Creator. A shotgun's pellets count with the share that usually hits at a distance.
+    /// numbers and charts of the Weapon Creator and the admin's page. Made for one answer, never kept. A shotgun's pellets count with the share that usually hits at a distance.
     /// </summary>
     public sealed class WeaponNumbers
     {

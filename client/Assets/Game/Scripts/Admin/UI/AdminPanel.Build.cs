@@ -15,6 +15,7 @@ namespace Game.Admin.UI
         private const int RowsPerPage = 14;
         private const float Wide = 1560f, High = 880f;
         private const float LeftX = -520f, RightX = 270f; // the middles of the two columns
+        private const float Left = -740f, Right = 740f; // the edges of what is on a page
 
         private sealed class Row
         {
@@ -69,9 +70,10 @@ namespace Game.Admin.UI
             _godLine = Label("God mode", _context.Under, 22, TextAnchor.MiddleCenter, UiKit.Amber, _context.Font);
             var rect = _godLine.rectTransform;
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -96f); // below the compass
+            rect.anchoredPosition = new Vector2(0f, -212f); // below the compass and the news
             _notice = Label("Admin notice", _context.Over, 24, TextAnchor.MiddleCenter, UiKit.Amber, _context.Font);
-            _notice.rectTransform.anchoredPosition = new Vector2(0f, 250f);
+            UiKit.Place(_notice.rectTransform, 0f, 250f, 1200f, 90f);
+            _notice.horizontalOverflow = HorizontalWrapMode.Wrap;
         }
 
         private void ShowLines(bool isAdmin)
@@ -103,14 +105,19 @@ namespace Game.Admin.UI
             Title(on, "ADMIN", LeftX - 220f, 400f, 30, Color.white);
             // No button for it: a browser gives the mouse back to the game only with a key.
             Title(on, "F10 closes", 620f, 400f, 20, UiKit.Quiet);
-            _noticeInPanel = Title(on, string.Empty, LeftX - 220f, -408f, 22, UiKit.Amber);
+            _noticeInPanel = Words(on, Left, -410f, 1480f, 50f, 22, UiKit.Amber, TextAnchor.MiddleLeft);
 
+            // In the order of PageNames.
             var players = Page("Players page", on);
             BuildPlayers(players);
             BuildChosen(players);
             BuildOwn(players);
+            BuildBag(players);
+            BuildWeapons(Page("Weapons page", on));
             BuildWorld(Page("World page", on));
+            BuildServer(Page("Server page", on));
             BuildTabs(on);
+            BuildQuestion(on);
         }
 
         private void BuildPlayers(Transform on)
@@ -145,10 +152,11 @@ namespace Game.Admin.UI
         {
             _chosenText = Title(on, string.Empty, RightX - 480f, 350f, 24, Color.white);
             const float y1 = 296f, y2 = 236f, y3 = 176f;
-            ForChosen(Button(on, "Teleport to", RightX - 375f, y1, 210f, () => AskAbout(AdminAction.TeleportToPlayer, "Teleport to")));
-            ForChosen(Button(on, "Bring here", RightX - 150f, y1, 210f, () => AskAbout(AdminAction.Bring, "Bring")));
-            ForChosen(Button(on, "Heal", RightX + 75f, y1, 210f, () => AskAbout(AdminAction.Heal, "Heal")));
-            ForChosen(SureButton(on, "Kick", RightX + 300f, y1, 210f, () => AskAbout(AdminAction.Kick, "Kick")));
+            ForChosen(Button(on, "Teleport to", RightX - 405f, y1, 150f, () => AskAbout(AdminAction.TeleportToPlayer, "Teleport to")));
+            ForChosen(Button(on, "Bring here", RightX - 240f, y1, 150f, () => AskAbout(AdminAction.Bring, "Bring")));
+            ForChosen(Button(on, "Heal", RightX - 95f, y1, 110f, () => AskAbout(AdminAction.Heal, "Heal")));
+            ForChosen(Button(on, "Look in the backpack", RightX + 100f, y1, 250f, AskBag));
+            ForChosen(SureButton(on, "Kick", RightX + 322.5f, y1, 165f, () => AskAbout(AdminAction.Kick, "Kick")));
 
             _time = ChoiceButton(on, RightX - 375f, y2, 210f, AdminWords.Times.Length, i => AdminWords.Times[i].Name);
             _reason = UiKit.Field("Reason", on, "Reason (for the records)", string.Empty, AdminCodec.MaxReasonLength, _context.Font);
@@ -212,7 +220,9 @@ namespace Game.Admin.UI
             }
 
             Set(_godText, _admin.GodMode ? "God mode: on" : "God mode: off");
+            RefreshWeapons();
             RefreshWorld();
+            RefreshServer();
             if (_admin.Version == _shownVersion)
             {
                 return;
@@ -248,6 +258,7 @@ namespace Game.Admin.UI
         {
             _chosen = character;
             NotSure(); // "Sure?" was about somebody else
+            HideBag();
             Look();
             ShowPlayers();
         }
@@ -370,6 +381,34 @@ namespace Game.Admin.UI
             UiKit.Place(label.rectTransform, x, y, 100f, 36f);
             label.text = text;
             return label;
+        }
+
+        /// <summary>Longer words in a box of their own: they break into lines, and get smaller before anything is cut off.</summary>
+        private Text Words(Transform on, float left, float y, float width, float height, int size, Color colour, TextAnchor anchor = TextAnchor.UpperLeft)
+        {
+            var label = Label("Words", on, size, anchor, colour, _context.Font);
+            UiKit.Place(label.rectTransform, left + width * 0.5f, y, width, height);
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
+            (label.resizeTextForBestFit, label.resizeTextMinSize, label.resizeTextMaxSize) = (true, 10, size);
+            return label;
+        }
+
+        /// <summary>A line of a list of <see cref="UiKit.Scroll"/>, counted from the top.</summary>
+        private static Image Line(RectTransform list, int index, float pitch, float height)
+        {
+            var line = Img("Line", list, UiKit.Plain);
+            var rect = line.rectTransform;
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
+            UiKit.Place(rect, -5f, -(index + 0.5f) * pitch, list.sizeDelta.x - 14f, height); // the bar is at the right
+            return line;
+        }
+
+        private static RectTransform ScrollAt(string name, Transform on, float left, float top, float width, float height, float pitch)
+        {
+            var list = UiKit.Scroll(name, on, width, height, pitch, hasBar: true);
+            ((RectTransform)list.parent).anchoredPosition = new Vector2(left + width * 0.5f, top - height * 0.5f);
+            return list;
         }
 
         private Text Cell(Transform row, float x, TextAnchor anchor, Color colour)

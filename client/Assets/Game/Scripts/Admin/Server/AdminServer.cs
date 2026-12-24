@@ -4,6 +4,7 @@ using System.Globalization;
 using Game.Contracts.Api;
 using Game.Contracts.Common;
 using Game.Contracts.GameServer;
+using Game.Inventory;
 using Game.Net;
 using Game.Net.Combat;
 using UnityEngine;
@@ -14,7 +15,7 @@ namespace Game.Admin.Server
     /// The rules behind the admin panel (ADR 017). One way in (<see cref="Receive"/>) and one question for every request
     /// (<see cref="IsAdmin"/>), asked when it arrives and again when it is carried out. Nothing about the role is kept here.
     /// </summary>
-    public sealed class AdminServer : IAdminServer
+    public sealed partial class AdminServer : IAdminServer
     {
         private const string LogTag = "[Admin]";
 
@@ -58,6 +59,7 @@ namespace Game.Admin.Server
             public uint NextList;
             public bool IsTold;
             public readonly List<(ushort, AdminAnswer)> Answers = new List<(ushort, AdminAnswer)>();
+            public readonly List<Action<AdminMessage>> Parts = new List<Action<AdminMessage>>(); // what was asked for once
         }
 
         private struct Leaver
@@ -109,11 +111,16 @@ namespace Game.Admin.Server
             _left.Clear();
             _crateTicks.Clear();
             _odd.Clear();
+            EndWeapons();
             _nextJudge = 0;
             Refused = 0;
         }
 
-        public void Forget(int clientId) => _askers.Remove(clientId);
+        public void Forget(int clientId)
+        {
+            _askers.Remove(clientId);
+            _toldOfRestart.Remove(clientId);
+        }
 
         private static bool IsAdmin(PlayerRecord player) => player.Standing.Role == PlayerRole.Admin;
 
@@ -168,6 +175,7 @@ namespace Game.Admin.Server
                 return;
             }
 
+            _news.Clear(); // everybody has heard those of the tick before
             for (var i = 0; i < _requests.Count; i++)
             {
                 var (sender, client, request) = _requests[i];
@@ -194,6 +202,7 @@ namespace Game.Admin.Server
             }
 
             _requests.Clear();
+            WatchRestart();
             KeepGods();
             JudgeAll();
             while (_crateTicks.Count > 0 && tick - _crateTicks.Peek() >= RememberTicks)
@@ -299,7 +308,27 @@ namespace Game.Admin.Server
                 case AdminAction.SpawnZombies:
                     return SpawnZombies(sender, request);
                 case AdminAction.DropCrate:
-                    return DropCrate(sender, request.Kind);
+                    return _crates == null || request.Kind >= _crates.Crates.Length ? AdminAnswer.Wrong
+                        : DropCrate(sender, _crates.Crates[request.Kind], $"the crate {AdminText.Quote(_crates.Crates[request.Kind].Name, 60)}");
+                case AdminAction.ItemCrate:
+                    return DropItems(sender, request.Item, request.Amount);
+                case AdminAction.RemoveZombies:
+                    return RemoveZombies(sender, request.Metres);
+                case AdminAction.Versions:
+                    return AskVersions(sender, request.Number);
+                case AdminAction.Publish:
+                case AdminAction.BackTo:
+                    return Publish(sender, request);
+                case AdminAction.Restart:
+                    return Restart(sender, request.Seconds);
+                case AdminAction.StopRestart:
+                    return StopRestart(sender);
+                case AdminAction.Say:
+                    return Say(sender, request.Text);
+                case AdminAction.Bans:
+                    return AskBans(sender, request.Number);
+                case AdminAction.EndBan:
+                    return EndBan(sender, request);
                 case AdminAction.World:
                     return _world.SetWorld(request.World, out var what) switch
                     {
@@ -338,6 +367,8 @@ namespace Game.Admin.Server
 
                     _world.Heal(player); // false = it had full health
                     return Log(sender, $"heals {AdminText.Who(player)}");
+                case AdminAction.Bag:
+                    return LookIntoBag(sender, player);
                 case AdminAction.TeleportToPlayer:
                     return Join(sender, sender, player, "teleports to");
                 case AdminAction.Bring:
@@ -411,13 +442,65 @@ namespace Game.Admin.Server
             return spawned == request.Count ? done : AdminAnswer.Some;
         }
 
-        private AdminAnswer DropCrate(PlayerRecord sender, int kind)
+        private AdminAnswer RemoveZombies(PlayerRecord sender, int metres)
         {
-            if (_crates == null || kind >= _crates.Crates.Length)
+            if (metres < 1 || metres > AdminLimits.RemoveMetres)
             {
                 return AdminAnswer.Wrong;
             }
 
+            if (!_world.HasZombies)
+            {
+                return AdminAnswer.NoZombies;
+            }
+
+            if (!IsAlive(sender, out var body))
+            {
+                return AdminAnswer.Dead;
+            }
+
+            var removed = _world.RemoveZombies(body.Feet, metres);
+            return removed == 0 ? AdminAnswer.Nothing : Log(sender, $"removes {removed} zombies within {metres} m of {Place(body.Feet)}");
+        }
+
+        private AdminAnswer DropItems(PlayerRecord sender, int item, int amount)
+        {
+            var id = _world.ItemId(item, out var stack);
+            if (id == null || amount < 1 || amount > (long)AdminLimits.CrateStacks * stack)
+            {
+                return AdminAnswer.Wrong;
+            }
+
+            var crate = new AdminCrate { Name = id, Items = new[] { new AdminCrateItem { ItemId = id, Amount = amount } } };
+            return DropCrate(sender, crate, $"a crate with {amount} x {id}");
+        }
+
+        /// <summary>Only a look: nothing in the answer can be used to ask for the things.</summary>
+        private AdminAnswer LookIntoBag(PlayerRecord sender, PlayerRecord player)
+        {
+            if (!IsAlive(player, out _))
+            {
+                return AdminAnswer.Dead; // its things are on the body
+            }
+
+            var items = new List<CarriedItem>();
+            if (!_world.TryLook(player, items))
+            {
+                return AdminAnswer.Gone;
+            }
+
+            var character = player.Character;
+            AdminOf(sender).Parts.Add(message =>
+            {
+                (message.HasBag, message.BagOf) = (true, character);
+                message.Bag.Clear();
+                message.Bag.AddRange(items);
+            });
+            return Log(sender, $"looks at what {AdminText.Who(player)} carries");
+        }
+
+        private AdminAnswer DropCrate(PlayerRecord sender, AdminCrate crate, string what)
+        {
             if (!IsAlive(sender, out var body))
             {
                 return AdminAnswer.Dead;
@@ -428,13 +511,13 @@ namespace Game.Admin.Server
                 return AdminAnswer.TooMany;
             }
 
-            if (!_world.DropCrate(sender, _crates.Crates[kind]))
+            if (!_world.DropCrate(sender, crate))
             {
                 return AdminAnswer.Wrong;
             }
 
             _crateTicks.Enqueue(_tick);
-            return Log(sender, $"drops the crate {AdminText.Quote(_crates.Crates[kind].Name, 60)} at {Place(body.Feet)}");
+            return Log(sender, $"drops {what} at {Place(body.Feet)}");
         }
 
         // ------------------------------------------------------------------ mute and ban
@@ -477,9 +560,37 @@ namespace Game.Admin.Server
                 return AdminAnswer.NoAccounts;
             }
 
-            var (number, minutes, actor, actorName) = (request.Number, request.Minutes, sender.Character, AdminText.Who(sender));
-            var action = request.Action == AdminAction.Ban ? ModerationActions.Ban : ModerationActions.Mute;
-            var reason = AdminText.Clean(request.Reason, AdminCodec.MaxReasonLength);
+            Moderate(api, sender, request.Number, account, AdminText.Who(name, account),
+                request.Action == AdminAction.Ban ? ModerationActions.Ban : ModerationActions.Mute, request.Minutes,
+                AdminText.Clean(request.Reason, AdminCodec.MaxReasonLength));
+            return null;
+        }
+
+        /// <summary>
+        /// One from the list of bans. The API checks the account, also that it is no admin's: such a player may never have been
+        /// here, so nobody on this server knows it.
+        /// </summary>
+        private AdminAnswer? EndBan(PlayerRecord sender, in AdminRequest request)
+        {
+            var api = _api();
+            if (api == null)
+            {
+                return AdminAnswer.NoAccounts;
+            }
+
+            if (request.Account == Guid.Empty)
+            {
+                return AdminAnswer.Wrong;
+            }
+
+            Moderate(api, sender, request.Number, request.Account, $"account {request.Account}",
+                request.On ? ModerationActions.Ban : ModerationActions.Mute, 0, string.Empty);
+            return null;
+        }
+
+        private void Moderate(IRunApi api, PlayerRecord sender, ushort number, Guid account, string who, string action, int minutes, string reason)
+        {
+            var (actor, actorName) = (sender.Character, AdminText.Who(sender));
             var body = new ModerationRequest
             {
                 actorAccountId = sender.Account.ToString(), targetAccountId = account.ToString(),
@@ -490,7 +601,7 @@ namespace Game.Admin.Server
             {
                 if (response != null)
                 {
-                    Debug.Log($"{LogTag} {actorName}: {action} {AdminText.Time(minutes)} for {AdminText.Who(name, account)}, " +
+                    Debug.Log($"{LogTag} {actorName}: {action} {AdminText.Time(minutes)} for {who}, " +
                               $"reason {AdminText.Quote(reason, AdminCodec.MaxReasonLength)}");
                     if (_players == players && action == ModerationActions.Mute)
                     {
@@ -499,16 +610,30 @@ namespace Game.Admin.Server
                 }
                 else
                 {
-                    Debug.LogWarning($"{LogTag} {actorName}: {action} of {AdminText.Who(name, account)} {(status == 0 ? "got no answer, so it may have worked" : $"did not work: {status} {code}")}");
+                    Debug.LogWarning($"{LogTag} {actorName}: {action} of {who} {(status == 0 ? "got no answer, so it may have worked" : $"did not work: {status} {code}")}");
                 }
 
-                // Whoever has the admin's connection by now is somebody else's business: the answer follows the character.
-                if (_players == players && players.TryGetCharacter(actor, out var still) && still.ClientId >= 0 && IsAdmin(still))
+                if (_players == players)
                 {
-                    AdminOf(still).Answers.Add((number, response != null ? AdminAnswer.Done : Refusal(status, code)));
+                    Tell(actor, number, response != null ? AdminAnswer.Done : Refusal(status, code));
                 }
             });
-            return null;
+        }
+
+        /// <summary>
+        /// An answer that comes later. Whoever has the admin's connection by now is somebody else's business: it follows the
+        /// character, and only while that is an admin.
+        /// </summary>
+        private void Tell(Guid character, ushort number, AdminAnswer answer, Action<AdminMessage> part = null)
+        {
+            if (_players.TryGetCharacter(character, out var still) && still.ClientId >= 0 && IsAdmin(still))
+            {
+                AdminOf(still).Answers.Add((number, answer));
+                if (part != null)
+                {
+                    AdminOf(still).Parts.Add(part);
+                }
+            }
         }
 
         private static AdminAnswer Refusal(int status, string code) =>
@@ -617,6 +742,12 @@ namespace Game.Admin.Server
             admin.IsTold = true;
             message.Answers.AddRange(admin.Answers);
             admin.Answers.Clear();
+            foreach (var part in admin.Parts) // the newest of a kind wins
+            {
+                part(message);
+            }
+
+            admin.Parts.Clear();
             if (message.HasPlayers)
             {
                 admin.NextList = _tick + ListTicks;
@@ -705,6 +836,7 @@ namespace Game.Admin.Server
                 admin.Watches = admin.IsTold = false;
                 admin.Looks = Guid.Empty;
                 admin.Answers.Clear();
+                admin.Parts.Clear();
             }
 
             return admin;

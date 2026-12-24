@@ -7,6 +7,9 @@
         "Game.Player",
         "Game.Admin",
         "Game.UI",
+        "Game.Weapons",
+        "Game.Inventory",
+        "Game.Inventory.Core",
         "Game.Zombies",
         "Unity.InputSystem",
         "UnityEngine.UI"

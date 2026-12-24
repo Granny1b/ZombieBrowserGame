@@ -127,3 +127,20 @@ Never: a route on the public site, `docker.sock`, a restore button, role changes
 - `OpsDataTests.TheServerPage_ShowsTheSnapshot_AndTheAlerts_WithoutPositions` (PostgreSQL): the server page and the overview show the same alerts, a refused batch among them; no position in the answer.
 - The two scripts and the cron block of `setup-vm.sh` were run in WSL against a fake `docker`, `restore-db.sh` and `crontab` (2026-12-18): valid JSON, positions cut out, a missing Docker named in `errors`, a failed restore exits 1 and its message and cron log carry none of the backup's values (tested with a value in `ERROR`, `DETAIL` over two lines and `CONTEXT`), a letter cut in half still leaves valid JSON, a held lock means no write, an empty restore log still writes the file, a second run adds no cron line and a commented-out job stays paused. Two independent reviews (API code; scripts and setup) found ten problems, and a second round with three lenses (privacy, logic, scripts and docs), each finding checked by a skeptic, found eleven more; all are fixed above.
 - On the VM after deploy: the overview loads through the tunnel and shows the running server; `https://<PUBLIC_HOST>/api/admin/ops` answers 404; after `--ops-cron` the server page shows a snapshot younger than a minute; `bash infra/scripts/restore-test.sh` once by hand shows "worked".
+
+## Addition of 2026-12-24: a game server that crashed
+
+Docker starts a crashed game server again at once. The container is then "running", its log still has a fresh stats line, and the next start closes the old run within seconds, so none of the alerts of D7 saw a server that crashed once an hour. Two more facts:
+
+| Alert | Level |
+|---|---|
+| A run of the last 24 h that the next start of its server had to close (`replaced`) with players still in it. After a clean end (a deploy, a planned restart, `docker compose stop`) everybody has left before | critical |
+| Docker has started a game server's container again in the last 24 h, and its last words before were not "everything is stored; the server ends". Finds the crashes that threw nobody out | warning |
+
+- **The first needs only the database.** The second comes from `ops-snapshot.sh`: for a game server with a `RestartCount` above 0 and a start in the last day, the container gets `restarts`, `startedAt` and `endedWell` in `host.json` (still version 1: an older API ignores them, and an older script means that only the first alert works). Docker counts a planned restart (ADR 045) too, because the process ends by itself; that is what `endedWell` is for. A new container, `docker compose restart` and a restart of the machine begin at 0.
+- **An event, like a refusal:** sent once, never as ended. The key is `crash:<server>:<hour>`, so a server that crashes every minute is one message an hour, and both facts about the same crash are one alert. A crash without players has a key of its own (`crash-empty:`), so that one with players later in the same hour is still sent. The script judges a restart once and remembers it (`ops-host/.restart-<service>`): a busy day pushes the server's last words out of Docker's log.
+- **The log line is now a contract** between `FishNetJoin.RunStop`, `ops-snapshot.sh` and `keep-logs.sh`'s tests: whoever changes its words changes all of them, or every planned restart raises a warning.
+- Not seen: a clean end followed by a crash in the first 15 seconds (the crash after that one is seen), and only the last restart of a container is judged.
+- A machine that lost its power also gives the first alert. That is right: the players were thrown out.
+
+Tests: every rule in `OpsAlertTests`, the query in `OpsDataTests.AGameServerThatCrashedWithPlayers_IsAnAlert_ACleanRestartIsNot` (PostgreSQL), the script in `infra/tests/test_scripts.py` (`OpsSnapshot`).

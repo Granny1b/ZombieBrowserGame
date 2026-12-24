@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Game.Core;
 using Game.DevTools.Editor;
 using Game.Inventory;
@@ -415,62 +414,34 @@ namespace Game.DevTools.WeaponCreator
 
         // ------------------------------------------------------------------ problems
 
-        /// <summary>Something wrong. <see cref="Weapon"/> is null when it is about the game as a whole.</summary>
-        public readonly struct Problem
-        {
-            public readonly WeaponDefinition Weapon;
-            public readonly string Text;
-
-            public Problem(WeaponDefinition weapon, string text) => (Weapon, Text) = (weapon, text);
-        }
-
-        private static readonly Regex Prefixed = new Regex(@"^(?<id>weapon\.[a-z0-9_.]*[a-z0-9_]):? (?<rest>.+)$");
-
         /// <summary>Everything wrong with the weapons, their items and the loot, in plain words. Empty = fine.</summary>
-        public static List<Problem> AllProblems()
+        public static List<WeaponProblem> AllProblems()
         {
             var (items, weapons) = ItemContentGenerator.LoadItems();
             if (items == null || weapons == null)
             {
-                return new List<Problem> { new Problem(null, "The list of weapons or items is missing. Use the menu Tools > Setup > Create Item Content.") };
+                return new List<WeaponProblem> { new WeaponProblem(null, "The list of weapons or items is missing. Use the menu Tools > Setup > Create Item Content.") };
             }
 
-            var problems = weapons.Validate().Select(p => Plain(p, weapons)).ToList();
+            var problems = weapons.Validate().Select(p => WeaponWords.Plain(p, weapons)).ToList();
             var visuals = WeaponVisualsGenerator.Ensure();
             foreach (var weapon in weapons.Weapons.Where(w => w != null))
             {
                 var item = WeaponItemSync.Find(items, weapon.Id);
                 if (item == null || !WeaponItemSync.Matches(weapon, item))
                 {
-                    problems.Add(new Problem(weapon, "Its item in the inventory is not up to date. Change something here, or use Tools > Setup > Create Item Content."));
+                    problems.Add(new WeaponProblem(weapon, "Its item in the inventory is not up to date. Change something here, or use Tools > Setup > Create Item Content."));
                 }
 
                 if (!visuals.TryFind(weapon.ModelId, string.Empty, out _))
                 {
-                    problems.Add(new Problem(weapon, "It has no look, so it is invisible in the hands. Choose one on the tab Model."));
+                    problems.Add(new WeaponProblem(weapon, "It has no look, so it is invisible in the hands. Choose one on the tab Model."));
                 }
             }
 
             var tables = ItemContentGenerator.FindTables();
-            problems.AddRange(ItemContentGenerator.LootProblems().Select(p => Plain(LootWords.Plain(p, tables, items), weapons)));
+            problems.AddRange(ItemContentGenerator.LootProblems().Select(p => WeaponWords.Plain(LootWords.Plain(p, tables, items), weapons)));
             return problems.GroupBy(p => (p.Weapon, p.Text)).Select(g => g.First()).ToList();
-        }
-
-        private static readonly Regex InKit = new Regex(@"^starter kit: (?<slot>\w+): (?<id>weapon\.[a-z0-9_.]*[a-z0-9_]) is a \w+ weapon\.$");
-
-        /// <summary>A message of the checks in plain words, with the weapon it is about.</summary>
-        public static Problem Plain(string problem, WeaponCatalog weapons)
-        {
-            var inKit = InKit.Match(problem);
-            var starter = inKit.Success ? weapons.FindWeapon(inKit.Groups["id"].Value) : null;
-            if (starter != null && Enum.TryParse(inKit.Groups["slot"].Value, out WeaponSlot slot))
-            {
-                return new Problem(starter, $"New players start with it as: {WeaponWords.Carried(slot)}. Set \"Where it is carried\" back to that.");
-            }
-
-            var match = Prefixed.Match(problem);
-            var weapon = match.Success ? weapons.FindWeapon(match.Groups["id"].Value) : null;
-            return weapon != null ? new Problem(weapon, WeaponWords.Plain(match.Groups["rest"].Value)) : new Problem(null, WeaponWords.Plain(problem));
         }
     }
 }

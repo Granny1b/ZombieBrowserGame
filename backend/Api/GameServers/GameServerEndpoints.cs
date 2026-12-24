@@ -77,7 +77,7 @@ internal static class GameServerEndpoints
             { Code: null } => UnknownRun(),
             { Code: ApiErrorCodes.Banned } => ApiErrors.Banned(),
             { Code: ApiErrorCodes.InWorld } => ApiErrors.InWorld(),
-            { Code: ApiErrorCodes.RunEnded } => ApiErrors.Conflict(result.Code, "This run has ended."),
+            { Code: ApiErrorCodes.RunEnded } => ApiErrors.RunEnded(),
             { Code: ApiErrorCodes.JournalBehind } => ApiErrors.Conflict(result.Code, "Send the journal first, then ask again."),
             _ => ApiErrors.Conflict(result.Code, "The ticket is unknown, expired, used, or for another server."),
         };

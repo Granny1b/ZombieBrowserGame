@@ -181,9 +181,6 @@ namespace Game.Net
         /// <summary>Ticks since the player's first input, its tick included (0 before it).</summary>
         public long ElapsedTicks => _elapsed;
 
-        /// <summary>Steps in the current window (the last <see cref="WindowTicks"/> ticks, the current one included).</summary>
-        public int WindowSteps => _windowSteps;
-
         /// <summary>Unexpired idle tokens (ticks without a step in the window that no extra input spent yet).</summary>
         public int IdleTokens => _idleCount;
 

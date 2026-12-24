@@ -27,7 +27,7 @@ Tell the players: use a computer with Chrome or Edge, close other tabs, and **lo
 
 There are 24 places. Admins always get in. Everybody else waits at the door and is let in when a place is free.
 
-If several people play from **one home**: at most 10 connections, 10 new accounts an hour and 20 log-ins a minute from one address. For a party in one room, let them make their accounts the day before.
+If several people play from **one home**: at most 10 connections, 10 new accounts an hour and 20 log-ins a minute from one address. Names that are taken do not count as accounts, and the menu says how long to wait. For a party in one room, let them make their accounts the day before, or raise `NEW_ACCOUNTS_PER_HOUR` in `infra/.env` and then `docker compose up -d api`.
 
 ## What to watch
 

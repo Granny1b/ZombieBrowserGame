@@ -1,4 +1,5 @@
 using System.Net;
+using Game.Api.Health;
 using Game.Contracts.Api;
 
 namespace Game.Api.Tests;
@@ -25,6 +26,7 @@ public sealed class HealthDatabaseUnreachableTests(PostgresFixture postgres)
         }
 
         relay.Cut = true;
+        await Task.Delay(DatabaseProbe.KeptFor + TimeSpan.FromMilliseconds(100), Ct); // the good answer is kept that long
 
         using var after = await client.GetAsync(ApiRoutes.Health, Ct);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, after.StatusCode);

@@ -62,6 +62,11 @@
 		# (a 304 without a body if it is), or a new server meets an old game.
 		header Cache-Control no-cache
 
+		# And they must ask by ETag (Caddy makes it from the file's date and size), never by date: an older build that was put
+		# back is "not modified since", and the game would run with the data of the newer one.
+		request_header -If-Modified-Since
+		header -Last-Modified
+
 		# "file" = only when the file exists, so a 404 is not labelled as Brotli.
 		@br {
 			path *.br

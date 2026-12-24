@@ -3,12 +3,23 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Game.Net.Combat;
-using Game.Weapons;
 
-namespace Game.DevTools.WeaponCreator
+namespace Game.Weapons
 {
+    /// <summary>Something wrong, in plain words. <see cref="Weapon"/> is null when it is about the game as a whole.</summary>
+    public readonly struct WeaponProblem
+    {
+        public readonly WeaponDefinition Weapon;
+        public readonly string Text;
+
+        public WeaponProblem(WeaponDefinition weapon, string text) => (Weapon, Text) = (weapon, text);
+
+        /// <summary>With the weapon's name in front.</summary>
+        public override string ToString() => Weapon != null ? $"{WeaponWords.Name(Weapon)}: {Text}" : Text;
+    }
+
     /// <summary>
-    /// The Weapon Creator's words. The checks of the game speak of permille, ticks and ids, for programmers; the owner reads
+    /// The words of the Weapon Creator and the admin's page. The checks of the game speak of permille, ticks and ids, for programmers; the owner reads
     /// what is wrong and what to change.
     /// </summary>
     public static class WeaponWords
@@ -109,7 +120,10 @@ namespace Game.DevTools.WeaponCreator
                      "Make the bullet faster or the good range shorter."),
             (new Regex(@"^Holster \+ equip"),
                 m => "Putting it away and drawing it again is faster than the pause between two shots, so changing weapons would be a trick to shoot faster. " +
-                     "Make drawing or putting away longer."),
+                     "Make drawing or putting away longer, or raise the shots per minute."),
+            (new Regex(@"^switching away and back would fire faster"),
+                m => "With one of its parts on it, changing weapons would be a trick to shoot faster than its shots per minute. " +
+                     "Make drawing or putting away longer, or raise the shots per minute."),
             (new Regex(@"^RPM \d+ of a semi-only weapon is above the semi cap (\d+)"),
                 m => $"A weapon with single shots only fires at most {m.Groups[1].Value} shots per minute. Lower it, or add automatic fire."),
             (new Regex(@"^Display name is empty"), m => "The weapon has no name."),
@@ -154,6 +168,26 @@ namespace Game.DevTools.WeaponCreator
 
             string Value(string group) =>
                 (long.Parse(range.Groups[group].Value, CultureInfo.InvariantCulture) / known.Per).ToString("0.##");
+        }
+
+        private static readonly Regex Prefixed = new Regex(@"^(?<id>weapon\.[a-z0-9_.]*[a-z0-9_]):? (?<rest>.+)$");
+        private static readonly Regex WithPart = new Regex(@"^\S+ on (?<id>weapon\.[a-z0-9_.]*[a-z0-9_]): (?<rest>.+)$");
+        private static readonly Regex InKit = new Regex(@"^starter kit: (?<slot>\w+): (?<id>weapon\.[a-z0-9_.]*[a-z0-9_]) is a \w+ weapon\.$");
+
+        /// <summary>A message of the checks in plain words, with the weapon it is about.</summary>
+        public static WeaponProblem Plain(string problem, WeaponCatalog weapons)
+        {
+            var inKit = InKit.Match(problem);
+            var starter = inKit.Success ? weapons.FindWeapon(inKit.Groups["id"].Value) : null;
+            if (starter != null && Enum.TryParse(inKit.Groups["slot"].Value, out WeaponSlot slot))
+            {
+                return new WeaponProblem(starter, $"New players start with it as: {Carried(slot)}. Set \"Where it is carried\" back to that.");
+            }
+
+            var match = Prefixed.Match(problem);
+            match = match.Success ? match : WithPart.Match(problem);
+            var weapon = match.Success ? weapons.FindWeapon(match.Groups["id"].Value) : null;
+            return weapon != null ? new WeaponProblem(weapon, Plain(match.Groups["rest"].Value)) : new WeaponProblem(null, Plain(problem));
         }
 
         private static int Int(Match match, int group) => int.Parse(match.Groups[group].Value, CultureInfo.InvariantCulture);

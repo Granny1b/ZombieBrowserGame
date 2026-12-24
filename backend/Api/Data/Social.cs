@@ -72,13 +72,19 @@ public sealed class PartyInvite
 }
 
 /// <summary>
-/// Who muted, banned or promoted whom. Table <c>moderation_log</c>, insert only. Without foreign keys: it has to outlive
+/// Who muted, banned or promoted whom, and who published weapons from inside the game. Table <c>moderation_log</c>, insert only. Without foreign keys: it has to outlive
 /// whatever it talks about.
 /// </summary>
 public sealed class ModerationLogEntry
 {
     public const int ActionMaxLength = 16;
     public const int ReasonMaxLength = 200;
+
+    /// <summary>
+    /// <see cref="Action"/> of an admin who published weapons in the game (ADR 045); actor and target are both the admin. Only
+    /// here, because everybody can read the content versions.
+    /// </summary>
+    public const string PublishWeapons = "publish_weapons";
 
     public long Id { get; set; }
 

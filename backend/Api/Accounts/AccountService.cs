@@ -21,6 +21,9 @@ internal enum AccountOutcome
 
     /// <summary>Too many password hashes at once.</summary>
     Busy,
+
+    /// <summary>The caller's own limit was reached.</summary>
+    Limited,
 }
 
 /// <summary>Accounts and logins (ADR 010 P2).</summary>
@@ -39,8 +42,12 @@ internal sealed partial class AccountService(
     private const int MaxLogins = 10;
 
     /// <summary><paramref name="name"/> and <paramref name="password"/> were checked by the caller.</summary>
+    /// <param name="name">The name.</param>
+    /// <param name="password">The password.</param>
+    /// <param name="mayMake">Asked once, right before the account is made: false = the caller has made enough of them.</param>
+    /// <param name="cancellationToken">Stops it.</param>
     public async Task<(AccountOutcome Outcome, AuthResponse? Answer)> RegisterAsync(
-        string name, string password, CancellationToken cancellationToken)
+        string name, string password, Func<bool> mayMake, CancellationToken cancellationToken)
     {
         var key = Names.KeyOf(name);
         if (await db.Accounts.AnyAsync(a => a.NameKey == key, cancellationToken))
@@ -51,6 +58,11 @@ internal sealed partial class AccountService(
         if (await passwords.HashAsync(password, cancellationToken) is not { } hash)
         {
             return (AccountOutcome.Busy, null);
+        }
+
+        if (!mayMake())
+        {
+            return (AccountOutcome.Limited, null);
         }
 
         var account = new Account

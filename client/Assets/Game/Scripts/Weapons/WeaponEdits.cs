@@ -2,14 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Game.Net.Combat;
-using Game.Weapons;
-using UnityEditor;
 
-namespace Game.DevTools.WeaponCreator
+namespace Game.Weapons
 {
     /// <summary>
     /// Changes that touch more than one value of a weapon, so that a change the owner makes never leaves a weapon the checks
-    /// refuse for a reason he did not choose. Undo and saving are the window's.
+    /// refuse for a reason he did not choose. The Weapon Creator and the admin's page (<see cref="WeaponTuning"/>) use the same
+    /// ones; Undo and saving are the window's.
     /// </summary>
     public static class WeaponEdits
     {
@@ -136,40 +135,6 @@ namespace Game.DevTools.WeaponCreator
             weapon.MaxRangeCm = weapon.EffectiveRangeCm = weapon.ReachCm;
         }
 
-        // ------------------------------------------------------------------ ammo
-
-        /// <summary>
-        /// New players start with some rounds for the guns they start with (the starter kit, which the window does not show). These
-        /// become the new ammo too, unless another of these guns still uses the old one or there are rounds of the new one already.
-        /// </summary>
-        public static void SetAmmo(WeaponCatalog catalog, WeaponDefinition weapon, AmmoDefinition ammo)
-        {
-            var old = weapon.AmmoId;
-            weapon.AmmoId = ammo.Id;
-            var kit = catalog.StarterKit;
-            if (kit == null || kit.Reserves == null || old == ammo.Id)
-            {
-                return;
-            }
-
-            var guns = new[] { kit.Primary, kit.Secondary, kit.Sidearm };
-            if (!guns.Contains(weapon) || guns.Any(g => g != null && g.AmmoId == old) || kit.Reserves.Any(r => r.Ammo == ammo))
-            {
-                return;
-            }
-
-            Undo.RecordObject(kit, "Change Ammo");
-            for (var i = 0; i < kit.Reserves.Length; i++)
-            {
-                if (kit.Reserves[i].Ammo != null && kit.Reserves[i].Ammo.Id == old)
-                {
-                    kit.Reserves[i].Ammo = ammo;
-                }
-            }
-
-            EditorUtility.SetDirty(kit);
-        }
-
         // ------------------------------------------------------------------ reload
 
         /// <summary>Gives the way of reloading that was off until now times to start from, when it has none.</summary>
@@ -200,14 +165,21 @@ namespace Game.DevTools.WeaponCreator
         private static int Scale(int millideg, int percent) =>
             Math.Max(-20000, Math.Min(20000, (int)Math.Round(millideg * (double)percent / 100.0, MidpointRounding.AwayFromZero)));
 
+        /// <summary>For two patterns that are not the same one stronger or weaker: the average kick in percent of the other's.</summary>
+        public static int AboutPercent(IReadOnlyList<RecoilKick> start, IReadOnlyList<RecoilKick> now)
+        {
+            var whole = Size(start) * Math.Max(1, now.Count);
+            return whole == 0 ? 0 : (int)Math.Round(100.0 * Size(now) * Math.Max(1, start.Count) / whole);
+        }
+
+        private static long Size(IEnumerable<RecoilKick> pattern) => pattern.Sum(k => (long)Math.Abs(k.PitchMillideg) + Math.Abs(k.YawMillideg));
+
         /// <summary>
         /// How strong <paramref name="now"/> is in percent of <paramref name="start"/>, or -1 when it is another pattern (then
         /// it is the new 100 %).
         /// </summary>
         public static int RecoilPercent(IReadOnlyList<RecoilKick> start, IReadOnlyList<RecoilKick> now, int most)
         {
-            long Size(IEnumerable<RecoilKick> pattern) => pattern.Sum(k => (long)Math.Abs(k.PitchMillideg) + Math.Abs(k.YawMillideg));
-
             var whole = Size(start);
             if (start.Count != now.Count || whole == 0)
             {

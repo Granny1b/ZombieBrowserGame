@@ -194,6 +194,7 @@ namespace Game.Net.FishNet
                         return;
                     }
 
+                    RunningWeapons.Asked = saving?.ContentVersion ?? 0;
                     if (saving == null || saving.ContentVersion == 0)
                     {
                         if (saving == null && (Environment.GetEnvironmentVariable(SaveOptions.ContentVersionVariable)?.Trim() ?? string.Empty) is not ("" or "0"))

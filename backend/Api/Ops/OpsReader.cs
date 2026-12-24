@@ -89,7 +89,7 @@ internal sealed class OpsReader(
             await db.BugReports.CountAsync(r => r.At > dayAgo, ct));
     }
 
-    /// <summary>What the alerts need from the database (ADR 022 D7): the open runs and the newest refusals of the last day.</summary>
+    /// <summary>What the alerts need from the database (ADR 022 D7): the open runs, and the newest refusals and crashes of the last day.</summary>
     public async Task<OpsAlertFacts> AlertFactsAsync(CancellationToken ct)
     {
         var dayAgo = time.GetUtcNow().AddDays(-1);
@@ -101,7 +101,18 @@ internal sealed class OpsReader(
                 .OrderByDescending(r => r.Id)
                 .Take(OpsAlertSource.MaxRefusals))
             .ToListAsync(ct);
-        return new OpsAlertFacts(open.Select(WithLost).ToList(), refusals);
+        var crashes = await db.GameServerRuns.AsNoTracking()
+            .Where(r => r.EndedAt > dayAgo && r.EndReason == EndReasons.Replaced)
+            .Select(r => new
+            {
+                r.Id, r.ServerId, r.EndedAt, Players = db.WorldSessions.Count(s => s.RunId == r.Id && s.EndReason == EndReasons.Replaced),
+            })
+            .Where(r => r.Players > 0)
+            .OrderByDescending(r => r.EndedAt)
+            .Take(OpsAlertSource.MaxCrashes)
+            .ToListAsync(ct);
+        return new OpsAlertFacts(
+            open.Select(WithLost).ToList(), refusals, crashes.Select(c => new OpsCrashRow(c.Id, c.ServerId, c.EndedAt!.Value, c.Players)).ToList());
     }
 
     /// <summary>The tables of the API's schema, biggest first, from the catalog (no table is read).</summary>

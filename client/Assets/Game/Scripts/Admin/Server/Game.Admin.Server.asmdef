@@ -5,6 +5,9 @@
         "Game.Contracts",
         "Game.Core",
         "Game.Net",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Weapons",
         "Game.Admin"
     ],
     "includePlatforms": [],

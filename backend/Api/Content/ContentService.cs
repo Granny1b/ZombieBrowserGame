@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Game.Api.Data;
+using Game.Api.Moderation;
 using Game.Contracts.Common;
 using Game.Contracts.Content;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +25,7 @@ internal enum PublishOutcome
 internal sealed record PublishResult(PublishOutcome Outcome, ContentVersionDto? Latest);
 
 /// <summary>Stores and reads versioned content snapshots (ADR 005 W15). Versions are insert only.</summary>
-internal sealed class ContentService(AppDbContext db)
+internal sealed class ContentService(AppDbContext db, RunAdmin admins)
 {
     /// <summary>Key of the PostgreSQL advisory lock that lets one publish run at a time. Arbitrary, used only here.</summary>
     private const long PublishLockKey = 5_005_015;
@@ -36,11 +37,52 @@ internal sealed class ContentService(AppDbContext db)
     public async Task<PublishResult> PublishAsync(PublishContentRequest request, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync(cancellationToken);
+        var result = await StoreAsync(request, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
 
-        // Without the lock two publishes from the same base could both see it as the latest version. Released at the
-        // end of the transaction; under READ COMMITTED the query below sees everything committed before the lock was won.
+    /// <summary>
+    /// The same for an admin in the world of a run (ADR 045), who is written down with the new version or not at all. The
+    /// result, or an error code. Neither: there is no such run.
+    /// </summary>
+    public async Task<(PublishResult? Result, string? Code)> PublishFromRunAsync(
+        Guid runId, Guid actorId, PublishContentRequest request, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockAsync(cancellationToken); // before the account, so nobody waits for this lock while holding an account
+        var (admin, code) = await admins.CheckAsync(runId, actorId, "publish weapons", cancellationToken);
+        if (admin is null)
+        {
+            return (null, code);
+        }
+
+        var result = await StoreAsync(request, cancellationToken);
+        if (result is { Outcome: PublishOutcome.Created, Latest: { } version })
+        {
+            db.ModerationLog.Add(new ModerationLogEntry
+            {
+                At = admin.Now, ActorAccountId = actorId, TargetAccountId = actorId, Action = ModerationLogEntry.PublishWeapons,
+                Reason = string.Create(CultureInfo.InvariantCulture, $"content version {version.id}"),
+            });
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return (result, null);
+    }
+
+    /// <summary>
+    /// Without it two publishes from the same base could both see it as the latest version. Released at the end of the
+    /// transaction; under READ COMMITTED the queries after it see everything committed before the lock was won.
+    /// </summary>
+    private async Task LockAsync(CancellationToken cancellationToken) =>
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({PublishLockKey})", cancellationToken);
 
+    /// <summary>Inside the caller's transaction, after <see cref="LockAsync"/>.</summary>
+    private async Task<PublishResult> StoreAsync(PublishContentRequest request, CancellationToken cancellationToken)
+    {
         var latest = await NewestFirst().FirstOrDefaultAsync(cancellationToken);
         if (latest is not null && await HasSameContentAsync(latest, request, cancellationToken))
         {
@@ -67,7 +109,6 @@ internal sealed class ContentService(AppDbContext db)
 
         db.ContentVersions.Add(version);
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return new PublishResult(PublishOutcome.Created, ToDto(version));
     }
 

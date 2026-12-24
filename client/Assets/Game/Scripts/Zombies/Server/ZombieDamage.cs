@@ -353,8 +353,15 @@ namespace Game.Zombies.Server
         };
 
         /// <summary>Whoever hurts it gets its attention, however far away.</summary>
-        private static void Notice(ZombieInstance zombie, in ShotHit hit, uint tick) =>
+        private static void Notice(ZombieInstance zombie, in ShotHit hit, uint tick)
+        {
+            if (hit.AttackerId != zombie.Target)
+            {
+                zombie.HitBy = hit.AttackerId;
+            }
+
             ZombieBrain.Hear(zombie, hit.AttackerId, hit.Origin + Vector3.down * 1.5f, tick, true);
+        }
 
         /// <summary>True when this took it to 0.</summary>
         private static bool Hurt(ref int health, int damage)

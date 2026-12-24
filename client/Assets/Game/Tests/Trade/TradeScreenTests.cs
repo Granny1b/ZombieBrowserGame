@@ -3,6 +3,7 @@ using System.Linq;
 using Game.Inventory;
 using Game.Trade.UI;
 using NUnit.Framework;
+using UnityEngine.InputSystem.Controls;
 
 namespace Game.Tests.Trade
 {
@@ -111,6 +112,40 @@ namespace Game.Tests.Trade
             Assert.That(TradeScreenRules.MayAnswer(true, true, keysAreFree: true, gameScreenOpen: false, typed: false), Is.True, "in the game");
             Assert.That(TradeScreenRules.MayAnswer(false, true, true, false, false), Is.False, "nobody asked");
             Assert.That(TradeScreenRules.MayAnswer(true, false, true, false, false), Is.False, "dead");
+        }
+
+        private sealed class LabelledKey : KeyControl
+        {
+            private readonly string _label;
+
+            public LabelledKey(string label) => _label = label;
+
+            protected override void RefreshConfiguration() => displayName = _label;
+        }
+
+        [Test]
+        public void ALetterInAText_IsTheKeyWithThatLabel_ElseItsPlace()
+        {
+            // A German keyboard: at the place of the US Y key stands Z, and the other way round.
+            var placeOfY = new LabelledKey("Z");
+            var placeOfZ = new LabelledKey("Y");
+            Assert.That(LetterKeys.Find(new KeyControl[] { placeOfY, null, placeOfZ }, "Y", placeOfY), Is.SameAs(placeOfZ));
+
+            var russian = new LabelledKey("\u041D");
+            Assert.That(LetterKeys.Find(new KeyControl[] { russian }, "Y", russian), Is.SameAs(russian), "no such label: the place");
+        }
+
+        [Test]
+        public void TheQuestion_HasAKeyThatIsTheSameOnEveryKeyboard()
+        {
+            Assert.That(TradeScreenRules.AnswerOf(true, false, false, false, false), Is.EqualTo(TradeAnswer.Yes));
+            Assert.That(TradeScreenRules.AnswerOf(false, false, true, false, false), Is.EqualTo(TradeAnswer.Yes));
+            Assert.That(TradeScreenRules.AnswerOf(false, true, false, false, false), Is.EqualTo(TradeAnswer.No));
+            Assert.That(TradeScreenRules.AnswerOf(false, false, false, true, false), Is.EqualTo(TradeAnswer.No));
+            Assert.That(TradeScreenRules.AnswerOf(false, true, false, false, true), Is.EqualTo(TradeAnswer.ShutOut));
+            Assert.That(TradeScreenRules.AnswerOf(false, false, false, true, true), Is.EqualTo(TradeAnswer.No), "Shift is part of the digit in France");
+            Assert.That(TradeScreenRules.AnswerOf(false, false, false, false, true), Is.Null);
+            Assert.That(TradeWords.Question("Bo"), Does.Contain("[9] Yes").And.Contain("[0] No"));
         }
 
         [Test]

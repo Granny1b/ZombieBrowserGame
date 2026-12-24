@@ -253,6 +253,8 @@ newest backup by `scripts/restore-test.sh`, into a scratch database that is drop
    The API checks every minute and posts once when a problem starts and once when it is solved, only the
    titles (never a player's name). Nothing is sent while the API itself is down: for that, point an uptime
    service at `https://<PUBLIC_HOST>/api/health`.
+   A game server that crashed and was started again is told once per server and hour, and never as solved. Crashes
+   without players are seen by `ops-snapshot.sh`, so the VM needs its newest version (`git pull`).
 
 ### WebGL client through the proxy
 
@@ -271,6 +273,12 @@ build needs). Build it with **Tools → Build → WebGL**, then:
   `http://localhost:8001/` (local port 8001, because 8000 may be taken by the PC's own Docker
   Desktop stack). Started inside a VM shell, a tunnel does nothing useful, and with local port 8000
   (`-L 8000:…`) it takes the proxy's port so the proxy cannot start.
+- **Putting an older web page back:** keep a copy before every upload (`cp -a infra/webgl ~/zgz-webgl-<time>`), and put back all of it:
+  `index.html`, `Build/`, `TemplateData/` and `licenses/` belong together. Change what is in `infra/webgl`, never the folder itself: the
+  proxy has it mounted and would go on serving the old one. The file names are the same in every build, so browsers ask with
+  the ETag whether their copy is current; Caddy makes it from the date and the size of the file, and the proxy neither sends
+  `Last-Modified` nor looks at `If-Modified-Since`. So it does not matter whether the files keep their dates (`cp -a`, `mv`) or get new
+  ones. A proxy that still runs with a Caddyfile from before 2026-12-24 needs new dates: `find infra/webgl -type f -exec touch {} +`.
 
 ---
 
@@ -505,10 +513,12 @@ docker compose exec api dotnet Api.dll unmute <account or character>
 - The account name is what somebody logs in with. If a name is one player's account and another player's
   character, the command refuses and says what to write instead (`account:Name` or `character:Name`).
 - The last line says which account it was, with its characters. Each change is in the table `moderation_log`.
-- Players of a run before a server restart can only be banned or muted with these commands. A mute or ban of a player
+- Players of a run before a server restart can only be banned or muted with these commands. Ending is easier: an admin in
+  the game sees every ban and mute that still lasts, and can end each of them there (ADR 045). A mute or ban of a player
   who is in the game reaches the game server within about 2 seconds.
 - Admins cannot be banned or muted: take the role away first.
-- Optional setting: `FRIEND_REQUESTS_PER_MINUTE` (default 20).
+- Optional settings: `FRIEND_REQUESTS_PER_MINUTE` (default 20), `NEW_ACCOUNTS_PER_HOUR` (accounts really made per address, default 10) and
+  `NEW_ACCOUNT_FAILED_TRIES_PER_HOUR` (tries beyond them, default 60). After a change: `docker compose up -d api`.
 - Deploy order for party and social changes: API first, then game server and WebGL build together.
 
 ### Places, the invite code and the flood guard
@@ -518,7 +528,8 @@ docker compose exec api dotnet Api.dll unmute <account or character>
 - `GAMESERVER_CONTENT_VERSION` (0 = the weapon numbers of the build, a number = that published version, `latest`; ADR 040).
   With a version the game server opens its port only once the API gave it that version (normally within 2 s of its start).
   Without an answer it waits 3 minutes, then plays with the numbers of its build: look for `[Content]` in its log.
-  Prefer a number: with `latest` any restart takes whatever was published last.
+  With `latest` every restart takes whatever was published last. The admin panel's page "Weapons" (ADR 045) needs `latest`:
+  it publishes, counts down and restarts the server by itself. With a number that page only shows why it cannot.
 - `REGISTRATION_CODE`: with one, only people who have it can make an account. Players who have an account do not notice.
   Change it to stop people who know it.
 - After a change: `docker compose up -d api` and `docker compose --profile gameserver up -d gameserver-1`.

@@ -79,6 +79,18 @@ namespace Game.Net
         /// <summary>The same with a ticket: it may have been for the server before the restart, the next one is not.</summary>
         public const int TicketsOfAnotherVersion = 2;
 
+        /// <summary>The pause after "the server starts again" (ADR 045), so that everybody is back soon after it is.</summary>
+        public const float RestartPauseSeconds = 2f;
+
+        /// <summary>For so long; a server that is still away then gets the usual pauses, and so does the API.</summary>
+        public const float RestartSeconds = 60f;
+
+        /// <summary>
+        /// After "the server starts again" the port is open before the API knows the new run, and until then every ticket names the
+        /// version from before. Such tickets say nothing about this page, but not for ever: about 40 seconds.
+        /// </summary>
+        public const int TicketsFromBeforeRestart = 20;
+
         private readonly ReconnectBackoff _pauses;
         private readonly Func<NetEndpoint, bool> _connect;
         private readonly Func<float> _now;
@@ -87,6 +99,13 @@ namespace Game.Net
         private bool _hasNoLogin;
         private int _otherVersions;
         private JoinRefusal _refusal;
+        private long _version; // of the last ticket
+
+        // The server said that it starts again; until it lets the client in.
+        private bool _isRestarting;
+        private long _versionBefore;
+        private int _ticketsFromBefore;
+        private float _restartEnds;
 
         /// <param name="connect">Starts the connection; false = it could not.</param>
         /// <param name="now">Seconds; answers come at any moment.</param>
@@ -126,7 +145,10 @@ namespace Game.Net
         /// <summary>The ticket of this attempt. Never log it.</summary>
         public string Ticket { get; private set; } = string.Empty;
 
-        /// <summary>Why the last attempt failed; None when nobody said.</summary>
+        /// <summary>
+        /// Why the last attempt failed; None when nobody said. After <see cref="JoinRefusal.Restarting"/> it stays that while the
+        /// server is away: "the connection was lost" would only worry the player.
+        /// </summary>
         public JoinRefusal LastRefusal { get; private set; }
 
         /// <summary>The server let this client in; <see cref="ReconnectBackoff.Attempt"/> still tells how often it was tried.</summary>
@@ -149,6 +171,7 @@ namespace Game.Net
             WasIn = false;
             LastRefusal = JoinRefusal.None;
             _otherVersions = 0;
+            _isRestarting = false;
             Begin();
         }
 
@@ -198,6 +221,7 @@ namespace Game.Net
                     return;
                 }
 
+                _version = answer.ContentVersion;
                 Content.Prepare(answer.ContentVersion, why =>
                 {
                     if (attempt != _attempt)
@@ -246,6 +270,7 @@ namespace Game.Net
             IsAutomatic = WasIn = true; // from now on
             LastRefusal = JoinRefusal.None;
             _otherVersions = 0;
+            _isRestarting = false;
             Joined?.Invoke();
             _pauses.Reset();
         }
@@ -271,6 +296,11 @@ namespace Game.Net
                 return JoinRefusal.LoginNeeded; // the menu gets a login first: with a ticket the client learns the numbers, or that it really is old
             }
 
+            if (_isRestarting && (_isProbe || _version == _versionBefore) && ++_ticketsFromBefore < TicketsFromBeforeRestart)
+            {
+                return JoinRefusal.NotReady;
+            }
+
             return ++_otherVersions < (_isProbe ? ProbesOfAnotherVersion : TicketsOfAnotherVersion) ? JoinRefusal.NotReady : why;
         }
 
@@ -285,6 +315,16 @@ namespace Game.Net
 
         private void Fail(JoinRefusal why)
         {
+            var now = _now();
+            if (why == JoinRefusal.Restarting)
+            {
+                (_isRestarting, _versionBefore, _ticketsFromBefore, _restartEnds) = (true, _version, 0, now + RestartSeconds);
+            }
+            else if (_isRestarting && (why == JoinRefusal.None || why == JoinRefusal.NotReady || why == JoinRefusal.TicketRefused))
+            {
+                why = JoinRefusal.Restarting; // it is not back yet: that is all these mean now
+            }
+
             if (!why.TryAgain() || why == JoinRefusal.None && !IsAutomatic && !KeepsTrying)
             {
                 End(why);
@@ -295,7 +335,14 @@ namespace Game.Net
             Ticket = string.Empty;
             LastRefusal = why;
             Step = JoinStep.Waiting;
-            _pauses.Schedule(_now(), why == JoinRefusal.ServerFull ? FullServerSeconds : 0f);
+            if (why == JoinRefusal.Restarting && now < _restartEnds)
+            {
+                _pauses.Schedule(now, RestartPauseSeconds, RestartPauseSeconds);
+            }
+            else
+            {
+                _pauses.Schedule(now, why == JoinRefusal.ServerFull ? FullServerSeconds : 0f);
+            }
         }
 
         private void End(JoinRefusal why)
@@ -303,6 +350,7 @@ namespace Game.Net
             NextAttempt();
             Ticket = string.Empty;
             LastRefusal = why;
+            _isRestarting = false;
             _pauses.Reset();
             if (Step != JoinStep.Idle)
             {

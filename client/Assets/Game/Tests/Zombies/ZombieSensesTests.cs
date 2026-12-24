@@ -211,6 +211,242 @@ namespace Game.Tests.Zombies
             Assert.That(_world.Zombie(index).To.Position.z, Is.LessThan(40f));
         }
 
+        // ------------------------------------------------------------------ one player or another
+
+        private const int Other = ZombieTestWorld.Shooter;
+
+        private static ZombiePrey At(int player, float x, float z, float y = 0f, bool ignored = false) =>
+            new ZombiePrey { EntityId = player, Feet = new Vector3(x, y, z), Ignored = ignored };
+
+        private void Players(params ZombiePrey[] players)
+        {
+            _world.Players.Clear();
+            _world.Players.AddRange(players);
+        }
+
+        /// <summary>One at the origin that looks along z and stays there, after the player it sees 20 m ahead.</summary>
+        private ZombieInstance AfterThePlayer()
+        {
+            _world.Definition.Settings.RunCmPerS = 0;
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            var z = _world.Zombie(_world.Spawn(Vector3.zero));
+            Players(At(PlayerId, 0f, 20f));
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+            return z;
+        }
+
+        [Test]
+        public void AHit_TurnsAChase_OnWhoDidIt_AndTheNextOneOnlyAfterAWhile()
+        {
+            var z = AfterThePlayer();
+            Players(At(PlayerId, 0f, 20f), At(Other, 0f, -18f)); // behind it, and not much nearer
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId), "a hit does it, not that there is another");
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 1, shooter: Other);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(Other));
+
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 2, shooter: PlayerId);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(Other), "two who take turns do not make it run to and fro");
+            _world.Step(Game.Net.Combat.CombatUnits.MsToTicks(z.Settings.LoseTargetMs));
+            Assert.That(z.Target, Is.EqualTo(Other));
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 3, shooter: PlayerId);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+        }
+
+        [Test]
+        public void TwoWhoShootInTurn_FromOppositeSides_DoNotKeepItOff()
+        {
+            var z = _world.Zombie(_world.Spawn(Vector3.zero));
+            Players(At(PlayerId, 0f, 14f), At(Other, 0f, -14f));
+            for (var i = 0; i < 40 && _world.PlayerHits.Hits.Count == 0; i++)
+            {
+                _world.Hit(z.Index, ZombiePart.Torso, 1, input: (uint)i + 1u, shooter: i % 2 == 0 ? Other : PlayerId);
+                _world.Step(15);
+            }
+
+            Assert.That(z.Alive, Is.True);
+            Assert.That(_world.PlayerHits.Hits, Is.Not.Empty, "it reached one of them within 20 s");
+        }
+
+        [Test]
+        public void SomebodyClearlyNearer_GetsIt_AndSomebodyALittleNearerDoesNot()
+        {
+            var z = AfterThePlayer();
+            Players(At(PlayerId, 0f, 20f), At(Other, 13f, 0f));
+            _world.Step(30);
+            Assert.That(z.Target, Is.EqualTo(PlayerId), "13 m against 20 m");
+            Players(At(PlayerId, 0f, 20f), At(Other, 4f, 0f));
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(Other), "it does not run past somebody at its elbow");
+            Players(At(PlayerId, 0f, 4f), At(Other, 6f, 0f));
+            _world.Step(30);
+            Assert.That(z.Target, Is.EqualTo(Other), "and does not swing back at once");
+        }
+
+        [Test]
+        public void WhoIsNoPrey_DoesNotTurnIt_NorDoesWhoItCannotSee()
+        {
+            var z = AfterThePlayer();
+            Players(At(PlayerId, 0f, 20f), At(Other, 4f, 0f, ignored: true)); // god mode, or a safe zone
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 1, shooter: Other);
+            _world.Step(30);
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+
+            _world.Level.Walls.Add(new Bounds(new Vector3(2f, 1.5f, 0f), new Vector3(0.5f, 3f, 10f)));
+            Players(At(PlayerId, 0f, 20f), At(Other, 4f, 0f));
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 2, shooter: Other); // as a shot that was fired before they hid
+            _world.Step(30);
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+        }
+
+        /// <summary>Hits from afar do not take it off somebody near it, but somebody on a roof is no shield for all others.</summary>
+        [TestCase(0f, false)]
+        [TestCase(5f, true)]
+        public void AHitFromAfar_CountsLessThanSomebodyNear_UnlessThatOneStandsHighUp(float height, bool turns)
+        {
+            var z = AfterThePlayer();
+            Players(At(PlayerId, 0f, 4f, height));
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+            Players(At(PlayerId, 0f, 4f, height), At(Other, 0f, -14f));
+            _world.Hit(z.Index, ZombiePart.Torso, 5, shooter: Other);
+            _world.Step(60);
+            Assert.That(z.Target, Is.EqualTo(turns ? Other : PlayerId));
+        }
+
+        [Test]
+        public void WhoStandsHighUp_DoesNotKeepIt_AlsoAfterAHit()
+        {
+            var z = AfterThePlayer();
+            Players(At(PlayerId, 0f, 8f), At(Other, 10f, 0f, 5f));
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 1, shooter: Other);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(Other));
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 1, shooter: PlayerId);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId), "the one on the roof shields nobody");
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 2, shooter: Other);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+        }
+
+        [Test]
+        public void SomebodyNearerOnARoof_DoesNotEndAChase()
+        {
+            var z = AfterThePlayer();
+            Players(At(PlayerId, 0f, 20f), At(Other, 4f, 0f, 5f));
+            _world.Step(30);
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+        }
+
+        [Test]
+        public void ItStaysOnlyWithWhoHitIt_NotWithWhoItSeesNext()
+        {
+            var z = AfterThePlayer();
+            Players(At(PlayerId, 0f, 20f), At(Other, 14f, 0f));
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 1, shooter: Other);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(Other));
+            _world.Level.Walls.Add(new Bounds(new Vector3(7f, 1.5f, 0f), new Vector3(0.5f, 3f, 4f)));
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(PlayerId), "the other one hides");
+            _world.Level.Walls.Clear();
+            _world.Hit(z.Index, ZombiePart.Torso, 5, input: 2, shooter: Other);
+            _world.Step(6);
+            Assert.That(z.Target, Is.EqualTo(Other), "nobody has hit it but this one");
+        }
+
+        [Test]
+        public void TwoWhoHide_DoNotHideAThird()
+        {
+            var z = AfterThePlayer();
+            _world.Level.Walls.Add(new Bounds(new Vector3(2f, 1.5f, 0f), new Vector3(0.5f, 3f, 10f)));
+            Players(At(PlayerId, 0f, 20f), At(Other, 4f, 0f), At(Other + 1, 5f, 0f), At(Other + 2, -8f, 0f));
+            _world.Step(12);
+            Assert.That(z.Target, Is.EqualTo(Other + 2));
+        }
+
+        [Test]
+        public void ItLooksAtOneMore_AtADecision_AndOnlyWhenSomebodyIsThere()
+        {
+            var z = AfterThePlayer();
+            int Looks(int ticks)
+            {
+                var looks = _world.Level.Looks;
+                var decisions = _world.Server.Stats.Decisions;
+                _world.Step(ticks);
+                Assert.That(_world.Server.Stats.Decisions - decisions, Is.EqualTo(ticks / 3));
+                return _world.Level.Looks - looks;
+            }
+
+            Players(At(PlayerId, 0f, 20f), At(Other, 13f, 0f));
+            Assert.That(Looks(30), Is.EqualTo(10), "nobody it would turn to");
+            _world.Level.Walls.Add(new Bounds(new Vector3(2f, 1.5f, 0f), new Vector3(0.5f, 3f, 10f)));
+            Players(At(PlayerId, 0f, 20f), At(Other, 4f, 0f));
+            Assert.That(Looks(30), Is.InRange(11, 20), "somebody behind a wall");
+            Players(At(PlayerId, 0f, 20f), At(Other, 4f, 0f), At(Other + 1, -5f, 0f));
+            _world.Step(9);
+            Assert.That(z.Target, Is.EqualTo(Other + 1), "who hides there does not hide the next one");
+        }
+
+        [Test]
+        public void OfTwoWhoSprint_ItGoesToTheNearest_WhateverTheirOrder([Values] bool nearestFirst)
+        {
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            _world.Level.Walls.Add(new Bounds(new Vector3(0f, 1.5f, 5f), new Vector3(400f, 3f, 0.5f))); // it sees neither
+            var z = _world.Zombie(_world.Spawn(new Vector3(0f, 0f, 9f)));
+            var near = new ZombiePrey { EntityId = PlayerId, Feet = new Vector3(0f, 0f, 4f), Sprinting = true };
+            var far = new ZombiePrey { EntityId = Other, Feet = new Vector3(0f, 0f, -2f), Sprinting = true };
+            Players(nearestFirst ? near : far, nearestFirst ? far : near);
+            for (var t = 0; t < 40 && z.Target < 0; t++) _world.Step();
+            Assert.That(z.Target, Is.EqualTo(PlayerId));
+            Assert.That(z.TargetFeet, Is.EqualTo(near.Feet));
+        }
+
+        [Test]
+        public void MoreNoise_WhileItWaits_DoesNotHurryIt()
+        {
+            var z = new ZombieInstance { Settings = _world.Definition.Settings, Random = 12345u };
+            ZombieBrain.Hear(z, PlayerId, Vector3.zero, 100u, false);
+            var reacts = z.HeardTick;
+            Assert.That(reacts, Is.GreaterThan(110u), "the first draw of this seed is a long one");
+            for (var i = 0; i < 10; i++) ZombieBrain.Hear(z, PlayerId + 1 + i % 2, Vector3.right * i, 100u, false);
+            Assert.That(z.HeardTick, Is.EqualTo(reacts));
+            Assert.That((z.HeardFrom, z.HeardAt), Is.EqualTo((PlayerId + 2, Vector3.right * 9f)), "it goes to the newest");
+        }
+
+        /// <summary>Glass and loud mission steps say how far a normal zombie hears them; a weapon's radius is another number.</summary>
+        [TestCase(14f, ZombieSettings.NormalHearingPermille, true)]
+        [TestCase(16f, ZombieSettings.NormalHearingPermille, false)]
+        [TestCase(21f, 600, true)]
+        [TestCase(24f, 600, false)]
+        public void ANoiseOf15Metres_IsHeardAsFarAsItSays_AndFurtherByBetterEars(float metres, int hearing, bool heard)
+        {
+            _world.Definition.Settings.HearingPermille = hearing;
+            _world.Definition.Settings.WanderRadiusCm = 0;
+            _world.Level.Walls.Add(new Bounds(new Vector3(0f, 1.5f, 5f), new Vector3(400f, 3f, 0.5f)));
+            var z = _world.Zombie(_world.Spawn(new Vector3(0f, 0f, metres)));
+            Player(Vector3.zero);
+            Shot(Vector3.zero, 1500);
+            _world.Step();
+            Assert.That(z.Heard || z.Target >= 0, Is.False, "a shot of 15 m reaches only the share it hears");
+            _world.Server.MakeNoise(PlayerId, Vector3.zero, 15f);
+            _world.Step();
+            Assert.That(z.Heard || z.Target >= 0, Is.EqualTo(heard));
+        }
+
+        [Test]
+        public void ANormalZombie_HearsAsTheMetresAreMeant()
+        {
+            var infected = UnityEditor.AssetDatabase.LoadAssetAtPath<ZombieDefinition>(Game.Zombies.Editor.ZombieContentGenerator.DefinitionPath);
+            Assert.That(infected.Settings.HearingPermille, Is.EqualTo(ZombieSettings.NormalHearingPermille),
+                "with other ears for all, change the constant too, or glass and missions no longer reach as far as they say");
+        }
+
         [Test]
         public void NoiseWithoutEnd_DoesNotPutOffTheReaction_AndAHitIsFeltAtOnce()
         {

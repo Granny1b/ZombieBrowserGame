@@ -82,7 +82,7 @@ namespace Game.Tests.PlayMode
         }
 
         /// <summary>What stays when the scene goes.</summary>
-        private static GameObject[] Lasting()
+        internal static GameObject[] Lasting()
         {
             var probe = new GameObject("probe");
             UnityEngine.Object.DontDestroyOnLoad(probe);
@@ -92,7 +92,7 @@ namespace Game.Tests.PlayMode
         }
 
         /// <summary>Test runs start in an empty scene, so what installs itself after the first scene found no game there.</summary>
-        private static void InstallFeatures()
+        internal static void InstallFeatures()
         {
             foreach (var type in GameTypes())
             {

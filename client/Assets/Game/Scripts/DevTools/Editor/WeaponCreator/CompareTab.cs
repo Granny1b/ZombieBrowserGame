@@ -94,7 +94,7 @@ namespace Game.DevTools.WeaponCreator
         private List<HitTarget> Targets()
         {
             var items = ItemContentGenerator.LoadItems().Items;
-            return HitTarget.All(items != null ? items.Items : Enumerable.Empty<Game.Inventory.ItemDefinition>(), Window.Catalog.BakeRules().HeadshotsKill);
+            return HitTargets.All(items != null ? items.Items : Enumerable.Empty<Game.Inventory.ItemDefinition>(), Window.Catalog.BakeRules().HeadshotsKill);
         }
 
         private DropdownField Chooser(Func<WeaponDefinition> get, Action<WeaponDefinition> set)

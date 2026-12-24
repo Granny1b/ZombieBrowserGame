@@ -16,6 +16,9 @@ namespace Game.Contracts.GameServer
         /// <summary>Longest <see cref="ModerationRequest.reason"/>, in characters.</summary>
         public const int MaxReasonLength = 200;
 
+        /// <summary>Most entries of <see cref="BanListResponse.bans"/>.</summary>
+        public const int MaxBansListed = 100;
+
         /// <summary>
         /// Full food or water of <see cref="CharacterStateDto"/>, in per mille (ADR 023 S8): a new life starts with it. Not a
         /// tuning value: how fast they run out is the game server's to say.

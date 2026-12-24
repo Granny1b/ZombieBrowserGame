@@ -10,7 +10,7 @@ using Game.Weapons;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
-using When = Game.DevTools.WeaponCreator.ContentDifference.When;
+using When = Game.Weapons.ContentDifference.When;
 
 namespace Game.DevTools.WeaponCreator
 {

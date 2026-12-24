@@ -21,6 +21,14 @@ namespace Game.Net.FishNet.Admin
         public AdminMessage Message;
     }
 
+    /// <summary>Server -> everybody, reliable: one line on the screen (ADR 045). Not valid after reading corrupt data.</summary>
+    [UseGlobalCustomSerializer]
+    public struct ServerNewsBroadcast : IBroadcast
+    {
+        public ServerNews News;
+        public bool Valid;
+    }
+
     internal static class AdminBroadcastSerializers
     {
         private static readonly AdminMessage Received = new AdminMessage();
@@ -61,6 +69,19 @@ namespace Game.Net.FishNet.Admin
         {
             var adapter = new ByteReader { Reader = reader };
             return new AdminStateBroadcast { Message = AdminCodec.Read(ref adapter, Received) ? Received : null };
+        }
+
+        public static void WriteServerNewsBroadcast(this Writer writer, ServerNewsBroadcast value)
+        {
+            var adapter = new ByteWriter { Writer = writer };
+            AdminCodec.WriteNews(ref adapter, value.News);
+        }
+
+        public static ServerNewsBroadcast ReadServerNewsBroadcast(this Reader reader)
+        {
+            var adapter = new ByteReader { Reader = reader };
+            var valid = AdminCodec.ReadNews(ref adapter, out var news);
+            return new ServerNewsBroadcast { News = news, Valid = valid };
         }
     }
 }

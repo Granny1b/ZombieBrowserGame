@@ -49,6 +49,8 @@ namespace Game.Inventory.Match
             _ => SaveStatus.Starting,
         };
 
+        public bool IsStoring => _link != null && !_stopping && _link.IsStoring;
+
         /// <summary>Before the world is made: the link is its journal.</summary>
         private void PrepareSaving(SaveOptions saving)
         {
@@ -258,7 +260,7 @@ namespace Game.Inventory.Match
         /// <summary>A saved character comes into its new object, with what it carries.</summary>
         private void Enter(Character character)
         {
-            _dropAt = character.Player.Feet;
+            (_dropAt, _dropBy) = (character.Player.Feet, character.Id);
             foreach (var repair in _sessions.Enter(character.Session, character))
             {
                 OnCommitted(repair);

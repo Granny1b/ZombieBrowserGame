@@ -5,9 +5,8 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using Game.Contracts.Content;
-using Game.Weapons;
 
-namespace Game.DevTools.WeaponCreator
+namespace Game.Weapons
 {
     /// <summary>One value that is not the same in two versions, in the owner's words.</summary>
     public sealed class ContentDifference
@@ -83,6 +82,9 @@ namespace Game.DevTools.WeaponCreator
             ["armorPreviewTiersPermille"] = Of("Vests in the tables"), ["pelletHitFractions"] = Of("Pellets that hit (not used any more)"),
             ["rangeTargetsRespawnAtOnce"] = Of("Targets on the range come back at once"), ["headshotsKill"] = Of("A shot in the head kills"),
         };
+
+        /// <summary>The words and the unit of a field of <see cref="WeaponDefinitionDto"/>. What is stored, divided by Per, is what people read.</summary>
+        internal static (string Name, int Per, string Unit) OfWeapon(string field) => (Weapons[field].Name, (int)Weapons[field].Per, Weapons[field].Unit);
 
         private static Word Of(string name, float per = 1f, string unit = "") => new Word(name, per, unit, ContentDifference.When.WithTheVersion);
 

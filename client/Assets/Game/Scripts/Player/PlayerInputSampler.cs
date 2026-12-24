@@ -288,7 +288,7 @@ namespace Game.Player
                 return;
             }
 
-            var delta = mouse.delta.ReadValue() * _mouseDegreesPerPixel;
+            var delta = mouse.delta.ReadValue() * (_mouseDegreesPerPixel * MouseScale());
             Yaw = Mathf.Repeat(Yaw + delta.x, 360f);
             Pitch = _pitchLimits.Clamp(Pitch + PitchFrom(delta.y, _invert));
 
@@ -320,6 +320,17 @@ namespace Game.Player
 
             UpdateWeaponKeys(keyboard, mouse);
         }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // The engine counts the mouse in points of the picture, and on screens with a high density our page changes those with
+        // the size of the window. The view must turn the same in every window.
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern float ZgzMouseScale();
+
+        private static float MouseScale() => ZgzMouseScale();
+#else
+        private static float MouseScale() => 1f;
+#endif
 
         private void UpdateWeaponKeys(Keyboard keyboard, Mouse mouse)
         {

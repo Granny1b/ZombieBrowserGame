@@ -124,6 +124,22 @@ namespace Game.Weapons
             return problems;
         }
 
+        /// <summary>What the parts that fit on this weapon would break on it. The weapon may be a copy that is not in the list.</summary>
+        public List<string> ProblemsOn(WeaponCatalog weapons, WeaponDefinition weapon)
+        {
+            var problems = new List<string>();
+            var plain = weapons.Bake(weapon);
+            foreach (var part in Attachments)
+            {
+                if (part != null && part.Fits(weapon))
+                {
+                    CheckOn(weapon, plain, part, problems);
+                }
+            }
+
+            return problems;
+        }
+
         private static void CheckOn(WeaponDefinition weapon, in WeaponSettings plain, AttachmentDefinition part, List<string> problems)
         {
             // The weapon's own rule (WeaponDefinition.Validate): putting it away and drawing it must not beat its fire rate.

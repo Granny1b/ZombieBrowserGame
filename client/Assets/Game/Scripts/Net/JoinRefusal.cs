@@ -36,6 +36,9 @@ namespace Game.Net
 
         /// <summary>Every place is taken (ADR 036). Trying again later helps.</summary>
         ServerFull = 10,
+
+        /// <summary>An admin lets the server start again (ADR 045): it is back in a moment, perhaps with other weapon numbers.</summary>
+        Restarting = 11,
     }
 
     public static class JoinRefusals

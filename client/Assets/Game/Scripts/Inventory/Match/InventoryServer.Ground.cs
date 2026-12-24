@@ -15,6 +15,7 @@ namespace Game.Inventory.Match
         private readonly Dictionary<Guid, GroundThing> _onGround = new Dictionary<Guid, GroundThing>();
         private readonly Dictionary<int, GroundThing> _containers = new Dictionary<int, GroundThing>();
         private readonly Queue<GroundThing> _dropped = new Queue<GroundThing>();
+        private readonly Dictionary<Guid, DroppedThings> _droppers = new Dictionary<Guid, DroppedThings>(); // only who has something there
         private readonly Queue<GroundThing> _bodies = new Queue<GroundThing>();
         private readonly GroundLayer _ground = new GroundLayer();
         private uint _lastHandle;
@@ -22,11 +23,17 @@ namespace Game.Inventory.Match
 
         // Where the items of the running operation land when they go to the ground.
         private Vector3 _dropAt;
+        private Guid _dropBy;
         private float _dropSpread;
         private int _dropSpot = -1;
         private int _dropCount;
 
         internal GroundLayer Ground => _ground;
+
+        /// <summary><see cref="MaxDropped"/>; tests set a small one.</summary>
+        internal int DropLimit { get; set; } = MaxDropped;
+
+        internal int DroppedBy(Guid character) => _droppers.TryGetValue(character, out var by) ? by.Alive : 0;
 
         private void OnCommitted(InventoryResult result)
         {
@@ -143,6 +150,10 @@ namespace Game.Inventory.Match
                 else
                 {
                     _droppedAlive--;
+                    if (--thing.By.Alive == 0)
+                    {
+                        _droppers.Remove(thing.By.Character);
+                    }
                 }
             }
             else if (there)
@@ -157,6 +168,14 @@ namespace Game.Inventory.Match
                     thing.Expires = _tick + (uint)(DroppedSeconds * TickRate);
                     _dropped.Enqueue(thing);
                     _droppedAlive++;
+                    if (!_droppers.TryGetValue(_dropBy, out thing.By))
+                    {
+                        _droppers.Add(_dropBy, thing.By = new DroppedThings { Character = _dropBy });
+                    }
+
+                    ForgetTaken(thing.By);
+                    thing.By.Things.Enqueue(thing);
+                    thing.By.Alive++;
                 }
 
                 _onGround.Add(change.ItemId, thing);
@@ -173,19 +192,65 @@ namespace Game.Inventory.Match
 
         private void ExpireGround()
         {
-            while (_dropped.Count > 0 &&
-                   (!IsThere(_dropped.Peek()) || _dropped.Peek().Expires <= _tick || _droppedAlive > MaxDropped))
+            while (_dropped.Count > 0 && (!IsThere(_dropped.Peek()) || _dropped.Peek().Expires <= _tick))
             {
                 var thing = _dropped.Dequeue();
                 if (IsThere(thing))
                 {
-                    OnCommitted(_world.Expire(thing.Item));
+                    Expire(thing);
+                }
+            }
+
+            // Above either limit it costs whoever has the most there, so one player alone cannot push out what others dropped, also not
+            // with several characters or by leaving and coming back as a new one.
+            while (_droppedAlive > 0)
+            {
+                var most = MostDropped();
+                if (most.Alive <= MaxDroppedEach && _droppedAlive <= DropLimit || !Expire(most.Things.Peek()))
+                {
+                    break;
                 }
             }
 
             while (_bodies.Count > 0 && _bodies.Peek().Expires <= _tick)
             {
                 RemoveContainer(_bodies.Dequeue());
+            }
+        }
+
+        private bool Expire(GroundThing thing)
+        {
+            var result = _world.Expire(thing.Item);
+            OnCommitted(result);
+            return result.Ok;
+        }
+
+        /// <summary>Who has the most lying there; of two with as much, the one whose oldest is older. Its oldest is in front.</summary>
+        private DroppedThings MostDropped()
+        {
+            DroppedThings most = null;
+            foreach (var by in _droppers.Values)
+            {
+                if (most != null && by.Alive < most.Alive)
+                {
+                    continue;
+                }
+
+                ForgetTaken(by);
+                if (most == null || by.Alive > most.Alive || by.Things.Peek().Expires < most.Things.Peek().Expires)
+                {
+                    most = by;
+                }
+            }
+
+            return most;
+        }
+
+        private void ForgetTaken(DroppedThings by)
+        {
+            while (by.Things.Count > 0 && !IsThere(by.Things.Peek()))
+            {
+                by.Things.Dequeue();
             }
         }
 

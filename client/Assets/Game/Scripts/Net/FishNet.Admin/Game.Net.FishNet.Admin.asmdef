@@ -4,6 +4,8 @@
     "references": [
         "Game.Core",
         "Game.Net",
+        "Game.Inventory.Core",
+        "Game.Weapons",
         "Game.Net.FishNet",
         "Game.Player",
         "Game.Inventory",

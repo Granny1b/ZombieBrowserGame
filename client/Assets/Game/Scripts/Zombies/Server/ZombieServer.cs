@@ -49,11 +49,13 @@ namespace Game.Zombies.Server
         /// <summary>Of the process and not of this crowd: a handle from before the server started again must not fit a new zombie.</summary>
         private static uint _lives;
 
-        /// <summary>A shot of this tick, as a zombie hears it.</summary>
+        /// <summary>A shot or something else loud of this tick, as a zombie hears it.</summary>
         private struct Noise
         {
             public int EntityId;
             public Vector3 Place;
+
+            /// <summary>As a weapon has it: a zombie hears its <see cref="ZombieSettings.HearingPermille"/> of it.</summary>
             public float RadiusM;
         }
 
@@ -173,6 +175,7 @@ namespace Game.Zombies.Server
             z.Active = true;
             z.DefinitionIndex = definition;
             z.Zone = -1;
+            z.Guard = false;
             z.Generation = ++_lives == 0u ? ++_lives : _lives;
             z.Settings = settings;
             z.Outfit = _definitions[definition].Outfit(_random >> 8);
@@ -193,6 +196,10 @@ namespace Game.Zombies.Server
             z.Home = feet;
             z.Random = _random ^ unchecked((uint)(index + 1) * 2654435761u);
             z.Target = -1;
+            z.HitBy = -1;
+            z.HoldFor = -1;
+            z.HoldUntil = 0u;
+            z.Hidden = 0;
             z.HasGoal = false;
             z.Heard = false;
             z.CornerCount = 0;
@@ -229,6 +236,8 @@ namespace Game.Zombies.Server
             z.PauseUntil = 0u; // on its way at once
         }
 
+        public void SetGuard(int index) => _zombies[index].Guard = true;
+
         public uint GenerationOf(int index) =>
             (uint)index < (uint)_used && _zombies[index].Alive ? _zombies[index].Generation : 0u;
 
@@ -256,9 +265,11 @@ namespace Game.Zombies.Server
             }
         }
 
-        // Noises are kept at the height of an eye, like a shot's.
-        public void MakeNoise(int entityId, Vector3 place, float metres) =>
-            _noises.Add(new Noise { EntityId = entityId, Place = place + Vector3.up * 1.5f, RadiusM = metres });
+        // Kept like a shot's: at the height of an eye, and with the radius of which a normal zombie hears just these metres.
+        public void MakeNoise(int entityId, Vector3 place, float metres) => _noises.Add(new Noise
+        {
+            EntityId = entityId, Place = place + Vector3.up * 1.5f, RadiusM = metres * 1000f / ZombieSettings.NormalHearingPermille,
+        });
 
         private void HearNoises(uint tick)
         {
@@ -287,30 +298,48 @@ namespace Game.Zombies.Server
 
         /// <summary>
         /// Running feet are heard: a sprinting player within a zombie's <see cref="ZombieSettings.SprintHeardCm"/> draws it to
-        /// where they are, like a shot (through walls too). Each tick while they sprint, so it follows them. A zombie still
-        /// tracking that player (seen within its <see cref="ZombieSettings.TrackMs"/>) goes by its eyes and that memory as
-        /// before: a sound would end the tracking at the place it was heard. Not for players the zombies ignore (safe zone,
-        /// god mode).
+        /// where they are, like a shot (through walls too). Of several only the nearest. Each tick while they sprint, so it
+        /// follows them. A zombie still tracking that player (seen within its <see cref="ZombieSettings.TrackMs"/>) goes by its
+        /// eyes and that memory as before: a sound would end the tracking at the place it was heard. Not for players the zombies
+        /// ignore (safe zone, god mode).
         /// </summary>
         private void HearSprinting(ZombieInstance z, List<ZombiePrey> players, uint tick)
         {
             var reach = z.Settings.SprintHeardCm * 0.01f;
+            if (reach <= 0f)
+            {
+                return;
+            }
+
+            var best = reach * reach;
+            var found = -1;
             for (var p = 0; p < players.Count; p++)
             {
-                var prey = players[p];
-                if (!prey.Sprinting || prey.Ignored || reach <= 0f || (z.To.Position - prey.Feet).sqrMagnitude > reach * reach ||
-                    z.Target == prey.EntityId && tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(z.Settings.TrackMs))
+                if (!players[p].Sprinting || players[p].Ignored)
                 {
                     continue;
                 }
 
-                var wasHearing = z.Heard;
-                ZombieBrain.Hear(z, prey.EntityId, prey.Feet, tick, false);
-                if (!wasHearing)
+                var distance = (z.To.Position - players[p].Feet).sqrMagnitude;
+                if (distance <= best)
                 {
-                    _stats.SprintHeard++;
+                    best = distance;
+                    found = p;
                 }
             }
+
+            if (found < 0 || z.Target == players[found].EntityId &&
+                tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(z.Settings.TrackMs))
+            {
+                return;
+            }
+
+            if (!z.Heard)
+            {
+                _stats.SprintHeard++;
+            }
+
+            ZombieBrain.Hear(z, players[found].EntityId, players[found].Feet, tick, false);
         }
 
         internal static void Wake(ZombieInstance z, uint tick)
@@ -479,6 +508,24 @@ namespace Game.Zombies.Server
             }
 
             return false;
+        }
+
+        public int RemoveNear(Vector3 place, float metres, uint tick)
+        {
+            var removed = 0;
+            for (var i = 0; i < _used && metres > 0f; i++)
+            {
+                var z = _zombies[i];
+                if (z.Alive && !z.Guard && (z.To.Position - place).sqrMagnitude <= metres * metres)
+                {
+                    // As a corpse goes: who has it hears that in the next tick, and shots under way find nobody.
+                    z.Active = false;
+                    z.ReusableAt = tick + ReuseAfterTicks;
+                    removed++;
+                }
+            }
+
+            return removed;
         }
 
         public bool CanHit(int clientId, int entityId, ViewTime view)

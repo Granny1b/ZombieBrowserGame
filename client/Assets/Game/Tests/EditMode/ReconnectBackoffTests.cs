@@ -21,6 +21,16 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void APause_CanBeLonger_OrShorter()
+        {
+            var backoff = new ReconnectBackoff();
+            Assert.That(backoff.Schedule(0f, atLeast: 15f), Is.EqualTo(15f));
+            Assert.That(backoff.Schedule(0f, 2f, 2f), Is.EqualTo(2f));
+            Assert.That(backoff.Schedule(0f, 2f, 2f), Is.EqualTo(2f), "instead of 4");
+            Assert.That(backoff.Schedule(0f), Is.EqualTo(5f), "they were counted");
+        }
+
+        [Test]
         public void TryConsume_FiresOnceWhenDue()
         {
             var backoff = new ReconnectBackoff();

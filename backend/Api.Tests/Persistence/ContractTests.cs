@@ -24,7 +24,7 @@ public sealed class ContractTests
 {
     public static TheoryData<Type, string> Messages => new()
     {
-        { typeof(ApiErrorResponse), "code error" },
+        { typeof(ApiErrorResponse), "code error retryAfterSeconds" },
         { typeof(CredentialsRequest), "name password invite" },
         { typeof(RefreshRequest), "refreshToken" },
         { typeof(AuthResponse), "accountId name accessToken accessTokenExpiresAt refreshToken refreshTokenExpiresAt" },
@@ -55,6 +55,10 @@ public sealed class ContractTests
         { typeof(RunPlayersResponse), "players" },
         { typeof(ModerationRequest), "actorAccountId targetAccountId action minutes reason" },
         { typeof(ModerationResponse), "targetAccountId mutedUntil bannedUntil" },
+        { typeof(RunPublishRequest), "actorAccountId content" },
+        { typeof(BanListRequest), "actorAccountId" },
+        { typeof(BanDto), "accountId characterNames action until givenAt reason" },
+        { typeof(BanListResponse), "bans more" },
         { typeof(FriendDto), "accountId characterName online inWorld" },
         { typeof(PartyMemberDto), "accountId characterName online inWorld ready" },
         { typeof(PartyDto), "id leaderAccountId members startNo startServerId called maxMembers" },
@@ -126,11 +130,11 @@ public sealed class ContractTests
         Assert.Equal(("player", "admin"), (PlayerRoles.Player, PlayerRoles.Admin));
         Assert.Equal(("mute", "ban"), (ModerationActions.Mute, ModerationActions.Ban));
         Assert.Equal(
-            ["unknown_player", "blocked", "party_full", "not_leader", "not_ready", "not_allowed"],
+            ["unknown_player", "blocked", "party_full", "not_leader", "not_ready", "not_allowed", "content_outdated"],
             new[]
             {
                 ApiErrorCodes.UnknownPlayer, ApiErrorCodes.Blocked, ApiErrorCodes.PartyFull, ApiErrorCodes.NotLeader,
-                ApiErrorCodes.NotReady, ApiErrorCodes.NotAllowed,
+                ApiErrorCodes.NotReady, ApiErrorCodes.NotAllowed, ApiErrorCodes.ContentOutdated,
             });
     }
 
@@ -185,6 +189,8 @@ public sealed class ContractTests
     [InlineData(ApiRoutes.PartyStart, "/api/party/start")]
     [InlineData(ApiRoutes.GameServerPlayers, "/api/gameserver/runs/{id}/players")]
     [InlineData(ApiRoutes.GameServerModeration, "/api/gameserver/runs/{id}/moderation")]
+    [InlineData(ApiRoutes.GameServerBans, "/api/gameserver/runs/{id}/bans")]
+    [InlineData(ApiRoutes.GameServerContentWeapons, "/api/gameserver/runs/{id}/content/weapons")]
     public void Routes_OfSocialAndModeration(string route, string path) => Assert.Equal(path, route);
 
     /// <summary>appsettings.json, infra/.env.example and the classes say the same.</summary>

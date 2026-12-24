@@ -225,6 +225,9 @@ namespace Game.Zombies
         /// <summary>Where it walks to and about when it has nothing else to do. A new one stays where it appeared.</summary>
         void SetHome(int index, Vector3 home);
 
+        /// <summary>It guards a mission's station: <see cref="RemoveNear"/> leaves it. A new one guards nothing.</summary>
+        void SetGuard(int index);
+
         /// <summary>Tells the lives of one index apart (<see cref="CrowdHandle"/>); 0 when nobody lives there.</summary>
         uint GenerationOf(int index);
 
@@ -246,11 +249,20 @@ namespace Game.Zombies
         /// <summary>False when the client never got a message. The counts start over.</summary>
         bool TakeClientStats(int clientId, out ZombieClientStats stats);
 
-        /// <summary>Something loud at a place on the ground, which everybody within <paramref name="metres"/> hears.</summary>
+        /// <summary>
+        /// Something loud at a place on the ground that is not a shot. A normal zombie hears it within <paramref name="metres"/>,
+        /// one with better ears (<see cref="ZombieSettings.HearingPermille"/>) further.
+        /// </summary>
         void MakeNoise(int entityId, Vector3 place, float metres);
 
         /// <summary>Whether a living zombie is within <paramref name="metres"/> of a place.</summary>
         bool AnyNear(Vector3 place, float metres);
+
+        /// <summary>
+        /// Takes the living ones within <paramref name="metres"/> of a place away at once, without a death; guards stay. Not
+        /// while a tick is being stepped or composed. Returns how many.
+        /// </summary>
+        int RemoveNear(Vector3 place, float metres, uint tick);
 
         /// <summary>Whether the client could have drawn this zombie, alive, at that view time.</summary>
         bool CanHit(int clientId, int entityId, ViewTime view);

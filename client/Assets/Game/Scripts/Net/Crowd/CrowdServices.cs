@@ -77,6 +77,12 @@ namespace Game.Net
         /// <summary>Whether this very crowd member still lives; false for nobody and when its place was given to another one.</summary>
         bool Lives(CrowdHandle member) => false;
 
+        /// <summary>
+        /// Takes the living ones within <paramref name="metres"/> of a place out of the world: no corpse, no loot, no kill for
+        /// anybody. Guards of missions stay (<see cref="TrySpawnGuard"/>). Returns how many; new ones come as after a death.
+        /// </summary>
+        int RemoveNear(Vector3 place, float metres) => 0;
+
         /// <summary>Whether a living crowd member is within <paramref name="metres"/> of a place.</summary>
         bool AnyNear(Vector3 place, float metres);
 

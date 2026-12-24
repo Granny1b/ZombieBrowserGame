@@ -5,6 +5,7 @@
 """
 import glob
 import gzip
+import json
 import os
 import signal
 import subprocess
@@ -15,7 +16,7 @@ import unittest
 INFRA = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Knows one container per service, <service> is its log and <service>.box "<id> <running> <created> <finished>", and answers `logs`
-# as Docker does: lines from --since on, up to --until. What it is asked goes to the file "asked".
+# as Docker does: lines from --since on, up to --until. "restarts" is "<count> <started>". What it is asked goes to the file "asked".
 DOCKER = r"""#!/usr/bin/env python3
 import datetime, os, sys, time
 home, a = os.environ["FAKE_DOCKER"], sys.argv[1:]
@@ -39,6 +40,8 @@ elif a[:2] == ["compose", "up"]:
     os.rename(f"{home}/gameserver-1", f"{home}/thrown-away")
     open(f"{home}/gameserver-1", "w").close()  # a new container: an empty log
     put("gameserver-1", "new-" + box("gameserver-1")[0], "true", now(), "0001-01-01T00:00:00Z")
+elif a[0] == "inspect" and "RestartCount" in a[2]:
+    print(open(f"{home}/restarts").read())
 elif a[0] == "inspect":
     print(*next(b for b in (box(f[:-4]) for f in os.listdir(home) if f.endswith(".box")) if b[0] == a[-1])[1:])
 elif a[0] == "logs":
@@ -318,6 +321,52 @@ class KeepLogs(unittest.TestCase):
         subprocess.run(["/bin/bash", "-c", f'echo $$ > "$FAKE_DOCKER/deploy.pid"; exec /bin/bash "{repo}/infra/scripts/gameserver-release.sh" --repo "{repo}" restart'],
                        env=self.env, capture_output=True, text=True)
         self.assertEqual((self.steps()[0], self.steps()[-1]), ("compose stop", "compose up"))
+
+
+class OpsSnapshot(unittest.TestCase):
+    """Only what Docker says about a game server that was started again (ADR 022, the crash alert)."""
+    setUp, tearDown, write, box = KeepLogs.setUp, KeepLogs.tearDown, KeepLogs.write, KeepLogs.box
+
+    def again(self, count, ago, *before):
+        """The entry of gameserver-1 when it was started again that many seconds ago, after these last words."""
+        self.write("restarts", f"{count} {at(self.now - ago)[:-1]}23456789Z")
+        self.write("gameserver-1", "".join(f"{at(self.now - ago - 2)} {line}\n" for line in before) + f"{at(self.now - ago + 1)} [gameserver] starting build x\n")
+        done = subprocess.run(["bash", f"{INFRA}/scripts/ops-snapshot.sh", "--compose-dir", self.home, "--print"], env=self.env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        host = json.loads(done.stdout)
+        self.errors = [e for e in host["errors"] if e.startswith("restarts")]
+        return next(c for c in host["containers"] if c["service"] == "gameserver-1")
+
+    def test_a_crash_is_told_from_a_planned_restart(self):
+        crash = self.again(3, 600, "NullReferenceException")
+        self.assertEqual((crash["restarts"], crash["startedAt"], crash["endedWell"]), (3, at(self.now - 600)[:-3] + "Z", False))
+        self.assertFalse(self.again(3, 600, "NOT everything could be stored; the server ends")["endedWell"])
+        self.assertTrue(self.again(4, 600, "[Join] everything is stored; the server ends")["endedWell"])
+        self.assertEqual(self.errors, [])
+
+    def test_a_planned_restart_stays_one_when_its_last_words_are_gone(self):
+        def snapshot():
+            done = subprocess.run(["bash", f"{INFRA}/scripts/ops-snapshot.sh", "--compose-dir", self.home, "--out", f"{self.home}/out"], env=self.env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            with open(f"{self.home}/out/host.json") as f:
+                return next(c for c in json.load(f)["containers"] if c["service"] == "gameserver-1")
+
+        self.again(4, 600, "[Join] everything is stored; the server ends")
+        self.assertTrue(snapshot()["endedWell"])
+        self.write("gameserver-1", "")
+        self.assertTrue(snapshot()["endedWell"])
+        self.write("restarts", f"5 {at(self.now - 300)[:-1]}23456789Z")  # another restart, of which nothing is left
+        self.assertNotIn("restarts", snapshot())
+
+    def test_no_restart_or_an_old_one_says_nothing(self):
+        for count, ago in ((0, 600), (3, 86500)):
+            self.assertNotIn("restarts", self.again(count, ago, "x"))
+            self.assertEqual(self.errors, [])
+
+    def test_docker_that_does_not_answer_is_an_error_and_no_crash(self):
+        self.write("broken", "")
+        self.assertNotIn("restarts", self.again(3, 600, "x"))
+        self.assertEqual(len(self.errors), 1)
 
 
 class RunBots(unittest.TestCase):

@@ -59,7 +59,8 @@ namespace FishNet.Transporting.Bayou.Client
         private void Socket(bool useWss)
         {
 
-            TcpConfig tcpConfig = new TcpConfig(false, 5000, 20000);
+            // ZGZ patch (f): noDelay on. Each bundle is one write, and with Nagle the second of a tick waited for the first's ACK.
+            TcpConfig tcpConfig = new TcpConfig(true, 5000, 20000);
             _client = SimpleWebClient.Create(ushort.MaxValue, 5000, tcpConfig);
 
             _client.onConnect += _client_onConnect;

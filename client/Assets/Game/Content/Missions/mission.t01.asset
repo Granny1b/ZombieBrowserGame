@@ -40,7 +40,7 @@ MonoBehaviour:
     Kind: 1
     Seconds: 12
     RadiusM: 4
-    NoiseM: 120
+    NoiseM: 60
     Guard:
       ZombieId: zombie.watch_commander
       Number: 1

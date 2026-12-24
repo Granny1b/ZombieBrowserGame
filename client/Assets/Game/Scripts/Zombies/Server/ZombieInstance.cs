@@ -14,6 +14,9 @@ namespace Game.Zombies.Server
         /// <summary>The zone of the map's layout it was made for (ADR 032), -1 = none. It stays that zone's wherever it goes.</summary>
         public int Zone = -1;
 
+        /// <summary>A mission's guard (ADR 038): no admin takes it away.</summary>
+        public bool Guard;
+
         /// <summary>Which life of all this server process gave: from 1 on, never the same again.</summary>
         public uint Generation;
         public LimbLoss Loss;
@@ -44,6 +47,16 @@ namespace Game.Zombies.Server
 
         /// <summary>When it forgets a target it does not see.</summary>
         public uint GiveUpAt;
+
+        /// <summary>Another player than its target who hit it since it last decided, -1 = nobody.</summary>
+        public int HitBy = -1;
+
+        /// <summary>A hit turned it to this player: until then only somebody clearly nearer takes it off them again.</summary>
+        public int HoldFor = -1;
+        public uint HoldUntil;
+
+        /// <summary>How many of the nearer players it has looked for in vain since it last began with the nearest.</summary>
+        public int Hidden;
 
         // A sound it will react to: who made it, where, and when it turns its head.
         public bool Heard;

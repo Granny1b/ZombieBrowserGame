@@ -392,6 +392,38 @@ namespace Game.Tests.EditMode
             Assert.That(_menu.GetComponentsInChildren<InputField>().Any(f => f.name == "Invite"), Is.False);
         }
 
+        [Test]
+        public void TooManyNewAccounts_SaysHowLongToWait()
+        {
+            _account.LogOut();
+            _menu.Step();
+            Field("Name").text = "Kim";
+            Field("Password").text = "a long password";
+            Click("New account");
+            Refuse(ApiRoutes.Accounts, 429, JsonUtility.ToJson(new ApiErrorResponse
+            {
+                code = ApiErrorCodes.TooManyRequests, error = "x", retryAfterSeconds = 2400,
+            }));
+            Assert.That(Says("Wait 40 minutes."), Is.True);
+        }
+
+        /// <summary>The API had made the character and only its answer got lost; the next try says that the name is taken.</summary>
+        [TestCase(0, "", "No answer.")]
+        [TestCase(409, ApiErrorCodes.NameTaken, "That name is taken.")]
+        public void ACharacterMadeWithoutAnAnswer_IsShown(int status, string code, string said)
+        {
+            Characters("c1", null, "c1"); // the page's own first try
+            Characters("c1", null, "c1"); // the menu's
+            _menu.Step();
+            Assert.That(_open.Any(c => c.Route == ApiRoutes.Characters), Is.False, "nobody asks again by itself");
+            Field("NewName").text = "Hero";
+            Click("Make");
+            Refuse(ApiRoutes.Characters, status, code.Length > 0 ? JsonUtility.ToJson(new ApiErrorResponse { code = code, error = "x" }) : string.Empty);
+            Assert.That(Says(said), Is.True);
+            Characters("c1", null, "c1", "c2"); // the list, asked for again
+            Assert.That(Says("Namec2"), Is.True);
+        }
+
         /// <summary>As if the cursor were in it: outside play mode a field never gets that far by itself.</summary>
         private static void Type(InputField field)
         {

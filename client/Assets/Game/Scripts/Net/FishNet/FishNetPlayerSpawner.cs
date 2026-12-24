@@ -114,9 +114,6 @@ namespace Game.Net.FishNet
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => Choosers.Clear();
 
-        /// <summary>Spawned player objects (server).</summary>
-        public int PlayerCount => _players.Count;
-
         /// <summary>Respawns done since start (server).</summary>
         public int Respawns { get; private set; }
 

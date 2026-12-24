@@ -76,7 +76,8 @@ namespace Game.Inventory
         {
             get
             {
-                if (_active == null || _active.Weapons != WeaponCatalog.Active)
+                // By reference: Unity calls a destroyed catalog null, and the old content would stay.
+                if (_active == null || !ReferenceEquals(_active.Weapons, WeaponCatalog.Active))
                 {
                     var definition = ItemCatalogDefinition.Load();
                     _active = definition != null && WeaponCatalog.Active != null
@@ -120,8 +121,6 @@ namespace Game.Inventory
 
         /// <summary>The weapon catalog index of an item, -1 when it is not a weapon.</summary>
         public int WeaponOf(int item) => Catalog.IsItem(item) ? _weaponOfItem[item] : -1;
-
-        public int ItemOfWeapon(int weapon) => weapon >= 0 && weapon < _itemOfWeapon.Length ? _itemOfWeapon[weapon] : -1;
 
         /// <summary>The weapon step's ammo key of an item, -1 when it is not ammo.</summary>
         public int AmmoKeyOf(int item) => Catalog.IsItem(item) ? _ammoOfItem[item] : -1;

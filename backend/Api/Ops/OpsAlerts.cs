@@ -25,8 +25,15 @@ internal static class OpsAlertLevels
     public const string Info = "info";
 }
 
-/// <summary>What the database says, for the alerts: the open runs and the refusals of the last day.</summary>
-internal sealed record OpsAlertFacts(IReadOnlyList<OpsRunRow> OpenRuns, IReadOnlyList<OpsRefusalRow> RecentRefusals);
+/// <summary>What the database says, for the alerts: the open runs, and the refusals and crashes of the last day.</summary>
+internal sealed record OpsAlertFacts(
+    IReadOnlyList<OpsRunRow> OpenRuns, IReadOnlyList<OpsRefusalRow> RecentRefusals, IReadOnlyList<OpsCrashRow> RecentCrashes);
+
+/// <summary>
+/// A run that ended with players in it without storing them: the next start of its server closed it. After a clean end (a
+/// deploy, a planned restart) the players have left before. <paramref name="At"/> is that next start.
+/// </summary>
+internal sealed record OpsCrashRow(Guid RunId, string ServerId, DateTimeOffset At, int Players);
 
 /// <summary>
 /// One check: the alerts of now, and the starts of the keys that could not be judged this time (the database or a file
@@ -42,6 +49,15 @@ internal static class OpsAlertRules
 
     public const string DatabaseKey = "api-database";
 
+    /// <summary>These happened, they do not last: sent once, never as ended.</summary>
+    public static readonly string[] EventKeys = ["refusal:", CrashKey, EmptyCrashKey];
+
+    private const string CrashKey = "crash:";
+    private const string EmptyCrashKey = "crash-empty:"; // of its own, or a crash with players later in that hour is not sent
+
+    /// <summary>A server that is up this long after its container started again has told the API about the new run.</summary>
+    private static readonly TimeSpan StartTakes = TimeSpan.FromMinutes(10);
+
     /// <summary>Every alert of now. <paramref name="facts"/> null = the database could not be read.</summary>
     public static List<OpsAlert> Evaluate(OpsHostState host, OpsAlertFacts? facts, DateTimeOffset now, OpsOptions o)
     {
@@ -55,7 +71,7 @@ internal static class OpsAlertRules
                 "The API cannot read its database",
                 "Lost game servers and refused saves cannot be seen until it can. Look at the postgres container.",
                 "#/server"));
-            facts = new OpsAlertFacts([], []);
+            facts = new OpsAlertFacts([], [], []);
         }
 
         foreach (var run in facts.OpenRuns.Where(r => r.Lost))
@@ -77,6 +93,8 @@ internal static class OpsAlertRules
                 refusal.Error,
                 "#/refusal/" + refusal.Id));
         }
+
+        CrashAlerts(facts.RecentCrashes, host.Host, now, alerts);
 
         if (!host.Configured)
         {
@@ -107,7 +125,7 @@ internal static class OpsAlertRules
         var unjudged = new List<string>();
         if (facts is null)
         {
-            unjudged.AddRange(["run-lost:", "refusal:"]);
+            unjudged.AddRange(["run-lost:", "refusal:", CrashKey, EmptyCrashKey]);
         }
 
         if (!host.Configured)
@@ -117,7 +135,7 @@ internal static class OpsAlertRules
 
         if (host.Host is not { } snapshot)
         {
-            unjudged.AddRange(["backup-", "disk:", "memory", "container:", "containers-unknown", "stats:", "slow:"]);
+            unjudged.AddRange(["backup-", "disk:", "memory", "container:", "containers-unknown", "stats:", "slow:", CrashKey, EmptyCrashKey]);
         }
         else if (IsStale(snapshot, now, o))
         {
@@ -125,7 +143,7 @@ internal static class OpsAlertRules
         }
         else if (snapshot.Containers.Count == 0)
         {
-            unjudged.AddRange(["container:", "stats:", "slow:"]);
+            unjudged.AddRange(["container:", "stats:", "slow:", CrashKey, EmptyCrashKey]);
         }
 
         if (host.RestoreTest is null)
@@ -134,6 +152,51 @@ internal static class OpsAlertRules
         }
 
         return unjudged;
+    }
+
+    /// <summary>
+    /// A game server that crashed and was started again (Docker does that at once, so nothing else sees it). One alert per
+    /// server and hour: a server that crashes every minute is one problem, not sixty. Runs that ended with players in them tell
+    /// it best; the container's own count finds the crashes that threw nobody out. An old snapshot is good enough: it happened.
+    /// </summary>
+    private static void CrashAlerts(IReadOnlyList<OpsCrashRow> runs, OpsHost? host, DateTimeOffset now, List<OpsAlert> alerts)
+    {
+        var told = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var hour in runs.GroupBy(c => CrashKey + HourOf(c.ServerId, c.At)))
+        {
+            var first = hour.MinBy(c => c.At)!;
+            told.Add(hour.Key);
+            alerts.Add(new OpsAlert(
+                hour.Key,
+                OpsAlertLevels.Critical,
+                $"Game server {first.ServerId} went down with players in it and started again at {Utc(first.At)}",
+                $"{hour.Count()} time(s) in that hour; {hour.Sum(c => c.Players)} player(s) were thrown out and may be up to a minute back. Look at its log.",
+                "#/run/" + first.RunId));
+        }
+
+        foreach (var container in host?.Containers ?? [])
+        {
+            if (!IsGameServer(container.Service) || container is not { Restarts: > 0, EndedWell: false, StartedAt: { } at }
+                || now - at >= TimeSpan.FromDays(1))
+            {
+                continue;
+            }
+
+            var server = container.Service[(container.Service.IndexOf('-', StringComparison.Ordinal) + 1)..]; // gameserver-1 has the id 1
+            var isTold = runs.Any(r => r.ServerId == server && r.At >= at && r.At - at < StartTakes); // maybe in the next hour
+            if (!isTold && !told.Contains(CrashKey + HourOf(server, at)))
+            {
+                alerts.Add(new OpsAlert(
+                    EmptyCrashKey + HourOf(server, at),
+                    OpsAlertLevels.Warning,
+                    $"Game server {server} crashed and was started again at {Utc(at)}",
+                    $"Docker has started this container again {container.Restarts} time(s). Look at its log.",
+                    "#/server"));
+            }
+        }
+
+        static string HourOf(string server, DateTimeOffset at) =>
+            $"{server}:{at.UtcDateTime.ToString("yyyyMMddHH", CultureInfo.InvariantCulture)}";
     }
 
     private static bool IsStale(OpsHost host, DateTimeOffset now, OpsOptions o) =>
@@ -310,6 +373,7 @@ internal sealed partial class OpsAlertSource(
     IOptionsMonitor<OpsOptions> options, TimeProvider time, ILogger<OpsAlertSource> log)
 {
     public const int MaxRefusals = 20;
+    public const int MaxCrashes = 100;
 
     /// <summary>For a caller already inside <see cref="OpsReader.ReadAsync{T}"/> (the overview, which needs the database anyway).</summary>
     public async Task<IReadOnlyList<OpsAlert>> EvaluateAsync(CancellationToken ct) =>

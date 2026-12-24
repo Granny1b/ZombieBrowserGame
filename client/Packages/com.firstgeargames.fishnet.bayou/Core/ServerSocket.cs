@@ -85,7 +85,8 @@ namespace FishNet.Transporting.Bayou.Server
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void Socket()
         {
-            TcpConfig tcpConfig = new TcpConfig(false, 5000, 20000);
+            // ZGZ patch (f): noDelay on. Each bundle is one write, and with Nagle the second of a tick waited for the first's ACK.
+            TcpConfig tcpConfig = new TcpConfig(true, 5000, 20000);
             SslConfig config;
             if (!_sslConfiguration.Enabled)
                 config = new SslConfig();

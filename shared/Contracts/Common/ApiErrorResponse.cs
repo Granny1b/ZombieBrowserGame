@@ -14,6 +14,12 @@ namespace Game.Contracts.Common
 
         /// <summary>One sentence in English: for logs, not for players.</summary>
         public string error;
+
+        /// <summary>
+        /// With <see cref="ApiErrorCodes.TooManyRequests"/>: how long to wait, as in the Retry-After header. 0 = not told (any
+        /// other code, or an older API).
+        /// </summary>
+        public int retryAfterSeconds;
     }
 
     /// <summary>Values of <see cref="ApiErrorResponse.code"/>.</summary>
@@ -22,7 +28,7 @@ namespace Game.Contracts.Common
         /// <summary>400. The body is not what the route expects.</summary>
         public const string InvalidRequest = "invalid_request";
 
-        /// <summary>429. Too many requests; wait as long as the Retry-After header says.</summary>
+        /// <summary>429. Too many requests; wait as long as <see cref="ApiErrorResponse.retryAfterSeconds"/> says.</summary>
         public const string TooManyRequests = "too_many_requests";
 
         /// <summary>503. The route is switched off: the server lacks a usable secret.</summary>
@@ -102,5 +108,8 @@ namespace Game.Contracts.Common
 
         /// <summary>403. This account may not do this, for example moderate without being an admin.</summary>
         public const string NotAllowed = "not_allowed";
+
+        /// <summary>409. The weapons were made from a version that is not the latest any more. Get the latest one and try again.</summary>
+        public const string ContentOutdated = "content_outdated";
     }
 }

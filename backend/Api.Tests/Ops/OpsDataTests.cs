@@ -213,6 +213,30 @@ public sealed class OpsDataTests(PostgresFixture postgres)
         }
     }
 
+    /// <summary>A run that the next start had to close with somebody in it was a crash; after a clean end everybody has left.</summary>
+    [Fact]
+    public async Task AGameServerThatCrashedWithPlayers_IsAnAlert_ACleanRestartIsNot()
+    {
+        await using var api = await ApiAsync(postgres);
+        async Task<List<string>> CrashesAsync() => (await ReadAsync<OpsOverview>(api, ApiRoutes.OpsOverview)).Alerts
+            .Where(a => a.Key.StartsWith("crash:", StringComparison.Ordinal)).Select(a => a.Link!).ToList();
+
+        var (clean, player, character) = await api.PlayingAsync();
+        await clean.StoreAsync(Left(character));
+        api.Clock.Advance(60);
+        var crashed = await api.StartServerAsync();
+        await api.StartServerAsync("2");
+        Assert.Empty(await CrashesAsync());
+
+        await crashed.JoinAsync(player, character);
+        api.Clock.Advance(60);
+        await api.StartServerAsync();
+        Assert.Equal(["#/run/" + crashed.RunId], await CrashesAsync());
+
+        api.Clock.Advance(86400);
+        Assert.Empty(await CrashesAsync());
+    }
+
     [Fact]
     public async Task Runs_ThatStartedAtTheSameMoment_AreAllOnSomePage()
     {

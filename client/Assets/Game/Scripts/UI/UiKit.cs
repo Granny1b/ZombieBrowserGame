@@ -171,5 +171,49 @@ namespace Game.UI
                 return label;
             }
         }
+
+        /// <summary>
+        /// A list that may be longer than its place, for the wheel of the mouse: <see cref="Place"/> its parent. The lines hang
+        /// from the top of what is returned; say how high they are with <see cref="SetListHeight"/>.
+        /// </summary>
+        /// <param name="step">How far one notch of the wheel goes: the height of a line.</param>
+        /// <param name="hasBar">A thin bar at the right edge, only while the list is too long: leave 10 units free for it.</param>
+        public static RectTransform Scroll(string name, Transform parent, float width, float height, float step, bool hasBar = false)
+        {
+            var back = Img(name, parent, new Color(0f, 0f, 0f, 0.2f));
+            back.raycastTarget = true;
+            Place(back.rectTransform, 0f, 0f, width, height);
+            back.gameObject.AddComponent<RectMask2D>();
+            var list = Rect("List", back.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), Vector2.zero, new Vector2(width, height));
+            var scroll = back.gameObject.AddComponent<ScrollRect>();
+            scroll.content = list;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.inertia = false;
+            scroll.scrollSensitivity = step;
+            if (hasBar)
+            {
+                var way = Img("Bar", back.transform, Plain);
+                way.raycastTarget = true;
+                (way.rectTransform.anchorMin, way.rectTransform.anchorMax, way.rectTransform.pivot) = (new Vector2(1f, 0f), Vector2.one, new Vector2(1f, 0.5f));
+                Place(way.rectTransform, 0f, 0f, 8f, 0f);
+                var knob = Img("Knob", way.transform, Quiet);
+                knob.raycastTarget = true;
+                Stretch(knob.rectTransform, 0f);
+                var bar = way.gameObject.AddComponent<Scrollbar>();
+                bar.navigation = new Navigation { mode = Navigation.Mode.None };
+                bar.transition = Selectable.Transition.None;
+                bar.handleRect = knob.rectTransform;
+                bar.direction = Scrollbar.Direction.BottomToTop;
+                scroll.verticalScrollbar = bar;
+                scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            }
+
+            return list;
+        }
+
+        /// <summary>A list of <see cref="Scroll"/> is never lower than its place, so that nothing jumps when it becomes short.</summary>
+        public static void SetListHeight(RectTransform list, float height) =>
+            list.sizeDelta = new Vector2(list.sizeDelta.x, Mathf.Max(((RectTransform)list.parent).sizeDelta.y, height));
     }
 }

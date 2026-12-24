@@ -25,6 +25,8 @@ internal static class ApiErrors
     public static JsonHttpResult<ApiErrorResponse> Banned() =>
         Result(StatusCodes.Status403Forbidden, ApiErrorCodes.Banned, "This account is banned.");
 
+    public static JsonHttpResult<ApiErrorResponse> RunEnded() => Conflict(ApiErrorCodes.RunEnded, "This run has ended.");
+
     /// <summary>What can go wrong between players: friends, party and moderation (ADR 019).</summary>
     public static JsonHttpResult<ApiErrorResponse> Social(string code) => code switch
     {
@@ -38,11 +40,16 @@ internal static class ApiErrors
         _ => Result(StatusCodes.Status403Forbidden, code, "This account may not do this, or not now."),
     };
 
-    /// <summary>The answer of every rate limit. <paramref name="retryAfter"/> goes in the Retry-After header.</summary>
+    /// <summary>The answer of every rate limit. <paramref name="retryAfter"/> goes in the body and in the Retry-After header.</summary>
     public static JsonHttpResult<ApiErrorResponse> TooMany(HttpContext http, TimeSpan retryAfter)
     {
         var seconds = (int)Math.Ceiling(Math.Max(1, retryAfter.TotalSeconds));
         http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
-        return Result(StatusCodes.Status429TooManyRequests, ApiErrorCodes.TooManyRequests, "Too many requests; try again later.");
+        return TypedResults.Json(
+            new ApiErrorResponse
+            {
+                code = ApiErrorCodes.TooManyRequests, error = "Too many requests; try again later.", retryAfterSeconds = seconds,
+            },
+            statusCode: StatusCodes.Status429TooManyRequests);
     }
 }

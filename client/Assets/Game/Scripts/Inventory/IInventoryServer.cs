@@ -71,6 +71,9 @@ namespace Game.Inventory
 
         SaveStatus Saving { get; }
 
+        /// <summary>What happens now is stored at once: only then may the server end on purpose (ADR 045).</summary>
+        bool IsStoring { get; }
+
         /// <summary>
         /// A client brings its ticket. The answer comes at once or much later; not at all after <see cref="ForgetClient"/>.
         /// </summary>
@@ -121,6 +124,18 @@ namespace Game.Inventory
         /// when nobody knows them: then what the server remembers counts.
         /// </summary>
         MissionProgressDto[] TakeMissions(int clientId) => null;
+
+        /// <summary>
+        /// What a player carries right now, for an admin who looks (ADR 045): worn first, then the backpack, empty slots left
+        /// out. Nobody else notices. A dead one carries nothing: its things are on the body.
+        /// </summary>
+        /// <param name="into">The caller's; emptied first.</param>
+        /// <returns>False = this server does not know the player.</returns>
+        bool TryLook(IInventoryPlayer player, List<CarriedItem> into)
+        {
+            into.Clear();
+            return false;
+        }
 
         /// <summary>Where its character was and how it did. False: a new life, at a spawn point.</summary>
         bool TryGetPlace(int clientId, out Vector3 feet, out float yaw, out int healthCentiHp);

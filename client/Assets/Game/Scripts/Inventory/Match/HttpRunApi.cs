@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Contracts.Api;
+using Game.Contracts.Common;
 using Game.Core;
 using Game.Net;
 using UnityEngine;
@@ -38,51 +39,61 @@ namespace Game.Inventory.Match
         public void Close() => _http.Close();
 
         public void Get<T>(string route, Action<int, T, string> answer)
-            where T : class
-        {
-            if (TryRoute(ref route, answer))
-            {
-                _http.Get(route, _token, (status, text) => Answer(answer, status, text));
-            }
-        }
+            where T : class => Send<T>(false, route, null, a => answer(a.Status, a.Value, a.Code));
 
         public void Post<T>(string route, object body, Action<int, T, string> answer)
-            where T : class
-        {
-            if (TryRoute(ref route, answer))
-            {
-                _http.Post(route, _token, body, (status, text) => Answer(answer, status, text));
-            }
-        }
+            where T : class => Send<T>(true, route, body, a => answer(a.Status, a.Value, a.Code));
 
-        private bool TryRoute<T>(ref string route, Action<int, T, string> answer)
+        public void Ask<T>(string route, object body, Action<RunAnswer<T>> answer)
+            where T : class => Send(body != null, route, body, answer);
+
+        private void Send<T>(bool isPost, string route, object body, Action<RunAnswer<T>> answer)
             where T : class
         {
             var run = _runId();
             if (run == null)
             {
-                _tooEarly.Enqueue(() => Tell(answer, 0, null, string.Empty)); // later, as every answer
-                return false;
+                _tooEarly.Enqueue(() => Tell(answer, new RunAnswer<T>(0, null))); // later, as every answer
+                return;
             }
 
             route = ApiRoutes.WithId(route, run);
-            return true;
+            var token = BearerFor(route, _token);
+            Action<int, string> take = (status, text) => Tell(answer, Read<T>(status, text));
+            if (isPost)
+            {
+                _http.Post(route, token, body, take);
+            }
+            else
+            {
+                _http.Get(route, token, take);
+            }
         }
 
-        private static void Answer<T>(Action<int, T, string> answer, int status, string text)
+        /// <summary>The published numbers are open to everybody: such a question does not carry the token around.</summary>
+        internal static string BearerFor(string route, string token) =>
+            route.StartsWith(ApiRoutes.GameServerPrefix + "/", StringComparison.Ordinal) ? token : string.Empty;
+
+        /// <summary>The content routes have errors of their own kind; the sentence has the same name in them.</summary>
+        internal static RunAnswer<T> Read<T>(int status, string text)
             where T : class
         {
-            var ok = status >= 200 && status < 300;
-            Tell(answer, status, ok ? ApiHttp.Read<T>(text) : null, ok ? string.Empty : ApiHttp.CodeOf(text));
+            if (status >= 200 && status < 300)
+            {
+                return new RunAnswer<T>(status, ApiHttp.Read<T>(text));
+            }
+
+            var error = ApiHttp.Read<ApiErrorResponse>(text);
+            return new RunAnswer<T>(status, null, error?.code, error?.error);
         }
 
         /// <summary>A feature's mistake must not stop the saving, which runs right after this.</summary>
-        private static void Tell<T>(Action<int, T, string> answer, int status, T result, string code)
+        private static void Tell<T>(Action<RunAnswer<T>> answer, RunAnswer<T> what)
             where T : class
         {
             try
             {
-                answer(status, result, code);
+                answer(what);
             }
             catch (Exception wrong)
             {

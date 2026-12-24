@@ -1,4 +1,3 @@
-using System.Threading.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace Game.Api.Http;
@@ -8,8 +7,14 @@ public sealed class RateLimitOptions
 {
     public const string SectionName = "RateLimits";
 
-    /// <summary>New accounts per address per hour.</summary>
+    /// <summary>New accounts per address per hour: only those really made.</summary>
     public int RegisterPerHour { get; set; } = 10;
+
+    /// <summary>
+    /// Tries beyond those that make no account, per address per hour: a name that is taken, mostly. Larger, so that a player
+    /// can look for a free name, but nobody can list the names quickly.
+    /// </summary>
+    public int RegisterFailedPerHour { get; set; } = 60;
 
     /// <summary>Invite codes tried per address per hour, right or wrong (ADR 036).</summary>
     public int InvitePerHour { get; set; } = 30;
@@ -46,12 +51,13 @@ public sealed class RateLimitOptions
 }
 
 /// <summary>The counters, in memory: one API process, and they start at zero with it (ADR 010 P2).</summary>
-internal sealed class RateLimits : IDisposable
+internal sealed class RateLimits
 {
-    public RateLimits(IOptions<RateLimitOptions> options)
+    public RateLimits(IOptions<RateLimitOptions> options, TimeProvider time)
     {
         var limits = options.Value;
         Register = PerKey(limits.RegisterPerHour, TimeSpan.FromHours(1));
+        RegisterTry = PerKey(Math.Max(1, limits.RegisterPerHour) + Math.Max(0, limits.RegisterFailedPerHour), TimeSpan.FromHours(1));
         Invite = PerKey(limits.InvitePerHour, TimeSpan.FromHours(1));
         Login = PerKey(limits.LoginPerMinute, TimeSpan.FromMinutes(1));
         LoginNameAndAddress = PerKey(limits.LoginPerNameAndAddressPerQuarter, TimeSpan.FromMinutes(15));
@@ -61,55 +67,39 @@ internal sealed class RateLimits : IDisposable
         FriendRequest = PerKey(limits.FriendRequestPerMinute, TimeSpan.FromMinutes(1));
         ReportTry = PerKey(limits.ReportTriesPerTenMinutes, TimeSpan.FromMinutes(10));
         ReportAddress = PerKey(limits.ReportsPerAddressPerDay, TimeSpan.FromDays(1));
+
+        WindowLimiter PerKey(int permits, TimeSpan window) => new(permits, window, time);
     }
 
-    public PartitionedRateLimiter<string> Register { get; }
+    /// <summary>Accounts made.</summary>
+    public WindowLimiter Register { get; }
 
-    public PartitionedRateLimiter<string> Invite { get; }
+    /// <summary>Every try to make one, before its name is looked up.</summary>
+    public WindowLimiter RegisterTry { get; }
 
-    public PartitionedRateLimiter<string> Login { get; }
+    public WindowLimiter Invite { get; }
 
-    public PartitionedRateLimiter<string> LoginNameAndAddress { get; }
+    public WindowLimiter Login { get; }
 
-    public PartitionedRateLimiter<string> LoginName { get; }
+    public WindowLimiter LoginNameAndAddress { get; }
 
-    public PartitionedRateLimiter<string> Refresh { get; }
+    public WindowLimiter LoginName { get; }
 
-    public PartitionedRateLimiter<string> Player { get; }
+    public WindowLimiter Refresh { get; }
 
-    public PartitionedRateLimiter<string> FriendRequest { get; }
+    public WindowLimiter Player { get; }
 
-    public PartitionedRateLimiter<string> ReportTry { get; }
+    public WindowLimiter FriendRequest { get; }
 
-    public PartitionedRateLimiter<string> ReportAddress { get; }
+    public WindowLimiter ReportTry { get; }
+
+    public WindowLimiter ReportAddress { get; }
 
     /// <summary>Counts one request. Null = go on, else the 429 to answer with.</summary>
-    public static IResult? Check(PartitionedRateLimiter<string> limiter, string key, HttpContext http)
-    {
-        using var lease = limiter.AttemptAcquire(key);
-        if (lease.IsAcquired)
-        {
-            return null;
-        }
+    public static IResult? Check(WindowLimiter limiter, string key, HttpContext http) =>
+        limiter.Take(key) is { } wait ? ApiErrors.TooMany(http, wait) : null;
 
-        return ApiErrors.TooMany(http, lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : TimeSpan.FromMinutes(1));
-    }
-
-    public void Dispose()
-    {
-        Register.Dispose();
-        Invite.Dispose();
-        Login.Dispose();
-        LoginNameAndAddress.Dispose();
-        LoginName.Dispose();
-        Refresh.Dispose();
-        Player.Dispose();
-        FriendRequest.Dispose();
-        ReportTry.Dispose();
-        ReportAddress.Dispose();
-    }
-
-    private static PartitionedRateLimiter<string> PerKey(int permits, TimeSpan window) =>
-        PartitionedRateLimiter.Create<string, string>(key => RateLimitPartition.GetFixedWindowLimiter(
-            key, _ => new FixedWindowRateLimiterOptions { PermitLimit = Math.Max(1, permits), Window = window }));
+    /// <summary>The same without counting.</summary>
+    public static IResult? Peek(WindowLimiter limiter, string key, HttpContext http) =>
+        limiter.Peek(key) is { } wait ? ApiErrors.TooMany(http, wait) : null;
 }

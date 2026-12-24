@@ -53,6 +53,23 @@ These are the values the missions start with. From now on they are the owner's, 
 
 **M8. No text is cut off.** The step texts of the longer titles did not fit in narrow windows (4 rows at 1620 wide, 15 at 1080). They are 18 high now and shrink to 15 when they must. The tests compare the real widths of all 30 missions and every step at 1920, 1620 and 1080 wide.
 
+### Loud steps since 2026-12-24
+
+The distances in M3 (and ADR 029 L2) were meant as real metres, but zombies heard only 40 % of them: 16 to 24 m at risk 2, 28 to 44 m at risk 3 and 4, 48 to 52 m at risk 5. Now a normal zombie hears a step as far as its number says. Only one number was changed: the last step of Last Dispatch from 120 m to 60 m, because the player must stand still for 12 s there, in the middle of the town. So loud steps draw clearly more zombies than anybody has played with:
+
+| Step | Reached before | Reaches now | Zombies in reach before | now |
+|---|---|---|---|---|
+| One More Order (Relay café), 50 m | 20 m | 50 m | 1 | 2 |
+| Dead Air, Running on Empty, 70 m | 28 m | 70 m | 2 | 4 to 6 |
+| Second Shift (Mill End), 90 m | 36 m | 90 m | 3 | 13 |
+| Bonded Cargo, Salvage Rights, 100 m | 40 m | 100 m | 4 | 13 to 17 |
+| Shutter Time, last step, 130 m | 52 m | 130 m | 8 | 21 |
+| Last Dispatch, last step, 120 m, now 60 m | 48 m | 60 m | 8 | 8 to 13, estimated (37 with 120 m) |
+
+Calculated, not played: 300 zombies shared out as in the zone layout of the island, for the middle of all places in that zone. Walls do not matter for hearing.
+
+They do not arrive all at once. A normal zombie runs 2.4 m/s, so one 50 m away needs more than 20 s, and one 120 m away almost a minute. The step itself takes 2 to 15 s. Who takes the crate and leaves meets the near ones, as before; who stays at the crate meets all of them. Last Dispatch at Alder Crossing would have been the hardest by far. If another one is too much, its noise in the Mission Editor is the number to lower: 40 % of it is what it was.
+
 ## Limits
 
 | What | Before | Now | Limit |

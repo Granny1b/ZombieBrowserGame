@@ -12,7 +12,7 @@ namespace Game.Contracts.Content
         /// <summary>Publish time, ISO-8601 UTC (<see cref="Common.ContractFormats.DateTimeUtc"/>).</summary>
         public string publishedAt;
 
-        /// <summary>Who published it.</summary>
+        /// <summary>Who published it. Everybody can read this: a publish from inside the game says only that.</summary>
         public string publishedBy;
 
         /// <summary>Free-text notes of the publish.</summary>

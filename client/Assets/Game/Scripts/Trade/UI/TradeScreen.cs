@@ -17,7 +17,7 @@ using static Game.UI.HudBuilder;
 namespace Game.Trade.UI
 {
     /// <summary>
-    /// Trade between players (ADR 021): F near another player in a safe zone asks, the one asked answers with Y or N, and
+    /// Trade between players (ADR 021): F near another player in a safe zone asks, the one asked answers with a key, and
     /// while they trade this screen shows both sides. The client only asks: what is on the table, the number of the offer
     /// and whether it was handed over is the server's word.
     /// </summary>
@@ -172,7 +172,7 @@ namespace Game.Trade.UI
             ShowLine(frame.Now);
         }
 
-        /// <summary>The question of another player: Y, N, or Shift + N.</summary>
+        /// <summary>The question of another player: Y or 9, N or 0, or Shift + N.</summary>
         private void Answer(in HudFrame frame)
         {
             var trade = _inventory.Trade;
@@ -183,14 +183,16 @@ namespace Game.Trade.UI
                 return;
             }
 
-            if (keyboard.yKey.wasPressedThisFrame)
+            // Ctrl + 9 and Ctrl + 0 belong to the browser.
+            var digits = !keyboard.ctrlKey.isPressed && !keyboard.altKey.isPressed;
+            var answer = TradeScreenRules.AnswerOf(
+                LetterKeys.Find(keyboard.allKeys, "Y", keyboard.yKey).wasPressedThisFrame,
+                LetterKeys.Find(keyboard.allKeys, "N", keyboard.nKey).wasPressedThisFrame,
+                digits && keyboard.digit9Key.wasPressedThisFrame, digits && keyboard.digit0Key.wasPressedThisFrame,
+                keyboard.shiftKey.isPressed);
+            if (answer != null)
             {
-                _inventory.RequestTrade(InventoryRequestKind.TradeAnswer, (uint)trade.AskedBy, (int)TradeAnswer.Yes);
-            }
-            else if (keyboard.nKey.wasPressedThisFrame)
-            {
-                var never = keyboard.shiftKey.isPressed;
-                _inventory.RequestTrade(InventoryRequestKind.TradeAnswer, (uint)trade.AskedBy, (int)(never ? TradeAnswer.ShutOut : TradeAnswer.No));
+                _inventory.RequestTrade(InventoryRequestKind.TradeAnswer, (uint)trade.AskedBy, (int)answer.Value);
             }
         }
 
@@ -490,7 +492,7 @@ namespace Game.Trade.UI
         {
             // Over the inventory, the stash and the map, so a question can be read and answered there; below the
             // centre, under the mission bar, away from the party (+260) and mission (+210) notices.
-            // Its own canvas, so it is drawn over every game screen, whatever order the parts were built in: Y and N work there.
+            // Its own canvas, so it is drawn over every game screen, whatever order the parts were built in: the keys work there.
             var layer = UiKit.Canvas("TradeQuestion", 25, context.Over);
             _line = Label("TradeLine", layer.transform, 24, TextAnchor.MiddleCenter, UiKit.Amber, context.Font);
             var line = _line.rectTransform;
@@ -644,7 +646,17 @@ namespace Game.Trade.UI
             : TradeScreenStep.None;
 
         /// <summary>
-        /// Y and N answer a question in the game and also with a game screen open (the inventory, the stash, the map; none of
+        /// 9 and 0 are for keyboards whose Y or N is somewhere else than the game knows (<see cref="LetterKeys"/>). Shift + 0
+        /// is a plain no: a French keyboard needs Shift for the digit.
+        /// </summary>
+        public static TradeAnswer? AnswerOf(bool y, bool n, bool nine, bool zero, bool shift) =>
+            y || nine ? TradeAnswer.Yes
+            : n && shift ? TradeAnswer.ShutOut
+            : n || zero ? TradeAnswer.No
+            : (TradeAnswer?)null;
+
+        /// <summary>
+        /// The keys answer a question in the game and also with a game screen open (the inventory, the stash, the map; none of
         /// them uses those keys), but not while somebody types, and not under the pause menu.
         /// </summary>
         public static bool MayAnswer(bool asked, bool alive, bool keysAreFree, bool gameScreenOpen, bool typed) =>

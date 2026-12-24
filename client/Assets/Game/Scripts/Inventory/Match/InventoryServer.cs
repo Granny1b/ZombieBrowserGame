@@ -21,6 +21,13 @@ namespace Game.Inventory.Match
         public const float BodySeconds = 10f * 60f;
         public const float DroppedSeconds = 10f * 60f;
         public const int MaxDropped = 1500;
+
+        /// <summary>
+        /// Of one character: a whole stash (200) and a full pack with what is worn (39), so an honest player loses nothing.
+        /// When everybody reaches it, <see cref="MaxDropped"/> still leaves each of 24 players 62 things.
+        /// </summary>
+        public const int MaxDroppedEach = 240;
+
         public const int RequestsPerSecond = 10;
         public const int RequestBurst = 20;
 
@@ -330,6 +337,35 @@ namespace Game.Inventory.Match
             }
         }
 
+        public bool TryLook(IInventoryPlayer player, List<CarriedItem> into)
+        {
+            into.Clear();
+            if (!_characters.TryGetValue(player, out var character))
+            {
+                return false;
+            }
+
+            if (!character.Dead)
+            {
+                SyncRounds(character); // as before every save: also what was fired since the last reload
+            }
+
+            Look(InventoryPlace.Equipment, character.Items.Equipment, into);
+            Look(InventoryPlace.Backpack, character.Items.Backpack, into);
+            return true;
+        }
+
+        private static void Look(InventoryPlace place, ItemContainer container, List<CarriedItem> into)
+        {
+            for (var slot = 0; slot < container.SlotCount; slot++)
+            {
+                if (!container[slot].IsEmpty)
+                {
+                    into.Add(new CarriedItem(place, slot, container[slot]));
+                }
+            }
+        }
+
         /// <summary>Nothing under way happens any more, and every fired round is on record.</summary>
         private void Finish(Character character)
         {
@@ -442,6 +478,7 @@ namespace Game.Inventory.Match
                         _dropAt = InFrontOf(character.Player, thrown ? ThrowDistance : 0.6f);
                     }
 
+                    _dropBy = character.Id;
                     OnCommitted(result);
                     Answer(character, request.Id, (InventoryReply)result.Error, result.Amount);
                 });

@@ -21,6 +21,7 @@ namespace Game.UI
             JoinRefusal.TakenOver => "This character is now played in another window.",
             JoinRefusal.ServerFull => "The server is full. You get in when a place is free.",
             JoinRefusal.Kicked => "An admin sent you out of the game.",
+            JoinRefusal.Restarting => "The server starts again. You come back by yourself.",
             _ => "The game server is not ready.",
         };
 
@@ -46,6 +47,13 @@ namespace Game.UI
             ApiErrorCodes.BackpackInUse => "Empty the backpack first.",
             _ => "That did not work. Try again.",
         };
+
+        /// <summary>Too many tries, with the wait that the API told; 0 = it did not.</summary>
+        public static string TooMany(int seconds) =>
+            seconds <= 0 ? Of(ApiErrorCodes.TooManyRequests)
+            : seconds <= 20 ? "Too many tries. Wait a few seconds."
+            : seconds <= 60 ? "Too many tries. Wait a minute."
+            : $"Too many tries. Wait {(seconds + 59) / 60} minutes.";
 
         /// <summary>A game server in one line; null = the player's own is not in the list.</summary>
         public static string Of(ServerDto server, string id) => server == null

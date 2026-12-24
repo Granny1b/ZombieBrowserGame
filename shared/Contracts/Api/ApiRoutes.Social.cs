@@ -54,5 +54,11 @@ namespace Game.Contracts.Api
 
         /// <summary>POST. Mutes or bans an account for an admin who plays in this run. <see cref="GameServer.ModerationRequest"/>, <see cref="GameServer.ModerationResponse"/>.</summary>
         public const string GameServerModeration = GameServerRuns + "/{id}/moderation";
+
+        /// <summary>
+        /// POST. The bans and mutes that still last, for an admin who plays in this run (ADR 045). <see cref="GameServer.BanListRequest"/>,
+        /// <see cref="GameServer.BanListResponse"/>. An older API answers 404 without a code.
+        /// </summary>
+        public const string GameServerBans = GameServerRuns + "/{id}/bans";
     }
 }

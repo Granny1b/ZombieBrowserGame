@@ -204,7 +204,7 @@ namespace Game.Missions
         /// <summary>Waiting times are saved as a time of day, because server ticks start again with the server.</summary>
         DateTime UtcNow => DateTime.UtcNow;
 
-        /// <summary>Zombies within <paramref name="metres"/> hear it.</summary>
+        /// <summary>Normal zombies within <paramref name="metres"/> hear it, those with better ears from further away.</summary>
         void MakeNoise(in MissionPlayer player, Vector3 place, float metres);
 
         /// <summary>One guard somewhere near a place, where nobody sees it appear. False = not now.</summary>

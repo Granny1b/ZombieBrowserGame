@@ -16,6 +16,9 @@ namespace Game.Tests.Zombies
         public readonly List<Bounds> Walls = new List<Bounds>();
         public float EdgeX = float.PositiveInfinity;
 
+        /// <summary>Rays asked for: sight, and whether a blow lands.</summary>
+        public int Looks;
+
         public bool Cast(Vector3 bottom, Vector3 top, float radius, Vector3 direction, float distance, out float hitDistance, out Vector3 normal)
         {
             hitDistance = distance;
@@ -59,6 +62,7 @@ namespace Game.Tests.Zombies
 
         public bool Blocked(Vector3 from, Vector3 to)
         {
+            Looks++;
             var way = to - from;
             return Raycast(from, way.normalized, way.magnitude, out _);
         }

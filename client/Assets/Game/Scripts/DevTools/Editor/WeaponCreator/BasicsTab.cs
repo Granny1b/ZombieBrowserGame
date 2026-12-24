@@ -3,6 +3,7 @@ using Game.DevTools.Editor;
 using Game.Inventory;
 using Game.Inventory.Editor;
 using Game.Net.Combat;
+using Game.Weapons;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -58,7 +59,7 @@ namespace Game.DevTools.WeaponCreator
                 () => (WeaponItemSync.Find(Weapon.Id)?.WeightGrams ?? 0) / 1000f,
                 kg => WeaponItemSync.SetWeight(Weapon, Mathf.RoundToInt(kg * 1000f)), "How heavy it is to carry."));
             world.Add(Number("Noise", "m", 0f, 1000f, () => Weapon.NoiseRadiusCm / 100f, m => Weapon.NoiseRadiusCm = Mathf.RoundToInt(m * 100f),
-                "Zombies hear it up to this far away. 0 = silent for them."));
+                "An ordinary zombie hears it at up to 40 % of this, some kinds at 60 %. 0 = silent for them."));
             page.Add(world);
         }
     }

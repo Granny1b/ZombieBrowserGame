@@ -50,8 +50,6 @@ namespace Game.DevTools.Editor
         public const string ImpactMaterialPath = MaterialsFolder + "/GreyBox_Impact.mat";
         public const string CameraDefinitionPath = NetSceneSetup.CharacterContentFolder + "/PlayerCamera.asset";
 
-        /// <summary>Unity's template scene. It is kept in the project but removed from the build list (see <see cref="UpdateBuildSettings"/>).</summary>
-        public const string TemplateSampleScenePath = "Assets/Scenes/SampleScene.unity";
 
         private const string UrpLitShaderName = "Universal Render Pipeline/Lit";
         private const string UrpLitShaderAssetPath = "Packages/com.unity.render-pipelines.universal/Shaders/Lit.shader";
@@ -478,16 +476,14 @@ namespace Game.DevTools.Editor
         }
 
         /// <summary>
-        /// GreyBox becomes scene 0 (the boot scene of every build). Unity's template SampleScene is removed from the
-        /// build list: it is not our content, only adds size to the WebGL download, and the asset stays in the project.
-        /// Any other scenes already in the list keep their order and enabled state.
+        /// GreyBox becomes scene 0 (the boot scene of every build). Any other scenes already in the list keep their order and enabled state.
         /// </summary>
         private static void UpdateBuildSettings()
         {
             var scenes = new List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(ScenePath, true) };
             foreach (var existing in EditorBuildSettings.scenes)
             {
-                if (existing.path == ScenePath || existing.path == TemplateSampleScenePath)
+                if (existing.path == ScenePath)
                 {
                     continue;
                 }

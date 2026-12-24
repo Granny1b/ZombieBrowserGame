@@ -121,9 +121,6 @@ namespace Game.DevTools.Editor
         [MenuItem("Tools/Setup/" + AllLooks, priority = 9)]
         public static void ApplyAllFromMenu() => EditorTaskRunner.Run(AllLooks, ApplyAll);
 
-        /// <summary>Batch-mode entry point. Exit code 1 when something went wrong, not when a pack is missing.</summary>
-        public static void ApplyAllFromCommandLine() => EditorTaskRunner.Run(AllLooks, ApplyAll);
-
         /// <summary>The looks of the packages, always in the same order.</summary>
         public static IEnumerable<ILocalLook> Looks() => TypeCache.GetTypesDerivedFrom<ILocalLook>().Where(t => !t.IsAbstract)
             .OrderBy(t => t.FullName, StringComparer.Ordinal).Select(t => (ILocalLook)Activator.CreateInstance(t));
@@ -452,30 +449,7 @@ namespace Game.DevTools.Editor
                 instance.name = source.name;
                 instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
 
-                var keep = new HashSet<Transform>();
-                foreach (var skinned in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                {
-                    if (!skinned.gameObject.activeInHierarchy)
-                    {
-                        continue;
-                    }
-
-                    if (skinned.rootBone != null)
-                    {
-                        keep.Add(skinned.rootBone);
-                    }
-
-                    foreach (var bone in skinned.bones)
-                    {
-                        if (bone != null)
-                        {
-                            keep.Add(bone);
-                        }
-                    }
-                }
-
-                var removed = 0;
-                RemoveInactive(instance.transform, keep, ref removed);
+                var removed = RemoveUnseen(instance.transform);
                 foreach (var c in instance.GetComponentsInChildren<Collider>(true))
                 {
                     Object.DestroyImmediate(c);
@@ -516,6 +490,59 @@ namespace Game.DevTools.Editor
             {
                 Object.DestroyImmediate(instance);
             }
+        }
+
+        /// <summary>
+        /// A copy of a character of the packs at <paramref name="path"/> without the others of its pack, which it carries switched
+        /// off: they would all be downloaded.
+        /// </summary>
+        public static GameObject SaveWithoutUnseen(GameObject source, string path)
+        {
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(source);
+            try
+            {
+                PrefabUtility.UnpackPrefabInstance(instance, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                var removed = RemoveUnseen(instance.transform);
+                EnsureFolder(Dir(path));
+                var prefab = PrefabUtility.SaveAsPrefabAsset(instance, path, out var saved);
+                Debug.Log($"{Tag} {path}: removed {removed} inactive object(s)");
+                return saved && prefab != null ? prefab : throw new InvalidOperationException($"Could not save {path}.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
+        /// <summary>Removes what is switched off below <paramref name="root"/>, except bones of a visible body. Returns how many objects.</summary>
+        public static int RemoveUnseen(Transform root)
+        {
+            var keep = new HashSet<Transform>();
+            foreach (var skinned in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (!skinned.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                if (skinned.rootBone != null)
+                {
+                    keep.Add(skinned.rootBone);
+                }
+
+                foreach (var bone in skinned.bones)
+                {
+                    if (bone != null)
+                    {
+                        keep.Add(bone);
+                    }
+                }
+            }
+
+            var removed = 0;
+            RemoveInactive(root, keep, ref removed);
+            return removed;
         }
 
         private static void RemoveInactive(Transform t, HashSet<Transform> keep, ref int removed)

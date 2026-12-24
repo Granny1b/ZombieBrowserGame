@@ -61,10 +61,11 @@ function host(lan) {
       response.writeHead(404); response.end(); return;
     }
     if (basename(file) === 'index.html') {
-      // The game fills the window, like in full screen. Unity's page has a small picture with a border.
+      // Our page fills the window by itself. Builds from before 2026-12-24 have Unity's page: a small picture with a border.
+      const page = readFileSync(file, 'utf8');
       const fill = '<style>body{overflow:hidden}#unity-container{position:fixed!important;inset:0!important;transform:none!important}#unity-canvas{display:block;width:100vw!important;height:100vh!important}#unity-footer{display:none!important}</style>';
       response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' });
-      response.end(readFileSync(file, 'utf8').replace('</head>', `${fill}</head>`));
+      response.end(page.includes('unity-footer') ? page.replace('</head>', `${fill}</head>`) : page);
       return;
     }
     const packed = file.endsWith('.br');

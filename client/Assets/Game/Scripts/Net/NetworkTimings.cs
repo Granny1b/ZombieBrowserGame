@@ -10,17 +10,8 @@ namespace Game.Net
         /// <summary>Authoritative server simulation rate.</summary>
         public const int ServerTickRate = 30;
 
-        /// <summary>How often the server sends state snapshots to each client.</summary>
-        public const int SnapshotSendRate = 20;
-
-        /// <summary>How often a client sends its input to the server.</summary>
-        public const int ClientInputSendRate = 30;
-
-        /// <summary>Remote entities are rendered this far in the past so there are always two snapshots to blend.</summary>
-        public const float InterpolationDelaySeconds = 0.1f;
-
         /// <summary>
-        /// <see cref="InterpolationDelaySeconds"/> in server ticks: remote players are drawn this many ticks behind the
+        /// The interpolation delay (0.1 s) in server ticks: remote players are drawn this many ticks behind the
         /// newest server state the client received (<see cref="RemoteViewClock"/>). The client reports the exact view
         /// time it drew with every shot, so this only sets how much jitter the buffer absorbs, not hit accuracy.
         /// </summary>
@@ -35,7 +26,5 @@ namespace Game.Net
         public const float MaxLagCompensationSeconds = 0.25f;
 
         public const float ServerTickInterval = 1f / ServerTickRate;
-        public const float SnapshotSendInterval = 1f / SnapshotSendRate;
-        public const float ClientInputSendInterval = 1f / ClientInputSendRate;
     }
 }

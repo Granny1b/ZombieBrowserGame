@@ -307,10 +307,6 @@ namespace Game.Net
             return !float.IsPositiveInfinity(distance);
         }
 
-        /// <summary>Distance from <paramref name="point"/> to the segment a-b.</summary>
-        public static float DistanceToSegment(Vector3 point, Vector3 a, Vector3 b) =>
-            Vector3.Distance(point, ClosestPointOnSegment(point, a, b));
-
         /// <summary>The point of the segment a-b nearest to <paramref name="point"/>.</summary>
         public static Vector3 ClosestPointOnSegment(Vector3 point, Vector3 a, Vector3 b)
         {

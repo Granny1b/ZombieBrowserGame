@@ -186,8 +186,8 @@ namespace Game.Inventory.Tests
         {
             var vests = _items.Items.Count(i => i.Category == ItemCategory.Armor && i.ArmorPermille > 0);
             var helmets = _items.Items.Count(i => i.Category == ItemCategory.Helmet && i.ArmorPermille > 0);
-            var kill = HitTarget.All(_items.Items, headshotsKill: true);
-            var hurt = HitTarget.All(_items.Items, headshotsKill: false);
+            var kill = HitTargets.All(_items.Items, headshotsKill: true);
+            var hurt = HitTargets.All(_items.Items, headshotsKill: false);
             Assert.That(kill.Count(t => t.Region == HitboxRegion.Torso), Is.EqualTo(vests + 1));
             Assert.That(kill.Count(t => t.Region == HitboxRegion.Head), Is.EqualTo(1));
             Assert.That(hurt.Count(t => t.Region == HitboxRegion.Head), Is.EqualTo(helmets + 1));

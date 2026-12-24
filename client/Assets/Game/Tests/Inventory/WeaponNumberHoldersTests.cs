@@ -40,6 +40,7 @@ namespace Game.Inventory.Tests
             ["PlayerAudio._weaponsOf"] = Compares,
             ["GameHud._maxHealthFor"] = Compares,
             ["SurvivalHud._content"] = Compares,
+            ["AdminPanel._shownCatalog"] = Compares,
             ["UseLines._content"] = "made new by SurvivalHud, which compares",
             ["BotLooter._content"] = "made new by BotAim, which compares at every spawn",
             ["ScopeHud._weapons"] = "asks every time",
@@ -57,6 +58,9 @@ namespace Game.Inventory.Tests
             ["ShooterSnapshot.Weapon"] = Moment,
             ["ProjectileLaunch.Weapon"] = Moment,
             ["ShownShot.Weapon"] = Moment,
+            ["WeaponNumbers._settings"] = "made for one answer; the admin's page keeps only the answer (WeaponSummary)",
+            ["WeaponNumbers._rules"] = "made for one answer; the admin's page keeps only the answer (WeaponSummary)",
+            ["WeaponProblem.Weapon"] = "a message; the admin's page keeps only its text",
         };
 
         [Test]

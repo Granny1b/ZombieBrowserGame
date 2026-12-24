@@ -47,3 +47,5 @@ Open the address it prints in Chrome on the laptop, on mains power, leave the pa
 picture of the table that appears. Windows asks once whether node may use the network: allow it for private networks.
 
 In Development and benchmark builds without `?bench=` the game writes the same numbers to the console every 10 s (`[Frame] ...`).
+
+The page the game stands on has tests that need no build and no browser: `node --test tools/bench/page.test.mjs`.

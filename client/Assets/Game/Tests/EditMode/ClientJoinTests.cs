@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Net;
+using Game.UI;
 using NUnit.Framework;
 
 namespace Game.Tests.EditMode
@@ -337,6 +338,168 @@ namespace Game.Tests.EditMode
 
             Assert.That(_ended, Is.EqualTo(new[] { JoinRefusal.OtherVersion }));
             Assert.That(numbers.Asked, Is.Empty, "nobody knew the version, so the numbers in use stay");
+        }
+
+        // ------------------------------------------------------------------ the server starts again (ADR 045)
+
+        /// <summary>In the game with version 1, and then the server says goodbye.</summary>
+        private Numbers InAServerThatStartsAgain()
+        {
+            var numbers = WithNumbers();
+            _join.Play(_server);
+            Try(numbers, 1);
+            _join.OnAccepted();
+            Refuse(JoinRefusal.Restarting);
+            Assert.That((_join.Step, _join.LastRefusal), Is.EqualTo((JoinStep.Waiting, JoinRefusal.Restarting)));
+            return numbers;
+        }
+
+        /// <summary>One try up to the connection, with a ticket that names this version.</summary>
+        private void Try(Numbers numbers, long version)
+        {
+            Tell(new TicketAnswer { Ticket = "t", ContentVersion = version });
+            numbers.Answer(JoinRefusal.None);
+            Assert.That(_join.Step, Is.EqualTo(JoinStep.Connecting));
+        }
+
+        [Test]
+        public void AfterARestart_ItTriesEveryTwoSeconds_AndTheReasonStays()
+        {
+            var numbers = InAServerThatStartsAgain();
+            for (var i = 2; i <= 6; i++)
+            {
+                Wait(ClientJoin.RestartPauseSeconds - 0.1f);
+                Assert.That(_asked, Has.Count.EqualTo(i - 1));
+                Wait(0.2f);
+                Assert.That(_asked, Has.Count.EqualTo(i));
+                Try(numbers, 1);
+                switch (i % 3)
+                {
+                    case 0: _join.OnStopped(); break; // nobody is listening yet
+                    case 1: Refuse(JoinRefusal.NotReady); break;
+                    default: Refuse(JoinRefusal.TicketRefused); break; // it was for the run before
+                }
+
+                Assert.That((_join.Step, _join.LastRefusal), Is.EqualTo((JoinStep.Waiting, JoinRefusal.Restarting)));
+            }
+
+            Wait(2.1f);
+            Try(numbers, 2);
+            _join.OnAccepted();
+            Assert.That((_join.Step, _join.LastRefusal), Is.EqualTo((JoinStep.Joined, JoinRefusal.None)));
+
+            _join.OnStopped();
+            Assert.That(_join.LastRefusal, Is.EqualTo(JoinRefusal.None), "that was long ago: this time the connection was lost");
+            Wait(1.1f);
+            Assert.That(_join.Step, Is.EqualTo(JoinStep.Ticket), "the usual first pause");
+        }
+
+        [Test]
+        public void AServerThatDoesNotComeBack_IsAskedLessOftenAfterAMinute()
+        {
+            var numbers = InAServerThatStartsAgain();
+            for (var end = _now + ClientJoin.RestartSeconds; _now < end;)
+            {
+                Wait(2.1f);
+                Try(numbers, 1);
+                _join.OnStopped();
+            }
+
+            var asked = _asked.Count;
+            Wait(4.9f);
+            Assert.That(_asked, Has.Count.EqualTo(asked));
+            Wait(0.2f);
+            Assert.That(_asked, Has.Count.EqualTo(asked + 1));
+            Assert.That(_join.LastRefusal, Is.EqualTo(JoinRefusal.Restarting));
+        }
+
+        /// <summary>The port is open before the API knows the new run: these tickets still name the version from before.</summary>
+        [Test]
+        public void TicketsFromBeforeTheRestart_DoNotMeanANewPage()
+        {
+            var numbers = InAServerThatStartsAgain();
+            for (var i = 0; i < 3 * ClientJoin.TicketsOfAnotherVersion; i++)
+            {
+                Wait(2.1f);
+                Try(numbers, 1);
+                Refuse(JoinRefusal.OtherVersion);
+                Assert.That((_join.Step, _join.LastRefusal), Is.EqualTo((JoinStep.Waiting, JoinRefusal.Restarting)));
+            }
+
+            Wait(2.1f);
+            Try(numbers, 2);
+            _join.OnAccepted();
+            Assert.That(_join.Step, Is.EqualTo(JoinStep.Joined));
+            Assert.That(_ended, Is.Empty);
+        }
+
+        [Test]
+        public void AfterARestart_APageThatIsReallyOld_StillLearnsIt()
+        {
+            var numbers = InAServerThatStartsAgain();
+            for (var i = 0; i < ClientJoin.TicketsOfAnotherVersion; i++)
+            {
+                Assert.That(_ended, Is.Empty);
+                Wait(5.1f);
+                Try(numbers, 2); // the numbers of the new run, and it is refused all the same
+                Refuse(JoinRefusal.OtherVersion);
+            }
+
+            Assert.That(_ended, Is.EqualTo(new[] { JoinRefusal.OtherVersion }));
+
+            // Also when the restart brought no other numbers but another build.
+            _ended.Clear();
+            numbers = InAServerThatStartsAgain();
+            for (var i = 0; i < 100 && _ended.Count == 0; i++)
+            {
+                Wait(5.1f);
+                Try(numbers, 1);
+                Refuse(JoinRefusal.OtherVersion);
+            }
+
+            Assert.That(_ended, Is.EqualTo(new[] { JoinRefusal.OtherVersion }), "not for ever");
+        }
+
+        [Test]
+        public void AfterARestart_OtherReasonsAreStillSaid()
+        {
+            var numbers = InAServerThatStartsAgain();
+            Wait(2.1f);
+            Try(numbers, 1);
+            Refuse(JoinRefusal.ServerFull);
+            Assert.That(_join.LastRefusal, Is.EqualTo(JoinRefusal.ServerFull));
+            Wait(14.9f);
+            Assert.That(_join.Step, Is.EqualTo(JoinStep.Waiting));
+            Wait(0.2f);
+            Try(numbers, 1);
+            Refuse(JoinRefusal.Banned);
+            Assert.That(_ended, Is.EqualTo(new[] { JoinRefusal.Banned }));
+
+            _join.Play(_server);
+            _join.OnStopped();
+            Try(numbers, 1);
+            _join.OnStopped();
+            Assert.That(_join.LastRefusal, Is.EqualTo(JoinRefusal.None), "a new start knows nothing of it");
+        }
+
+        [Test]
+        public void AnAddressTypedInByHand_IsTriedAgainAfterARestart()
+        {
+            _join.Tickets = null;
+            _join.KeepsTrying = false;
+            _join.Play(_server);
+            Refuse(JoinRefusal.Restarting); // before it was in
+            Wait(2.1f);
+            _join.OnStopped();
+            Assert.That(_join.Step, Is.EqualTo(JoinStep.Waiting), "the server said that it comes back");
+        }
+
+        [Test]
+        public void TheRestart_HasItsOwnNumberAndWords()
+        {
+            Assert.That((byte)JoinRefusal.Restarting, Is.EqualTo(11), "it is on the wire");
+            Assert.That(JoinRefusal.Restarting.TryAgain());
+            Assert.That(MenuText.Of(JoinRefusal.Restarting), Is.EqualTo("The server starts again. You come back by yourself."));
         }
 
         [Test]

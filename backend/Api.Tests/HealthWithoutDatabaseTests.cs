@@ -1,4 +1,7 @@
 using System.Net;
+using System.Net.Sockets;
+using Game.Api.Health;
+using Game.Api.Tests.Persistence;
 using Game.Contracts.Api;
 using Game.Contracts.Health;
 
@@ -37,6 +40,86 @@ public sealed class HealthWithoutDatabaseTests
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.False((await ReadHealthAsync(response)).database);
+    }
+
+    /// <summary>
+    /// The route is public: many callers must not take the connections from the players. The database here takes a connection
+    /// and never answers.
+    /// </summary>
+    [Fact]
+    public async Task Health_ManyAtOnce_AreOneConnection_AndNobodyWhoGivesUpEndsIt()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var taken = new List<Socket>();
+        var first = new TaskCompletionSource();
+        var accepting = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    var socket = await listener.AcceptSocketAsync(Ct);
+                    lock (taken)
+                    {
+                        taken.Add(socket);
+                    }
+
+                    first.TrySetResult();
+                }
+            }
+            catch (Exception e) when (e is SocketException or ObjectDisposedException or OperationCanceledException)
+            {
+                // the end of the test
+            }
+        }, Ct);
+        int Count()
+        {
+            lock (taken)
+            {
+                return taken.Count;
+            }
+        }
+
+        var clock = new TestClock();
+        await using var factory = new ApiFactory(
+            new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Default"] =
+                    $"Host=127.0.0.1;Port={((IPEndPoint)listener.LocalEndpoint).Port};Database=silent;Username=nobody;Password=not-a-secret",
+                ["Database:HealthCheckTimeoutSeconds"] = "2",
+            },
+            clock);
+        using var client = factory.CreateClient();
+
+        using var impatient = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var givesUp = client.GetAsync(ApiRoutes.Health, impatient.Token);
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var others = Enumerable.Range(0, 40).Select(_ => client.GetAsync(ApiRoutes.Health, Ct)).ToList();
+        await impatient.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givesUp);
+        foreach (var response in await Task.WhenAll(others))
+        {
+            using (response)
+            {
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            }
+        }
+
+        using (await client.GetAsync(ApiRoutes.Health, Ct))
+        {
+            Assert.Equal(1, Count()); // the answer is kept
+        }
+
+        clock.Advance(DatabaseProbe.KeptFor.TotalSeconds);
+        using (await client.GetAsync(ApiRoutes.Health, Ct))
+        {
+            Assert.Equal(2, Count()); // and asked for anew after that
+        }
+
+        listener.Stop();
+        await accepting;
+        taken.ForEach(s => s.Dispose());
     }
 
     [Fact]

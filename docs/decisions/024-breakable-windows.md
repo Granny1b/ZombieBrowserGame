@@ -166,6 +166,7 @@ The break shows when the server's message arrives (Q7).
   - `-windowRepair S`: test value; repairs even with players near.
   - `-windows off`: nothing breaks.
 - **Zombies:** they cannot break or climb windows this round. A break calls `CrowdServices.Server.MakeNoise` at the window's foot with the breaker's entity id and the variant's noise radius (Q4). An axe break makes noise this way too.
+  *Corrected 2026-12-24:* the 15 m were taken like a weapon's noise radius, so a normal zombie heard the glass at 6 m only. Now it hears it at 15 m, as decided in Q4. Mostly the axe is louder by it: a shot is heard at 24 m or more anyway.
 - **Sound:** a `build_sounds.py` recipe from the chosen "glass breaking" sounds (Q9), trimmed under 1.5 s. A `LocalSoundSetup.Defaults` entry sets far 60 m and 3 voices. On clean clones it is silent.
 
 ### W12. Assemblies

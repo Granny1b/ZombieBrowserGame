@@ -66,7 +66,7 @@ namespace Game.Net.FishNet
     /// <summary>
     /// Lets clients in (ADR 011 S4). A client is authenticated once it showed that it runs the same build and, on a server that
     /// saves, a ticket for its character. Adds itself to the NetworkManager like <see cref="FishNetInventory"/>. It also ends
-    /// the server in good order: when the process is told to stop, and when saving has failed.
+    /// the server in good order: when the process is told to stop, when an admin lets it start again, and when saving has failed.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetJoin : Authenticator
@@ -102,6 +102,9 @@ namespace Game.Net.FishNet
         private bool _mayQuit;
         private float _endAt;
         private float _quitAt;
+        private readonly ServerRestart _restart = new ServerRestart();
+        private float _startedAt = -1f;
+        private JoinRefusal _goodbye = JoinRefusal.NotReady; // what everybody hears when the server stops
 
         public override event Action<NetworkConnection, bool> OnAuthenticationResult;
 
@@ -194,7 +197,13 @@ namespace Game.Net.FishNet
             {
                 _waiting.Clear();
                 _isFailing = false;
+                _startedAt = -1f;
+                _restart.Stop();
                 PlayerServices.Directory.Clear();
+            }
+            else if (_startedAt < 0f && args.ConnectionState == LocalConnectionState.Started)
+            {
+                _startedAt = Time.unscaledTime;
             }
         }
 
@@ -227,7 +236,7 @@ namespace Game.Net.FishNet
             }
             else if (_isStopping || _isFailing)
             {
-                Finish(waiting, id, JoinRefusal.NotReady);
+                Finish(waiting, id, _goodbye);
             }
             else if (Items == null)
             {
@@ -326,7 +335,7 @@ namespace Game.Net.FishNet
         {
             foreach (var clientId in new List<int>(_server.Clients.Keys))
             {
-                SendAway(clientId, JoinRefusal.NotReady);
+                SendAway(clientId, _goodbye);
             }
         }
 
@@ -360,8 +369,44 @@ namespace Game.Net.FishNet
             }
             else if (Items != null && Items.Saving == SaveStatus.Failed)
             {
+                _restart.Stop();
                 RunFailure(now);
             }
+            else if (_restart.Tick(now, Items != null && Items.IsStoring))
+            {
+                Debug.Log($"{LogTag} the countdown is over: the server ends and its container starts it again");
+                _goodbye = JoinRefusal.Restarting;
+                Application.Quit(0); // the same good end as on SIGTERM: OnWantsToQuit
+            }
+        }
+
+        // ------------------------------------------------------------------ an admin lets it start again (ADR 045)
+
+        /// <summary>What <see cref="TryRestart"/> would say now: ask before doing what only makes sense with a restart.</summary>
+        public RestartAnswer MayRestart() => _restart.Ask(FactsAt(Time.unscaledTime));
+
+        /// <summary>Server: in so many seconds (<see cref="ServerRestart.IsChoice"/>) it ends, and its container starts it again.</summary>
+        public RestartAnswer TryRestart(float seconds)
+        {
+            var now = Time.unscaledTime;
+            return _restart.TryStart(now, seconds, FactsAt(now));
+        }
+
+        /// <summary>False = there was no countdown.</summary>
+        public bool StopRestart() => _restart.Stop();
+
+        /// <summary>For the line that everybody sees. False = no restart is planned.</summary>
+        public bool TryGetRestart(out float secondsLeft) => _restart.TryGetSecondsLeft(Time.unscaledTime, out secondsLeft);
+
+        private RestartFacts FactsAt(float now)
+        {
+            var saving = Items != null ? Items.Saving : SaveStatus.Off;
+            return new RestartFacts
+            {
+                IsSavingServer = GameInfo.IsDedicatedServer && saving != SaveStatus.Off,
+                IsEnding = _isStopping || _isFailing || _mayQuit || saving == SaveStatus.Failed,
+                CanSave = saving == SaveStatus.Ready, SecondsUp = _startedAt < 0f ? 0f : now - _startedAt,
+            };
         }
 
         // ------------------------------------------------------------------ the end of a server that saves
@@ -402,6 +447,7 @@ namespace Game.Net.FishNet
 
             var now = Time.unscaledTime;
             (_isStopping, _endAt, _quitAt) = (true, now + StopSeconds, now + 0.5f);
+            _restart.Stop(); // a countdown that this end was quicker than
             Debug.Log($"{LogTag} the server stops: everybody is sent away, then the rest is stored");
             FishNetInventory.StopWaitingForReturns();
             SendAllAway();
