@@ -32,6 +32,7 @@ namespace Game.Persistence
         public const double BatchSeconds = 1d;
         public const double SilenceSeconds = 10d; // the contract asks for a sign of life every 15 s
         public const double StalledSeconds = 30d;
+        private const double LateSeconds = 3d;
 
         /// <summary>
         /// Entries in one batch while people play. A batch is built on the game's own thread, and the 2000 that the API takes
@@ -79,6 +80,13 @@ namespace Game.Persistence
         public InventoryWorld World { get; set; }
 
         public SaveState State { get; private set; } = SaveState.Starting;
+
+        /// <summary>
+        /// The API stores what happens at this moment. Stricter than <see cref="SaveState.Ready"/>, which lasts half a minute
+        /// longer so that a short pause of the API disturbs nobody: who ends the server on purpose asks this (ADR 045 D6).
+        /// </summary>
+        public bool IsStoring => State == SaveState.Ready && _journalFailures == 0 && _now - _lastGood < SilenceSeconds + LateSeconds &&
+                                 (_oldestWaiting < 0d || _now - _oldestWaiting < BatchSeconds + LateSeconds);
 
         /// <summary>The run's id at the API; null before it has started.</summary>
         public string RunId => _runId;

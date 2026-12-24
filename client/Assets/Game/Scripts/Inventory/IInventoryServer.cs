@@ -71,6 +71,9 @@ namespace Game.Inventory
 
         SaveStatus Saving { get; }
 
+        /// <summary>What happens now is stored at once: only then may the server end on purpose (ADR 045).</summary>
+        bool IsStoring { get; }
+
         /// <summary>
         /// A client brings its ticket. The answer comes at once or much later; not at all after <see cref="ForgetClient"/>.
         /// </summary>

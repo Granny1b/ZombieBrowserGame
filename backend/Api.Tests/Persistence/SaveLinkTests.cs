@@ -165,6 +165,34 @@ public sealed partial class SaveLinkWithoutDatabaseTests
         Assert.Equal(SaveState.Ready, link.State);
     }
 
+    /// <summary>ADR 045 D6: a server that ends on purpose waits for this. "Ready" says it half a minute too late.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhenTheApiGoesAway_ItIsKnownWithinSeconds(bool answers)
+    {
+        var api = new HandApi();
+        var link = api.Started();
+        Assert.True(link.IsStoring);
+        link.World.Spawn(link.World.Ground.Id, [new ItemSpec(0, 1)]);
+        link.Tick(1.5);
+        Assert.True(link.IsStoring);
+        if (answers)
+        {
+            api.Batches[0].Answer(new ApiAnswer<JournalResponse>(503, null!));
+            Assert.False(link.IsStoring);
+        }
+
+        link.Tick(4.5);
+        Assert.False(link.IsStoring);
+        Assert.Equal(SaveState.Ready, link.State);
+        HandApi.Store(api.Batches[^1]);
+        Assert.True(link.IsStoring);
+
+        link.Tick(18); // nothing happened, and the sign of life got no answer
+        Assert.False(link.IsStoring);
+    }
+
     [Theory]
     [InlineData(409, ApiErrorCodes.JournalInvalid)]
     [InlineData(400, ApiErrorCodes.JournalInvalid)]

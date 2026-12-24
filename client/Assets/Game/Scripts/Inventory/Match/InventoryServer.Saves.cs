@@ -49,6 +49,8 @@ namespace Game.Inventory.Match
             _ => SaveStatus.Starting,
         };
 
+        public bool IsStoring => _link != null && !_stopping && _link.IsStoring;
+
         /// <summary>Before the world is made: the link is its journal.</summary>
         private void PrepareSaving(SaveOptions saving)
         {

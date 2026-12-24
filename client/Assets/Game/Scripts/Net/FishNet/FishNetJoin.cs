@@ -372,7 +372,7 @@ namespace Game.Net.FishNet
                 _restart.Stop();
                 RunFailure(now);
             }
-            else if (_restart.Tick(now, Items != null && Items.Saving == SaveStatus.Ready))
+            else if (_restart.Tick(now, Items != null && Items.IsStoring))
             {
                 Debug.Log($"{LogTag} the countdown is over: the server ends and its container starts it again");
                 _goodbye = JoinRefusal.Restarting;

@@ -25,7 +25,7 @@ What makes it hard is a rule we keep: **a version of the numbers never changes w
 
 **D5. The API decides who is an admin.** `RunAdmin` checks the run and the acting account for every such call: publish, list of bans, mute and ban. The game server's own check comes on top. The content password is never on the game server.
 
-**D6. The restart belongs to the server, not to an admin.** `ServerRestart`: one countdown at a time; any admin can stop it; not in the first 60 seconds after a start; not while the server does not save. If the API goes away during the countdown, the end waits until saving works again. Everybody is sent away with the reason `Restarting` (11), and `ClientJoin` tries every 2 seconds for a minute.
+**D6. The restart belongs to the server, not to an admin.** `ServerRestart`: one countdown at a time; any admin can stop it; not in the first 60 seconds after a start; not while the server does not save. If the API goes away during the countdown, the end waits until it stores again (`SaveLink.IsStoring`, known within 4 seconds; the state "Ready" lasts half a minute longer and would let the server end with losses). Everybody is sent away with the reason `Restarting` (11), and `ClientJoin` tries every 2 seconds for a minute.
 
 **D7. Limits.** `WeaponTuning` is the list of numbers that can be changed in the game, each with its words, its unit and fixed outer limits. The server enforces those limits and all rules of the game. How far one weapon can go with the other changes made so far (`WeaponTuning.Room`) is only a help on the page. Recoil is a percentage of the pattern in the build.
 
@@ -36,7 +36,7 @@ What makes it hard is a rule we keep: **a version of the numbers never changes w
 ## Consequences
 
 - The live server must be set to `GAMESERVER_CONTENT_VERSION=latest`. From then on **every** restart takes what was published last, also when it was published from Unity.
-- A restart ends rides, trades and missions' guards; characters, items and mission steps are saved.
+- A restart ends open trades, and what lies on the ground is gone; characters, their items and mission steps are saved.
 - After a change from the game, the weapon files in the project are older than the game. Pull the newest numbers in `Tools > Publish Weapon Numbers` before publishing from Unity; the API refuses it otherwise.
 - A build with a new weapon needs one publish from Unity first (ADR 040, P3). Until then the server plays with the build's numbers and the page says why nothing can be changed.
 - A smaller magazine takes the rounds that no longer fit out of guns players already have. The page says so beside the number.

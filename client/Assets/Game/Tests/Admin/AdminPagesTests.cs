@@ -261,6 +261,61 @@ namespace Game.Tests.Admin
         }
 
         [Test]
+        public void AConnectionLostWhilePublishing_DoesNotLockThePage()
+        {
+            OpenWeapons();
+            ButtonOf("+", Line(WeaponTuning.Damage, Rifle)).onClick.Invoke();
+            Frame();
+            Press("Use these numbers");
+            Press("Yes, use them and restart");
+            ClientPlayers.Clear();
+            Frame();
+            ClientPlayers.Apply(new List<RosterEntry> { new RosterEntry { ClientId = 2, Name = "Anna", Flags = RosterFlags.Admin } });
+            Frame();
+            OpenWeapons();
+            Assert.That(Shown("Weapons page"), Does.Contain("It may have worked all the same"));
+            Assert.That(ButtonOf("Use these numbers").interactable);
+        }
+
+        [Test]
+        public void WhatWasSaidAboutARestart_GoesWithIt()
+        {
+            OpenWeapons();
+            ButtonOf("+", Line(WeaponTuning.Damage, Rifle)).onClick.Invoke();
+            Frame();
+            Press("Use these numbers");
+            Press("Yes, use them and restart");
+            var request = _link.Last;
+            Tell(message => (message.HasReport, message.ReportOf, message.Published) = (true, request.Number, 13));
+            ClientNews.Local.Apply(new ServerNews { Kind = ServerNewsKind.RestartForWeapons, Seconds = 60 }, Time.unscaledTime + _time);
+            Frame();
+            Assert.That(Shown("Weapons page"), Does.Contain("Version 13 is saved."));
+            ClientNews.Local.Clear();
+            Frame();
+            Assert.That(Shown("Weapons page"), Does.Not.Contain("Version 13 is saved."));
+        }
+
+        /// <summary>What the page shows is what is sent: one number can push another one that was changed before.</summary>
+        [Test]
+        public void ANumberPushedByAnother_IsSentAsItIsShown()
+        {
+            OpenWeapons();
+            var (full, lowest) = (Number(WeaponTuning.FullDamageTo), Number(WeaponTuning.FarFrom));
+            Line(WeaponTuning.FarFrom, Rifle).GetComponentInChildren<UiTextField>().onEndEdit.Invoke(lowest.Bare(lowest.Get(Weapon(Rifle)) + lowest.Step));
+            Frame();
+            Line(WeaponTuning.FullDamageTo, Rifle).GetComponentInChildren<UiTextField>().onEndEdit.Invoke(full.Bare(lowest.Get(Weapon(Rifle)) + 20 * full.Step));
+            Frame();
+            ButtonOf("-", Line(WeaponTuning.FarFrom, Rifle)).onClick.Invoke();
+            Frame();
+            foreach (var change in AdminPanel.Draft.Changes)
+            {
+                var number = WeaponTuning.Find(change.Number);
+                Assert.That(change.Value, Is.EqualTo(WeaponTuning.Value(Index(Rifle), AdminPanel.Draft.Changes, number)), number.Name);
+                Assert.That(Line(change.Number, Rifle).GetComponentInChildren<UiTextField>().text, Is.EqualTo(number.Bare(change.Value)), number.Name);
+            }
+        }
+
+        [Test]
         public void ADoubleClick_IsNoYes()
         {
             OpenWeapons();

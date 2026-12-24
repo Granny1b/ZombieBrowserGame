@@ -111,6 +111,10 @@ namespace Game.Admin.UI
                 if (_wasAdmin)
                 {
                     _admin.Clear();
+                    if (_publishNumber != 0)
+                    {
+                        OnNoAnswer(_publishNumber); // else the page would wait for it for ever
+                    }
                 }
             }
 

@@ -183,18 +183,21 @@ namespace Game.Admin.Server
             }
         }
 
-        /// <param name="isAgain">No answer the first time. The same content twice makes only one version, so asking again is safe.</param>
+        /// <param name="isAgain">
+        /// No answer the first time, so it may be stored already. The same content twice makes only one version, and the API
+        /// checks the admin itself: it is asked again without looking here first, else a stored version would be called refused.
+        /// </param>
         private void Store(Publishing one, PublishContentRequest content, bool isAgain)
         {
             // The API took its time: the role, the connection or the restart may be gone since the click.
-            if (!_players.TryGetCharacter(one.Character, out var still) || still.ClientId < 0 || !IsAdmin(still))
+            if (!isAgain && (!_players.TryGetCharacter(one.Character, out var still) || still.ClientId < 0 || !IsAdmin(still)))
             {
                 Finish(one, AdminAnswer.Refused);
                 return;
             }
 
             var may = _world.MayRestart();
-            if (may != RestartAnswer.Planned)
+            if (!isAgain && may != RestartAnswer.Planned)
             {
                 Finish(one, Of(may));
                 return;
@@ -210,6 +213,10 @@ namespace Game.Admin.Server
                 else if (answer.Ok)
                 {
                     Published(one, changes, answer.Value.version?.id ?? 0);
+                }
+                else if (isAgain && answer.Code == ApiErrorCodes.NotAllowed)
+                {
+                    Finish(one, AdminAnswer.NoAnswer); // the admin has left: this says nothing about the first time
                 }
                 else
                 {
@@ -279,6 +286,7 @@ namespace Game.Admin.Server
             if (version == 0)
             {
                 Debug.LogWarning($"{LogTag} {one.Who}: did not publish weapon numbers: {answer}" +
+                                 (answer == AdminAnswer.NoAnswer ? " (they may be stored all the same)" : string.Empty) +
                                  (problems != null ? ". " + AdminText.Clean(string.Join(" ", problems), 500) : string.Empty));
             }
 

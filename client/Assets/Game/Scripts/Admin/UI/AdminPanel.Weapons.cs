@@ -232,6 +232,15 @@ namespace Game.Admin.UI
             Touch(number);
             ShowResult(string.Empty);
             Draft.Set(_weapon, number, Mathf.Clamp(value, number.Min, number.Max));
+
+            // One number can push another ("Full damage up to" and where the lowest begins). The draft holds what the page shows:
+            // the server refuses a number that does not come out as it was sent.
+            var mine = Draft.Changes.Where(c => c.Weapon == _weapon).ToArray();
+            foreach (var change in mine)
+            {
+                var other = WeaponTuning.Find(change.Number);
+                Draft.Set(_weapon, other, WeaponTuning.Value(_weapon, mine, other));
+            }
         }
 
         private void Touch(WeaponNumber number)
@@ -388,6 +397,7 @@ namespace Game.Admin.UI
             {
                 _shownCatalog = WeaponCatalog.Active;
                 Draft.Tidy(); // the server came back with other numbers
+                ShowResult(string.Empty);
                 (_numbersAreOld, _hasRoom) = (true, false);
             }
 
@@ -395,6 +405,10 @@ namespace Game.Admin.UI
             {
                 _wasRestarting = ClientNews.Local.IsRestarting;
                 _versionsAreOld = true;
+                if (!_wasRestarting)
+                {
+                    ShowResult(string.Empty); // it promised a restart: that is over, or was stopped
+                }
             }
 
             if (_shownDraft != Draft.Version || _numbersAreOld)

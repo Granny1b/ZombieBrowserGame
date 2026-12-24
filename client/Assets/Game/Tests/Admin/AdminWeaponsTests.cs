@@ -314,6 +314,25 @@ namespace Game.Tests.Admin
             Assert.That(IsRestarting);
         }
 
+        /// <summary>It may be stored: it is asked about again, whatever has happened here meanwhile.</summary>
+        [TestCase(200)]
+        [TestCase(403)]
+        public void WithoutAnAnswer_TheSameIsSentOnceMore_AlsoWhenTheAdminHasLeft(int status)
+        {
+            Send(Anna, Publish());
+            _api.Asked[0].Answer(200, List(), "");
+            Go(Anna);
+            if (status == 403)
+            {
+                LogAssert.Expect(LogType.Warning, new Regex("did not publish weapon numbers: NoAnswer .they may be stored all the same"));
+            }
+
+            _api.Asked[1].Answer(0, null, "");
+            Assert.That(_api.Asked.Count, Is.EqualTo(3));
+            _api.Asked[2].Answer(status, status == 200 ? Made(1) : null, status == 200 ? "" : ApiErrorCodes.NotAllowed);
+            Assert.That(IsRestarting, Is.EqualTo(status == 200));
+        }
+
         [Test]
         public void WithoutAnyAnswer_ItIsSaid()
         {
