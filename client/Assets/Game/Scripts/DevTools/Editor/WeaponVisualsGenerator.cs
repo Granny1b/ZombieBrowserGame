@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Game.Net.FishNet.Editor;
 using Game.Player;
 using Game.Weapons;
@@ -286,7 +287,69 @@ namespace Game.DevTools.Editor
 
             entries.AddRange(Array.FindAll(asset.Entries ?? Array.Empty<Entry>(), x => !IsStarter(x.ModelId)));
             asset.Entries = entries.ToArray();
+            asset.Feels = Feels.Concat((asset.Feels ?? Array.Empty<WeaponFeel>()).Where(f => !IsStarter(f.ModelId))).ToArray();
         }
+
+        /// <summary>The artist's numbers for the starter weapons (HUNTER_HANDLING of 2026-12-24, ADR 046).</summary>
+        private static readonly WeaponFeel[] Feels =
+        {
+            new WeaponFeel
+            {
+                ModelId = "weapon.ar_carbine", Hold = WeaponHold.Rifle,
+                KickPitch = 2.62f, KickBack = 0.031f, ChestPitch = 0.78f, ChestTwist = 0.62f, SettleSeconds = 0.116f, CrouchBrace = 0.22f,
+                InspectSeconds = 1.9f, WallPitch = 58f, DropsMagazine = true,
+                AimDistance = 1.87f, AimFieldOfView = 46f, AimShoulder = new Vector2(0.585f, 0.168f), AimSeconds = 0.146f,
+                ShotFov = 0.67f, ShotPush = 0.029f, ShotRoll = 0.26f,
+            },
+            new WeaponFeel
+            {
+                ModelId = "weapon.ar_battle", Hold = WeaponHold.Rifle,
+                KickPitch = 4.2f, KickBack = 0.044f, ChestPitch = 1.41f, ChestTwist = 1.12f, SettleSeconds = 0.154f, CrouchBrace = 0.21f,
+                InspectSeconds = 2.03f, WallPitch = 56f, DropsMagazine = true,
+                AimDistance = 1.94f, AimFieldOfView = 45f, AimShoulder = new Vector2(0.6f, 0.186f), AimSeconds = 0.166f,
+                ShotFov = 1.04f, ShotPush = 0.042f, ShotRoll = 0.38f,
+            },
+            new WeaponFeel
+            {
+                ModelId = "weapon.sniper_bolt", Hold = WeaponHold.Rifle,
+                KickPitch = 7.7f, KickBack = 0.041f, ChestPitch = 2.12f, ChestTwist = 1.07f, SettleSeconds = 0.455f, CrouchBrace = 0.23f,
+                InspectSeconds = 2.2f, WallPitch = 67f, DropsMagazine = false,
+                AimDistance = 1.94f, AimFieldOfView = 42f, AimShoulder = new Vector2(0.61f, 0.18f), AimSeconds = 0.19f,
+                ShotFov = 1.18f, ShotPush = 0.051f, ShotRoll = 0.37f,
+            },
+            new WeaponFeel
+            {
+                ModelId = "weapon.pistol_light", Hold = WeaponHold.Pistol,
+                KickPitch = 10.8f, KickBack = 0.032f, ChestPitch = 1.1f, ChestTwist = 0.84f, SettleSeconds = 0.18f, CrouchBrace = 0.19f,
+                InspectSeconds = 1.5f, WallPitch = 53f, DropsMagazine = true,
+                AimDistance = 1.72f, AimFieldOfView = 47f, AimShoulder = new Vector2(0.56f, 0.165f), AimSeconds = 0.144f,
+                ShotFov = 0.92f, ShotPush = 0.037f, ShotRoll = 0.39f,
+            },
+            new WeaponFeel
+            {
+                ModelId = "weapon.pistol_heavy", Hold = WeaponHold.Pistol,
+                KickPitch = 19.8f, KickBack = 0.055f, ChestPitch = 2.4f, ChestTwist = 1.62f, SettleSeconds = 0.29f, CrouchBrace = 0.17f,
+                InspectSeconds = 1.78f, WallPitch = 54f, DropsMagazine = false,
+                AimDistance = 1.84f, AimFieldOfView = 46f, AimShoulder = new Vector2(0.58f, 0.178f), AimSeconds = 0.161f,
+                ShotFov = 1.42f, ShotPush = 0.057f, ShotRoll = 0.59f,
+            },
+            new WeaponFeel
+            {
+                ModelId = "weapon.shotgun_pump", Hold = WeaponHold.Stockless,
+                KickPitch = 10f, KickBack = 0.062f, ChestPitch = 2.9f, ChestTwist = 1.34f, SettleSeconds = 0.4f, CrouchBrace = 0.19f,
+                InspectSeconds = 2.06f, WallPitch = 56f, DropsMagazine = false,
+                AimDistance = 2.01f, AimFieldOfView = 48f, AimShoulder = new Vector2(0.6f, 0.198f), AimSeconds = 0.177f,
+                ShotFov = 1.37f, ShotPush = 0.063f, ShotRoll = 0.49f,
+            },
+            new WeaponFeel
+            {
+                ModelId = "weapon.melee_fireaxe", Hold = WeaponHold.TwoHandedMelee,
+                KickPitch = 0f, KickBack = 0f, ChestPitch = 3.8f, ChestTwist = 2.4f, SettleSeconds = 0.285f, CrouchBrace = 0.12f,
+                InspectSeconds = 2f, WallPitch = 0f, DropsMagazine = false,
+                AimDistance = 2.55f, AimFieldOfView = 53f, AimShoulder = new Vector2(0.61f, 0.215f), AimSeconds = 0.18f,
+                ShotFov = 0.72f, ShotPush = 0.041f, ShotRoll = 0.44f,
+            },
+        };
 
         /// <summary>The hands as fitted to the model's surface; a model that was never fitted keeps the points above.</summary>
         private static Entry Fitted(Entry e)

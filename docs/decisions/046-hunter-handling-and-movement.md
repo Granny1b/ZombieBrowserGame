@@ -1,0 +1,76 @@
+# ADR 046: The Hunter's handling and movement
+
+| | |
+|---|---|
+| **Status** | Accepted |
+| **State** | In work since 2026-12-24 |
+| **Date** | 2026-12-24 |
+| **Deciders** | Project owner ("also implement ChatGPT's most recent work"). Draft and build by Claude Code |
+| **Roadmap item** | Phase 7 look and feel |
+| **Supersedes / superseded by** | Adds to [ADR 028](028-the-hunters-look.md) (the look of the Hunter), [ADR 009](009-aim-sound-effects-and-senses.md) (camera feel) and [ADR 003](003-player-movement.md) (camera, animation) |
+
+## Context
+
+On 24 December 2026 ChatGPT, the project's artist, finished two deliveries for the player character:
+
+- **Movement**: 47 clips. Slow walk forward and along the four diagonals, uphill and downhill, starts and stops, turns of 45, 135 and 180 degrees, two landings, braking out of a sprint (standing and crouched), and the weapon coming up after a sprint.
+- **Handling**: 58 clips and one table of numbers (`Handling.json`). Every weapon kicks, settles and is held against the shoulder in its own way, has its own aiming camera, is folded in front of a wall and can be looked over; an empty magazine falls to the ground.
+
+The clips are made from bought ones and stay on the owner's PC. The numbers and formulas are the artist's own and are committed.
+
+## What does not change
+
+Everything here is a picture. No shot goes anywhere else, no timing changes, nothing new goes over the network, and the server is not touched. A clean clone without the art plays as before. ADR 028 H4 holds: arms are posed by formulas (our solver would overwrite the arms of a clip), legs come from clips.
+
+## Decisions
+
+### K1. The numbers of a weapon's feel are in one place
+
+`WeaponVisualDefinition.Feels` (`WeaponFeel`, one per model id; a weapon without one takes the first with the same hold). They start as the artist's values, are never hashed, and are changed in the Weapon Creator.
+
+### K2. The camera takes its own picture of each weapon
+
+Aiming distance, field of view, shoulder and time to aim come from the weapon's feel; crouched, during a reload and at a wall the camera stands a little farther back. The rig works on a copy of the settings; the asset is never written. A change of weapon while aiming is blended, never cut. During a change of shoulder the camera goes over the head, not through it.
+
+- The camera is part of the aim: shots start their ray at it. All of this therefore goes into the rig's `Pose`, before the shot is resolved, and must stay inside `ShotRules.ParallaxRadius` (0.8 m) at every moment of a shoulder change, standing and crouched. A test looks at all of them.
+- What a **shot** does to the camera (widening, push, roll) stays in `CameraFeel` and in the picture only, with the weapon's own numbers.
+- Through a scope nothing changes.
+
+### K3. Kick, shoulder and breath in the hands
+
+`WeaponHandling` uses the weapon's feel: rise, push, the chest that gives way and turns, the small swing back, calmer when crouched, and the weapon's sway with the steps. What climbs under automatic fire is still only `RecoilModel`.
+
+### K4. Out of a sprint
+
+The artist's carry in a sprint and the way back to the aim replace the pose model's where they measure at least as well (ADR 028 kept the old carry). A shot that is due is never late because of it.
+
+### K5. In front of a wall the weapon is folded
+
+When the level is closer than 1.7 m along the look, the weapon comes down and in, fully at 1.0 m (a bolt rifle 0.3 m earlier when crouched). The probe goes along the look, so a shot would hit that same wall. A shot raises the weapon at once and keeps it up for a moment: a fold never hides a shot. It is a picture and grants or refuses nothing.
+
+### K6. Looking a weapon over
+
+The key V, with a weapon at rest: 1.5 to 2.2 seconds. Any action, a hit, or a screen ends it at once. Only the player sees it: showing it to others would need a message, and nobody asked for one.
+
+### K7. The empty magazine falls
+
+Carbine, battle rifle and light pistol, reloaded from empty: a copy of the magazine falls where the reload lets go of it, bounces once and lies for some seconds. At most a handful at a time, from a pool, near the camera only, no physics bodies.
+
+### K8. Steps
+
+The slow ring of the blend tree (ADR 028 H4d) gets the forward walk and the four diagonals, each at the speed it was made for. Uphill and downhill are blended in by the slope under the feet. A landing is soft or hard by the speed of the fall. Starts, stops, braking and turns on the spot are used where they can follow a player who changes their mind at any moment; where they cannot, they are left out and the reason is written down here.
+
+### K9. Limits
+
+- The animation review (`AnimationLimits`) decides, and its limits are not loosened. Where the artist's pose measures worse than what the game has, the game keeps what it has.
+- Nothing allocates per frame or per shot. 20 armed players in a browser may cost at most 5 % more time per picture than before.
+- The page may grow by at most 2 MB.
+
+## Slices
+
+| # | What | State |
+|---|---|---|
+| 1 | The numbers of a weapon's feel | Done |
+| 2 | Legs (K8) | |
+| 3 | Hands (K3, K4, K5, pose of K6) | |
+| 4 | Camera, looking a weapon over, magazine, tool (K2, K6, K7, K1) | |

@@ -954,3 +954,130 @@ MonoBehaviour:
     MagazinePosition: {x: 0, y: 0, z: 0}
     MagazineHandEuler: {x: 0, y: 0, z: 0}
     ActionHandEuler: {x: 0, y: 0, z: 0}
+  Feels:
+  - ModelId: weapon.ar_carbine
+    Hold: 0
+    KickPitch: 2.62
+    KickBack: 0.031
+    ChestPitch: 0.78
+    ChestTwist: 0.62
+    SettleSeconds: 0.116
+    CrouchBrace: 0.22
+    InspectSeconds: 1.9
+    WallPitch: 58
+    DropsMagazine: 1
+    AimDistance: 1.87
+    AimFieldOfView: 46
+    AimShoulder: {x: 0.585, y: 0.168}
+    AimSeconds: 0.146
+    ShotFov: 0.67
+    ShotPush: 0.029
+    ShotRoll: 0.26
+  - ModelId: weapon.ar_battle
+    Hold: 0
+    KickPitch: 4.2
+    KickBack: 0.044
+    ChestPitch: 1.41
+    ChestTwist: 1.12
+    SettleSeconds: 0.154
+    CrouchBrace: 0.21
+    InspectSeconds: 2.03
+    WallPitch: 56
+    DropsMagazine: 1
+    AimDistance: 1.94
+    AimFieldOfView: 45
+    AimShoulder: {x: 0.6, y: 0.186}
+    AimSeconds: 0.166
+    ShotFov: 1.04
+    ShotPush: 0.042
+    ShotRoll: 0.38
+  - ModelId: weapon.sniper_bolt
+    Hold: 0
+    KickPitch: 7.7
+    KickBack: 0.041
+    ChestPitch: 2.12
+    ChestTwist: 1.07
+    SettleSeconds: 0.455
+    CrouchBrace: 0.23
+    InspectSeconds: 2.2
+    WallPitch: 67
+    DropsMagazine: 0
+    AimDistance: 1.94
+    AimFieldOfView: 42
+    AimShoulder: {x: 0.61, y: 0.18}
+    AimSeconds: 0.19
+    ShotFov: 1.18
+    ShotPush: 0.051
+    ShotRoll: 0.37
+  - ModelId: weapon.pistol_light
+    Hold: 1
+    KickPitch: 10.8
+    KickBack: 0.032
+    ChestPitch: 1.1
+    ChestTwist: 0.84
+    SettleSeconds: 0.18
+    CrouchBrace: 0.19
+    InspectSeconds: 1.5
+    WallPitch: 53
+    DropsMagazine: 1
+    AimDistance: 1.72
+    AimFieldOfView: 47
+    AimShoulder: {x: 0.56, y: 0.165}
+    AimSeconds: 0.144
+    ShotFov: 0.92
+    ShotPush: 0.037
+    ShotRoll: 0.39
+  - ModelId: weapon.pistol_heavy
+    Hold: 1
+    KickPitch: 19.8
+    KickBack: 0.055
+    ChestPitch: 2.4
+    ChestTwist: 1.62
+    SettleSeconds: 0.29
+    CrouchBrace: 0.17
+    InspectSeconds: 1.78
+    WallPitch: 54
+    DropsMagazine: 0
+    AimDistance: 1.84
+    AimFieldOfView: 46
+    AimShoulder: {x: 0.58, y: 0.178}
+    AimSeconds: 0.161
+    ShotFov: 1.42
+    ShotPush: 0.057
+    ShotRoll: 0.59
+  - ModelId: weapon.shotgun_pump
+    Hold: 2
+    KickPitch: 10
+    KickBack: 0.062
+    ChestPitch: 2.9
+    ChestTwist: 1.34
+    SettleSeconds: 0.4
+    CrouchBrace: 0.19
+    InspectSeconds: 2.06
+    WallPitch: 56
+    DropsMagazine: 0
+    AimDistance: 2.01
+    AimFieldOfView: 48
+    AimShoulder: {x: 0.6, y: 0.198}
+    AimSeconds: 0.177
+    ShotFov: 1.37
+    ShotPush: 0.063
+    ShotRoll: 0.49
+  - ModelId: weapon.melee_fireaxe
+    Hold: 3
+    KickPitch: 0
+    KickBack: 0
+    ChestPitch: 3.8
+    ChestTwist: 2.4
+    SettleSeconds: 0.285
+    CrouchBrace: 0.12
+    InspectSeconds: 2
+    WallPitch: 0
+    DropsMagazine: 0
+    AimDistance: 2.55
+    AimFieldOfView: 53
+    AimShoulder: {x: 0.61, y: 0.215}
+    AimSeconds: 0.18
+    ShotFov: 0.72
+    ShotPush: 0.041
+    ShotRoll: 0.44
