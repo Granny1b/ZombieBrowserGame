@@ -71,7 +71,7 @@ namespace Game.Weapons
             Field(Penetration, nameof(WeaponDefinitionDto.armorPenetrationPermille), 0, 1000, 50, _ => true, w => w.ArmorPenetrationPermille,
                 (w, v) => w.ArmorPenetrationPermille = v, "100 % = a vest does not help."),
             Field(Noise, nameof(WeaponDefinitionDto.noiseRadiusCm), 0, 50000, 500, _ => true, w => w.NoiseRadiusCm, (w, v) => w.NoiseRadiusCm = v,
-                "Zombies hear it up to here."),
+                "An ordinary zombie hears it at up to 40 % of this, some kinds at 60 %."),
             Field(BulletSpeed, nameof(WeaponDefinitionDto.muzzleVelocityCmPerS), 5000, 150000, 1000, w => IsGun(w) && w.Projectile, w => w.MuzzleVelocityCmPerS,
                 (w, v) => w.MuzzleVelocityCmPerS = v, "A bullet flies for at most 1 second."),
             Field(BeforeHit, nameof(WeaponDefinitionDto.windupMs), 0, 2000, 50, w => w.IsMelee, w => w.WindupMs, (w, v) => w.WindupMs = v,

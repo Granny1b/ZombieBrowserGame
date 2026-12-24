@@ -18,6 +18,7 @@ namespace Game.UI
         public event Action Cancelled;
 
         private bool _typing;
+        private float _pixelsPerUnit;
 
         protected override void Awake()
         {
@@ -48,6 +49,23 @@ namespace Game.UI
             }
 
             SetTyping(isFocused);
+            KeepCaretInPlace();
+        }
+
+        /// <summary>
+        /// When the window changes size, Unity goes on with the places of the letters it measured before: in an empty line the caret
+        /// then stands beside the field until something is typed.
+        /// </summary>
+        private void KeepCaretInPlace()
+        {
+            if (textComponent == null || textComponent.pixelsPerUnit == _pixelsPerUnit)
+            {
+                return;
+            }
+
+            _pixelsPerUnit = textComponent.pixelsPerUnit;
+            textComponent.cachedTextGenerator.Invalidate();
+            textComponent.SetVerticesDirty();
         }
 
         private void OnEnded()

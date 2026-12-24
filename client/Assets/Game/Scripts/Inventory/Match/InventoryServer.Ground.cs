@@ -201,7 +201,7 @@ namespace Game.Inventory.Match
                 }
             }
 
-            // Above either limit it costs whoever has the most there, so nobody can push out what others dropped, also not
+            // Above either limit it costs whoever has the most there, so one player alone cannot push out what others dropped, also not
             // with several characters or by leaving and coming back as a new one.
             while (_droppedAlive > 0)
             {
