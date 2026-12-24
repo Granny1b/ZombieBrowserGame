@@ -1,3 +1,8 @@
+4.1.5-zgz.4 (ZombieGrandZ vendored copy, not an upstream release)
+    - (f) Core/ServerSocket.cs, Core/ClientSocket.cs: TcpConfig noDelay true (was false), so Nagle's algorithm is off. Every
+      bundle is a write of its own; in a tick with a reliable message the second one (movement, zombies, reconcile) waited
+      in the kernel until the first was acknowledged.
+
 4.1.5-zgz.3 (ZombieGrandZ vendored copy, not an upstream release)
     - (e) Core/ClientSocket.cs: _client_onData looks at our own connection state, not at the socket's. Messages that arrive
       in the same frame as the close (a hidden browser tab, a long frame) were dropped, so a client never learned why the

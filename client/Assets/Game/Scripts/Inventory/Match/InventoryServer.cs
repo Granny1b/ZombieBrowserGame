@@ -21,6 +21,13 @@ namespace Game.Inventory.Match
         public const float BodySeconds = 10f * 60f;
         public const float DroppedSeconds = 10f * 60f;
         public const int MaxDropped = 1500;
+
+        /// <summary>
+        /// Of one character: a whole stash (200) and a full pack with what is worn (39), so an honest player loses nothing.
+        /// When everybody reaches it, <see cref="MaxDropped"/> still leaves each of 24 players 62 things.
+        /// </summary>
+        public const int MaxDroppedEach = 240;
+
         public const int RequestsPerSecond = 10;
         public const int RequestBurst = 20;
 
@@ -471,6 +478,7 @@ namespace Game.Inventory.Match
                         _dropAt = InFrontOf(character.Player, thrown ? ThrowDistance : 0.6f);
                     }
 
+                    _dropBy = character.Id;
                     OnCommitted(result);
                     Answer(character, request.Id, (InventoryReply)result.Error, result.Amount);
                 });

@@ -174,7 +174,7 @@ Two reviews of the finished code by independent agents, one looking only for way
 - One review round with two agents, one looking only for ways to double or lose an item: none found. Fixed from it: a cancel that could not be sent (too many requests waiting) is sent again, and the question line has its own canvas, over every game screen.
 - Tests: EditMode 1849 passed, 6 skipped, 0 failed; PlayMode 8 passed; `backend/Api.Tests` on PostgreSQL 16: 383 passed, 1 skipped (needs Docker). The screen's behaviour is tested through `TradeScreenRules`; the screen itself, the browser and two people trading were not tried.
 
-**Trying it:** F on a player in a safe zone asks; Y, N or Shift + N answers, also with the inventory open. The bot option `-botTrade S` trades for S seconds, then stays and logs what it has (0 = for ever). Server stats: `items.trades`.
+**Trying it:** F on a player in a safe zone asks; Y, N or Shift + N answers (since 2026-12-24 also 9 = yes and 0 = no, because a browser does not say which key carries the letter Y on the player's keyboard), also with the inventory open. The bot option `-botTrade S` trades for S seconds, then stays and logs what it has (0 = for ever). Server stats: `items.trades`.
 
 **Not checked:** the look and the feel of it with a person at the screen, the browser build, two people trading on the VM, and the Alder Vale map (the runs used the grey box).
 

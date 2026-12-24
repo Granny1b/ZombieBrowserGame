@@ -26,7 +26,7 @@ namespace Game.Trade.UI
         public static string Prompt(string name) => "[F]  Trade with " + name;
 
         public static string Question(string name) =>
-            name + " wants to trade with you.\n[Y] Yes     [N] No     [Shift + N] Not this player again";
+            name + " wants to trade with you.\n[Y] or [9] Yes     [N] or [0] No     [Shift + N] Not this player again";
 
         public static string Asking(string name) => "You asked " + name + " to trade. Waiting for an answer...";
 

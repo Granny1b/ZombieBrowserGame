@@ -10,7 +10,8 @@
         "Game.Inventory.Core",
         "Game.Trade.UI",
         "Game.UI",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [
         "Editor"

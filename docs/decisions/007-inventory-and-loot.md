@@ -147,7 +147,7 @@ The game server handles one request at a time on its main thread. Two players gr
 - **Loot spot:** a marker on the map with a loot table, the zone's tier and a refill time. It puts items on the ground or fills a crate.
 - **Containers are shared.** Everyone sees the same contents, first come first served, and several players can have one open.
 - **Refill** per Q5. A refill only tops up a spot that is empty. Dropped player items are not touched. Equal stacks are joined, and what does not fit in a crate is left out and never existed, so a rich roll fills a small crate instead of being refused (`InventoryWorld.Refill`). The refill count goes up on every attempt, whatever came of it, so the next attempt rolls something else.
-- **Items dropped by players** stay on the ground as long as a body (Q5). There is a limit per server (starting value 1500 ground items); above it the oldest go first. Every expired item is recorded.
+- **Items dropped by players** stay on the ground as long as a body (Q5). There is a limit per server (starting value 1500 ground items). Since 2026-12-24 nobody can push out what others dropped: at most 240 things per character (a whole stash and a full pack), its own oldest go first; above 1500 on the server, whoever has the most lying there loses its own oldest. Every expired item is recorded.
 - **Death** is one transaction: all equipment and backpack items move to a new `Body` container in the same slots. It runs on the `DeathEvent` of ADR 005. The dead player's new character starts with the Q3 kit. Bodies expire per Q5; what is left in them is destroyed and recorded.
 - **Leaving** per Q7 uses the same path: if the character is killed in those seconds, its items are on a body.
 

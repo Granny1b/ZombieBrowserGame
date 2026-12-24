@@ -29,10 +29,25 @@ namespace Game.Inventory.Match
         /// <summary>The server tick it disappears on, 0 = never.</summary>
         public uint Expires;
 
+        /// <summary>With what else its dropper has lying there; null for loot and containers.</summary>
+        public DroppedThings By;
+
         public GroundView View => new GroundView
         {
             Handle = Handle, Kind = Kind, Item = ItemType, Quantity = Quantity, Position = Position,
         };
+    }
+
+    /// <summary>What one character dropped and still lies there (ADR 007 I6).</summary>
+    internal sealed class DroppedThings
+    {
+        public Guid Character;
+
+        /// <summary>The oldest in front. Some were taken since.</summary>
+        public readonly Queue<GroundThing> Things = new Queue<GroundThing>();
+
+        /// <summary>Without the ones that were taken.</summary>
+        public int Alive;
     }
 
     /// <summary>
