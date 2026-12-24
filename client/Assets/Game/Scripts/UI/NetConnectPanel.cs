@@ -40,25 +40,29 @@ namespace Game.UI
                 : LaunchOptions.DefaultBotConnectUrl;
         }
 
+        /// <summary>Where the panel is drawn; empty when it is not.</summary>
+        internal static Rect Area(bool shown, bool technical) => shown ? new Rect(X, Y, Width, technical ? 200f : 62f) : default;
+
+        // Destroyed too: a panel that is gone must not keep its place from the clicks.
+        private void OnDisable() => PlayerInputSampler.PanelArea = default;
+
         private void OnGUI()
         {
             var session = NetServices.Session;
-            if (session == null)
-            {
-                return;
-            }
+            var launch = NetServices.Launch;
+            var interactive = launch == null || launch.Mode == LaunchMode.Interactive;
+            var technical = interactive || Debug.isDebugBuild; // an address and states say nothing to a player
 
             // Hide while playing with a captured mouse; Escape frees it and shows the panel again.
-            if (Cursor.lockState == CursorLockMode.Locked || PlayerInputSampler.ScreenOpen)
+            var shown = session != null && Cursor.lockState != CursorLockMode.Locked && !PlayerInputSampler.ScreenOpen;
+            var area = PlayerInputSampler.PanelArea = Area(shown, technical);
+            if (!shown)
             {
                 return;
             }
 
             _label ??= new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = true, normal = { textColor = Color.white } };
-            var launch = NetServices.Launch;
-            var interactive = launch == null || launch.Mode == LaunchMode.Interactive;
-            var technical = interactive || Debug.isDebugBuild; // an address and states say nothing to a player
-            GUILayout.BeginArea(new Rect(X, Y, Width, technical ? 200f : 62f), GUI.skin.box);
+            GUILayout.BeginArea(area, GUI.skin.box);
             if (technical)
             {
                 GUILayout.Label(Status(session), _label);

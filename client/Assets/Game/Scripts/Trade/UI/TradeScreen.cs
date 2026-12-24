@@ -32,6 +32,7 @@ namespace Game.Trade.UI
 
         private readonly ClientInventory _inventory;
         private readonly TradeTable _table = new TradeTable();
+        private readonly TradeOthers _others = new TradeOthers();
         private readonly List<Row> _backpack = new List<Row>();
         private readonly List<Row> _mine = new List<Row>();
         private readonly List<Row> _theirs = new List<Row>();
@@ -140,6 +141,7 @@ namespace Game.Trade.UI
         public void Update(in HudFrame frame)
         {
             var trade = _inventory.Trade;
+            _others.Look(trade, _inventory.TradeVersion);
             if (!trade.IsTrading)
             {
                 _leftOpen = false;
@@ -244,8 +246,8 @@ namespace Game.Trade.UI
 
         private void OnEnded(TradeEnd end, bool theirs)
         {
-            var partner = _inventory.Trade.Partner >= 0 ? _inventory.Trade.Partner : _promptedFor;
-            var text = TradeWords.Ended(end, theirs, PartnerName(partner));
+            var text = TradeWords.Ended(end, theirs, _others.NameAt(end, _inventory.Trade, _inventory.TradeVersion));
+            _others.Look(_inventory.Trade, _inventory.TradeVersion);
             if (IsOpen && !_over && !string.IsNullOrEmpty(text))
             {
                 _result = text; // the end of this trade, shown until the player goes back to the game
@@ -661,6 +663,83 @@ namespace Game.Trade.UI
         /// </summary>
         public static bool MayAnswer(bool asked, bool alive, bool keysAreFree, bool gameScreenOpen, bool typed) =>
             asked && alive && (keysAreFree || gameScreenOpen && !typed);
+    }
+
+    /// <summary>
+    /// Whom the end of a trade or question is about. The message that tells the end names nobody any more, and who left is
+    /// gone from <see cref="ClientPlayers"/> by then, so the numbers and the last names are kept from the frame before.
+    /// </summary>
+    public sealed class TradeOthers
+    {
+        private struct Person
+        {
+            private string _name;
+
+            /// <summary>The client id, -1 = nobody.</summary>
+            public int Id { get; private set; }
+
+            public static Person Nobody => new Person { Id = -1 };
+
+            /// <summary>A name that never came while the player was looked at may be there by now.</summary>
+            public string Name => TradeWords.NameOf(_name ?? ClientPlayers.NameOf(Id), Id);
+
+            public void Look(int clientId)
+            {
+                if (clientId != Id)
+                {
+                    (Id, _name) = (clientId, null);
+                }
+
+                var name = clientId >= 0 ? ClientPlayers.NameOf(clientId) : null;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    _name = name; // it may come late, and it stays when the player has left
+                }
+            }
+        }
+
+        private Person _partner = Person.Nobody;
+        private Person _asked = Person.Nobody;
+        private Person _asker = Person.Nobody;
+        private int _version;
+
+        /// <summary>Every frame, and after every end.</summary>
+        /// <param name="version"><see cref="ClientInventory.TradeVersion"/>.</param>
+        public void Look(TradeView trade, int version)
+        {
+            _version = version;
+            _partner.Look(trade.Partner);
+            _asked.Look(trade.Asking);
+            _asker.Look(trade.AskedBy);
+        }
+
+        /// <summary>The name for <see cref="TradeWords.Ended"/>, before <see cref="Look"/> has seen the message with the end.</summary>
+        public string NameAt(TradeEnd end, TradeView now, int version)
+        {
+            if (end == TradeEnd.NoRoom || end == TradeEnd.TooHeavy)
+            {
+                _partner.Look(now.Partner); // only the attempt is over: the trade goes on
+                return _partner.Id >= 0 ? _partner.Name : TradeWords.Somebody;
+            }
+
+            if (end != TradeEnd.Busy && _partner.Id >= 0)
+            {
+                return _partner.Name;
+            }
+
+            // A question ended, or it became a trade that was over before the client was told of it. It is the question that
+            // is gone now. After a message nobody looked at, it could be a question that was never seen here.
+            var asked = IsOver(_asked, now.Asking, now);
+            var asker = IsOver(_asker, now.AskedBy, now);
+            return version != _version + 1 || asked == asker && _asked.Id != _asker.Id ? TradeWords.Somebody
+                : asked ? _asked.Name
+                : asker ? _asker.Name
+                : TradeWords.Somebody;
+        }
+
+        /// <summary>Not when it became the trade that runs now: then the end is about somebody else.</summary>
+        private static bool IsOver(in Person before, int now, TradeView trade) =>
+            before.Id >= 0 && before.Id != now && before.Id != trade.Partner;
     }
 
     /// <summary>

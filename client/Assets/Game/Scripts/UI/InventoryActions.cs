@@ -332,7 +332,8 @@ namespace Game.UI
         }
 
         /// <summary>What a part changes, in the player's words: "Heard 70 % less far, no flash, damage -8 %".</summary>
-        public static string PartEffect(AttachmentDefinition part)
+        /// <param name="content">Its weapons, as they are now: spread is named only for guns that have some (ADR 009).</param>
+        public static string PartEffect(ItemContent content, AttachmentDefinition part)
         {
             if (part == null)
             {
@@ -350,8 +351,8 @@ namespace Game.UI
             if (e.Noise != 0) words.Add($"heard {Share(e.Noise)} % {(e.Noise < 0 ? "less far" : "further")}");
             if (e.Silenced) words.Add("no flash");
             Change("recoil", e.Recoil);
-            Change("spread", e.Spread);
-            Change("spread per shot", e.Bloom);
+            ChangeOnSome("spread", e.Spread, w => w.SpreadHipMillideg > 0 || w.SpreadAdsMillideg > 0 || w.SpreadMovingMillidegPerMps > 0);
+            ChangeOnSome("spread per shot", e.Bloom, w => w.BloomPerShotMillideg > 0 && w.BloomMaxMillideg > 0);
             Change("damage", e.Damage);
             Change("bullet speed", e.Velocity);
             if (e.Handling != 0) words.Add($"{Share(e.Handling)} % {(e.Handling > 0 ? "slower" : "faster")} to draw");
@@ -367,7 +368,55 @@ namespace Game.UI
                 }
             }
 
+            // A part takes a share of what the gun has, and a share of nothing is nothing.
+            void ChangeOnSome(string what, int permille, System.Predicate<WeaponDefinition> has)
+            {
+                var guns = permille != 0 ? OnWhichGuns(content, part, has) : null;
+                if (guns != null)
+                {
+                    Change(what + guns, permille);
+                }
+            }
+
             static string Share(int permille) => Percent(System.Math.Abs(permille));
+        }
+
+        /// <summary>
+        /// Empty when every gun the part changes has it, " on shotguns" when only some do, null when none does. A gun that comes
+        /// with the part does not count: there it changes nothing.
+        /// </summary>
+        private static string OnWhichGuns(ItemContent content, AttachmentDefinition part, System.Predicate<WeaponDefinition> has)
+        {
+            var guns = new List<WeaponDefinition>();
+            foreach (var weapon in content.Weapons.Weapons)
+            {
+                if (part.Fits(weapon) && content.Parts.StandardOf(weapon, part.Slot) != part)
+                {
+                    guns.Add(weapon);
+                }
+            }
+
+            var with = guns.FindAll(has);
+            if (with.Count == 0 || with.Count == guns.Count)
+            {
+                return with.Count == 0 ? null : string.Empty;
+            }
+
+            var names = new List<string>();
+            foreach (var type in WeaponWords.Types)
+            {
+                var some = with.FindAll(w => w.Class == type);
+                if (some.Count > 0 && some.Count == guns.FindAll(w => w.Class == type).Count)
+                {
+                    names.Add(WeaponWords.Type(type).ToLowerInvariant() + "s");
+                }
+                else
+                {
+                    names.AddRange(some.ConvertAll(WeaponWords.Name));
+                }
+            }
+
+            return " on " + (names.Count > 3 ? "some guns" : string.Join(" and ", names));
         }
 
         /// <summary>The weapons a part goes on: names for a few, "every gun" for all.</summary>
@@ -600,7 +649,8 @@ namespace Game.UI
 
             if (settings.PartNumber > 0)
             {
-                return PartEffect(content.PartOf(settings.PartNumber)) + "\n" + FitsOn(content, item.Item);
+                var effect = PartEffect(content, content.PartOf(settings.PartNumber));
+                return (effect.Length > 0 ? effect + "\n" : string.Empty) + FitsOn(content, item.Item);
             }
 
             if (settings.ArmorPermille > 0)

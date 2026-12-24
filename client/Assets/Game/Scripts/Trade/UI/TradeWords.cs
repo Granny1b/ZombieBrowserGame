@@ -19,6 +19,9 @@ namespace Game.Trade.UI
         public const string New = "NEW  ";
         public const string Nothing = "Nothing";
 
+        /// <summary>When it is not certain whom something is about: no name is better than a wrong one.</summary>
+        public const string Somebody = "The other player";
+
         /// <summary>The backpack list when it is longer than the panel.</summary>
         public static string BackpackPage(int first, int shown, int count) =>
             count <= shown ? YourBackpack : $"YOUR BACKPACK  {first + 1}-{Math.Min(first + shown, count)} of {count}  (wheel to scroll)";

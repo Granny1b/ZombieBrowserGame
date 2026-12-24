@@ -46,6 +46,8 @@ Not chosen: parts as items of their own with the weapon as owner. Every move, tr
 | Large magazine | magazine | rifles | +10 rounds, reload +15 % |
 | Metal stock | stock | shotgun (the rifles have one) | recoil -15 %, handling +8 % |
 
+With the numbers of 2026-12-24 only the pump shotgun has spread, and no gun has spread per shot: the red dot's spread -10 % works on shotguns only, and the vertical grip's bloom -10 % does nothing. The item's text says so; the data is unchanged.
+
 Every part costs something or takes the place of another. The silencer matters most with many zombies: they hear shots.
 
 ## Part 2, in this order

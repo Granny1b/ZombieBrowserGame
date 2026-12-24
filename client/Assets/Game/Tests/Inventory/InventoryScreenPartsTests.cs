@@ -226,10 +226,10 @@ namespace Game.Inventory.Tests
             Assert.That(InventoryActions.KnowsParts(Content, $"{Silencer},attachment.not_yet_known"), Is.False);
             Assert.That(InventoryActions.KnowsParts(Content, "weapon.ar_carbine"), Is.False, "not a part");
             var silencer = Content.PartOf(Content.Catalog[Item(Silencer)].PartNumber);
-            Assert.That(InventoryActions.PartEffect(silencer), Does.StartWith("Heard ").And.Contain("less far").And.Contain("no flash"));
+            Assert.That(InventoryActions.PartEffect(Content, silencer), Does.StartWith("Heard ").And.Contain("less far").And.Contain("no flash"));
             foreach (var part in Content.Parts.Attachments)
             {
-                Assert.That(InventoryActions.PartEffect(part), Is.Not.Empty, part.Id);
+                Assert.That(InventoryActions.PartEffect(Content, part), Is.Not.Empty, part.Id);
                 Assert.That(InventoryActions.FitsOn(Content, Item(part.Id)),
                     part.Id == "attachment.scope_long" ? Does.EndWith("has one already") : Does.StartWith("Fits "), part.Id);
             }
@@ -242,6 +242,53 @@ namespace Game.Inventory.Tests
             var fitted = InventoryActions.GunLine(Content, carbine, 12, $"{Silencer},{LargeMagazine},attachment.not_yet_known");
             Assert.That(fitted, Does.Contain($"/ {Content.Catalog[carbine].MagazineSize + Content.Catalog[Item(LargeMagazine)].PartRounds} rounds, with "));
             Assert.That(fitted, Does.Contain(Content.NameOf(Item(Silencer))).And.Contain(Content.NameOf(Item(LargeMagazine))));
+        }
+
+        /// <summary>A share of nothing is nothing, and most guns have no spread (ADR 009). The numbers can change while the game runs.</summary>
+        [Test]
+        public void APart_PromisesLessSpread_OnlyOnGunsThatHaveSome()
+        {
+            var weapons = PublishedCatalog.Copy(Content.Weapons);
+            var part = ScriptableObject.CreateInstance<AttachmentDefinition>();
+            try
+            {
+                var guns = weapons.Weapons.Where(w => !w.IsMelee).ToArray();
+                Assert.That(guns.Length, Is.GreaterThan(3));
+                for (var i = 0; i < guns.Length; i++)
+                {
+                    guns[i].Class = i == 0 ? WeaponClass.Shotgun : i < 3 ? WeaponClass.AssaultRifle : WeaponClass.Pistol;
+                    guns[i].AttachmentSlots |= AttachmentSlotFlags.Optic;
+                    guns[i].SpreadHipMillideg = guns[i].SpreadAdsMillideg = guns[i].SpreadMovingMillidegPerMps = 0;
+                    guns[i].BloomPerShotMillideg = guns[i].BloomMaxMillideg = 0;
+                }
+
+                part.Slot = AttachmentSlotFlags.Optic;
+                part.Effects = new AttachmentEffects { Spread = -100, Bloom = -200, Handling = -50 };
+                var content = new ItemContent(ItemCatalogDefinition.Load(), weapons, Content.Parts);
+                string Effect() => InventoryActions.PartEffect(content, part);
+                Assert.That(Effect(), Is.EqualTo("5 % faster to draw"), "no gun has any");
+
+                guns[0].SpreadAdsMillideg = 3000;
+                Assert.That(Effect(), Is.EqualTo("Spread on shotguns -10 %, 5 % faster to draw"));
+                guns[1].SpreadMovingMillidegPerMps = 10;
+                Assert.That(Effect(), Does.StartWith($"Spread on shotguns and {WeaponWords.Name(guns[1])} -10 %"), "one rifle of two");
+                part.Classes = new[] { WeaponClass.Shotgun };
+                Assert.That(Effect(), Does.StartWith("Spread -10 %"), "every gun it fits");
+                part.Classes = new[] { WeaponClass.Pistol };
+                Assert.That(Effect(), Is.EqualTo("5 % faster to draw"), "it does not fit the guns that have some");
+
+                part.Classes = new WeaponClass[0];
+                part.Effects.Spread = 0;
+                guns[1].BloomPerShotMillideg = guns[2].BloomPerShotMillideg = 100;
+                Assert.That(Effect(), Is.EqualTo("5 % faster to draw"), "it may not grow");
+                guns[1].BloomMaxMillideg = guns[2].BloomMaxMillideg = 500;
+                Assert.That(Effect(), Does.StartWith("Spread per shot on rifles -20 %"));
+            }
+            finally
+            {
+                Object.DestroyImmediate(part);
+                PublishedCatalog.Drop(weapons);
+            }
         }
 
         /// <summary>The page before the match: a part this version does not know must keep the character out, and say so.</summary>
