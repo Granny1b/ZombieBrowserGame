@@ -8,10 +8,10 @@ namespace Game.Zombies.Server
     /// <summary>
     /// The minimal AI and movement of ADR 006 Z5: idle, wander, chase the nearest visible player, attack. It decides at a
     /// keyframe and gives the zombie its next one. It walks straight where it can and along a path (<see cref="IZombiePaths"/>)
-    /// where something is in the way. Shots draw it (<see cref="Hear"/>), and so does whoever hits it. It never goes into a
-    /// safe zone (<see cref="MapInfo.IsSafe"/>) and neither picks nor follows with its eyes a player who is
-    /// <see cref="ZombiePrey.Ignored"/>; a blow under way still lands on them and their shots are still heard (the damage rules
-    /// decide what a blow does).
+    /// where something is in the way. Shots draw it (<see cref="Hear"/>), and so does whoever hits it. When it leaves a player it
+    /// sees for another one: <see cref="Turns"/>. It never goes into a safe zone (<see cref="MapInfo.IsSafe"/>) and neither
+    /// picks nor follows with its eyes a player who is <see cref="ZombiePrey.Ignored"/>; a blow under way still lands on them
+    /// and their shots are still heard (the damage rules decide what a blow does).
     /// </summary>
     internal sealed class ZombieBrain
     {
@@ -27,6 +27,9 @@ namespace Game.Zombies.Server
         private const float StopShare = 0.7f;
         private const float StartShare = 0.85f;
         private const int MaxSightRays = 3;
+
+        /// <summary>Another player is clearly nearer at less than this share of the distance: between the two it does not swing.</summary>
+        private const float ClearlyNearer = 0.6f;
         private const int StuckDecisions = 5;
 
         /// <summary>Paths asked for in one tick, over the whole crowd: whoever waits keeps walking on its old one.</summary>
@@ -86,8 +89,15 @@ namespace Game.Zombies.Server
                 return; // it is about to react to a hit or an earlier sound
             }
 
-            var reacts = tick + (atOnce ? 0u : (uint)(z.Next01() * CombatUnits.MsToTicks(z.Settings.HearingDelayMs)));
-            z.HeardTick = z.Heard ? System.Math.Min(z.HeardTick, reacts) : reacts; // noise without end must not put it off
+            if (atOnce)
+            {
+                z.HeardTick = tick;
+            }
+            else if (!z.Heard) // more noise while it waits neither puts it off nor hurries it
+            {
+                z.HeardTick = tick + (uint)(z.Next01() * CombatUnits.MsToTicks(z.Settings.HearingDelayMs));
+            }
+
             z.Heard = true;
             z.HeardFrom = entityId;
             z.HeardAt = place;
@@ -495,6 +505,8 @@ namespace Game.Zombies.Server
         private bool FindTarget(ZombieInstance z, Vector3 feet, uint tick, List<ZombiePrey> players)
         {
             var settings = z.Settings;
+            var hitBy = z.HitBy;
+            z.HitBy = -1;
             if (z.Target >= 0)
             {
                 var tracking = tick - z.TargetSeen <= (uint)CombatUnits.MsToTicks(settings.TrackMs);
@@ -510,7 +522,7 @@ namespace Game.Zombies.Server
                 }
                 else if (Sees(z, feet, current, 1.2f, 360f))
                 {
-                    See(z, current, tick);
+                    See(z, Turns(z, feet, current, hitBy, tick, players, out var other) ? other : current, tick);
                     return true;
                 }
                 else if (tick < z.GiveUpAt)
@@ -569,6 +581,75 @@ namespace Game.Zombies.Server
 
             return false;
         }
+
+        /// <summary>
+        /// Whether it leaves <paramref name="current"/>, whom it sees, for another player it sees: for who hit it
+        /// (<paramref name="hitBy"/>), or for the nearest who is clearly nearer. At most one ray, and none without such a player.
+        /// <para>Two who hit it in turn must not keep it running to and fro. After a hit turned it, it stays with that player for
+        /// as long as it takes to run about as far as it sees; until then only somebody clearly nearer gets it, so each change
+        /// brings it closer to its prey. And a hit from afar never takes it off somebody clearly nearer. That holds for who is on
+        /// its level: whoever stands high up may be out of its reach, and must not keep it from the others, also not by a hit.</para>
+        /// </summary>
+        private bool Turns(ZombieInstance z, Vector3 feet, in ZombiePrey current, int hitBy, uint tick, List<ZombiePrey> players,
+            out ZombiePrey other)
+        {
+            var free = tick >= z.HoldUntil || current.EntityId != z.HoldFor;
+            var high = !OnLevel(feet, current);
+            if (hitBy != current.EntityId && TryFind(players, hitBy, out other) && !other.Ignored &&
+                (IsNearer(feet, other, current, free) || (free || high && OnLevel(feet, other)) && !IsNearer(feet, current, other, false)))
+            {
+                if (!Sees(z, feet, other, 1.2f, 360f))
+                {
+                    return false;
+                }
+
+                z.HoldFor = other.EntityId;
+                z.HoldUntil = tick + (uint)CombatUnits.MsToTicks(z.Settings.LoseTargetMs);
+                return true;
+            }
+
+            // The nearest, or the one after those it has looked for in vain, so that they do not hide the others.
+            other = default;
+            var beyond = -1f;
+            for (var skip = z.Hidden; skip >= 0; skip--)
+            {
+                var best = float.PositiveInfinity;
+                var found = -1;
+                for (var i = 0; i < players.Count; i++)
+                {
+                    if (players[i].Ignored || !IsNearer(feet, players[i], current, free && high))
+                    {
+                        continue;
+                    }
+
+                    var distance = (players[i].Feet - feet).sqrMagnitude;
+                    if (distance > beyond && distance < best)
+                    {
+                        best = distance;
+                        found = i;
+                    }
+                }
+
+                if (found < 0)
+                {
+                    z.Hidden = 0;
+                    return false;
+                }
+
+                (beyond, other) = (best, players[found]);
+            }
+
+            var seen = Sees(z, feet, other, 1f, z.Settings.SightDegrees);
+            z.Hidden = seen ? 0 : z.Hidden + 1;
+            return seen;
+        }
+
+        /// <summary>Whether <paramref name="a"/> is clearly nearer than <paramref name="b"/>, and on its level unless any height will do.</summary>
+        private static bool IsNearer(Vector3 feet, in ZombiePrey a, in ZombiePrey b, bool anyHeight) =>
+            (a.Feet - feet).sqrMagnitude < (b.Feet - feet).sqrMagnitude * (ClearlyNearer * ClearlyNearer) &&
+            (anyHeight || OnLevel(feet, a));
+
+        private static bool OnLevel(Vector3 feet, in ZombiePrey prey) => Mathf.Abs(prey.Feet.y - feet.y) < AttackHeight;
 
         private bool Sees(ZombieInstance z, Vector3 feet, in ZombiePrey prey, float rangeScale, float degrees)
         {

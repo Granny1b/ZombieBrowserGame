@@ -48,6 +48,16 @@ namespace Game.Zombies.Server
         /// <summary>When it forgets a target it does not see.</summary>
         public uint GiveUpAt;
 
+        /// <summary>Another player than its target who hit it since it last decided, -1 = nobody.</summary>
+        public int HitBy = -1;
+
+        /// <summary>A hit turned it to this player: until then only somebody clearly nearer takes it off them again.</summary>
+        public int HoldFor = -1;
+        public uint HoldUntil;
+
+        /// <summary>How many of the nearer players it has looked for in vain since it last began with the nearest.</summary>
+        public int Hidden;
+
         // A sound it will react to: who made it, where, and when it turns its head.
         public bool Heard;
         public int HeardFrom;

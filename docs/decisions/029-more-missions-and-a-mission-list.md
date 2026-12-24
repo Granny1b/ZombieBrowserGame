@@ -18,6 +18,8 @@ The island has places for 31 missions and two of them worked. `DISTRICTS.md`, th
 
 **L2. The table's actions as our two kinds of step.** Everything done with the hands is a *Hold*, longer with the risk (1.5 to 5 s). Two actions are waiting by nature and are a *Stay* within 4 m: listening to the ranger channel (8 s) and waiting for the water test (10 s). Where the table lets something come at a sound, the step is loud (30 to 90 m, a rifle shot is about 100). The table's special zombies are not there: the ordinary ones hear the noise.
 
+*Corrected 2026-12-24:* these metres are now what a normal zombie hears (ADR 033, "Loud steps since 2026-12-24"). A rifle shot has 110 as its number but is heard at 44 m.
+
 **L3. Rewards: things from the loot tables of such places, about two or three loot places' worth.** Risk 1 gives food, water, bandages, a small backpack or an axe. Risk 2 more of it and pistol or shotgun rounds. Risk 3 also rifle rounds and a medkit. No gun, no armour: those stay with the loot and Fort Kestrel. All numbers are the owner's in `Tools > Mission Editor`.
 
 **L4. The risk comes from the map, not from the mission.** A mission has the risk of the most dangerous zone that one of its places lies in (`MissionZones`). A second number in the mission could disagree with the sign on the map. Places in two zones (Fort Kestrel and Western pasture overlap) count for the more dangerous one, also in "Missions here".

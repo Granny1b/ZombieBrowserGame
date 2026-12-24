@@ -116,6 +116,13 @@ Decisions are made every 3rd tick, and each sets the position 3 ticks ahead. **T
 
 States: idle, wander, chase the nearest visible living player, attack, dead. Sight is distance, angle and one level ray. An attack starts with a windup the player can see; at the impact tick the server checks reach, arc, level and that the target is alive, so stepping back dodges it. There is no path-finding: a zombie slides along walls and can get stuck behind them. NavMesh is Phase 6.
 
+*Changed 2026-12-24.* A zombie that saw its player used to keep to that one, whoever stood beside it or hit it, so one player far off could hold a whole pack while another killed it without risk. Now, while it sees its target, it also turns
+
+- to another player it sees who is **clearly nearer**: less than 0.6 of the distance, so that it does not swing between two;
+- to a player it sees who **hit it**. After that it stays with them for the time after which it gives up somebody it cannot see (`LoseTargetMs`, 10 s). Until then only somebody clearly nearer gets it. In 10 s it runs 24 m, about as far as it sees, so two who shoot in turn cannot keep it going to and fro between them. And a hit from afar does not take it off somebody clearly nearer.
+
+The 10 s count only for the player who hit it: once it follows somebody else, because that one hid or left, they no longer matter. A player 1.5 m or more above or below it, on a roof for instance, does not shield the others: a hit by somebody on its level always takes it off that one, who does not get it back during those 10 s, and being near does not count from up there. Players it ignores (safe zone, god mode) never turn it. Guards of missions are ordinary zombies in this. It costs one more sight ray per decision at most, and only when there is such a player. Out of reach of the rule: whoever hits it from further than it sees (30 m) while it sees another one; and one player can still run ahead of a pack while others shoot it from further off, as one alone can.
+
 **Zombies and players do not block each other.** Clients predict their own movement and draw zombies in the past, so a solid zombie would cause corrections (the problem ADR 004 solved for players). The zombie keeps its distance on its own side; zombies also keep apart from each other.
 
 ### Z6. Replication

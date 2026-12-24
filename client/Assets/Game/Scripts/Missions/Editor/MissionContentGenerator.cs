@@ -233,7 +233,7 @@ namespace Game.Missions.Editor
                         Step("T01-1", "Find the missing patrols", MissionStepKind.Hold, 3f, 2f),
                         Step("T01-2", "Match the incident reports", MissionStepKind.Hold, 3f, 2f),
                         Step("T01-3", "Collect the clinic tags", MissionStepKind.Hold, 2f, 2f),
-                        Step("T01-4", "Broadcast the names", MissionStepKind.Stay, 12f, 4f, 120f, guard: "zombie.watch_commander"),
+                        Step("T01-4", "Broadcast the names", MissionStepKind.Stay, 12f, 4f, 60f, guard: "zombie.watch_commander"),
                     },
                     ("ammo.9mm", 60), ("ammo.556", 60), ("ammo.12g", 20), ("med.medkit", 2)),
                 Mission("mission.07", "The Wrong Lane", "East evacuation",

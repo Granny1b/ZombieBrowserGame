@@ -249,7 +249,10 @@ namespace Game.Zombies
         /// <summary>False when the client never got a message. The counts start over.</summary>
         bool TakeClientStats(int clientId, out ZombieClientStats stats);
 
-        /// <summary>Something loud at a place on the ground, which everybody within <paramref name="metres"/> hears.</summary>
+        /// <summary>
+        /// Something loud at a place on the ground that is not a shot. A normal zombie hears it within <paramref name="metres"/>,
+        /// one with better ears (<see cref="ZombieSettings.HearingPermille"/>) further.
+        /// </summary>
         void MakeNoise(int entityId, Vector3 place, float metres);
 
         /// <summary>Whether a living zombie is within <paramref name="metres"/> of a place.</summary>

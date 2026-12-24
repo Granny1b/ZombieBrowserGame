@@ -28,6 +28,8 @@ The first slice is two missions: **For Whom It Rings** (St Brigid, three steps) 
 
 **M6. Loud steps.** A step can have a distance at which zombies hear it. The server makes the sound every 2 seconds while the bar runs, through the same hearing as shots.
 
+*Changed 2026-12-24:* the distance is now the one at which a normal zombie really hears it. Before, it was taken like a weapon's noise radius, of which a zombie hears 40 % (ADR 009), so every loud step reached less than half of what the editor said. What that does in play: ADR 033.
+
 **M7. Data.** `MissionDefinition` assets in `Content/Missions`, listed in `MissionCatalog` (its order is on the wire: append only). The catalog's hash is part of the join check, so a client with other missions is told to load the page again. `Tools > Mission Editor` changes them in plain words. A server build fails on a broken mission, on a reward that does not exist, and on a map that lacks a place a mission needs.
 
 **M8. The map and the missions meet in names only.** The map generator puts a `MissionStation` (id and position) for every marker in a root `Missions` of the generated, git-ignored scene. A mission step names the id. A scene without stations, like the grey box, has no missions.

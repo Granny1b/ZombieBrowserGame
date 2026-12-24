@@ -47,6 +47,9 @@ namespace Game.Zombies
     [Serializable]
     public sealed class ZombieSettings
     {
+        /// <summary>The ears of a normal zombie. What is not a shot is written in the metres at which one of these hears it.</summary>
+        public const int NormalHearingPermille = 400;
+
         [Header("Health (centi-HP: 100 = 1 HP)")]
         public int BodyHealthCentiHp = 10000;
         public int HeadHealthCentiHp = 5000;
@@ -96,10 +99,12 @@ namespace Game.Zombies
         [Tooltip("It notices a player this close in any direction, cm.")] public int NoticeCm = 300;
         [Tooltip("After it lost sight of a player it knows where they are for this long (it hears them run), ms.")]
         public int TrackMs = 3000;
-        [Tooltip("It gives up a player it has not seen for this long, ms. The way to a sound it heard comes on top.")]
+        [Tooltip("It gives up a player it has not seen for this long, ms. The way to a sound it heard comes on top. " +
+                 "A hit turns it to another player at most once in this time, unless that one is much nearer.")]
         public int LoseTargetMs = 10000;
-        [Tooltip("How well it hears: the share of a weapon's noise radius within which a shot draws it, permille.")]
-        public int HearingPermille = 400;
+        [Tooltip("How well it hears: the share of a weapon's noise radius within which a shot draws it, permille. " +
+                 "400 is normal: it hears glass and loud mission steps as far away as they say; with 600 half again as far.")]
+        public int HearingPermille = NormalHearingPermille;
         [Tooltip("The longest it takes to react to a sound, ms (each zombie and time a random part of it).")]
         public int HearingDelayMs = 700;
         [Tooltip("It hears a sprinting player this close and goes to look, cm (through walls too, like a shot). 0 = never.")]

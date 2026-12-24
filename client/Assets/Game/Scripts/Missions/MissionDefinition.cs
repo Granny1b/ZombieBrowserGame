@@ -60,7 +60,7 @@ namespace Game.Missions
         [Min(0.5f), Tooltip("How near the player must be, metres.")]
         public float RadiusM = 2f;
 
-        [Min(0f), Tooltip("Zombies hear it this far away while somebody works on it, metres. 0 = silent.")]
+        [Min(0f), Tooltip("A normal zombie hears it this far away while somebody works on it, metres. 0 = silent.")]
         public float NoiseM;
 
         [Tooltip("Zombies that come for this step. The mission never waits for them.")]

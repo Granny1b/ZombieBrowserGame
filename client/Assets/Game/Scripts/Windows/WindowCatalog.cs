@@ -47,7 +47,7 @@ namespace Game.Windows
         [Tooltip("Left, right, sill, lintel: level boxes that keep everybody out of the opening, whole or broken.")]
         public WindowBox[] Frame = new WindowBox[4];
 
-        [Tooltip("How far zombies hear the break, metres.")]
+        [Tooltip("How far away a normal zombie hears the break, metres.")]
         [Range(0f, 60f)] public float NoiseRadiusM = 15f;
 
         [Tooltip("How long the shatter plays before the shards lie on the floor, seconds.")]

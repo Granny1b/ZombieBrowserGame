@@ -250,7 +250,7 @@ namespace Game.Missions.Editor
             box.Add(ToolUi.Field("What to do", kind));
             box.Add(Number("How long (seconds)", step.Seconds, "Change time", value => step.Seconds = value, null));
             box.Add(Number("How near (metres)", step.RadiusM, "Change distance", value => step.RadiusM = value, null));
-            box.Add(Number("Zombies hear it (metres)", step.NoiseM, "Change noise", value => step.NoiseM = value, "0 = silent; a rifle shot is about 100"));
+            box.Add(Number("Zombies hear it (metres)", step.NoiseM, "Change noise", value => step.NoiseM = value, "0 = silent. As far as a normal zombie really hears it: running feet about 12, a rifle shot about 45."));
             AddGuard(box, step.Guard);
             return box;
         }
