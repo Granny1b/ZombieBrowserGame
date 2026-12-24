@@ -17,7 +17,7 @@ namespace Game.Net.FishNet.Admin.Tests
         }
 
         [Test]
-        public void BothMessages_GoThroughOurCodec_AndCorruptDataGivesNone()
+        public void EveryMessage_GoesThroughOurCodec_AndCorruptDataGivesNone()
         {
             RunGeneratedInitializer("GeneratedWriters___Internal");
             RunGeneratedInitializer("GeneratedReaders___Internal");
@@ -41,6 +41,15 @@ namespace Game.Net.FishNet.Admin.Tests
                 Assert.That(new Reader(bytes, null).Read<AdminStateBroadcast>().Message.Answers, Is.EqualTo(message.Answers));
                 cut = new ArraySegment<byte>(bytes.Array, bytes.Offset, bytes.Count - 1);
                 Assert.That(new Reader(cut, null).Read<AdminStateBroadcast>().Message, Is.Null);
+
+                writer.Clear();
+                writer.Write(new ServerNewsBroadcast { News = new ServerNews { Kind = ServerNewsKind.Restart, Seconds = 30 }, Valid = true });
+                bytes = writer.GetArraySegment();
+                Assert.That(bytes.Count, Is.EqualTo(2));
+                var news = new Reader(bytes, null).Read<ServerNewsBroadcast>();
+                Assert.That(news.Valid && news.News.Kind == ServerNewsKind.Restart && news.News.Seconds == 30);
+                cut = new ArraySegment<byte>(bytes.Array, bytes.Offset, 1);
+                Assert.That(new Reader(cut, null).Read<ServerNewsBroadcast>().Valid, Is.False);
             }
             finally
             {

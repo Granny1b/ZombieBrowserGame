@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Game.Contracts.Content;
 using Game.Net;
+using Game.Net.Combat;
 
 namespace Game.Weapons
 {
@@ -19,12 +20,20 @@ namespace Game.Weapons
         /// <summary>The published version in use; 0 = the numbers of the build.</summary>
         public static long Version { get; private set; }
 
+        /// <summary>
+        /// Server: what it was told to play: 0 = the numbers of the build, a version, or <see cref="WeaponVersionLoader.Latest"/>.
+        /// Only with the last one does a restart bring what was published meanwhile (ADR 045). Not <see cref="Version"/> when
+        /// the API did not answer, or when this build cannot play that version.
+        /// </summary>
+        public static long Asked { get; set; }
+
         /// <summary>The game starts: these are the build's numbers. Null = a scene without weapons.</summary>
         /// <param name="moreChecks">What else must accept a version before it is used: the items, which know weapons but not the other way round.</param>
         public static void Begin(WeaponCatalog build, Func<WeaponCatalog, IEnumerable<string>> moreChecks = null)
         {
             _build = build;
             _moreChecks = moreChecks;
+            Asked = 0;
             UseBuild();
         }
 
@@ -43,6 +52,32 @@ namespace Game.Weapons
             // and there is one only when a server came back with other numbers.
             Set(next, snapshot.version.id);
             return true;
+        }
+
+        /// <summary>Would this process accept the version? Asks everything that <see cref="TryUse"/> asks and changes nothing.</summary>
+        public static bool Check(ContentSnapshotResponse snapshot, List<string> problems)
+        {
+            var copy = PublishedCatalog.TryMake(_build, snapshot, problems, _moreChecks);
+            if (copy == null)
+            {
+                return false;
+            }
+
+            PublishedCatalog.Drop(copy);
+            return true;
+        }
+
+        /// <summary>
+        /// The recoil a weapon has in the build, as a copy: the 100 % of its strength. Percent of the running one would add up
+        /// rounding, and from 0 % there would be no way back.
+        /// </summary>
+        /// <returns>False = the build has no such weapon, or one without recoil.</returns>
+        public static bool TryGetRecoilOfBuild(string weaponId, out RecoilKick[] kicks, out int loopStart)
+        {
+            var weapon = _build != null ? _build.FindWeapon(weaponId) : null;
+            kicks = weapon != null && weapon.RecoilPattern != null ? (RecoilKick[])weapon.RecoilPattern.Clone() : Array.Empty<RecoilKick>();
+            loopStart = weapon != null ? weapon.RecoilLoopStart : 0;
+            return Array.Exists(kicks, k => k.PitchMillideg != 0 || k.YawMillideg != 0);
         }
 
         private static void Set(WeaponCatalog catalog, long version)

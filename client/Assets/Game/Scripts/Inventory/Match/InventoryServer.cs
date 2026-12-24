@@ -330,6 +330,35 @@ namespace Game.Inventory.Match
             }
         }
 
+        public bool TryLook(IInventoryPlayer player, List<CarriedItem> into)
+        {
+            into.Clear();
+            if (!_characters.TryGetValue(player, out var character))
+            {
+                return false;
+            }
+
+            if (!character.Dead)
+            {
+                SyncRounds(character); // as before every save: also what was fired since the last reload
+            }
+
+            Look(InventoryPlace.Equipment, character.Items.Equipment, into);
+            Look(InventoryPlace.Backpack, character.Items.Backpack, into);
+            return true;
+        }
+
+        private static void Look(InventoryPlace place, ItemContainer container, List<CarriedItem> into)
+        {
+            for (var slot = 0; slot < container.SlotCount; slot++)
+            {
+                if (!container[slot].IsEmpty)
+                {
+                    into.Add(new CarriedItem(place, slot, container[slot]));
+                }
+            }
+        }
+
         /// <summary>Nothing under way happens any more, and every fired round is on record.</summary>
         private void Finish(Character character)
         {

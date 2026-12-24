@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using Game.Inventory;
 using Game.Net;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Admin
@@ -35,6 +37,60 @@ namespace Game.Admin
 
         /// <summary>Changes something about the world of this server, e.g. its weather (ADR 044): <see cref="AdminRequest.World"/>.</summary>
         World = 13,
+
+        /// <summary>Which weapon numbers the server plays, and the newest published versions (ADR 045).</summary>
+        Versions = 14,
+
+        /// <summary>
+        /// Publishes the running numbers with <see cref="AdminRequest.Changes"/>, then the server starts again in
+        /// <see cref="AdminRequest.Seconds"/>.
+        /// </summary>
+        Publish = 15,
+
+        /// <summary>The same with the numbers of an older <see cref="AdminRequest.Version"/>.</summary>
+        BackTo = 16,
+
+        /// <summary>The server starts again in <see cref="AdminRequest.Seconds"/>.</summary>
+        Restart = 17,
+
+        /// <summary>Ends the countdown, also another admin's.</summary>
+        StopRestart = 18,
+
+        /// <summary>One line for everybody, on the screen and not in the chat.</summary>
+        Say = 19,
+
+        /// <summary>Those within <see cref="AdminRequest.Metres"/> of the admin; guards of missions stay.</summary>
+        RemoveZombies = 20,
+
+        /// <summary>A crate with one kind of thing: <see cref="AdminRequest.Item"/>, <see cref="AdminRequest.Amount"/>.</summary>
+        ItemCrate = 21,
+
+        /// <summary>What the player carries, once.</summary>
+        Bag = 22,
+
+        /// <summary>The bans and mutes that still last, also of players who are not here.</summary>
+        Bans = 23,
+
+        /// <summary>Ends one of them: <see cref="AdminRequest.Account"/>, and <see cref="AdminRequest.On"/> = the ban, else the mute.</summary>
+        EndBan = 24,
+    }
+
+    /// <summary>What the page must know to offer only what the rules allow.</summary>
+    public static class AdminLimits
+    {
+        /// <summary>Changed numbers in one request.</summary>
+        public const int Changes = 200;
+
+        /// <summary>Slots that a crate with one kind of thing may fill.</summary>
+        public const int CrateStacks = 20;
+
+        public const int RemoveMetres = 100;
+        public const int MessageLength = 160;
+        public const int Versions = 10;
+        public const int Problems = 10;
+
+        /// <summary>Every one is a <see cref="ServerRestart.IsChoice"/>.</summary>
+        public static readonly IReadOnlyList<int> RestartSeconds = new[] { 10, 30, 60 };
     }
 
     /// <summary>Client -> server. Which fields count depends on the action (<see cref="AdminCodec.FieldsOf"/>); the others are not sent.</summary>
@@ -58,6 +114,25 @@ namespace Game.Admin
         public int Minutes;
         public string Reason;
         public WorldSettingRequest World;
+
+        /// <summary>The version of the weapon numbers that the page showed. Other numbers in between = the request is refused.</summary>
+        public long Seen;
+
+        public long Version;
+        public byte Seconds;
+        public byte Metres;
+
+        /// <summary>Its place in the item catalog.</summary>
+        public ushort Item;
+
+        public ushort Amount;
+        public string Text;
+
+        /// <summary>From the list of bans only: such a player may never have been on this server.</summary>
+        public Guid Account;
+
+        /// <summary>At most <see cref="AdminLimits.Changes"/>.</summary>
+        public WeaponChange[] Changes;
     }
 
     /// <summary>On the wire as a byte: append only.</summary>
@@ -103,6 +178,42 @@ namespace Game.Admin
 
         /// <summary>This server runs without what should be changed.</summary>
         Off = 13,
+
+        /// <summary>There was nothing to do: no zombies near, no countdown to stop.</summary>
+        Nothing = 14,
+
+        /// <summary>The server is set to a fixed version, so a new one would never be played.</summary>
+        NotLatest = 15,
+
+        /// <summary>The server does not play the newest version, or no longer the one that the page showed.</summary>
+        Outdated = 16,
+
+        /// <summary>The numbers break a rule of the game; the words come with it (<see cref="AdminMessage.Problems"/>).</summary>
+        BadNumbers = 17,
+
+        /// <summary>Another admin is publishing right now.</summary>
+        Busy = 18,
+
+        /// <summary>A countdown runs already.</summary>
+        RestartPlanned = 19,
+
+        /// <summary>Nothing would start this server again.</summary>
+        NoRestart = 20,
+
+        /// <summary>It is ending already.</summary>
+        Ending = 21,
+
+        /// <summary>The API is away: what is not stored yet would be lost.</summary>
+        NotSaving = 22,
+
+        /// <summary>The server started only a moment ago.</summary>
+        TooSoon = 23,
+
+        /// <summary>Published, but the countdown could not start: the numbers come with the next restart.</summary>
+        Later = 24,
+
+        /// <summary>The API is older than this server and cannot do it.</summary>
+        OldApi = 25,
     }
 
     [Flags]
@@ -147,7 +258,34 @@ namespace Game.Admin
         public override int GetHashCode() => Character.GetHashCode();
     }
 
-    /// <summary>Server -> one admin.</summary>
+    /// <summary>One published version of the weapon numbers.</summary>
+    public struct AdminVersion
+    {
+        public long Id;
+
+        /// <summary>Unix seconds; 0 = not known.</summary>
+        public long PublishedAt;
+    }
+
+    /// <summary>One ban or mute that still lasts.</summary>
+    public struct AdminBan
+    {
+        public Guid Account;
+        public bool IsMute;
+
+        /// <summary>Of its characters; empty when it has none. Never the account's name.</summary>
+        public string Names;
+
+        public string Reason;
+
+        /// <summary>Unix seconds; 0 = not known.</summary>
+        public long Until, GivenAt;
+    }
+
+    /// <summary>
+    /// Server -> one admin. The god mode is always in it; every other part only when there is something to say about it. A part
+    /// that is there replaces what the client knew.
+    /// </summary>
     public sealed class AdminMessage
     {
         public bool GodMode;
@@ -163,14 +301,89 @@ namespace Game.Admin
 
         public ShooterNumbers Numbers;
 
+        /// <summary><see cref="Bag"/> is what <see cref="BagOf"/> carried when the admin asked.</summary>
+        public bool HasBag;
+
+        public Guid BagOf;
+        public readonly List<CarriedItem> Bag = new List<CarriedItem>();
+
+        /// <summary><see cref="Running"/>, <see cref="Asked"/>, <see cref="Newest"/> and <see cref="Versions"/> are new.</summary>
+        public bool HasVersions;
+
+        /// <summary>The version in play; 0 = the numbers of the build.</summary>
+        public long Running;
+
+        /// <summary>What the server was told to play (<see cref="RunningWeapons.Asked"/>).</summary>
+        public long Asked;
+
+        /// <summary>The newest published version; 0 = nothing is published, -1 = the API did not say.</summary>
+        public long Newest;
+
+        /// <summary>The newest first, at most <see cref="AdminLimits.Versions"/>.</summary>
+        public readonly List<AdminVersion> Versions = new List<AdminVersion>();
+
+        public bool HasBans;
+
+        /// <summary>There are more than <see cref="Bans"/> shows.</summary>
+        public bool MoreBans;
+
+        public readonly List<AdminBan> Bans = new List<AdminBan>();
+
+        /// <summary>More about the answer to the request <see cref="ReportOf"/>.</summary>
+        public bool HasReport;
+
+        public ushort ReportOf;
+
+        /// <summary>The version that was made; 0 = none.</summary>
+        public long Published;
+
+        /// <summary>Why not, in plain words.</summary>
+        public readonly List<string> Problems = new List<string>();
+
         public void Clear()
         {
-            GodMode = HasPlayers = false;
-            NumbersOf = Guid.Empty;
+            GodMode = HasPlayers = HasBag = HasVersions = HasBans = MoreBans = HasReport = false;
+            NumbersOf = BagOf = Guid.Empty;
             Numbers = default;
+            Running = Asked = Newest = Published = 0;
+            ReportOf = 0;
             Answers.Clear();
             Players.Clear();
+            Bag.Clear();
+            Versions.Clear();
+            Bans.Clear();
+            Problems.Clear();
         }
+    }
+
+    /// <summary>On the wire as a byte: append only.</summary>
+    public enum ServerNewsKind : byte
+    {
+        None = 0,
+
+        /// <summary>An admin's line for everybody.</summary>
+        Message = 1,
+
+        /// <summary>The server ends in <see cref="ServerNews.Seconds"/> and starts again.</summary>
+        Restart = 2,
+
+        /// <summary>The same, and it comes back with other weapon numbers.</summary>
+        RestartForWeapons = 3,
+
+        /// <summary>The countdown was stopped.</summary>
+        RestartStopped = 4,
+    }
+
+    /// <summary>Server -> everybody: one line on the screen (ADR 045). Whoever comes in during a countdown gets that one again.</summary>
+    public struct ServerNews
+    {
+        public ServerNewsKind Kind;
+
+        /// <summary>Until the server ends.</summary>
+        public byte Seconds;
+
+        /// <summary>Written by a person: show it as plain text, without rich text.</summary>
+        public string Text;
     }
 
     /// <summary>A player's body as the admin rules see it.</summary>

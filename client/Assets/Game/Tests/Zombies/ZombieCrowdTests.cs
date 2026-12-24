@@ -42,6 +42,67 @@ namespace Game.Tests.Zombies
             _world.Players.Add(new ZombiePrey { EntityId = PlayerId, Feet = feet });
         }
 
+        // ------------------------------------------------------------------ taken away by an admin (ADR 045)
+
+        [Test]
+        public void RemovedZombies_AreGoneWithoutADeath_AndGuardsStay()
+        {
+            var near = _world.Spawn(new Vector3(5f, 0f, 0f));
+            var alsoNear = _world.Spawn(new Vector3(0f, 0f, 8f));
+            var guard = _world.Spawn(new Vector3(-5f, 0f, 0f));
+            var far = _world.Spawn(new Vector3(30f, 0f, 0f));
+            var corpse = _world.Spawn(new Vector3(0f, 0f, -5f));
+            _world.Server.SetGuard(guard);
+            _world.Hit(corpse, ZombiePart.Head, 1000);
+            _world.Step(5);
+            var before = _world.Server.Stats;
+            Assert.That((before.Alive, before.Corpses, before.Deaths), Is.EqualTo((4, 1, 1)));
+            _world.Hit(near, ZombiePart.Head, 1000); // a shot that was under way
+
+            Assert.That(_world.Server.RemoveNear(Vector3.zero, 15f, _world.Tick), Is.EqualTo(2));
+            Assert.That(new[] { near, alsoNear, guard, far }.Select(i => _world.Server.GenerationOf(i) != 0u), Is.EqualTo(new[] { false, false, true, true }));
+            Assert.That(_world.Server.RemoveNear(Vector3.zero, 15f, _world.Tick), Is.Zero, "once");
+
+            _world.Step();
+            Assert.That(_world.In.Leaves, Is.EquivalentTo(new[] { near, alsoNear }), "whoever saw them hears it in the next tick");
+            Assert.That(_world.In.Events, Is.Empty);
+            Assert.That(_world.In.Confirms, Is.Empty, "no hit marker, no kill");
+            var after = _world.Server.Stats;
+            Assert.That((after.Alive, after.Corpses, after.Deaths), Is.EqualTo((2, 1, 1)), "the corpse lies on, and no new one");
+        }
+
+        [Test]
+        public void ThePlaceOfARemovedZombie_IsUsedAgain_ButNotWhileShotsReachBack_AndNotAsAGuard()
+        {
+            _world.Dispose();
+            _world = new ZombieTestWorld(1);
+            var index = _world.Spawn(Vector3.zero);
+            var first = _world.Server.GenerationOf(index);
+            _world.Step(3);
+            Assert.That(_world.Server.RemoveNear(Vector3.zero, 5f, _world.Tick), Is.EqualTo(1));
+            Assert.That(_world.Server.TrySpawn(0, Vector3.zero, 0f, _world.Tick, out _), Is.False);
+            _world.Step((int)ZombieServer.ReuseAfterTicks);
+            Assert.That(_world.Spawn(Vector3.zero), Is.EqualTo(index));
+            Assert.That(_world.Server.GenerationOf(index), Is.Not.Zero.And.Not.EqualTo(first));
+
+            _world.Server.SetGuard(index);
+            Assert.That(_world.Server.RemoveNear(Vector3.zero, 5f, _world.Tick), Is.Zero);
+            _world.Hit(index, ZombiePart.Head, 1000);
+            _world.Step(30 * 30);
+            Assert.That(_world.Spawn(Vector3.zero), Is.EqualTo(index));
+            Assert.That(_world.Server.RemoveNear(Vector3.zero, 5f, _world.Tick), Is.EqualTo(1), "a new one guards nothing");
+        }
+
+        [TestCase(0f)]
+        [TestCase(-3f)]
+        [TestCase(float.NaN)]
+        public void NoDistance_RemovesNobody(float metres)
+        {
+            _world.Spawn(Vector3.zero);
+            Assert.That(_world.Server.RemoveNear(Vector3.zero, metres, _world.Tick), Is.Zero);
+            Assert.That(_world.Server.Alive, Is.EqualTo(1));
+        }
+
         // ------------------------------------------------------------------ the gate: drawn == rewound
 
         [Test]

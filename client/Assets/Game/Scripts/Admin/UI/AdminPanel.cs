@@ -25,6 +25,7 @@ namespace Game.Admin.UI
         private const float ConfirmSeconds = 3f;
         private const float ThinkSeconds = 0.4f;
         private const float AnswerSeconds = 15f; // a mute or ban goes to the account service and back
+        private const float PublishSeconds = 45f; // that asks it up to four times
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Register()
@@ -57,8 +58,14 @@ namespace Game.Admin.UI
         public bool IsOpen => ReferenceEquals(GameScreens.Current, this);
 
         /// <summary>Sends a request and shows its answer later, with the panel open or closed.</summary>
-        public static void Ask(string what, in AdminRequest request) =>
-            Asked[ClientAdmin.Local.Send(request)] = (what, request.Action, Time.unscaledTime + AnswerSeconds);
+        /// <returns>The number its answer will have.</returns>
+        public static ushort Ask(string what, in AdminRequest request)
+        {
+            var number = ClientAdmin.Local.Send(request);
+            var wait = request.Action == AdminAction.Publish || request.Action == AdminAction.BackTo ? PublishSeconds : AnswerSeconds;
+            Asked[number] = (what, request.Action, Time.unscaledTime + wait);
+            return number;
+        }
 
         public void Build(HudContext context)
         {
@@ -84,7 +91,11 @@ namespace Game.Admin.UI
             if (IsOpen)
             {
                 var escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame && !PlayerInputSampler.TypedThisFrame;
-                if (!isAdmin || key || escape)
+                if (isAdmin && escape && !key && IsAsking)
+                {
+                    HideQuestion(); // the first Escape is a "no"
+                }
+                else if (!isAdmin || key || escape)
                 {
                     GameScreens.Close(this, isAdmin);
                 }
@@ -127,6 +138,7 @@ namespace Game.Admin.UI
             {
                 Tell($"{Asked[number].What}: no answer from the server.");
                 Asked.Remove(number);
+                OnNoAnswer(number);
             }
 
             _late.Clear();
@@ -145,6 +157,8 @@ namespace Game.Admin.UI
             {
                 Look(); // the server forgets it with every connection
             }
+
+            OnPageShown();
         }
 
         /// <summary>The numbers of the chosen player come with every list from now on.</summary>
@@ -154,19 +168,48 @@ namespace Game.Admin.UI
         {
             _canvas.gameObject.SetActive(false);
             NotSure();
+            HideQuestion();
+            HideBag();
             UiEvents.Need(this, false);
             _admin.Send(new AdminRequest { Action = AdminAction.Watch });
         }
 
         private void OnAnswered(ushort number, AdminAnswer answer)
         {
-            if (Asked.Remove(number, out var asked))
+            OnVersionsAnswered(number, answer);
+            OnBansAnswered(number, answer);
+            if (!Asked.Remove(number, out var asked))
             {
-                Tell($"{asked.What}: {AdminWords.Of(answer, asked.Action)}");
+                return;
+            }
+
+            Tell($"{asked.What}: {AdminWords.Of(answer, asked.Action)}");
+            OnPublishAnswered(number, answer);
+            switch (asked.Action)
+            {
+                case AdminAction.Bag when answer == AdminAnswer.Done:
+                    ShowBag();
+                    break;
+                case AdminAction.Say when answer == AdminAnswer.Done:
+                    ForgetMessage();
+                    break;
+                case AdminAction.EndBan:
+                    AskBans(); // what is left
+                    break;
             }
         }
 
         private void Tell(string text) => (_noticeText, _noticeUntil) = (text, Time.unscaledTime + NoticeSeconds);
+
+        private void OnNoAnswer(ushort number)
+        {
+            if (number == _publishNumber)
+            {
+                _publishNumber = 0;
+                ShowResult("No answer from the server. It may have worked all the same: look at the version above.");
+                AskVersions();
+            }
+        }
 
         private void AskAbout(AdminAction action, string what, int minutes = 0)
         {

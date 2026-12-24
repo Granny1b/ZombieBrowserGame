@@ -21,6 +21,7 @@ namespace Game.UI
             JoinRefusal.TakenOver => "This character is now played in another window.",
             JoinRefusal.ServerFull => "The server is full. You get in when a place is free.",
             JoinRefusal.Kicked => "An admin sent you out of the game.",
+            JoinRefusal.Restarting => "The server starts again. You come back by yourself.",
             _ => "The game server is not ready.",
         };
 

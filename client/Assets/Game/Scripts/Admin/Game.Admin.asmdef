@@ -3,7 +3,10 @@
     "rootNamespace": "Game.Admin",
     "references": [
         "Game.Core",
-        "Game.Net"
+        "Game.Net",
+        "Game.Inventory",
+        "Game.Inventory.Core",
+        "Game.Weapons"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

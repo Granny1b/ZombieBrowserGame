@@ -257,6 +257,10 @@ namespace Game.Tests.Admin
             Assert.That(AdminWords.Times.Last().Minutes, Is.EqualTo(AdminServer.MaxMinutes));
             Assert.That(AdminWords.Of(AdminAnswer.NotThisRun, AdminAction.Mute), Does.Contain("the mute or unmute command"));
             Assert.That(AdminWords.Of(AdminAnswer.NotThisRun, AdminAction.Ban), Does.Contain("the ban or unban command"));
+            Assert.That(AdminWords.Of(AdminAnswer.NotThisRun, AdminAction.EndBan), Does.Contain("is an admin now"));
+            Assert.That(AdminWords.Of(AdminAnswer.Nothing, AdminAction.RemoveZombies), Does.Contain("no zombies"));
+            Assert.That(AdminWords.Of(AdminAnswer.Nothing, AdminAction.StopRestart), Does.Contain("no countdown"));
+            Assert.That(AdminWords.Of(AdminAnswer.Dead, AdminAction.Bag), Does.Contain("on the body"));
             Assert.That(AdminWords.Of(AdminAnswer.Done, AdminAction.Ban), Is.EqualTo(AdminWords.Of(AdminAnswer.Done)));
         }
 

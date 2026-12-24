@@ -19,5 +19,21 @@ namespace Game.Net
         /// <inheritdoc cref="Get{T}"/>
         void Post<T>(string route, object body, Action<int, T, string> answer)
             where T : class;
+
+        /// <summary>The same with everything the API said, also the words of a refusal.</summary>
+        /// <param name="body">Null = a GET, else a POST.</param>
+        void Ask<T>(string route, object body, Action<RunAnswer<T>> answer)
+            where T : class
+        {
+            Action<int, T, string> take = (status, value, code) => answer(new RunAnswer<T>(status, value, code));
+            if (body == null)
+            {
+                Get(route, take);
+            }
+            else
+            {
+                Post(route, body, take);
+            }
+        }
     }
 }

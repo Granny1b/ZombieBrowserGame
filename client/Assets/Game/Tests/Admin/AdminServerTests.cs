@@ -77,6 +77,7 @@ namespace Game.Tests.Admin
         private static AdminRequest Request(AdminAction action, string player = null) => new AdminRequest
         {
             Number = 7, Action = action, Player = player != null ? Character(player) : Guid.Empty, On = true, X = 50f, Z = 60f, Count = 2, Minutes = 60, Reason = "why",
+            Version = 1, Seconds = 30, Metres = 20, Amount = 1, Text = "hello", Account = Account("Zoe"),
         };
 
         private void Run(int ticks = 1)
@@ -118,6 +119,9 @@ namespace Game.Tests.Admin
 
             Assert.That(_world.Done, Is.Empty);
             Assert.That(_api.Asked, Is.Empty);
+            var news = new System.Collections.Generic.List<ServerNews>();
+            _server.ComposeNews(Anna, news);
+            Assert.That(news, Is.Empty, "nobody hears of it");
             Assert.That(_server.Allows(HitOn(Bob)) && _server.IsPrey(Bob + 100, default), "no god mode");
             Assert.That(_server.Refused, Is.EqualTo(3));
             LogAssert.NoUnexpectedReceived(); // one warning, not three

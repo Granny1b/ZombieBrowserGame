@@ -3,6 +3,7 @@ using Game.DevTools.Editor;
 using Game.Inventory;
 using Game.Inventory.Editor;
 using Game.Net.Combat;
+using Game.Weapons;
 using UnityEngine;
 using UnityEngine.UIElements;
 

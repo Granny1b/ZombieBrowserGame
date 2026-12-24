@@ -48,6 +48,29 @@ namespace Game.Inventory.Tests
 
         private ItemView Packed(string id) => _p.Inventory.Backpack.FirstOrDefault(i => !i.IsEmpty && i.Item == Item(id));
 
+        /// <summary>For an admin who looks (ADR 045): what is on the gun, and the rounds that are in it right now.</summary>
+        [Test]
+        public void ALook_ShowsThePartsAndTheRoundsLeft()
+        {
+            Take(Silencer);
+            Assert.That(Fit(Silencer), Is.EqualTo(InventoryReply.Done));
+            _match.Run(40, p => new WeaponInput
+            {
+                RequestedSlot = 0, RequestedFireMode = FireMode.Auto, Trigger = true, TriggerSeq = p.OwnerState.SeenTriggerSeq,
+            });
+            Assert.That(_p.Shots, Is.GreaterThan(0), "or this shows nothing");
+
+            var seen = new List<CarriedItem>();
+            Assert.That(_match.Server.TryLook(_p, seen));
+            var gun = seen.Single(i => i.Place == InventoryPlace.Equipment && i.Slot == 0);
+            Assert.That((gun.Item, gun.Rounds), Is.EqualTo((Item("weapon.ar_carbine"), (int)_p.State.Magazine)));
+            Assert.That(gun.Parts, Is.EqualTo(Gun.Parts));
+            Assert.That(gun.Parts.IsEmpty, Is.False);
+            Assert.That(gun.Condition, Is.EqualTo(Gun.Durability));
+            _match.Run(30);
+            _match.AssertBooksBalance();
+        }
+
         private void Take(params string[] ids)
         {
             Assert.That(_match.Server.DropCrate(_p, ids.Select(id => (id, 1)).ToArray()));

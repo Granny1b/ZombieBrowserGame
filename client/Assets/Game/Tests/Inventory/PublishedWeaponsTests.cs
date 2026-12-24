@@ -316,6 +316,20 @@ namespace Game.Inventory.Tests
             Assert.That((RunningWeapons.Version, SharedContentOfTheBuild()), Is.EqualTo((0L, true)));
         }
 
+        /// <summary>ADR 045: an admin's restart helps only where the newest version was asked for, whatever came of it.</summary>
+        [Test]
+        public void WhatTheServerWasAskedToPlay_StaysKnown()
+        {
+            Assert.That(RunningWeapons.Asked, Is.Zero);
+            RunningWeapons.Asked = WeaponVersionLoader.Latest;
+            Assert.That(RunningWeapons.TryUse(Changed(_build, OneMoreRound), _problems));
+            Assert.That((RunningWeapons.Asked, RunningWeapons.Version), Is.EqualTo((WeaponVersionLoader.Latest, 7L)));
+            RunningWeapons.UseBuild();
+            Assert.That((RunningWeapons.Asked, RunningWeapons.Version), Is.EqualTo((WeaponVersionLoader.Latest, 0L)));
+            RunningWeapons.Begin(_build);
+            Assert.That(RunningWeapons.Asked, Is.Zero, "a new start of the game");
+        }
+
         private bool SharedContentOfTheBuild() =>
             SharedContent.Describe().Contains("weapons " + StableHash.Format(_build.ComputeHash()));
     }

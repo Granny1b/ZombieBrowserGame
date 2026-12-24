@@ -80,11 +80,11 @@ namespace Game.Social.UI
             _name.Submitted += _ => Ask(_name.text.Trim());
             Push("Add", friends, 160f, 232f, 90f, Plain, () => Ask(_name.text.Trim()));
             _friendsSay = Words(string.Empty, friends, 180f, 46f, 18, Amber);
-            _friends = Scroll("FriendList", friends, -82f, 460f);
+            _friends = List("FriendList", friends, -82f, 460f);
 
             var party = Box("Party", place, partyX, y, out _partyLook);
             _partyTitle = Words(string.Empty, party, 288f, 40f, 24, Color.white);
-            _party = Scroll("PartyList", party, 78f, 370f);
+            _party = List("PartyList", party, 78f, 370f);
             _partySay = Words(string.Empty, party, -145f, 72f, 18, Quiet);
             _buttons = Rect("Buttons", party, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             Update();
@@ -466,24 +466,14 @@ namespace Game.Social.UI
             _y -= RowHeight + 6f;
         }
 
-        private static RectTransform Scroll(string name, RectTransform parent, float y, float height)
+        private static RectTransform List(string name, RectTransform parent, float y, float height)
         {
-            var back = Img(name, parent, new Color(0f, 0f, 0f, 0.2f));
-            back.raycastTarget = true;
-            Place(back.rectTransform, 0f, y, ListWidth, height);
-            back.gameObject.AddComponent<RectMask2D>();
-            var list = Rect("List", back.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), Vector2.zero, new Vector2(ListWidth, height));
-            var scroll = back.gameObject.AddComponent<ScrollRect>();
-            scroll.content = list;
-            scroll.horizontal = false;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.inertia = false;
-            scroll.scrollSensitivity = RowHeight;
+            var list = Scroll(name, parent, ListWidth, height, RowHeight);
+            ((RectTransform)list.parent).anchoredPosition = new Vector2(0f, y);
             return list;
         }
 
-        private void End(RectTransform list) =>
-            list.sizeDelta = new Vector2(ListWidth, Mathf.Max(((RectTransform)list.parent).sizeDelta.y, -_y));
+        private void End(RectTransform list) => SetListHeight(list, -_y);
 
         private static void Empty(Transform parent)
         {

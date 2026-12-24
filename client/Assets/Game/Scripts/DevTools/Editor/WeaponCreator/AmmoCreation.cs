@@ -170,5 +170,37 @@ namespace Game.DevTools.WeaponCreator
             AssetDatabase.MoveAssetToTrash(AssetDatabase.GetAssetPath(ammo));
             AssetDatabase.SaveAssets();
         }
+
+        /// <summary>
+        /// New players start with some rounds for the guns they start with (the starter kit, which the window does not show). These
+        /// become the new ammo too, unless another of these guns still uses the old one or there are rounds of the new one already.
+        /// </summary>
+        public static void SetAmmo(WeaponCatalog catalog, WeaponDefinition weapon, AmmoDefinition ammo)
+        {
+            var old = weapon.AmmoId;
+            weapon.AmmoId = ammo.Id;
+            var kit = catalog.StarterKit;
+            if (kit == null || kit.Reserves == null || old == ammo.Id)
+            {
+                return;
+            }
+
+            var guns = new[] { kit.Primary, kit.Secondary, kit.Sidearm };
+            if (!guns.Contains(weapon) || guns.Any(g => g != null && g.AmmoId == old) || kit.Reserves.Any(r => r.Ammo == ammo))
+            {
+                return;
+            }
+
+            Undo.RecordObject(kit, "Change Ammo");
+            for (var i = 0; i < kit.Reserves.Length; i++)
+            {
+                if (kit.Reserves[i].Ammo != null && kit.Reserves[i].Ammo.Id == old)
+                {
+                    kit.Reserves[i].Ammo = ammo;
+                }
+            }
+
+            EditorUtility.SetDirty(kit);
+        }
     }
 }

@@ -26,9 +26,11 @@ namespace Game.Net.FishNet.Admin
         private const string LogTag = "[Admin]";
 
         private readonly AdminMessage _message = new AdminMessage();
+        private readonly List<ServerNews> _news = new List<ServerNews>();
         private ClientManager _client;
         private ServerManager _serverManager;
         private FishNetPlayerSpawner _spawner;
+        private FishNetJoin _join; // on the same object; it adds itself at the same moment as this
         private AdminCrates _crates;
         private IAdminServer _server;
         private bool _registered;
@@ -61,6 +63,7 @@ namespace Game.Net.FishNet.Admin
             }
 
             ClientAdmin.Local.Clear();
+            ClientNews.Local.Clear();
             ClientAdmin.Local.Link = this;
         }
 
@@ -80,10 +83,12 @@ namespace Game.Net.FishNet.Admin
         {
             // In Start: the managers need their NetworkManager.
             _client.RegisterBroadcast<AdminStateBroadcast>(OnMessage);
+            _client.RegisterBroadcast<ServerNewsBroadcast>(OnNews);
             _serverManager.RegisterBroadcast<AdminRequestBroadcast>(OnRequest, requireAuthentication: true);
             _registered = true;
 #if !UNITY_WEBGL || UNITY_EDITOR
             BotAdmin.AddTo(gameObject);
+            BotAdminPublish.AddTo(gameObject);
 #endif
         }
 
@@ -105,6 +110,7 @@ namespace Game.Net.FishNet.Admin
             if (_registered && _client != null && _serverManager != null)
             {
                 _client.UnregisterBroadcast<AdminStateBroadcast>(OnMessage);
+                _client.UnregisterBroadcast<ServerNewsBroadcast>(OnNews);
                 _serverManager.UnregisterBroadcast<AdminRequestBroadcast>(OnRequest);
             }
 
@@ -219,8 +225,13 @@ namespace Game.Net.FishNet.Admin
             var all = PlayerServices.Directory.All;
             for (var i = 0; i < all.Count; i++)
             {
-                if (!_serverManager.Clients.TryGetValue(all[i].ClientId, out var connection) || !connection.IsActive ||
-                    !connection.IsAuthenticated || !_server.Compose(connection.ClientId, _message))
+                if (!_serverManager.Clients.TryGetValue(all[i].ClientId, out var connection) || !connection.IsActive || !connection.IsAuthenticated)
+                {
+                    continue;
+                }
+
+                SendNews(connection);
+                if (!_server.Compose(connection.ClientId, _message))
                 {
                     continue;
                 }
@@ -232,6 +243,22 @@ namespace Game.Net.FishNet.Admin
                 else
                 {
                     _serverManager.Broadcast(connection, new AdminStateBroadcast { Message = _message }, requireAuthenticated: true, Channel.Reliable);
+                }
+            }
+        }
+
+        private void SendNews(NetworkConnection connection)
+        {
+            _server.ComposeNews(connection.ClientId, _news);
+            for (var i = 0; i < _news.Count; i++)
+            {
+                if (connection.IsLocalClient)
+                {
+                    ClientNews.Local.Apply(_news[i], Time.unscaledTime);
+                }
+                else
+                {
+                    _serverManager.Broadcast(connection, new ServerNewsBroadcast { News = _news[i], Valid = true }, requireAuthenticated: true, Channel.Reliable);
                 }
             }
         }
@@ -328,9 +355,47 @@ namespace Game.Net.FishNet.Admin
 
         void IAdminWorld.Kick(int clientId) => FishNetInventory.Server?.SendAway?.Invoke(clientId, JoinRefusal.Kicked);
 
+        int IAdminWorld.RemoveZombies(Vector3 place, float metres) => CrowdServices.Server?.RemoveNear(place, metres) ?? 0;
+
+        string IAdminWorld.ItemId(int item, out int stack)
+        {
+            var definition = ItemContent.Active?.Definition(item);
+            stack = definition != null ? definition.MaxStack : 0;
+            return definition != null ? definition.Id : null;
+        }
+
+        bool IAdminWorld.TryLook(PlayerRecord player, List<CarriedItem> into) =>
+            TryGetMotor(player, out var motor) && FishNetInventory.Server != null && FishNetInventory.Server.TryLook(motor, into);
+
+        private FishNetJoin Join => _join != null ? _join : _join = GetComponent<FishNetJoin>();
+
+        RestartAnswer IAdminWorld.MayRestart() => Join != null ? Join.MayRestart() : RestartAnswer.NotThisServer;
+
+        RestartAnswer IAdminWorld.TryRestart(float seconds) => Join != null ? Join.TryRestart(seconds) : RestartAnswer.NotThisServer;
+
+        bool IAdminWorld.StopRestart() => Join != null && Join.StopRestart();
+
+        bool IAdminWorld.TryGetRestart(out float secondsLeft)
+        {
+            secondsLeft = 0f;
+            return Join != null && Join.TryGetRestart(out secondsLeft);
+        }
+
         // ------------------------------------------------------------------ client
 
-        private static void OnClientState(ClientConnectionStateArgs args) => ClientAdmin.Local.Clear(); // a new connection knows nothing
+        private static void OnClientState(ClientConnectionStateArgs args)
+        {
+            ClientAdmin.Local.Clear(); // a new connection knows nothing
+            ClientNews.Local.Clear();
+        }
+
+        private static void OnNews(ServerNewsBroadcast broadcast, Channel channel)
+        {
+            if (broadcast.Valid)
+            {
+                ClientNews.Local.Apply(broadcast.News, Time.unscaledTime);
+            }
+        }
 
         private static void OnMessage(AdminStateBroadcast broadcast, Channel channel)
         {

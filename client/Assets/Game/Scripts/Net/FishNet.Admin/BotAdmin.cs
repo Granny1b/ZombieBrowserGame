@@ -9,7 +9,8 @@ namespace Game.Net.FishNet.Admin
     /// <summary>
     /// A bot that sends every admin request in turn, one each second, and logs what came of it (<c>-botAdmin</c>). It does not
     /// look at its role first, so without one it is the player who tries everything that is forbidden.
-    /// <c>-botAdmin 35,-120</c> is the place it teleports to.
+    /// <c>-botAdmin 35,-120</c> is the place it teleports to. Publishing and the restart are not in the round, because they
+    /// disturb everybody: <see cref="BotAdminPublish"/>.
     /// </summary>
     internal sealed class BotAdmin : MonoBehaviour
     {
@@ -62,7 +63,7 @@ namespace Game.Net.FishNet.Admin
 
             _next = Time.time + 1f;
             var request = new AdminRequest { Reason = "bot" };
-            switch (_step++ % 17)
+            switch (_step++ % 24)
             {
                 case 0: (request.Action, request.On) = (AdminAction.Watch, true); break;
                 case 1: (request.Action, request.On) = (AdminAction.GodMode, true); break;
@@ -81,6 +82,13 @@ namespace Game.Net.FishNet.Admin
                 case 14: (request.Action, request.Player) = (AdminAction.Look, Other()); break;
                 case 15: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Value = 1, Strength = 60, Seconds = 10 }); break;
                 case 16: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Automatic = true, Seconds = 10 }); break;
+                case 17: request.Action = AdminAction.Versions; break;
+                case 18: (request.Action, request.Player) = (AdminAction.Bag, Other()); break;
+                case 19: (request.Action, request.Amount) = (AdminAction.ItemCrate, 1); break;
+                case 20: (request.Action, request.Metres) = (AdminAction.RemoveZombies, 20); break;
+                case 21: (request.Action, request.Text) = (AdminAction.Say, "A test line from a bot."); break;
+                case 22: request.Action = AdminAction.Bans; break;
+                case 23: (request.Action, request.Account) = (AdminAction.EndBan, NobodysAccount); break; // there is nothing to end
             }
 
             var number = ClientAdmin.Local.Send(request);
@@ -90,9 +98,18 @@ namespace Game.Net.FishNet.Admin
                 Debug.Log($"[Bot] admin numbers of {ClientAdmin.Local.NumbersOf}: {n.Shots} shots, {n.Refused} refused, {n.PlayerHits} hit players, {n.Kills} kills, {n.Throttled} throttled");
             }
 
+            var known = ClientAdmin.Local;
+            if (known.Versions != null)
+            {
+                Debug.Log($"[Bot] admin knows: weapon version {known.Versions.Running} (asked {known.Versions.Asked}, newest {known.Versions.Newest}), " +
+                          $"{known.Bag?.Items.Count ?? -1} things in a bag, {known.Bans?.List.Count ?? -1} bans"); // -1 = no answer
+            }
+
             Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Bot] admin request {0}: {1} for {2}, at {3:0.0} with {4} in the list, god {5}",
                 number, request.Action, request.Player, NetServices.LocalPlayer.position, ClientAdmin.Local.Players.Count, ClientAdmin.Local.GodMode));
         }
+
+        private static readonly Guid NobodysAccount = new Guid("11111111-2222-4333-8444-666666666666");
 
         /// <summary>The first other player in the list; without a list a made-up one, as somebody would who has no right to it.</summary>
         private static Guid Other()

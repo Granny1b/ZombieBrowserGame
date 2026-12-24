@@ -60,7 +60,7 @@ namespace Game.DevTools.WeaponCreator
         [SerializeField] private WeaponList.Order _order;
 
         private WeaponTab[] _tabs = Array.Empty<WeaponTab>();
-        private List<WeaponCreation.Problem> _problems = new List<WeaponCreation.Problem>();
+        private List<WeaponProblem> _problems = new List<WeaponProblem>();
         private IVisualElementScheduledItem _check;
 
         private List<WeaponChecklist.Step> _steps = new List<WeaponChecklist.Step>();

@@ -173,6 +173,7 @@ namespace Game.Zombies.Server
             z.Active = true;
             z.DefinitionIndex = definition;
             z.Zone = -1;
+            z.Guard = false;
             z.Generation = ++_lives == 0u ? ++_lives : _lives;
             z.Settings = settings;
             z.Outfit = _definitions[definition].Outfit(_random >> 8);
@@ -228,6 +229,8 @@ namespace Game.Zombies.Server
             z.Home = home;
             z.PauseUntil = 0u; // on its way at once
         }
+
+        public void SetGuard(int index) => _zombies[index].Guard = true;
 
         public uint GenerationOf(int index) =>
             (uint)index < (uint)_used && _zombies[index].Alive ? _zombies[index].Generation : 0u;
@@ -479,6 +482,24 @@ namespace Game.Zombies.Server
             }
 
             return false;
+        }
+
+        public int RemoveNear(Vector3 place, float metres, uint tick)
+        {
+            var removed = 0;
+            for (var i = 0; i < _used && metres > 0f; i++)
+            {
+                var z = _zombies[i];
+                if (z.Alive && !z.Guard && (z.To.Position - place).sqrMagnitude <= metres * metres)
+                {
+                    // As a corpse goes: who has it hears that in the next tick, and shots under way find nobody.
+                    z.Active = false;
+                    z.ReusableAt = tick + ReuseAfterTicks;
+                    removed++;
+                }
+            }
+
+            return removed;
         }
 
         public bool CanHit(int clientId, int entityId, ViewTime view)

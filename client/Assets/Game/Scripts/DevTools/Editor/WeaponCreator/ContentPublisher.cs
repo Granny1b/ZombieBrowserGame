@@ -166,7 +166,7 @@ namespace Game.DevTools.WeaponCreator
                 PublishedCatalog.Drop(copy);
             }
 
-            var why = problems.Select(p => WeaponCreation.Plain(p, mine)).Select(p => p.Weapon != null ? $"{WeaponWords.Name(p.Weapon)}: {p.Text}" : p.Text).ToList();
+            var why = problems.Select(p => WeaponWords.Plain(p, mine).ToString()).ToList();
             why.AddRange(Order("weapon", mine.Weapons.Select(w => w != null ? w.Id : null), latest?.weapons.Select(w => w.id)));
             why.AddRange(Order("ammo", mine.Ammo.Select(a => a != null ? a.Id : null), latest?.ammo.Select(a => a.id)));
             return why;

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Game.Inventory;
 using Game.Net;
 using Game.Net.Combat;
 using UnityEngine;
@@ -45,6 +47,28 @@ namespace Game.Admin
 
         /// <summary>What was counted about the players (ADR 042); null = nothing counts here.</summary>
         IShooterRecords Records { get; }
+
+        /// <summary>Takes the living zombies near a place away, except the guards of missions. Returns how many.</summary>
+        int RemoveZombies(Vector3 place, float metres);
+
+        /// <summary>The id of an item by its place in the catalog. Null = no such item.</summary>
+        /// <param name="stack">How many of it fit into one slot.</param>
+        string ItemId(int item, out int stack);
+
+        /// <summary>What the player carries right now. False = nobody knows.</summary>
+        bool TryLook(PlayerRecord player, List<CarriedItem> into);
+
+        /// <summary>What <see cref="TryRestart"/> would say now.</summary>
+        RestartAnswer MayRestart();
+
+        /// <summary>The server ends in so many seconds and its container starts it again. The countdown belongs to no admin.</summary>
+        RestartAnswer TryRestart(float seconds);
+
+        /// <summary>False = there was no countdown.</summary>
+        bool StopRestart();
+
+        /// <summary>False = no restart is planned. 0 seconds = now, or as soon as everything can be stored.</summary>
+        bool TryGetRestart(out float secondsLeft);
     }
 
     /// <summary>
@@ -71,6 +95,13 @@ namespace Game.Admin
 
         /// <summary>Fills what this client has to hear. False when there is nothing, and always for who is not an admin.</summary>
         bool Compose(int clientId, AdminMessage message);
+
+        /// <summary>
+        /// What this player, an admin or not, has to hear now: lines for everybody, and the countdown to a restart once. Asked
+        /// for every player after each <see cref="Tick"/>.
+        /// </summary>
+        /// <param name="into">The caller's; emptied first.</param>
+        void ComposeNews(int clientId, List<ServerNews> into);
     }
 
     public static class AdminServerFactory

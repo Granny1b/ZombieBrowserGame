@@ -183,6 +183,35 @@ namespace Game.Inventory.Tests
             match.AssertBooksBalance();
         }
 
+        /// <summary>For an admin who looks into a bag (ADR 045).</summary>
+        [Test]
+        public void WhatAPlayerCarries_CanBeLookedAt_AndADeadOneCarriesNothing()
+        {
+            var match = new TestMatch();
+            var a = match.Join();
+            match.Run(10);
+            var seen = new List<CarriedItem> { default };
+            Assert.That(match.Server.TryLook(a, seen));
+            Assert.That(seen.Take(2).Select(i => (i.Place, i.Slot, i.Item, i.Amount, i.Rounds)), Is.EqualTo(new[]
+            {
+                (InventoryPlace.Equipment, (int)EquipSlot.Sidearm, Item("weapon.pistol_light"), 1, PistolMagazine),
+                (InventoryPlace.Equipment, (int)EquipSlot.Melee, Item("weapon.melee_fireaxe"), 1, 0),
+            }), "worn first, and nothing of what was in the list before");
+            Assert.That(seen.Skip(2).Select(i => (i.Place, i.Item)).Distinct(), Is.EqualTo(new[] { (InventoryPlace.Backpack, Item("ammo.9mm")) }));
+            Assert.That(seen.Skip(2).Sum(i => i.Amount), Is.EqualTo(KitRounds));
+            match.AssertBooksBalance();
+
+            a.IsAlive = false;
+            match.Server.OnDied(a);
+            Assert.That(match.Server.TryLook(a, seen), "it is known, and has nothing");
+            Assert.That(seen, Is.Empty);
+
+            seen.Add(default);
+            match.Server.RemovePlayer(a);
+            Assert.That(match.Server.TryLook(a, seen), Is.False);
+            Assert.That(seen, Is.Empty);
+        }
+
         [Test]
         public void ABody_HoldsEverything_IsSecretUntilOpened_AndDisappearsWhenEmpty()
         {

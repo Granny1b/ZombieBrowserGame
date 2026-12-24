@@ -271,14 +271,14 @@ namespace Game.Inventory.Tests
             kit.Reserves = new[] { new StarterKitDefinition.AmmoReserve { Ammo = old, Rounds = 15 } };
             _weapons.StarterKit = kit;
 
-            WeaponEdits.SetAmmo(_weapons, Starter("weapon.pistol_light"), other);
+            AmmoCreation.SetAmmo(_weapons, Starter("weapon.pistol_light"), other);
             Assert.That(kit.ReserveOf(old.Id), Is.EqualTo(15), "not a weapon new players start with");
-            WeaponEdits.SetAmmo(_weapons, pistol, other);
+            AmmoCreation.SetAmmo(_weapons, pistol, other);
             Assert.That((pistol.AmmoId, kit.ReserveOf(old.Id), kit.ReserveOf(other.Id)), Is.EqualTo((other.Id, 0, 15)));
 
             kit.Primary = Starter("weapon.pistol_light");
             kit.Primary.AmmoId = other.Id;
-            WeaponEdits.SetAmmo(_weapons, pistol, old);
+            AmmoCreation.SetAmmo(_weapons, pistol, old);
             Assert.That(kit.ReserveOf(other.Id), Is.EqualTo(15), "the other gun still needs them");
         }
 
@@ -292,7 +292,7 @@ namespace Game.Inventory.Tests
             weapon.Slot = WeaponSlot.Primary;
             var problems = _weapons.Validate().Where(p => p.StartsWith("starter kit", StringComparison.Ordinal)).ToList();
             Assert.That(problems, Has.Count.EqualTo(1));
-            var plain = WeaponCreation.Plain(problems[0], _weapons);
+            var plain = WeaponWords.Plain(problems[0], _weapons);
             Assert.That(plain.Weapon, Is.EqualTo(weapon));
             Assert.That(plain.Text, Does.Contain(WeaponWords.Carried(WeaponSlot.Sidearm)).And.Not.Contain("weapon."));
         }

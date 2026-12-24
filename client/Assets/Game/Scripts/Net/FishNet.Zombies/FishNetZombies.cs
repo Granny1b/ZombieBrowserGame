@@ -548,6 +548,8 @@ namespace Game.Net.FishNet.Zombies
 
         bool ICrowdServer.AnyNear(Vector3 place, float metres) => _server != null && _server.AnyNear(place, metres);
 
+        int ICrowdServer.RemoveNear(Vector3 place, float metres) => _server?.RemoveNear(place, metres, _time.Tick) ?? 0;
+
         bool ICrowdServer.CanHit(int clientId, int entityId, ViewTime view) =>
             _server != null && _server.CanHit(clientId, entityId, view);
 
@@ -581,6 +583,7 @@ namespace Game.Net.FishNet.Zombies
             }
 
             _server.SetHome(index, home);
+            _server.SetGuard(index);
             _guards.Spawned++;
             guard = new CrowdHandle(CrowdIds.ToEntity(index), _server.GenerationOf(index));
             return true;
