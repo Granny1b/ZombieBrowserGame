@@ -76,6 +76,17 @@ The slow ring of the blend tree (ADR 028 H4d) gets the forward walk and the four
 - Nothing allocates per frame or per shot. 20 armed players in a browser may cost at most 5 % more time per picture than before.
 - The page may grow by at most 2 MB.
 
+Measured on 2026-12-24 in Chrome, the online version against this one, three runs each of three times 20 seconds, 20 armed bots fighting within a few metres:
+
+| | Online | New |
+|---|---|---|
+| Work per picture | 6.53 ms | 6.57 ms |
+| 95 % of the pictures below | 8.0 ms | 7.9 ms |
+| Processor slowed four times | 50.9 ms | 50.2 ms |
+| Size of the page | 83.9 MB | 84.2 MB |
+
+The runs of one version lie about 10 % apart, so a difference this small says nothing. `tools/bench` cannot show this cost: its players stand still without weapons.
+
 ## Slices
 
 | # | What | State |
