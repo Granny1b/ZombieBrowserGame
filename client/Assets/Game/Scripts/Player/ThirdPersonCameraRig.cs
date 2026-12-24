@@ -26,7 +26,7 @@ namespace Game.Player
     /// pitch of the same frame.
     ///
     /// Features: pivot at the eye height it is given (<see cref="EyeHeight"/>, the predicted posture's), shoulder
-    /// swap (Q, smoothed), aim zoom while right mouse is held (distance, shoulder and FOV; mouse sensitivity scaled by
+    /// swap (Q, smoothed, over the head), aim zoom while right mouse is held (each weapon its own, <see cref="Weapon"/>: distance, shoulder and FOV; mouse sensitivity scaled by
     /// tan(fov/2)), collision with two sphere casts on level geometry only (<see cref="GameLayers.LevelMask"/>, never
     /// players), instant in and eased out, hides the local character when the camera is inside it, and a crosshair dot
     /// at the screen centre, tinted with a marker at the blocking point while the eye cannot see the aim point
@@ -64,8 +64,14 @@ namespace Game.Player
         /// <summary>The recoil the camera shows now: yaw and pitch, degrees in the look's convention.</summary>
         public Vector2 Recoil => _recoil;
 
-        /// <summary>The local player fired: the camera kicks (<see cref="CameraFeel.ShotStrength"/>).</summary>
-        public void Shot(float strength) => _feel.Shot(Settings.Feel, strength);
+        /// <summary>
+        /// The local player fired, or hit with a melee weapon: the camera kicks (<see cref="CameraFeel.ShotStrength"/>) as that
+        /// weapon does. Through a scope every weapon kicks alike.
+        /// </summary>
+        public void Shot(float strength) => _feel.Shot(Scope > 0f ? Settings.Feel : _shown.Feel, strength);
+
+        /// <summary>A kick that is not the weapon's (a kill).</summary>
+        public void Kick(float strength) => _feel.Shot(Settings.Feel, strength);
 
         /// <param name="fromYaw">World yaw towards where the hit came from.</param>
         /// <param name="strength">0..1.</param>
@@ -79,6 +85,12 @@ namespace Game.Player
         /// <summary>The values in use: the definition's, or the code defaults without one.</summary>
         public ThirdPersonCameraSettings Settings =>
             _definition != null ? _definition.Settings : ThirdPersonCameraSettings.Default;
+
+        /// <summary>The weapon in the hands and what the player does with it. Set every frame.</summary>
+        public WeaponCameraInput Weapon { get; set; }
+
+        private WeaponCameraState _weapon;
+        private ThirdPersonCameraSettings _shown = ThirdPersonCameraSettings.Default; // the settings with the weapon's own
 
         /// <summary>Eye height above the target's feet the pivot moves to (smoothed), metres. Set it when the posture changes.</summary>
         public float EyeHeight { get; set; } = 1.6f;
@@ -175,6 +187,9 @@ namespace Game.Player
             rig.PitchLimits = pitchLimits;
             look.SetLook(rig.Settings.MouseDegreesPerPixel * GameSettings.Active.SpeedAt(0f), pitchLimits, GameSettings.Active.invert); // before the first frame's mouse look
             rig._state = default; // snap on the first frame
+            rig._weapon = default;
+            rig._shown = rig.Settings;
+            rig.Weapon = default;
             rig.ScopeZooms = null;
             rig._recoil = rig._recoilTarget = Vector2.zero;
             rig._feel = default;
@@ -231,7 +246,10 @@ namespace Game.Player
                 ScopeZoom = ScopeZoom,
             };
 
-            var pose = CameraRigMath.Step(ref _state, settings, input, LevelCast, Time.deltaTime);
+            var weapon = Weapon;
+            weapon.Scoped = input.ScopeZoom > 1f;
+            _shown = WeaponCamera.Step(ref _weapon, settings, weapon, Time.deltaTime);
+            var pose = CameraRigMath.Step(ref _state, _shown, input, LevelCast, Time.deltaTime);
             _feel.Step(Time.unscaledDeltaTime);
             pose.Position += Vector3.up * _feel.Dip; // part of the pose: shots are aimed from where the picture is
             Pose = pose;

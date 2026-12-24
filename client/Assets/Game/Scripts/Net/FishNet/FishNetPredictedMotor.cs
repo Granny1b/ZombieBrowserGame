@@ -8,6 +8,7 @@ using FishNet.Transporting;
 using Game.Core;
 using Game.Net.Combat;
 using Game.Player;
+using Game.Weapons;
 using UnityEngine;
 
 namespace Game.Net.FishNet
@@ -804,6 +805,15 @@ namespace Game.Net.FishNet
                 // The predicted posture's values; the rig smooths the eye height (EyeHeightSmoothTime).
                 _rig.EyeHeight = HitboxLayout.Active.EyeHeight(_state.Posture);
                 _rig.PitchLimits = _settings.Pitch(_state.Posture);
+                var feel = default(WeaponFeel);
+                _rig.Weapon = new WeaponCameraInput
+                {
+                    HasFeel = _weaponView != null && _weaponView.TryGetFeel(out feel),
+                    Feel = feel,
+                    Crouched = _state.Posture == Posture.Crouch,
+                    Reloading = _state.Armed && _state.Weapon.Phase == WeaponPhase.Reloading,
+                    Fold = _weaponView != null ? _weaponView.Fold : 0f,
+                };
                 ShowRecoil();
             }
         }
