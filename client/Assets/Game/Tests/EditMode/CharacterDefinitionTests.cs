@@ -151,6 +151,10 @@ namespace Game.Tests.EditMode
                 animation.Settings = CharacterAnimationSettings.Default;
                 animation.Settings.SpinePitchWeight = animation.Settings.ChestPitchWeight = animation.Settings.UpperChestPitchWeight = 0.6f;
                 Assert.That(animation.Validate(), Has.Some.Contains("add up to"));
+
+                animation.Settings = CharacterAnimationSettings.Default;
+                (animation.Settings.HardLandingSpeed, animation.Settings.BrakeSpeed, animation.Settings.SlowSpeed) = (5f, 1f, 0f);
+                Assert.That(animation.Validate(), Has.Some.Contains("hard landing").And.Some.Contains("brake speed").And.Some.Contains("slow speed"));
             }
             finally
             {

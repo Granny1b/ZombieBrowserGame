@@ -44,6 +44,9 @@ namespace Game.Player
         private Vector3 _lastRoot;
         private Vector3 _hipShift;
         private float _hipYaw, _hipPitch;
+        private Vector2 _rise;
+        private float _sink;
+        private Quaternion _tilt = Quaternion.identity;
 
         /// <summary>Metres the left foot stands away from where the clip has it, the body's space: it steps there, and back.</summary>
         public Vector3 LeftStep { private get; set; }
@@ -83,6 +86,20 @@ namespace Game.Player
             _hipPitch = pitch;
         }
 
+        /// <summary>
+        /// Before <see cref="Update"/>: the ground is a hill that rises by <paramref name="rise"/> metres a metre along the world's
+        /// X and Z, <paramref name="sink"/> metres under the body. The clips are made for level ground.
+        /// </summary>
+        public void Stand(Vector2 rise, float sink)
+        {
+            _rise = rise;
+            _sink = sink;
+            _tilt = rise == Vector2.zero ? Quaternion.identity : Quaternion.FromToRotation(Vector3.up, new Vector3(-rise.x, 1f, -rise.y));
+        }
+
+        /// <summary>The left foot is further off the ground in the clip than the right one.</summary>
+        public bool LeftIsUp => _legs[0].ClipToe.y > _legs[1].ClipToe.y;
+
         /// <summary>One frame, after the Animator wrote the pose and the body was placed.</summary>
         /// <param name="grounded">False in the air and while vaulting: the feet go back to the clip.</param>
         public void Update(bool grounded, float speed, float dt)
@@ -116,8 +133,11 @@ namespace Game.Player
                 _legs[0].ClipAnkle += step;
             }
 
-            Place(ref _legs[0], _legs[1].Step > 0f, grounded, yaw, root.y, reach, dt);
-            Place(ref _legs[1], _legs[0].Step > 0f, grounded, yaw, root.y, reach, dt);
+            // When both have to step, the right foot goes first in a turn to the left and the left one in a turn to the right:
+            // the other way round they meet, because the clip's stance has the left foot in front.
+            var first = Mathf.DeltaAngle(yaw, _legs[0].Facing) > 0f ? 1 : 0;
+            Place(ref _legs[first], _legs[1 - first].Step > 0f, grounded, yaw, root, reach, dt);
+            Place(ref _legs[1 - first], _legs[first].Step > 0f, grounded, yaw, root, reach, dt);
             var moved = grounded && (LeftStep != Vector3.zero || _hipShift.sqrMagnitude > 1e-8f || Mathf.Abs(_hipYaw) > 0.01f || _hipPitch > 0.01f);
             if (moved)
             {
@@ -146,10 +166,10 @@ namespace Game.Player
             }
         }
 
-        private static void Place(ref Leg leg, bool otherSteps, bool grounded, float yaw, float ground, float reach, float dt)
+        private void Place(ref Leg leg, bool otherSteps, bool grounded, float yaw, Vector3 root, float reach, float dt)
         {
             var toe = leg.ClipToe;
-            var height = toe.y - ground - leg.RestHeight;
+            var height = toe.y - root.y - leg.RestHeight;
             var lift = 0f;
             if (!grounded || height > (leg.Planted ? Up : Down))
             {
@@ -197,12 +217,15 @@ namespace Game.Player
                 lift -= height; // a blend of two clips can put a foot into the ground
             }
 
-            leg.Moves = leg.Offset.sqrMagnitude >= 1e-8f || Mathf.Abs(leg.Turn) >= 0.01f || lift > 0f;
+            leg.Moves = leg.Offset.sqrMagnitude >= 1e-8f || Mathf.Abs(leg.Turn) >= 0.01f || lift > 0f || _rise != Vector2.zero;
 
             // The foot turns about the toes, then the ankle goes where that leaves it.
             var turn = Quaternion.AngleAxis(leg.Turn, Vector3.up);
+            var at = toe + leg.Offset;
+            lift += (at.x - root.x) * _rise.x + (at.z - root.z) * _rise.y - _sink;
+            turn = _tilt * turn;
             leg.Foot = turn * leg.ClipFoot;
-            leg.AnklePlace = toe + leg.Offset + Vector3.up * lift + turn * (leg.ClipAnkle - toe);
+            leg.AnklePlace = at + Vector3.up * lift + turn * (leg.ClipAnkle - toe);
         }
 
         /// <summary>Bends the knee in its own plane until hip and ankle are as far apart as needed, then swings the leg there.</summary>
