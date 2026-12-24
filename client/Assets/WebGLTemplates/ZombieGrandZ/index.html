@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
+    <title>{{{ PRODUCT_NAME }}}</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="TemplateData/style.css">
+  </head>
+  <body>
+    <div id="unity-container">
+      <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="-1"></canvas>
+      <div id="unity-loading-bar"><div id="unity-progress-bar-full"></div></div>
+      <div id="unity-fullscreen-button" title="Full screen" hidden>
+        <svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+      </div>
+      <div id="unity-warning"></div>
+    </div>
+    <script>
+      var canvas = document.querySelector("#unity-canvas");
+
+      // As on Unity's own page: a warning goes after five seconds, an error stays. Some of Unity's texts contain HTML.
+      function unityShowBanner(msg, type) {
+        var banner = document.querySelector("#unity-warning");
+        var div = document.createElement("div");
+        div.className = type || "";
+        div.innerHTML = msg;
+        banner.appendChild(div);
+        if (type != "error") setTimeout(function() { banner.removeChild(div); }, 5000);
+      }
+
+      // Points to draw for each CSS pixel. On screens with a high density the picture gets no more points than Full HD has, or
+      // one for each CSS pixel if that is more: with all of them the game would draw four to nine times as many.
+      function pixelRatio() {
+        return Math.min(window.devicePixelRatio || 1, Math.max(1, Math.sqrt(1920 * 1080 / (window.innerWidth * window.innerHeight))));
+      }
+
+      var buildUrl = "Build";
+      var config = {
+        arguments: [],
+        dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+        frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_THREADS
+        workerUrl: buildUrl + "/{{{ WORKER_FILENAME }}}",
+#endif
+#if USE_WASM
+        codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+        symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
+#endif
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+        showBanner: unityShowBanner,
+        devicePixelRatio: pixelRatio(),
+      };
+
+      // The whole page and not the canvas, so that messages stay visible. The style hides the button while the game has the mouse.
+      var button = document.querySelector("#unity-fullscreen-button");
+      button.hidden = !document.fullscreenEnabled;
+      button.onmousedown = function(e) { e.preventDefault(); }; // the keyboard stays with the game
+      button.onclick = async function() {
+        try { await document.documentElement.requestFullscreen(); } catch (e) { } // refused: else Unity shows it as an error of the game
+      };
+      document.addEventListener("pointerlockchange", function() {
+        document.body.classList.toggle("playing", !!document.pointerLockElement);
+      });
+
+      var script = document.createElement("script");
+      script.src = buildUrl + "/{{{ LOADER_FILENAME }}}";
+      script.onerror = function() { unityShowBanner("The game could not be loaded. Please reload the page.", "error"); };
+      script.onload = function() {
+        createUnityInstance(canvas, config, function(progress) {
+          document.querySelector("#unity-progress-bar-full").style.width = 100 * progress + "%";
+        }).then(function(unityInstance) {
+          document.querySelector("#unity-loading-bar").style.display = "none";
+          // The window can change: whenever the engine asks, it gets the ratio of that moment.
+          Object.defineProperty(unityInstance.Module, "devicePixelRatio", { get: pixelRatio });
+        }).catch(function(message) {
+          alert(message);
+        });
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>

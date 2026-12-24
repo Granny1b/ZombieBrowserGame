@@ -1,0 +1,16 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000 }
+#unity-container { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background: #000 }
+#unity-canvas { display: block; width: 100%; height: 100%; background: #000 }
+#unity-loading-bar { position: absolute; left: 50%; top: 50%; width: 300px; max-width: 80%; height: 6px; transform: translate(-50%, -50%); background: #333 }
+#unity-progress-bar-full { width: 0; height: 100%; background: #ccc }
+#unity-warning { position: absolute; left: 50%; top: 5%; max-width: 90%; transform: translateX(-50%); font: 16px sans-serif; color: #000; background: #fff }
+#unity-warning div { padding: 10px }
+#unity-warning .warning { background: yellow }
+#unity-warning .error { color: #fff; background: #b00 }
+/* The HUD keeps 28 of its 1080 units free along the edges: the button fits into that corner. */
+#unity-fullscreen-button { position: absolute; right: 0; top: 0; width: 2.6vh; height: 2.6vh; min-width: 16px; min-height: 16px; box-sizing: border-box; padding: 0.4vh; opacity: 0.5; cursor: pointer }
+#unity-fullscreen-button:hover { opacity: 1 }
+#unity-fullscreen-button svg { display: block; width: 100%; height: 100%; fill: none; stroke: #fff; stroke-width: 2 }
+#unity-fullscreen-button[hidden], .playing #unity-fullscreen-button { display: none }
+:fullscreen #unity-fullscreen-button { display: none }
+@media (display-mode: fullscreen) { #unity-fullscreen-button { display: none } }
