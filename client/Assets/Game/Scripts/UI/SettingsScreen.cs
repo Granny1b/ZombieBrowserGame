@@ -32,6 +32,7 @@ namespace Game.UI
             "1 2 3 4", "Choose a weapon",
             "R", "Reload",
             "B", "Single shots, automatic",
+            "V", "Look your weapon over",
             "Q", "Look over the other shoulder",
             "F", "Take, open, talk; hold it for missions",
             "G", "Drop the weapon in your hands",

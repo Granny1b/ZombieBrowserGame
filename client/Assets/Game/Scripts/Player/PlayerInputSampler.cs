@@ -59,8 +59,8 @@ namespace Game.Player
     /// states (<see cref="PlayerButtons.Walk"/> held, <see cref="PlayerInput.RequestedPosture"/>), never as edges, so a
     /// lost input cannot flip them.
     /// Everything that is input goes into <see cref="PlayerInput"/> (pitch, aim, walk, posture), and the camera rig reads
-    /// the same values (<see cref="AimHeld"/>, <see cref="Pitch"/>). Camera-only: Q toggles <see cref="ShoulderLeft"/>
-    /// (never sent, ADR 003 D5). Mouse sensitivity comes from the camera rig and the pitch limits from the movement
+    /// the same values (<see cref="AimHeld"/>, <see cref="Pitch"/>). Only for the own picture: Q toggles
+    /// <see cref="ShoulderLeft"/> and V looks the weapon over (never sent, ADR 003 D5, ADR 046 K6). Mouse sensitivity comes from the camera rig and the pitch limits from the movement
     /// definition (<see cref="SetLook"/>, every frame); without a rig the code defaults apply.
     /// </summary>
     public sealed class PlayerInputSampler : MonoBehaviour, IPlayerInputSource
@@ -227,6 +227,11 @@ namespace Game.Player
             _seenReloadSeq = weapon.SeenReloadSeq;
         }
 
+        /// <summary>V went down in this frame: look the weapon over (<see cref="WeaponInspect"/>). Client-only, never sent.</summary>
+        public bool InspectPressed => _inspectFrame == Time.frameCount;
+
+        private int _inspectFrame = -1;
+
         /// <summary>One more press on a 2-bit counter, unless 3 are already waiting (a 4th would wrap to none).</summary>
         public static byte Press(byte seq, byte seen) => WeaponInput.Pending(seen, seq) < 3 ? WeaponInput.NextSeq(seq) : seq;
 
@@ -311,6 +316,11 @@ namespace Game.Player
             if (keyboard != null && keyboard.qKey.wasPressedThisFrame)
             {
                 ShoulderLeft = !ShoulderLeft;
+            }
+
+            if (keyboard != null && keyboard.vKey.wasPressedThisFrame)
+            {
+                _inspectFrame = Time.frameCount;
             }
 
             if (keyboard != null && keyboard.leftAltKey.wasPressedThisFrame)

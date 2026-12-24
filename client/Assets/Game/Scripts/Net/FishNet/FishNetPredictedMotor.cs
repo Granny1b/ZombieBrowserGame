@@ -1238,8 +1238,25 @@ namespace Game.Net.FishNet
                 _weaponView.Carry(CarriedAt(0), PartsAt(0), CarriedAt(1), PartsAt(1), CarriedAt(2), PartsAt(2), CarriedAt(3), PartsAt(3));
             }
 
+            _weaponView.Inspect = _sampler != null ? LookOver(input.WeaponIndex) : -1f;
             _weaponView.Show(input, Time.deltaTime);
         }
+
+        private WeaponInspect _inspect;
+
+        /// <summary>How far the player is with looking the weapon over (V): only here, nobody else sees it.</summary>
+        private float LookOver(int weapon) => _inspect.Step(new WeaponInspectInput
+        {
+            Pressed = _sampler.InspectPressed,
+            WeaponIndex = weapon,
+            AtRest = WeaponInspect.AtRest(_state),
+            Aims = _sampler.AimHeld,
+            Fires = _sampler.TriggerHeld,
+            ScreenOpen = PlayerInputSampler.ScreenOpen || PlayerInputSampler.Typing,
+            Dead = IsDeadView,
+            HealthCentiHp = _combat != null ? _combat.HealthCentiHp : 0,
+            Seconds = _weaponView.TryGetFeel(out var feel) ? feel.InspectSeconds : 0f,
+        }, Time.deltaTime);
 
         private (int Weapon, ulong Parts) _heardOf = (-1, 0UL);
 
