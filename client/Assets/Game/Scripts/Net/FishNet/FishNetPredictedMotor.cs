@@ -117,7 +117,7 @@ namespace Game.Net.FishNet
         /// <summary>A dead player's procedural fall takes this long, seconds (client visual).</summary>
         public const float DeathFallSeconds = 0.45f;
 
-        /// <summary>No starter-kit weapon override (<see cref="KitOverrideIndex"/>).</summary>
+        /// <summary>No starter-kit weapon override.</summary>
         private const byte NoKitOverride = 255;
 
         // Server -> everyone (read by the owner when it builds its spawn loadout): the catalog index of the weapon the
@@ -318,9 +318,6 @@ namespace Game.Net.FishNet
         /// <summary>The player's combat component (health, death, equipped weapon).</summary>
         public FishNetPlayerCombat Combat => _combat;
 
-        /// <summary>The catalog index of the starter-kit weapon override this player was built with (-1 = the plain kit).</summary>
-        public int KitOverrideIndex => _kitBuiltWith;
-
         /// <summary>
         /// Server, before the spawn: put the catalog weapon <paramref name="weaponIndex"/> in this player's starter kit
         /// (<see cref="Game.Weapons.StarterKitDefinition.TryBuild(Game.Weapons.WeaponCatalog,int,out WeaponLoadout,out WeaponState)"/>,
@@ -341,9 +338,6 @@ namespace Game.Net.FishNet
             tick = _earliestStateTick;
             return _isRemoteView && _hasEarliestState;
         }
-
-        /// <summary>True on a client that draws this player from received server states (not owner, not host).</summary>
-        public bool IsRemoteView => _isRemoteView;
 
         /// <summary>
         /// False while this client's view time is before the first state it received for this remote player: it is
@@ -403,9 +397,6 @@ namespace Game.Net.FishNet
 
         /// <summary>The player's weapons (server: authoritative; owner: last-known holstered magazines and reserve).</summary>
         public WeaponLoadout Loadout => _loadout;
-
-        /// <summary>Owner: the weapon step of the newest tick simulated from <c>OnTick</c> (first prediction, never a replay).</summary>
-        public WeaponStepResult LastOwnerWeaponStep => _ownerStep;
 
         /// <summary>Owner with a camera: the local camera rig (aim display, tracer settings); else null.</summary>
         public ThirdPersonCameraRig Rig => _rig;

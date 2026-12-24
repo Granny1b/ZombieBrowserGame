@@ -124,8 +124,6 @@ namespace Game.Zombies
         public void SetPart(ZombiePart part, ZombieStyle style) =>
             SetAppearance(ZombieAnatomy.WithStyle(Appearance, part, style));
 
-        public void SetPreset(ZombieStyle style) => SetAppearance(ZombieAnatomy.Preset(style));
-
         /// <summary>Whether the bank holds the lighter meshes of this body, not of the look its type had before.</summary>
         public bool Fits(ZombieMeshBank bank)
         {
@@ -358,12 +356,6 @@ namespace Game.Zombies
         {
             foreach (var mesh in baked)
                 if (mesh) Destroy(mesh);
-        }
-
-        public void SetQueries(bool enabled)
-        {
-            enableQueryTriggers = enabled;
-            Refresh();
         }
 
         // Spawn, pool reuse or late join. Never create historical debris.

@@ -52,9 +52,6 @@ namespace Game.Net.FishNet
         /// <summary>Owner: shots the client resolved as blocked by level geometry (the crosshair's blocked state).</summary>
         public int BlockedShots { get; private set; }
 
-        /// <summary>Owner: whether shots carry the debug <see cref="FireClaim"/>.</summary>
-        public bool SendsClaims => _sendClaims;
-
         private static ShotRules Rules => HitboxLayout.Active.Shots;
 
         private void Awake()

@@ -121,9 +121,6 @@ namespace Game.DevTools.Editor
         [MenuItem("Tools/Setup/" + AllLooks, priority = 9)]
         public static void ApplyAllFromMenu() => EditorTaskRunner.Run(AllLooks, ApplyAll);
 
-        /// <summary>Batch-mode entry point. Exit code 1 when something went wrong, not when a pack is missing.</summary>
-        public static void ApplyAllFromCommandLine() => EditorTaskRunner.Run(AllLooks, ApplyAll);
-
         /// <summary>The looks of the packages, always in the same order.</summary>
         public static IEnumerable<ILocalLook> Looks() => TypeCache.GetTypesDerivedFrom<ILocalLook>().Where(t => !t.IsAbstract)
             .OrderBy(t => t.FullName, StringComparer.Ordinal).Select(t => (ILocalLook)Activator.CreateInstance(t));

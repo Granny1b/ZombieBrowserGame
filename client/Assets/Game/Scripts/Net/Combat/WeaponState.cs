@@ -68,9 +68,6 @@ namespace Game.Net.Combat
         public bool TimersAtRest =>
             Credit == RestCredit && PhaseTicks == 0 && SprayIndex == 0 && RecoverySub == 0 && Stage == 0;
 
-        /// <summary>A burst is running (shots left to fire).</summary>
-        public bool BurstRunning => Phase == WeaponPhase.Ready && Stage > 0;
-
         /// <summary>
         /// A fresh weapon state for a spawn: <paramref name="slot"/> equipped and ready, with <paramref name="magazine"/>
         /// rounds, the weapon's default mode and the press counters the client starts with (0).

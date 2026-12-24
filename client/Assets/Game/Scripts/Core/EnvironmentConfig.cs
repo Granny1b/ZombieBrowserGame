@@ -27,8 +27,6 @@ namespace Game.Core
         [SerializeField] private Preset[] _presets = { new Preset() };
         [SerializeField] private int _activePreset;
 
-        public Preset[] Presets => _presets;
-
         public Preset Active => _presets != null && _presets.Length > 0
             ? _presets[Mathf.Clamp(_activePreset, 0, _presets.Length - 1)]
             : null;

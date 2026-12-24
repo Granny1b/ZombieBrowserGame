@@ -400,7 +400,9 @@ namespace Game.UI
             }
             else if (_join.Step != JoinStep.Idle)
             {
-                text = _join.WasIn ? "Connecting again..." : _join.IsAutomatic ? "Your party starts.\nConnecting..." : "Connecting...";
+                // While the server starts again the same words stay: a try every 2 s would make them jump.
+                text = _join.LastRefusal == JoinRefusal.Restarting ? MenuText.Of(JoinRefusal.Restarting)
+                    : _join.WasIn ? "Connecting again..." : _join.IsAutomatic ? "Your party starts.\nConnecting..." : "Connecting...";
             }
             else if (_message.Length > 0)
             {

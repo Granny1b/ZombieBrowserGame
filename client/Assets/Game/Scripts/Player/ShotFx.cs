@@ -72,10 +72,6 @@ namespace Game.Player
         private int _nextImpact;
         private int _visible;
 
-        public Material FlashMaterial { get => _flashMaterial; set => _flashMaterial = value; }
-        public Material ImpactMaterial { get => _impactMaterial; set => _impactMaterial = value; }
-        public Material ProjectileMaterial { get => _projectileMaterial; set => _projectileMaterial = value; }
-
         /// <summary>Effects showing now (tests and overlays).</summary>
         public int Visible => _visible;
 
