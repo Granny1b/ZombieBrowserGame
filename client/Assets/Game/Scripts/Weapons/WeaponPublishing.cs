@@ -31,7 +31,12 @@ namespace Game.Weapons
             Make(copy => Merge(old, copy, problems), problems);
 
         /// <summary>The numbers in play as they are: what a server stores before the very first change, so that there is a way back.</summary>
-        public static PublishContentRequest OfBuild() => WeaponContentMapper.ToPublishRequest(WeaponCatalog.Active, string.Empty, Publisher);
+        public static PublishContentRequest OfBuild()
+        {
+            var request = WeaponContentMapper.ToPublishRequest(WeaponCatalog.Active, string.Empty, Publisher);
+            request.baseVersionId = 0; // the build may remember a version of another database, and this one is empty
+            return request;
+        }
 
         /// <summary>What this version changes in the numbers in play, in the words of the list of differences.</summary>
         public static List<ContentDifference> WhatChanges(PublishContentRequest request) =>

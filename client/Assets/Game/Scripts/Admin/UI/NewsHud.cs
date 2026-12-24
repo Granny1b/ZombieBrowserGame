@@ -14,9 +14,10 @@ namespace Game.Admin.UI
         internal const float LineSeconds = 12f;
 
         // While playing it is under the compass and its signs. The panel of a screen begins at 100: then it lies on the
-        // compass and covers all of it (it ends at 76), so that no two texts are on each other. Three lines fit in both.
+        // compass and covers all of it (it ends at 76), so that no two texts are on each other. Three lines fit in both. Not
+        // wider: the party's list ends at 368, and a 16:10 screen is 1728 wide.
         internal const float UnderCompass = 124f, OnCompass = 8f, CoversCompass = 72f;
-        private const float Wide = 1240f, Highest = 84f, Pad = 3f;
+        private const float Wide = 900f, Highest = 84f, Pad = 3f;
         private static readonly Color Back = new Color(0.05f, 0.05f, 0.05f, 0.85f), Solid = new Color(0.05f, 0.05f, 0.05f, 1f);
         private const int Order = 30; // the screens have 20 and 25, the menu 50
 

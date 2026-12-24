@@ -70,10 +70,13 @@ namespace Game.Admin.Server
         }
 
         /// <param name="list">Null = the API did not say; what this server plays is known all the same.</param>
-        private static void PutVersions(AdminMessage message, ContentVersionListResponse list)
+        private void PutVersions(AdminMessage message, ContentVersionListResponse list)
         {
             message.HasVersions = true;
-            (message.Running, message.Asked, message.Newest) = (RunningWeapons.Version, RunningWeapons.Asked, list?.LatestId() ?? -1);
+            var newest = list?.LatestId() ?? -1;
+            // The version this server stored with its own numbers is what it plays, though it started before that version was there.
+            var running = _ofBuild != 0 && newest == _ofBuild ? _ofBuild : RunningWeapons.Version;
+            (message.Running, message.Asked, message.Newest) = (running, RunningWeapons.Asked, newest);
             message.Versions.Clear();
             message.Versions.AddRange((list?.versions ?? Array.Empty<ContentVersionDto>()).OrderByDescending(v => v.id).Take(AdminLimits.Versions)
                 .Select(v => new AdminVersion { Id = v.id, PublishedAt = Unix(v.publishedAt) }));

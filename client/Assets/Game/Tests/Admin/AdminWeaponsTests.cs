@@ -190,6 +190,7 @@ namespace Game.Tests.Admin
         [Test]
         public void TheVeryFirstChange_StoresTheNumbersOfTheBuildBefore()
         {
+            WeaponCatalog.Active.Manifest.VersionId = 3; // a build that was published to another database once
             var change = Damage();
             var old = WeaponCatalog.Active.FindWeapon(Rifle).DamageCentiHp;
             Send(Anna, Publish(change));
@@ -217,10 +218,16 @@ namespace Game.Tests.Admin
             Assert.That(Answer(Anna), Is.EqualTo(AdminAnswer.BadNumbers));
             NobodyWasDisturbed();
 
-            Send(Anna, Publish());
+            // The page allows the next try only when the newest version runs.
+            Send(Anna, new AdminRequest { Number = 8, Action = AdminAction.Versions });
             _api.Asked[3].Answer(200, List(1), "");
-            Assert.That(((RunPublishRequest)_api.Asked[4].Body).content.baseVersionId, Is.EqualTo(1));
-            _api.Asked[4].Answer(201, Made(2), "");
+            Assert.That(Answer(Anna), Is.EqualTo(AdminAnswer.Done));
+            Assert.That((_message.HasVersions, _message.Running, _message.Newest), Is.EqualTo((true, 1L, 1L)));
+
+            Send(Anna, Publish());
+            _api.Asked[4].Answer(200, List(1), "");
+            Assert.That(((RunPublishRequest)_api.Asked[5].Body).content.baseVersionId, Is.EqualTo(1));
+            _api.Asked[5].Answer(201, Made(2), "");
             Assert.That(IsRestarting, Is.True);
         }
 
