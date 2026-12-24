@@ -8,12 +8,6 @@ namespace Game.Player
     /// <summary>The empty magazine that falls out of a reload (ADR 046, K7), and what the camera asks this view for.</summary>
     public sealed partial class PlayerWeaponView
     {
-        /// <summary>How far the player is with looking the weapon over, 0..1; -1 = not (<see cref="WeaponInspect"/>).</summary>
-        public float Inspect = -1f;
-
-        /// <summary>How far the weapon is folded in front of a wall, 0..1.</summary>
-        public float Fold;
-
         private static readonly List<MeshRenderer> MagazineParts = new List<MeshRenderer>();
         private bool _letGo; // this reload's magazine is on its way down
 

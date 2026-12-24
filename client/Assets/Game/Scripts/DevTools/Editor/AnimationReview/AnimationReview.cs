@@ -252,6 +252,8 @@ namespace Game.DevTools.AnimationReview
                             stage.View.Shot();
                         }
 
+                        stage.Wall(m.Wall);
+                        stage.View.Inspect = m.Inspect - 1f;
                         stage.View.Show(new WeaponViewInput
                         {
                             WeaponIndex = m.OtherWeapon ? other : w, Anim = m.Weapon,

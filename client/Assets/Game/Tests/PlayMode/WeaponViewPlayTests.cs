@@ -378,6 +378,117 @@ namespace Game.Tests.PlayMode
             }
         }
 
+        /// <summary>
+        /// ADR 046: before a wall the weapon is folded, a shot has it up at once and begins where it is then, and looking it over
+        /// may be left at any moment. Nothing is allocated.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AWallFoldsTheWeapon_AShotRaisesIt_AndLookingItOverMayEndAnyTime([Values(false, true)] bool ofAnother)
+        {
+            IgnoreOnTheServer();
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset");
+            var body = AssetRegistry.Resolve(AssetRegistry.PlayerCharacterId, registry);
+            if (body == null || AssetRegistry.Resolve(TransferSet.IdOf(AssetRegistry.PlayerCharacterId), registry) == null)
+            {
+                Assert.Ignore("no local moves on this machine");
+            }
+
+            const float frame = 1f / 60f;
+            var view = Create(registry, out var driver);
+            _camera.transform.position = new Vector3(3f, 1.2f, 0f);
+            _camera.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.transform.SetParent(_player.transform); // goes with it
+            wall.layer = GameLayers.Level;
+            wall.transform.localScale = new Vector3(4f, 6f, 0.2f);
+            wall.transform.position = new Vector3(0f, 0f, 1.1f);
+            wall.SetActive(false);
+            var late = _player.AddComponent<AfterAnimation>();
+            var input = new WeaponViewInput { Anim = Ready(false) };
+            input.Anim.StageSecondsLeft = ofAnother ? -1f : 0f;
+            var worst = 0f;
+            Vector3 right = default, left = default;
+            late.Do = () =>
+            {
+                driver.Drive(new CharacterAnimInput { Grounded = true }, frame);
+                view.Show(input, frame);
+                Vector3 r = view.RightArm.PalmPosition, l = view.LeftArm.PalmPosition;
+                worst = Mathf.Max(worst, Mathf.Max(Vector3.Distance(r, right), Vector3.Distance(l, left)));
+                (right, left) = (r, l);
+            };
+
+            IEnumerator Run(int frames)
+            {
+                for (var i = 0; i < frames; i++)
+                {
+                    yield return null;
+                }
+            }
+
+            for (var index = 0; index < _catalog.Weapons.Length; index++)
+            {
+                var id = _catalog.Weapons[index].Id;
+                input.WeaponIndex = index;
+                yield return Run(90);
+                Assert.AreEqual(0f, view.Fold, id);
+                view.TryGetMuzzle(out var held);
+
+                worst = 0f;
+                wall.SetActive(true);
+                Physics.SyncTransforms();
+                yield return Run(60);
+                Assert.Greater(view.Fold, 0.95f, id);
+                Assert.Less(worst, 0.05f, $"{id}: a hand jumps when it is folded");
+                if (!_catalog.Weapons[index].IsMelee)
+                {
+                    Assert.Less(view.Weapon.forward.y, -0.4f, id);
+                    view.Shot();
+                    yield return Run(1);
+                    view.TryGetMuzzle(out var fired);
+                    Assert.Less(Vector3.Distance(fired, held), 0.2f, $"{id}: the shot begins where the weapon is going");
+                    yield return Run(6);
+                    Assert.Less(view.Fold, 0.1f, $"{id}: up at once");
+                    yield return Run(20);
+                    Assert.Less(view.Fold, 0.01f, $"{id}: and it stays up");
+                    yield return Run(120);
+                    Assert.Greater(view.Fold, 0.9f, id);
+                }
+
+                Assert.That(() => view.Show(input, frame), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "folded");
+                wall.SetActive(false);
+                Physics.SyncTransforms();
+                yield return Run(60);
+                Assert.AreEqual(0f, view.Fold, id);
+
+                var most = 0f;
+                for (var until = 10; until < 100; until += 12)
+                {
+                    worst = 0f;
+                    for (var i = 0; i < until; i++)
+                    {
+                        view.Inspect = i / 100f;
+                        yield return null;
+                    }
+
+                    view.Inspect = -1f;
+                    yield return Run(5);
+                    view.Inspect = 0f; // again, before the hands are back
+                    yield return Run(20);
+                    view.Inspect = -1f;
+                    yield return Run(15);
+                    most = Mathf.Max(most, worst);
+                }
+
+                Debug.Log($"[Inspect End] {id} {most * 1000f:0} mm in a frame");
+                Assert.Less(most, 0.05f, $"{id}: a hand jumps when it is no longer looked over");
+                view.Inspect = 0.5f;
+                yield return Run(20);
+                Assert.That(() => view.Show(input, frame), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "looked over");
+                view.Inspect = -1f;
+            }
+
+        }
+
         /// <summary>A remote player swaps the gun in the hands with one in its backpack: the old one is not carried any more.</summary>
         [UnityTest]
         public IEnumerator AWeaponThatWentIntoTheBackpack_DoesNotStayOnTheBack()

@@ -58,11 +58,19 @@ namespace Game.Tests.EditMode
             }
         }
 
-        private WeaponPose Pose(WeaponVisualDefinition.Entry e, in HandlingInput input)
+        private WeaponFeel FeelOf(in WeaponVisualDefinition.Entry e)
+        {
+            Assert.That(_visuals.TryFindFeel(e.ModelId, e.Hold, out var feel), e.ModelId);
+            return feel;
+        }
+
+        private WeaponPose Pose(WeaponVisualDefinition.Entry e, in HandlingInput input) => Pose(e, input, FeelOf(e));
+
+        private WeaponPose Pose(WeaponVisualDefinition.Entry e, in HandlingInput input, in WeaponFeel feel)
         {
             Fresh();
             var pose = default(WeaponPose);
-            _handling.Turn(e, _visuals.FindHold(e.Hold), _moves, input, 1f, Quaternion.identity);
+            _handling.Turn(e, _visuals.FindHold(e.Hold), _moves, input, 1f, Quaternion.identity, feel);
             _handling.Place(Vector3.zero, Quaternion.identity, e.ActionPosition, ref pose, out var at, out var turn);
             _gun.SetPositionAndRotation(at, turn);
             _handling.Arms(_gun, Quaternion.identity);
@@ -137,6 +145,10 @@ namespace Game.Tests.EditMode
                         input.Reload = part;
                         input.Progress = i / 20f;
                         input.SinceShot = i * 0.03f;
+                        input.Fold = i % 4 / 3f;
+                        input.Inspect = i / 20f;
+                        input.InspectWeight = i % 5 / 4f;
+                        input.Sway = new Vector2(i % 3 - 1f, 1f - i % 3);
                         Pose(e, input);
                         Assert.That(float.IsNaN(_gun.position.sqrMagnitude) || float.IsNaN(_left.PalmPosition.sqrMagnitude), Is.False, $"{e.ModelId} {part} {i}");
                         Assert.That(Vector3.Distance(_gun.position, new Vector3(0f, 1.3f, 0f)), Is.LessThan(1.3f), $"{e.ModelId} {part} {i}");
@@ -146,8 +158,136 @@ namespace Game.Tests.EditMode
 
             var weapon = _visuals.Entries[0];
             var quiet = Quiet();
-            Pose(weapon, quiet);
-            Assert.That(() => { Pose(weapon, quiet); }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+            var feel = FeelOf(weapon);
+            (quiet.Fold, quiet.Inspect, quiet.InspectWeight) = (0.5f, 0.5f, 0.5f);
+            Pose(weapon, quiet, feel);
+            Assert.That(() => { Pose(weapon, quiet, feel); }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+        }
+
+        /// <summary>Degrees the muzzle is up, frame by frame: shots every <paramref name="interval"/> seconds, then none.</summary>
+        private List<float> Fire(in WeaponVisualDefinition.Entry e, in WeaponFeel feel, HandlingInput input, float interval, int shots, List<Vector3> places)
+        {
+            const float frame = 1f / 60f;
+            var up = new List<float>();
+            input.SinceShot = 100f;
+            var fired = 0;
+            for (var t = 0f; t < shots * interval + 1f; t += frame)
+            {
+                if (fired < shots && t >= fired * interval)
+                {
+                    input.SinceShot = 0f;
+                    fired++;
+                }
+
+                input.SinceShot += frame;
+                Pose(e, input, feel);
+                up.Add(Mathf.Asin(_gun.forward.y) * Mathf.Rad2Deg);
+                places.Add(_gun.position);
+            }
+
+            return up;
+        }
+
+        [Test]
+        public void AShot_KicksByTheFeel_NotByTheEntryToo_AndLessCrouched()
+        {
+            foreach (var e in _visuals.Entries)
+            {
+                if (e.Hold == WeaponHold.TwoHandedMelee)
+                {
+                    continue;
+                }
+
+                var input = Quiet();
+                input.ShotInterval = 0.5f;
+                var feel = FeelOf(e);
+                var most = Mathf.Max(Fire(e, feel, input, 0.5f, 1, new List<Vector3>()).ToArray());
+                Assert.That(most, Is.InRange(feel.KickPitch * 0.75f, feel.KickPitch * 1.05f + 0.3f), e.ModelId);
+                input.Crouch = 1f;
+                Assert.That(Mathf.Max(Fire(e, feel, input, 0.5f, 1, new List<Vector3>()).ToArray()), Is.LessThan(most), e.ModelId + " crouched");
+            }
+        }
+
+        [TestCase(700)]
+        [TestCase(900)]
+        public void AutomaticFire_NeitherPilesUpNorJumps(int rpm)
+        {
+            foreach (var e in _visuals.Entries)
+            {
+                if (e.Hold != WeaponHold.Rifle || e.Cycle != WeaponCycle.None)
+                {
+                    continue;
+                }
+
+                var feel = FeelOf(e);
+                var input = Quiet();
+                input.ShotInterval = 60f / 700f;
+                Pose(e, input, feel);
+                var rest = _gun.position;
+                var places = new List<Vector3>();
+                var up = Fire(e, feel, input, 60f / rpm, 30, places);
+                for (var i = 1; i < up.Count; i++)
+                {
+                    Assert.That(up[i], Is.LessThan(feel.KickPitch * 1.05f + 0.3f), $"{e.ModelId} frame {i}: it climbs");
+                    Assert.That(Mathf.Abs(up[i] - up[i - 1]), Is.LessThan(feel.KickPitch), $"{e.ModelId} frame {i}: it jumps");
+                    Assert.That(Vector3.Distance(places[i], rest), Is.LessThan(feel.KickBack + 0.03f), $"{e.ModelId} frame {i}: it wanders off");
+                }
+
+                Assert.That(Vector3.Distance(places[places.Count - 1], rest), Is.LessThan(0.001f), e.ModelId);
+            }
+        }
+
+        [Test]
+        public void BeforeAWall_TheMuzzleComesDown_WithBothHandsOnTheWeapon()
+        {
+            foreach (var e in _visuals.Entries)
+            {
+                foreach (var crouch in new[] { 0f, 1f })
+                {
+                    foreach (var pitch in new[] { -30f, 0f, 45f })
+                    {
+                        Pose(e, Quiet(1f, 0f, crouch));
+                        var held = _gun.TransformPoint(e.MuzzlePosition);
+                        var input = Quiet(1f, pitch, crouch);
+                        input.Fold = 1f;
+                        Pose(e, input);
+                        if (e.Hold != WeaponHold.TwoHandedMelee)
+                        {
+                            // Two hands on a pistol cannot turn it down further; it is short enough as it is.
+                            var pistol = e.Hold == WeaponHold.Pistol;
+                            var tip = _gun.TransformPoint(e.MuzzlePosition);
+                            Assert.That(Mathf.Asin(_gun.forward.y) * Mathf.Rad2Deg, Is.LessThan(pistol ? -25f : -35f), $"{e.ModelId} at {pitch}");
+                            Assert.That(tip.z, Is.LessThan(pistol ? held.z + 0.02f : held.z - 0.1f), $"{e.ModelId} at {pitch}");
+                            Assert.That(tip.y, Is.GreaterThan(0f), $"{e.ModelId} at {pitch}: in the ground");
+                        }
+
+                        Assert.That(Vector3.Distance(_right.PalmPosition, _gun.TransformPoint(e.GripPosition)), Is.LessThan(0.01f), $"right hand, {e.ModelId}");
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void LookingItOver_BeginsAndEndsInTheHold()
+        {
+            foreach (var e in _visuals.Entries)
+            {
+                Pose(e, Quiet(0f));
+                var (held, turned) = (_gun.position, _gun.rotation);
+                foreach (var (at, weight) in new[] { (0f, 1f), (1f, 1f), (0.5f, 0f) })
+                {
+                    var input = Quiet(0f);
+                    (input.Inspect, input.InspectWeight) = (at, weight);
+                    Pose(e, input);
+                    Assert.That(Vector3.Distance(_gun.position, held), Is.LessThan(0.002f), $"{e.ModelId} at {at}");
+                    Assert.That(Quaternion.Angle(_gun.rotation, turned), Is.LessThan(0.5f), $"{e.ModelId} at {at}");
+                }
+
+                var half = Quiet(0f);
+                (half.Inspect, half.InspectWeight) = (0.5f, 1f);
+                Pose(e, half);
+                Assert.That(Quaternion.Angle(_gun.rotation, turned), Is.GreaterThan(20f), e.ModelId);
+            }
         }
 
         [Test]

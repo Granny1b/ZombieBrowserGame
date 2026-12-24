@@ -29,6 +29,18 @@ namespace Game.Player
 
         /// <summary>0 = in the hold, 1 = carried in a sprint: the left hand goes to where the carry has it.</summary>
         public float Carry;
+
+        /// <summary>0 = held, 1 = folded in front of a wall.</summary>
+        public float Fold;
+
+        /// <summary>0..1 through looking the weapon over, and how much of it is shown: it may be left at any moment.</summary>
+        public float Inspect, InspectWeight;
+
+        /// <summary>-1..1: how the steps move the weapon, to the right and up.</summary>
+        public Vector2 Sway;
+
+        /// <summary>0..1: an axe carried low in a sprint, in this pose and not the pose model's.</summary>
+        public float Run;
     }
 
     public enum ReloadPart : byte
@@ -45,7 +57,8 @@ namespace Game.Player
     /// A weapon held, aimed, fired and reloaded by the Hunter (ADR 028), after the artist's reference (HUNTER_PITCH): from the
     /// back to the fingers one pose, at any look angle, standing and crouched. Every time in it is a share of what the server
     /// gives, so nothing here decides anything. In LateUpdate on a fresh pose of the Animator: <see cref="Turn"/>,
-    /// <see cref="Place"/>, then <see cref="Arms"/>. No allocation after the constructor.
+    /// <see cref="Place"/>, then <see cref="Arms"/>. No allocation after the constructor. How hard a weapon kicks, sways and is
+    /// folded is its <see cref="WeaponFeel"/> (ADR 046, after HUNTER_HANDLING); without one it kicks by its entry's numbers.
     /// </summary>
     public sealed class WeaponHandling
     {
@@ -64,8 +77,16 @@ namespace Game.Player
         private const float Chambers = 7f;
         private ReloadPart _part;
 
-        // What a shot adds to the kick of the one before it.
-        private float _kickShown, _kickFrom, _lastSince = 100f;
+        // The feel: what a shot does to the chest and its swing back, and what a wall, a look at the weapon and the steps do.
+        private WeaponFeel _feel;
+        private bool _feels;
+        private float _calm, _rise, _push, _impact, _swing, _fold, _check, _flip, _air;
+        private Vector2 _sway;
+        private float _run;
+
+        // The next shot before the last kick is over: each of the three goes on from what was shown.
+        private Vector3 _kicked, _kickedFrom;
+        private float _lastSince = 100f;
 
         // Set by Place, for the arms.
         private Vector3 _toRight, _toLeft;
@@ -103,7 +124,7 @@ namespace Game.Player
 
         /// <summary>The back, neck and head, by <paramref name="weight"/> over what they do now.</summary>
         public void Turn(in WeaponVisualDefinition.Entry entry, WeaponVisualDefinition.HoldProfile hold, TransferSet.Moves moves,
-            in HandlingInput input, float weight, Quaternion body)
+            in HandlingInput input, float weight, Quaternion body, in WeaponFeel feel = default)
         {
             _e = entry;
             _hold = hold;
@@ -124,20 +145,34 @@ namespace Game.Player
             _r = _part == ReloadPart.ShellStart ? Rise(0f, 0.83f, _t) : _part == ReloadPart.ShellRound ? 1f
                 : _part == ReloadPart.ShellEnd ? 1f - Rise(0.21f, 1f, _t)
                 : whole ? Span(0f, _pistol ? 0.174f : 0.14f, _pistol ? 0.806f : 0.825f, 1f, _t) : 0f;
-            _aim = Mathf.Clamp01(input.Aim) * (1f - _r);
+            _feel = feel;
+            _feels = feel.SettleSeconds > 0f;
+            _fold = _feels ? Mathf.Clamp01(input.Fold) * (1f - _r) : 0f;
+            var looks = _feels ? Mathf.Clamp01(input.InspectWeight) * (1f - _r) * (1f - _fold) : 0f;
+            _check = looks * Span(0f, 0.27f, 0.735f, 1f, input.Inspect);
+            _flip = looks * Bump(0.23f, 0.51f, 0.82f, input.Inspect);
+            var held = 1f - Mathf.Max(_fold, _check); // the rest neither aims nor follows the look
+            _aim = Mathf.Clamp01(input.Aim) * (1f - _r) * held;
             _breath = Mathf.Sin(2f * Mathf.PI * input.Breath) * _aim * (1f - _r);
             _wanted = Mathf.Clamp(input.Pitch, -70f, 60f);
             // From the hip the arms do not follow all the way: the stock would go into the upper arm, a pistol into the belly.
-            _angle = _wanted * (_axe ? 0.6f : 1f - ArmsStay * (1f - _aim)) * (1f - _r);
+            _angle = _wanted * (_axe ? 0.6f : 1f - ArmsStay * (1f - _aim)) * (1f - _r) * held;
+            _run = _feels ? Mathf.Clamp01(input.Run) * (1f - _r) : 0f;
+            _aim *= 1f - _run;
+            _angle = Mathf.Lerp(_angle, -26f, _run);
             _down = Rise(0f, 70f, -_angle);
             _up = Rise(0f, 60f, _angle);
-            Shot(input, whole, empty);
+            _calm = _feels ? 1f - _low * feel.CrouchBrace : 1f;
+            Shot(input, whole, empty, held);
+            var free = _feels ? held * (1f - _work) * (1f - Rise(0f, 0.4f, input.Carry)) : 0f; // a hand on its way has enough to do
+            _sway = input.Sway * (free * (1f - 0.5f * _low));
+            _air = Mathf.Sin(2f * Mathf.PI * input.Breath) * free;
 
             var transfer = empty ? 0.535f : 0.682f;
             _seat = _part == ReloadPart.ShellRound ? Bump(0.32f, 0.465f, 0.61f, _t)
                 : whole ? Bump(transfer - 0.028f, transfer + 0.008f, transfer + 0.062f, _t) : 0f;
             var hip = 1f - _aim;
-            _pitch = _kick * _e.KickPitch * (1f + 0.13f * hip) - _settle * (_pistol ? 1.7f : 0.57f);
+            _pitch = _kick * _rise * (1f + 0.13f * hip) - _settle * (_pistol ? 1.7f : 0.57f);
             _yaw = Mathf.Lerp(Mathf.Lerp(_hold.Ready.TorsoYaw, _hold.Aim.TorsoYaw, _aim), _reload.TorsoYaw, _r) + _kick * 1.1f;
             if (weight <= 0f)
             {
@@ -147,10 +182,20 @@ namespace Game.Player
             var lean = (_axe ? 2f : 3f) * _aim + _breath * 0.36f - _kick * 2.7f + 1.6f * _r;
             var roll = (_long ? 2f : -1f) * _aim + 1.3f * _r;
             var inverse = Quaternion.Inverse(body);
+            var gaze = _back[4].rotation;
+            var recoil = _impact - 0.18f * _swing;
+            if (_feels)
+            {
+                _back[0].rotation = Quaternion.AngleAxis(-19f * _fold * _low * weight, body * Vector3.right) * _back[0].rotation;
+                _back[1].rotation = body * Quaternion.Euler((new Vector3((_axe ? 1f : -1f) * _feel.ChestPitch, _feel.ChestTwist, 0f) * recoil
+                    + new Vector3(0.43f * _sway.y, 0.79f * _sway.x, 2.7f * _check - 0.66f * _sway.x)) * weight) * inverse * _back[1].rotation;
+                _back[3].rotation = Quaternion.AngleAxis(3f * _check * weight, body * Vector3.right) * _back[3].rotation;
+                gaze = body * Quaternion.Euler((new Vector3(12f, -8f, -4f) * _check + new Vector3(4f * _fold + 0.52f * _impact, 0f, 0f)) * weight) * inverse * gaze;
+            }
+
             var up = Vector3.Slerp(Vector3.up, _back[2].rotation * Quaternion.Inverse(_chestRest) * Vector3.up, _low * 0.85f);
             var motion = body * Quaternion.Euler(-_angle * (0.24f - 0.115f * _low + 0.106f * _up * _low), 0f, 0f) * inverse
                 * Quaternion.AngleAxis(_yaw, up) * body * Quaternion.Euler(lean * (1f - 0.65f * _low) - 16f * _low, 0f, roll) * inverse;
-            var head = _back[4].rotation;
             for (var i = 0; i < 3; i++)
             {
                 _back[i].rotation = Quaternion.Slerp(Quaternion.identity, motion, (i == 0 ? 0.33f : i == 1 ? 0.38f : 0.29f) * weight) * _back[i].rotation;
@@ -161,24 +206,37 @@ namespace Game.Player
             // Crouched he looks over the collar: the neck comes forward as the chin lifts.
             _back[3].rotation = body * Quaternion.Euler((_axe ? 30f : 27f) * _low * Rise(0f, 51f, _wanted) * (1f - _r) * weight, 0f, 0f) * inverse * _back[3].rotation;
             var eyes = body * Quaternion.Euler(10f * _r - 1.6f * _kick - 12f * _low * _aim - _wanted * (0.63f - 0.06f * _low) * (1f - _r),
-                _yaw * (0.2f - 0.19f * _aim) - 6f * _r, (_long ? 12f : 0f) * _aim + 3f * _r) * inverse * head;
+                _yaw * (0.2f - 0.19f * _aim) - 6f * _r, (_long ? 12f : 0f) * _aim + 3f * _r) * inverse * gaze;
             _back[4].rotation = Quaternion.Slerp(_back[4].rotation, eyes, weight);
         }
 
         /// <summary>The kick, the slide, and the bolt or handle the right hand works.</summary>
-        private void Shot(in HandlingInput input, bool whole, bool empty)
+        private void Shot(in HandlingInput input, bool whole, bool empty, float held)
         {
             var since = input.SinceShot;
             if (since < _lastSince)
             {
-                _kickFrom = _kickShown; // the next shot before the last kick was over
+                _kickedFrom = _kicked;
             }
 
             _lastSince = since;
             _turnSeconds = Mathf.Max(0.05f, input.ShotInterval);
             var decay = _revolver ? 0.286f : _pistol ? 0.146f : _pump ? 0.39f : _bolt ? 0.445f : input.ShotInterval;
-            _kick = _axe ? 0f : Bump(0f, _long && !_pump && !_bolt ? 0.031f : 0.048f, decay, since);
-            _kick = _kickShown = Mathf.Max(_kick, _kickFrom * (1f - Rise(0f, 0.05f, since)));
+            _kicked = new Vector3(_axe ? 0f : Bump(0f, _long && !_pump && !_bolt ? 0.031f : 0.048f, decay, since), 0f, 0f);
+            if (_feels)
+            {
+                var settle = _feel.SettleSeconds;
+                _kicked.y = Bump(0f, 0.041f, settle, since);
+                _kicked.z = Bump(settle * 0.38f, settle * 0.82f, settle * 1.35f, since);
+            }
+
+            _kicked = Vector3.Max(_kicked, _kickedFrom * (1f - Rise(0f, 0.05f, since))); // never more than one whole kick
+            _kick = _kicked.x;
+            _impact = _kicked.y * _calm * held;
+            _swing = _kicked.z * _calm * held;
+            _rise = _feels ? _feel.KickPitch * _calm : _e.KickPitch;
+            _push = _feels ? _feel.KickBack * _calm * (_bolt ? 1f - 0.65f * _aim : _long ? 1f - 0.3f * _aim : 1f) // the stock stays out of a vest
+                : _e.KickBack * (_bolt ? 0.35f : 1f - 0.3f * (1f - _aim));
             _settle = _axe ? 0f : Bump(decay * 0.46f, decay * 0.78f, decay, since);
             var cycle = _pump || _bolt ? Mathf.Clamp01((since - 0.12f) / Mathf.Clamp(input.ShotInterval - 0.25f, 0.25f, 0.8f)) : 0f;
             _work = Span(0f, 0.24f, 0.78f, 1f, cycle);
@@ -211,6 +269,12 @@ namespace Game.Player
             var middle = (shoulder + other) * 0.5f;
             var ready = shoulder + _hold.Ready.Position + _e.HoldOffset;
             var sight = shoulder + _hold.Aim.Position + _e.AdsOffset;
+            Vector3 readyTurn = _hold.Ready.Euler, sightTurn = _hold.Aim.Euler;
+            if (_feels)
+            {
+                Feel(ref ready, ref readyTurn, ref sight, ref sightTurn);
+            }
+
             var service = shoulder + _reload.Position + _moves.ServiceOffset + new Vector3(0f, -_low * 0.034f, _low * 0.054f);
             var brow = inverse * (_back[4].TransformPoint(new Vector3(0f, 0.11f, 0.014f)) - feet);
             if (_axe)
@@ -232,16 +296,16 @@ namespace Game.Player
                 sight += new Vector3(0.075f, 0.007f - 0.055f * _low, (_bolt ? 0.094f : _pump ? 0.016f : 0.054f) + _low * 0.012f);
                 sight.x = Mathf.Max(sight.x, brow.x + (_pump ? 0.151f : 0.185f)); // the stock beside the hat, not in it
                 sight.y = Mathf.Min(sight.y, brow.y - (_pump ? 0.151f : 0.177f));
-                sight.z += 0.024f;
+                sight += new Vector3(0.01f * _impact, 0f, 0.024f); // a kick has the stock out of the vest, not in it
                 service += new Vector3(0.085f, -0.047f, 0.09f);
             }
 
             var p = Vector3.Lerp(Vector3.Lerp(ready, sight, _aim), service, _r);
-            var angles = Vector3.Lerp(Vector3.Lerp(_hold.Ready.Euler, _hold.Aim.Euler, _aim), _reload.Euler, _r);
+            var angles = Vector3.Lerp(Vector3.Lerp(readyTurn, sightTurn, _aim), _reload.Euler, _r);
             var hip = 1f - _aim;
             var fireWork = _r > 0f ? 0f : _work; // a bolt worked between two shots tips the gun
             p += new Vector3(_kick * (_revolver ? 0.013f : 0.004f), 0.005f * _breath + _seat * 0.016f + (_bolt ? 0.04f : 0.012f) * _kick - 0.03f * fireWork,
-                -_kick * _e.KickBack * (_bolt ? 0.35f : 1f - 0.3f * hip) + 0.012f * fireWork);
+                -_kick * _push + 0.012f * fireWork);
             angles += new Vector3(-_pitch + _breath * 0.19f + _seat * 1.7f + 6f * fireWork, _kick * (_revolver ? 2.16f : 0.49f),
                 _kick * (_revolver ? 4.6f : 1.034f) + _r * _moves.ServiceRoll);
             p += new Vector3(0.016f * fireWork, 0.026f * _kick, -0.01f * _kick + (_long ? 0.03f : 0f) * fireWork) * hip;
@@ -296,6 +360,40 @@ namespace Game.Player
             _toLeft = Quaternion.Inverse(turn) * _toLeft;
             _palmRight = Quaternion.Inverse(turn) * _palmRight;
             _palmLeft = Quaternion.Inverse(turn) * _palmLeft;
+        }
+
+        /// <summary>What shots, steps and breath, a wall and a look at the weapon add to the two holds.</summary>
+        private void Feel(ref Vector3 ready, ref Vector3 readyTurn, ref Vector3 sight, ref Vector3 sightTurn)
+        {
+            var drift = new Vector3(_sway.x * 0.009f + _air * 0.0025f, 0.007f * _sway.y + 0.002f * _air, -0.005f * _sway.y);
+            sight += drift * 0.54f + new Vector3(0.004f * _impact, 0.003f * _swing, -0.006f * _impact);
+            sightTurn += new Vector3(0.14f * _swing - 0.15f * _sway.y, 0.13f * _sway.x + 0.14f * _impact,
+                _feel.ChestTwist * 0.42f * (_impact - 0.18f * _swing) - 0.27f * _sway.x);
+            ready += drift + Vector3.back * (0.009f * _impact);
+            readyTurn += new Vector3(-0.75f * _sway.y - 0.38f * _air, 0.8f * _sway.x, 0.75f * _air + _feel.ChestTwist * _impact);
+            // Folded and looked over near the artist's places, but lower and turned so that our wrists still reach the grips.
+            var bent = _fold * _low;
+            if (_axe)
+            {
+                ready += new Vector3(0.021f + 0.021f * _sway.x, -0.034f + 0.019f * _sway.y, -0.04f) * _run;
+                readyTurn += new Vector3(3f * _sway.x, 8f, 4f * _sway.x - 12f) * _run;
+                ready += new Vector3(0.057f, 0.006f, -0.029f) * _fold + new Vector3(0.038f, -0.02f, -0.151f) * bent + new Vector3(0.001f, 0.116f - 0.021f * _low, 0.04f) * _check;
+                readyTurn += new Vector3(38f, 8f, -11f) * _fold + new Vector3(-5f, 24f, 2f) * bent + new Vector3(14f, 16f, 26f) * _check + new Vector3(9f, 1f, -47f) * _flip;
+            }
+            else if (_pistol)
+            {
+                ready += new Vector3(0.069f, -0.083f, -0.016f) * _fold + new Vector3(0.002f, -0.01f, -0.057f) * bent + new Vector3(-0.004f, 0.113f - 0.057f * _low, -0.013f + 0.08f * _low) * _check;
+                readyTurn += new Vector3(_feel.WallPitch - 23f, -10f, -3f) * _fold + new Vector3(3f, -2f, 0f) * bent + new Vector3(-15f, -11f, 36f) * _check + new Vector3(6f, -15f, -65f) * _flip;
+            }
+            else
+            {
+                ready += new Vector3(-0.005f, -0.172f, -0.042f) * _fold + new Vector3(-0.027f, 0.055f, -0.164f) * bent + new Vector3(0.001f, 0.084f + 0.03f * _low, 0.067f + 0.03f * _low) * _check;
+                ready.y += 0.004f * _low; // room for the steps between the stock and the forearm
+                // The long one less far down: standing the left elbow would turn over, crouched it would be in the ground.
+                readyTurn += (_bolt ? new Vector3(_feel.WallPitch - 21f, -16f, 17f) : new Vector3(_feel.WallPitch, -16f, 35f)) * _fold
+                    + (_bolt ? new Vector3(1f, 6f, 16f) : new Vector3(10f, 6f, -2f)) * bent
+                    + new Vector3(-4f, -16f, 31.5f) * _check + new Vector3(14f, -12.5f, -37.5f) * _flip;
+            }
         }
 
         /// <summary>Where the hands go, from the weapon's origin, and what they carry.</summary>

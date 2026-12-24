@@ -95,6 +95,7 @@ namespace Game.Player
             _model.Transfers = false;
             _moving = _handles = false;
             _weaponSeam = _rightSeam = _leftSeam = default;
+            Fold = _foldSpeed = _inspecting = 0f;
             if (_current == null)
             {
                 return;
