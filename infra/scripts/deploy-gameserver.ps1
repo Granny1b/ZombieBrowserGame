@@ -77,65 +77,10 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
-# ------------------------------------------------------------------ helpers
-
-function Write-Step([string]$Message) {
-    Write-Host "==> $Message" -ForegroundColor Cyan
-}
-
-function Resolve-NativeTool([string]$Name, [string[]]$Candidates) {
-    foreach ($candidate in $Candidates) {
-        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { return $candidate }
-    }
-    $cmd = Get-Command "$Name.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -ne $cmd) { return $cmd.Path }
-    throw "$Name.exe not found. Install the Windows 'OpenSSH Client' optional feature (Settings > System > Optional features)."
-}
-
-function Invoke-Native {
-    # Runs a native command and throws if its exit code is not 0.
-    # ErrorActionPreference is relaxed inside so that Windows PowerShell 5.1 does not turn
-    # ordinary stderr output (ssh banners, warnings) into terminating errors.
-    param(
-        [Parameter(Mandatory = $true)][string]$FilePath,
-        [Parameter(Mandatory = $true)][string[]]$ArgumentList,
-        [Parameter(Mandatory = $true)][string]$What,
-        [switch]$CaptureOutput
-    )
-    Write-Verbose ("{0} {1}" -f $FilePath, ($ArgumentList -join ' '))
-    $savedPreference = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        if ($CaptureOutput) {
-            $output = & $FilePath @ArgumentList
-        } else {
-            & $FilePath @ArgumentList | Out-Host
-        }
-        $exitCode = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $savedPreference
-    }
-    if ($exitCode -ne 0) {
-        throw "$What failed (exit code $exitCode)."
-    }
-    if ($CaptureOutput) { return $output }
-}
-
-function Format-Size([double]$Bytes) {
-    if ($Bytes -ge 1GB) { return '{0:N2} GB' -f ($Bytes / 1GB) }
-    if ($Bytes -ge 1MB) { return '{0:N1} MB' -f ($Bytes / 1MB) }
-    return '{0:N0} KB' -f ($Bytes / 1KB)
-}
-
-function Assert-Matches([string]$Value, [string]$Pattern, [string]$Name) {
-    if ($Value -notmatch $Pattern) {
-        throw "$Name '$Value' contains unsupported characters (allowed: $Pattern)."
-    }
-}
-
 # ------------------------------------------------------------------ setup
 
 $scriptDir = $PSScriptRoot
+. (Join-Path $scriptDir 'deploy-common.ps1')
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
 $releaseScript = Join-Path $scriptDir 'gameserver-release.sh'
 $isDryRun = [bool]$DryRun -or [bool]$WhatIfPreference
@@ -145,48 +90,8 @@ function Invoke-Main {
         throw "Missing $releaseScript (it is sent to the VM and must sit next to this script)."
     }
 
-    Assert-Matches $VmHost '^[A-Za-z0-9._:-]+$' 'VmHost'
-    if ($VmUser) { Assert-Matches $VmUser '^[A-Za-z0-9._-]+$' 'VmUser' }
-    Assert-Matches $RemoteRepoPath '^[A-Za-z0-9_./~-]+$' 'RemoteRepoPath'
-
-    $target = $VmHost
-    if ($VmUser) { $target = "$VmUser@$VmHost" }
-
-    $sshOptions = @('-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4')
-    if ($SshKey) {
-        $keyPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($SshKey)
-        if (-not (Test-Path -LiteralPath $keyPath -PathType Leaf)) { throw "SSH key not found: $keyPath" }
-        $sshOptions += @('-i', $keyPath, '-o', 'IdentitiesOnly=yes')
-    }
-
-    $sysRoot = $env:SystemRoot
-    $ssh = Resolve-NativeTool 'ssh' @("$sysRoot\Sysnative\OpenSSH\ssh.exe", "$sysRoot\System32\OpenSSH\ssh.exe")
-    $scp = Resolve-NativeTool 'scp' @("$sysRoot\Sysnative\OpenSSH\scp.exe", "$sysRoot\System32\OpenSSH\scp.exe")
-    $tar = Resolve-NativeTool 'tar' @("$sysRoot\Sysnative\tar.exe", "$sysRoot\System32\tar.exe")
-
-    # The VM-side logic lives in gameserver-release.sh. It is sent gzip+base64-encoded inside
-    # the ssh command (so the PC's version always runs, LF line endings guaranteed, and the
-    # command line stays a few KB) and run with bash on the VM.
-    $releaseScriptText = [IO.File]::ReadAllText($releaseScript) -replace "`r`n", "`n"
-    $releaseScriptBytes = [Text.Encoding]::UTF8.GetBytes($releaseScriptText)
-    $buffer = New-Object IO.MemoryStream
-    $gzip = New-Object IO.Compression.GZipStream($buffer, [IO.Compression.CompressionMode]::Compress)
-    $gzip.Write($releaseScriptBytes, 0, $releaseScriptBytes.Length)
-    $gzip.Close()
-    $releaseScriptB64 = [Convert]::ToBase64String($buffer.ToArray())
-
-    $invokeRemote = {
-        param([string[]]$ScriptArgs, [string]$What, [switch]$CaptureOutput)
-        $allArgs = @('--repo', $RemoteRepoPath) + $ScriptArgs
-        foreach ($a in $allArgs) {
-            if ($a.Contains("'")) { throw "Remote argument contains a single quote: $a" }
-        }
-        $quoted = ($allArgs | ForEach-Object { "'" + $_ + "'" }) -join ' '
-        $remoteCommand = 't=$(mktemp) || exit 1; echo ' + $releaseScriptB64 +
-            ' | base64 -d | gunzip > $t || { rm -f $t; exit 1; }; bash $t ' + $quoted + '; rc=$?; rm -f $t; exit $rc'
-        $sshArgs = @('-p', "$SshPort") + $sshOptions + @($target, $remoteCommand)
-        Invoke-Native -FilePath $ssh -ArgumentList $sshArgs -What $What -CaptureOutput:$CaptureOutput
-    }
+    $vm = Connect-Vm -VmHost $VmHost -VmUser $VmUser -SshPort $SshPort -SshKey $SshKey -RemoteRepoPath $RemoteRepoPath -ReleaseScript $releaseScript
+    $target = $vm.Target
 
     # -------------------------------------------------------------- rollback / status
     if ($PSCmdlet.ParameterSetName -eq 'Rollback' -or $PSCmdlet.ParameterSetName -eq 'Status') {
@@ -198,7 +103,8 @@ function Invoke-Main {
         }
         if ($Rollback -and -not $PSCmdlet.ShouldProcess("$target ($RemoteRepoPath)", 'Roll back game-server build to previous')) { return }
         Write-Step "Running '$command' on $target"
-        & $invokeRemote -ScriptArgs @($command) -What "Remote $command"
+        Invoke-VmScript $vm -ScriptArgs @($command) -What "Remote $command"
+        if ($Rollback) { Write-Host "The web page goes together with the game server and was not touched: .\infra\scripts\deploy-web.ps1 ... -Rollback" -ForegroundColor Yellow }
         return
     }
 
@@ -244,8 +150,8 @@ function Invoke-Main {
     if ($isDryRun) {
         Write-Step 'DRY RUN: nothing is packed, copied or changed. Plan:'
         Write-Host "    1. ssh $target (port $SshPort): gameserver-release.sh --repo $RemoteRepoPath prepare"
-        Write-Host "    2. $tar -czf `"$archive`" -C `"$buildDir`" ."
-        Write-Host "    3. $scp `"$archive`" ${target}:$remoteUpload"
+        Write-Host "    2. $($vm.Tar) -czf `"$archive`" -C `"$buildDir`" ."
+        Write-Host "    3. $($vm.Scp) `"$archive`" ${target}:$remoteUpload"
         Write-Host "    4. ssh ${target}: gameserver-release.sh --repo $RemoteRepoPath activate $remoteUpload $releaseId $exeName $Keep"
         Write-Host "       -> builds/$releaseId, current -> $releaseId, previous -> old current, keep $Keep, recreate running gameserver*/bots services"
         return
@@ -256,44 +162,26 @@ function Invoke-Main {
     try {
         # ---------------------------------------------------------- prepare on the VM
         Write-Step "Preparing $target"
-        $prepareOutput = & $invokeRemote -ScriptArgs @('prepare') -What 'Remote prepare (ssh)' -CaptureOutput
-        $buildsDir = $null
-        $freeKb = $null
-        foreach ($line in @($prepareOutput)) {
-            if ("$line" -match '^BUILDS_DIR=(.+)$') { $buildsDir = $Matches[1].Trim() }
-            if ("$line" -match '^FREE_KB=(\d+)$') { $freeKb = [double]$Matches[1] }
-        }
-        if (-not $buildsDir) { throw "Remote prepare did not report BUILDS_DIR. Output: $($prepareOutput -join ' | ')" }
-        Assert-Matches $buildsDir '^/[A-Za-z0-9_./-]+$' 'Remote builds folder'
-        Write-Host "    builds folder: $buildsDir"
-        if ($null -ne $freeKb) {
-            # extracted build + the uploaded archive (at most the build size) + 10 %
-            $neededBytes = $buildBytes * 2.2
-            if ($freeKb * 1KB -lt $neededBytes) {
-                throw ("Not enough disk space on the VM: {0} free, about {1} needed." -f (Format-Size ($freeKb * 1KB)), (Format-Size $neededBytes))
-            }
-        }
+        # extracted build + the uploaded archive (at most the build size) + 10 %
+        $buildsDir = Get-VmBuildsFolder $vm -NeededBytes ($buildBytes * 2.2)
 
         # ---------------------------------------------------------- pack
         Write-Step "Packing $archiveName"
         if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
-        Invoke-Native -FilePath $tar -ArgumentList @('-czf', $archive, '-C', $buildDir, '.') -What 'tar (packing the build)'
+        Invoke-Native -FilePath $vm.Tar -ArgumentList @('-czf', $archive, '-C', $buildDir, '.') -What 'tar (packing the build)'
         $archiveBytes = (Get-Item -LiteralPath $archive).Length
         Write-Host ("    archive: {0}" -f (Format-Size $archiveBytes))
 
         # ---------------------------------------------------------- upload
         $remoteArchive = "$buildsDir/.upload-$releaseId.tar.gz"
-        Write-Step "Uploading to ${target}:$remoteArchive"
-        $sw = [Diagnostics.Stopwatch]::StartNew()
-        $scpArgs = @('-P', "$SshPort", '-q') + $sshOptions + @($archive, "${target}:$remoteArchive")
-        Invoke-Native -FilePath $scp -ArgumentList $scpArgs -What 'scp (upload)'
-        Write-Host ("    uploaded in {0:N1} s" -f $sw.Elapsed.TotalSeconds)
+        Send-VmFile $vm $archive $remoteArchive
 
         # ---------------------------------------------------------- activate
         Write-Step "Activating release $releaseId on $target"
-        & $invokeRemote -ScriptArgs @('activate', $remoteArchive, $releaseId, $exeName, "$Keep") -What 'Remote activate (ssh)'
+        Invoke-VmScript $vm -ScriptArgs @('activate', $remoteArchive, $releaseId, $exeName, "$Keep") -What 'Remote activate (ssh)'
 
         Write-Step "Deployed $releaseId to $target. Roll back with: .\infra\scripts\deploy-gameserver.ps1 -VmHost $VmHost$(if ($VmUser) { " -VmUser $VmUser" }) -Rollback"
+        Write-Host "The web page goes together with the game server: put the one of the same version online with .\infra\scripts\deploy-web.ps1" -ForegroundColor Yellow
     } finally {
         if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force -WhatIf:$false }
     }

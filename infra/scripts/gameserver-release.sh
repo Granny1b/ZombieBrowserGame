@@ -21,83 +21,38 @@
 #   rollback                                 swap current <-> previous, restart
 #   status                                   show current/previous/releases/game-server services
 #   restart                                  recreate running gameserver* (and bots) services only
+#   before-reboot                            stop the running gameserver* services, so that everybody is stored while API and
+#                                            database still run, and remember which ones ran
+#   after-boot                               start exactly those again. Both are run by the systemd unit that setup-vm.sh
+#                                            --reboot-service installs
+#
+# Between the stop and the start of a game server a note lies in builds/ (.restart-pending or .reboot-pending). If the start fails
+# or the VM goes down in between, the next activate, rollback, restart or after-boot starts what the note names. A server that
+# the owner stopped is in no note and stays stopped.
 #
 # Options (before the command):
 #   --repo <path>   repo root on the VM (default: two levels above this script; '~/' is expanded)
 
 set -euo pipefail
 
-readonly RELEASE_RE='^[0-9]{8}-[0-9]{6}$'
+readonly RELEASE_NAME=gameserver-release SCRIPT="${BASH_SOURCE[0]}"
+if ! declare -F read_arguments >/dev/null; then # sent from the PC it is above already
+  # shellcheck source-path=SCRIPTDIR source=release-common.sh
+  . "$(dirname "$SCRIPT")/release-common.sh"
+fi
+
 readonly EXE_RE='^[A-Za-z0-9._-]+$'
 # Compose services that run the game-server build and are recreated after a deploy/rollback.
 readonly GAMESERVER_SERVICES_RE='^(gameserver.*|bots)$'
 
-log()  { printf '[gameserver-release] %s\n' "$*"; }
-warn() { printf '[gameserver-release] WARNING: %s\n' "$*" >&2; }
-die()  { printf '[gameserver-release] ERROR: %s\n' "$*" >&2; exit 1; }
-
-usage() { sed -n '2,27p' "${BASH_SOURCE[0]}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
-
-expand_home() {
-  # shellcheck disable=SC2088  # matching a literal "~/" on purpose
-  case "$1" in
-    "~")   printf '%s\n' "$HOME" ;;
-    "~/"*) printf '%s/%s\n' "$HOME" "${1#\~/}" ;;
-    *)     printf '%s\n' "$1" ;;
-  esac
-}
-
-# ---------------------------------------------------------------- arguments
-REPO=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --repo)   [[ $# -ge 2 ]] || die "--repo needs a value"; REPO="$2"; shift 2 ;;
-    --repo=*) REPO="${1#--repo=}"; shift ;;
-    -h|--help) usage; exit 0 ;;
-    --) shift; break ;;
-    -*) die "unknown option: $1 (see --help)" ;;
-    *) break ;;
-  esac
-done
-[[ $# -ge 1 ]] || { usage; die "missing command"; }
-CMD="$1"; shift
-
-if [[ -z "$REPO" ]]; then
-  if [[ -f "${BASH_SOURCE[0]}" ]]; then
-    REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  else
-    die "--repo is required when the script is not run from a file"
-  fi
-fi
-REPO="$(expand_home "$REPO")"
-[[ -d "$REPO/infra" ]] || die "no infra/ folder in repo path '$REPO' (wrong --repo / -RemoteRepoPath? run setup-vm.sh first)"
-REPO="$(cd "$REPO" && pwd)"
-readonly INFRA="$REPO/infra"
+read_arguments "$@"
+readonly INFRA CMD
 readonly BUILDS="$INFRA/gameserver/builds"
+readonly RESTART_NOTE="$BUILDS/.restart-pending" # stopped by a deploy: needs a new container
+readonly REBOOT_NOTE="$BUILDS/.reboot-pending"   # stopped for a reboot: its container is still the right one
 
 # ---------------------------------------------------------------- helpers
-link_target() {
-  # Prints the target of builds/<name> if it is a symlink, nothing otherwise.
-  local p="$BUILDS/$1"
-  if [[ -L "$p" ]]; then readlink "$p"; fi
-}
-
-swap_link() {
-  # Atomically point builds/<name> at <target> (relative): ln -sfn + mv -T.
-  local name="$1" target="$2" tmp
-  if [[ -e "$BUILDS/$name" && ! -L "$BUILDS/$name" ]]; then
-    die "$BUILDS/$name exists and is not a symlink; move it away by hand first"
-  fi
-  tmp="$BUILDS/.$name.tmp.$$"
-  ln -sfn "$target" "$tmp"
-  mv -Tf "$tmp" "$BUILDS/$name"
-}
-
-take_lock() {
-  command -v flock >/dev/null 2>&1 || die "flock not found (apt-get install util-linux)"
-  exec 9>"$BUILDS/.deploy.lock"
-  flock -n 9 || die "another deploy/rollback is running on this VM (lock: $BUILDS/.deploy.lock)"
-}
+compose() { (cd "$INFRA" && docker compose "$@" </dev/null); }
 
 find_compose_file() {
   local f
@@ -107,30 +62,109 @@ find_compose_file() {
   return 1
 }
 
-restart_gameservers() {
-  # Recreate (not just restart) every *running* gameserver* compose service, and the
-  # "bots" service (profile "bots"), which runs the same build.
-  # Recreate matters: Docker resolves a bind-mounted symlink (builds/current)
-  # when the container is created, so a plain restart would keep the old build.
+noted() {
+  # Prints the services of a note that still have to be started. One that was started after the note was written needs nothing:
+  # if it does not run now, the owner stopped it.
+  local note="$1" service container started
+  [[ -f "$note" ]] || return 0
+  while IFS= read -r service; do
+    [[ "$service" =~ $GAMESERVER_SERVICES_RE ]] || continue
+    container="$(compose --profile '*' ps -aq "$service" 2>/dev/null)" || container=""
+    container="${container%%$'\n'*}"
+    if [[ -n "$container" ]] \
+      && started="$(docker inspect -f '{{.State.StartedAt}}' "$container" </dev/null 2>/dev/null)" \
+      && started="$(date -u -d "$started" +%s 2>/dev/null)" && (( started > $(stat -c %Y "$note") )); then
+      continue
+    fi
+    printf '%s\n' "$service"
+  done < "$note"
+}
+
+docker_is_here() {
   if ! command -v docker >/dev/null 2>&1; then
     log "Docker is not installed here, so there are no game-server containers to restart."
-    return 0
+    return 1
   fi
   if ! find_compose_file >/dev/null; then
     log "No compose file in $INFRA yet, so there are no game-server containers to restart."
-    return 0
+    return 1
   fi
+}
 
-  local out running=() defined=()
-  if ! out="$(cd "$INFRA" && docker compose ps --services </dev/null 2>&1)"; then
-    die "'docker compose ps' failed in $INFRA (the build switch itself is done):
+running_services() {
+  # Prints the running services that match <regex>.
+  local out
+  out="$(compose ps --services 2>&1)" || die "'docker compose ps' failed in $INFRA (no game server was touched; a switch of the build is done):
 $out
 Is this user in the docker group (log out/in after setup-vm.sh)? Does infra/.env exist?"
+  printf '%s\n' "$out" | grep -E "$1" || true
+}
+
+up() {
+  # docker compose up -d with these arguments, and once more when it fails. Its output goes to the caller's "out".
+  local try
+  for try in 1 2; do
+    if out="$(compose up -d "$@" 2>&1)"; then return 0; fi
+    [[ $try == 2 ]] || sleep 3
+  done
+  return 1
+}
+
+recreate() {
+  # Stops these services, packs their logs and makes new containers.
+  # Recreate matters: Docker resolves a bind-mounted symlink (builds/current)
+  # when the container is created, so a plain restart would keep the old build.
+  #
+  # A new container begins with an empty log, and the old one's goes with it. So: stop, pack the log with its last lines
+  # ("everything is stored"), recreate. Each step before the last has a time limit, and its failure never stops a deploy.
+  # From the stop on nothing is printed and a hang-up is ignored: with the connection to the PC gone, printing would end this
+  # script and leave the server stopped.
+  local out server notes="" servers=() running
+  mapfile -t servers < <(printf '%s\n' "$@" | grep '^gameserver' || true)
+  log "Recreating game-server services: $*"
+  trap '' HUP
+  if write_note "$RESTART_NOTE" "$@"; then
+    rm -f -- "$REBOOT_NOTE" # what it named is in the other one now
+  else
+    # Without a note a running server is not stopped. One that is off can only win by a try, and the note that named it is still there.
+    running="$(running_services '^gameserver')"
+    [[ -z "$running" ]] || die "cannot write $RESTART_NOTE (is the disk full?). Not touched, and still with the build it was started with: ${running//$'\n'/ }"
+    notes+="cannot write $RESTART_NOTE (is the disk full?)"$'\n'
   fi
-  mapfile -t running < <(printf '%s\n' "$out" | grep -E "$GAMESERVER_SERVICES_RE" || true)
+  for server in "${servers[@]}"; do
+    out="$(cd "$INFRA" && timeout -k 10 60 docker compose stop "$server" </dev/null 2>&1)" \
+      || notes+="$server did not stop cleanly: $out"$'\n'
+    out="$(timeout -k 10 60 bash "$INFRA/scripts/keep-logs.sh" --service "$server" </dev/null 2>&1)" \
+      || notes+="the log of $server could not be kept completely: $out"$'\n'
+  done
+  up --no-deps --force-recreate "$@" \
+    || die "'docker compose up -d --force-recreate $*' failed twice, so THE GAME SERVER IS OFF (current already points at the new build):
+$out
+The next deploy, rollback or 'gameserver-release.sh restart' starts it. To leave it off, delete $RESTART_NOTE and $REBOOT_NOTE."
+  rm -f -- "$RESTART_NOTE" "$REBOOT_NOTE"
+  trap - HUP
+  printf '%s\n' "$out"
+  if [[ -n "$notes" ]]; then warn "${notes%$'\n'}"; fi
+  compose ps "$@" || true
+}
+
+restart_gameservers() {
+  # Recreate (not just restart) every *running* gameserver* compose service, and the
+  # "bots" service (profile "bots"), which runs the same build. And those that an earlier run stopped and could not start.
+  docker_is_here || return 0
+  local out running=() missing=() defined=()
+  out="$(running_services "$GAMESERVER_SERVICES_RE")" # by itself: a failure in here ends the script
+  if [[ -n "$out" ]]; then mapfile -t running <<<"$out"; fi
+  mapfile -t missing < <({ noted "$RESTART_NOTE"; noted "$REBOOT_NOTE"; } | sort -u \
+                           | grep -vxF -f <(printf '%s\n' "${running[@]}") || true)
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    log "Stopped by an earlier run that did not get to start it again, so it is started now: ${missing[*]}"
+    running+=("${missing[@]}")
+  fi
 
   if [[ ${#running[@]} -eq 0 ]]; then
-    if out="$(cd "$INFRA" && docker compose --profile '*' config --services </dev/null 2>/dev/null)"; then
+    rm -f -- "$RESTART_NOTE" "$REBOOT_NOTE"
+    if out="$(compose --profile '*' config --services 2>/dev/null)"; then
       mapfile -t defined < <(printf '%s\n' "$out" | grep -E '^gameserver' || true)
     fi
     if [[ ${#defined[@]} -gt 0 ]]; then
@@ -144,58 +178,7 @@ Is this user in the docker group (log out/in after setup-vm.sh)? Does infra/.env
     return 0
   fi
 
-  # A new container begins with an empty log, and the old one's goes with it. So: stop, pack the log with its last lines
-  # ("everything is stored"), recreate. Each step before the last has a time limit, and its failure never stops a deploy.
-  # From the stop on nothing is written and a hang-up is ignored: with the connection to the PC gone, writing would end this
-  # script and leave the server stopped.
-  local server notes="" servers=()
-  mapfile -t servers < <(printf '%s\n' "${running[@]}" | grep '^gameserver' || true)
-  log "Recreating game-server services: ${running[*]}"
-  trap '' HUP
-  for server in "${servers[@]}"; do
-    out="$(cd "$INFRA" && timeout -k 10 60 docker compose stop "$server" </dev/null 2>&1)" \
-      || notes+="$server did not stop cleanly: $out"$'\n'
-    out="$(timeout -k 10 60 bash "$INFRA/scripts/keep-logs.sh" --service "$server" </dev/null 2>&1)" \
-      || notes+="the log of $server could not be kept completely: $out"$'\n'
-  done
-  out="$(cd "$INFRA" && docker compose up -d --no-deps --force-recreate "${running[@]}" </dev/null 2>&1)" \
-    || die "'docker compose up -d --force-recreate ${running[*]}' failed (current already points at the new build):
-$out"
-  trap - HUP
-  printf '%s\n' "$out"
-  if [[ -n "$notes" ]]; then warn "${notes%$'\n'}"; fi
-  (cd "$INFRA" && docker compose ps "${running[@]}" </dev/null) || true
-}
-
-list_releases() {
-  # Newest first. Only folders named like a release id are considered.
-  find "$BUILDS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null \
-    | grep -E "$RELEASE_RE" | sort -r || true
-}
-
-clean_stale_uploads() {
-  # Leftovers of failed deploys: an upload whose activate never ran (scp cut off, ssh
-  # failed to connect) or a staging folder from a killed extract. Only entries older than
-  # 60 minutes, so an upload that is still in progress (its mtime keeps moving) is safe.
-  local f
-  while IFS= read -r -d '' f; do
-    log "Removing stale leftover $(basename "$f")"
-    rm -rf -- "$f"
-  done < <(find "$BUILDS" -mindepth 1 -maxdepth 1 -mmin +60 \
-             \( \( -type f -name '.upload-*.tar.gz' \) -o \( -type d -name '.incoming-*' \) \) -print0 2>/dev/null)
-}
-
-prune_releases() {
-  local keep="$1" cur prev n=0 r
-  cur="$(link_target current)"
-  prev="$(link_target previous)"
-  while IFS= read -r r; do
-    [[ -n "$r" ]] || continue
-    n=$((n + 1))
-    if [[ $n -le $keep || "$r" == "$cur" || "$r" == "$prev" ]]; then continue; fi
-    log "Pruning old build $r"
-    rm -rf -- "${BUILDS:?}/$r"
-  done < <(list_releases)
+  recreate "${running[@]}"
 }
 
 # ---------------------------------------------------------------- commands
@@ -235,12 +218,7 @@ cmd_activate() {
   tar -xzf "$archive" -C "$staging" --no-same-owner
   [[ -f "$staging/$exe" ]] || die "server executable '$exe' not found in the archive"
   chmod +x "$staging/$exe"
-  {
-    printf 'RELEASE_ID=%s\n' "$id"
-    printf 'EXECUTABLE=%s\n' "$exe"
-    printf 'DEPLOYED_AT=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf 'DEPLOYED_BY=%s\n' "$(id -un)"
-  } > "$staging/.release"
+  write_release_file "$staging" "$id" "EXECUTABLE=$exe"
   mv -T "$staging" "$dest"
   rm -f -- "$archive"
   trap - EXIT
@@ -280,31 +258,68 @@ cmd_rollback() {
   restart_gameservers
 }
 
+cmd_before_reboot() {
+  # Docker stops all containers at the same moment when the machine goes down, and then there is no API to store the players in.
+  docker_is_here || return 0
+  mkdir -p "$BUILDS"
+  exec 9>"$BUILDS/.deploy.lock"
+  flock -w 20 9 || warn "a deploy is running; not waiting for it, the machine goes down" # cut off now, it leaves its own note
+  local out running=() names=()
+  out="$(running_services '^gameserver')"
+  if [[ -z "$out" ]]; then log "No game server is running, nothing to stop."; return 0; fi
+  mapfile -t running <<<"$out"
+  mapfile -t names < <({ printf '%s\n' "$out"; noted "$REBOOT_NOTE"; } | sort -u)
+  trap '' HUP
+  write_note "$REBOOT_NOTE" "${names[@]}" || warn "cannot write $REBOOT_NOTE: start the game server by hand after the reboot"
+  out="$(cd "$INFRA" && timeout -k 10 60 docker compose stop "${running[@]}" </dev/null 2>&1)" \
+    || die "did not stop cleanly: ${running[*]}
+$out"
+  log "Stopped: ${running[*]}. 'after-boot' starts it again."
+}
+
+cmd_after_boot() {
+  docker_is_here || return 0
+  mkdir -p "$BUILDS"
+  take_lock 60
+  local out fresh=() same=()
+  # Never the bots: they are started by hand.
+  mapfile -t fresh < <(noted "$RESTART_NOTE" | grep '^gameserver' || true)
+  mapfile -t same < <(noted "$REBOOT_NOTE" | grep '^gameserver' || true)
+  if [[ ${#fresh[@]} -gt 0 ]]; then
+    log "The VM went down in the middle of a deploy"
+    mapfile -t fresh < <(printf '%s\n' "${fresh[@]}" "${same[@]}" | grep . | sort -u)
+    recreate "${fresh[@]}"
+  elif [[ ${#same[@]} -gt 0 ]]; then
+    # Waits until the API is healthy. The containers stay the ones they were, with their logs.
+    up --no-recreate "${same[@]}" \
+      || die "'docker compose up -d ${same[*]}' failed twice, so THE GAME SERVER IS OFF:
+$out
+Try again with: bash $INFRA/scripts/gameserver-release.sh after-boot"
+    log "Started again after the reboot: ${same[*]}"
+  else
+    log "No game server was stopped for a reboot, nothing to start."
+  fi
+  rm -f -- "$RESTART_NOTE" "$REBOOT_NOTE"
+}
+
 cmd_status() {
   if [[ ! -d "$BUILDS" ]]; then log "Nothing deployed yet ($BUILDS does not exist)."; return 0; fi
-  local cur prev r mark
-  cur="$(link_target current)"
-  prev="$(link_target previous)"
-  log "builds:   $BUILDS"
-  log "current:  ${cur:-<none>}"
-  log "previous: ${prev:-<none>}"
-  while IFS= read -r r; do
-    [[ -n "$r" ]] || continue
-    mark=""
-    [[ "$r" == "$cur" ]] && mark=" <- current"
-    [[ "$r" == "$prev" ]] && mark=" <- previous"
-    log "  $r$mark"
-  done < <(list_releases)
-  if command -v docker >/dev/null 2>&1 && find_compose_file >/dev/null; then
-    (cd "$INFRA" && docker compose ps </dev/null 2>&1 | grep -E '^(NAME|.*(gameserver|bots))' ) || log "no game-server containers running"
+  show_releases
+  if docker_is_here >/dev/null; then
+    local missing
+    missing="$({ noted "$RESTART_NOTE"; noted "$REBOOT_NOTE"; } | sort -u | paste -sd ' ')"
+    if [[ -n "$missing" ]]; then warn "stopped by a deploy or for a reboot and not started again yet: $missing ('restart' starts it)"; fi
+    (compose ps 2>&1 | grep -E '^(NAME|.*(gameserver|bots))' ) || log "no game-server containers running"
   fi
 }
 
 case "$CMD" in
-  prepare)  cmd_prepare "$@" ;;
-  activate) cmd_activate "$@" ;;
-  rollback) cmd_rollback "$@" ;;
-  status)   cmd_status "$@" ;;
-  restart)  mkdir -p "$BUILDS"; take_lock; restart_gameservers ;;
-  *) die "unknown command '$CMD' (prepare | activate | rollback | status | restart)" ;;
+  prepare)       cmd_prepare ;;
+  activate)      cmd_activate "${ARGS[@]}" ;;
+  rollback)      cmd_rollback ;;
+  status)        cmd_status ;;
+  restart)       mkdir -p "$BUILDS"; take_lock; restart_gameservers ;;
+  before-reboot) cmd_before_reboot ;;
+  after-boot)    cmd_after_boot ;;
+  *) die "unknown command '$CMD' (prepare | activate | rollback | status | restart | before-reboot | after-boot)" ;;
 esac

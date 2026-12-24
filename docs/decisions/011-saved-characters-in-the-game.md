@@ -83,6 +83,8 @@ The saved position is used when a standing player fits there or within 2 m of it
 
 `state` every 60 s per character, spread out, and when a session ends. On a normal stop of the server (`SIGTERM`) all of them and the rest of the journal are sent, for at most 8 s of the container's 15: everybody is sent away first, then no more returns are waited for. When saving has failed for good, the server sends everybody away, waits 1 s for the message to arrive, and exits.
 
+**At a reboot** (2026-12-24): the order "game server before API" holds only for `docker compose stop` and `down`. When the machine or Docker goes down, all containers are stopped at once, and players could not be stored. So `gameserver-release.sh before-reboot` stops the game server first and `after-boot` starts it again, run by the systemd unit of `setup-vm.sh --reboot-service`.
+
 ### S8. The client
 
 - A web page is played through its own host: the API is `https://<host>/api`, the server id comes from the endpoint (`/play/<id>`). Desktop: `-api <url>`, or derived from a `/play/<id>` address.

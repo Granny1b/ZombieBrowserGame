@@ -113,7 +113,7 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 │   ├── docker-compose.yml       # postgres, api, proxy (game servers from Phase 1)
 │   ├── proxy/                   # Caddyfile
 │   ├── webgl/                   # WebGL build served at / on the VM (contents git-ignored)
-│   └── scripts/                 # setup-vm, deploy-gameserver.ps1 + gameserver-release, backup-db, restore-db
+│   └── scripts/                 # setup-vm, deploy-gameserver.ps1 + gameserver-release, deploy-web.ps1 + web-release, backup-db, restore-db
 ├── docs/
 │   ├── roadmap.md
 │   └── decisions/               # ADRs (one file per decision)
@@ -293,7 +293,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [ ] Nightly PostgreSQL backups + restore test. The nightly backup runs on the VM since 2026-12-17; the weekly restore test is `infra/scripts/restore-test.sh` ([ADR 022](decisions/022-developer-dashboard.md) D8): tick this once its cron job (`setup-vm.sh --ops-cron`) has run on the VM
 - [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only), and the server's disk, memory, containers, backups and each game server's players, tick rate and bandwidth from its stats line, with alerts to an optional webhook (phase 2); open: API latency, and the game server reporting its numbers itself instead of its log (phase 4) Since [ADR 036](decisions/036-server-protects-itself.md) it also has a day of curves per game server and the time answers take per route.
 - [x] Flood guard, 24 places, 10 connections per address, an invite code for new accounts (off) ([ADR 036](decisions/036-server-protects-itself.md)).
-- [ ] Deploy script: build → upload → rolling restart; version check (client must match server)
+- [ ] Deploy script: build → upload → rolling restart; version check (client must match server). The web page has a safe deploy of its own since 2026-12-24 (`infra/scripts/deploy-web.ps1`: releases, checksums, moved in by renames, `-Rollback`). Still open: a rolling restart of the game server
 - [ ] Desktop client download page + auto-version check
 - **Milestone:** friends can play from a URL without you touching anything.
 

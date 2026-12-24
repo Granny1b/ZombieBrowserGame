@@ -12,14 +12,16 @@ Everything runs on one Linux VM with Docker Compose.
 
 ## Files
 - `.env` is git-ignored and holds secrets. Keep `.env.example` complete, with dummy values (PC/CI defaults; the VM values are in its comments).
-- `scripts/setup-vm.sh`: one-time, re-runnable VM setup (packages, sparse clone, `.env` with generated secrets). On this VM run it with `--skip-docker`; `--backup-cron` installs the nightly backup.
+- `scripts/setup-vm.sh`: one-time, re-runnable VM setup (packages, sparse clone, `.env` with generated secrets). On this VM run it with `--skip-docker`; `--backup-cron` installs the nightly backup, `--reboot-service` the systemd unit that stops the game server before Docker stops (README, "Before a reboot").
 - `scripts/deploy-gameserver.ps1` (runs on the PC): packs `client/Builds/LinuxServer`, copies it to the VM, switches `builds/current`, recreates running `gameserver*` and `bots` containers.
-- `scripts/gameserver-release.sh`: the VM half of the deploy. By hand: `bash infra/scripts/gameserver-release.sh status|rollback|restart`.
+- `scripts/gameserver-release.sh`: the VM half of the deploy. By hand: `bash infra/scripts/gameserver-release.sh status|rollback|restart|before-reboot|after-boot`. What it stopped and has to start again is noted in `builds/.restart-pending` (needs a new container) or `.reboot-pending` (same container); a server the owner stopped is in neither and stays stopped.
+- `scripts/deploy-web.ps1` (PC) and `scripts/web-release.sh` (VM): the web page, with releases in `webgl-builds/`, checksums, `-Rollback`, `-Status`. Never copy a build into `webgl/` by hand. Page and game server go together, also back.
+- `scripts/deploy-common.ps1` and `scripts/release-common.sh`: shared by the two pairs. `release-common.sh` is sent in front of the VM script, so the VM scripts must work both as one file and side by side.
 - `scripts/backup-db.sh`: `pg_dump` with rotation; nightly once the cron job is installed (`setup-vm.sh --backup-cron`). `scripts/restore-db.sh`: restore into a scratch DB first.
 - `scripts/ops-snapshot.sh` (every minute) and `scripts/restore-test.sh` (Sundays 04:30), installed by `setup-vm.sh --ops-cron` (ADR 022 phase 2): write `ops-host/host.json` and `ops-host/restore-test.json` for the dashboard. They only read the machine; the folder's contents are git-ignored.
 - `gameserver/`: `Dockerfile` (ubuntu:24.04, non-root uid 10001), `entrypoint.sh` (`server` | `bots`; fails clearly when the build is missing), `run-bots.sh`. `builds/` is git-ignored (deploy target). Rebuild the image after changing these files: `docker compose build gameserver-1`.
 - `proxy/Caddyfile`: proxy sites and routes.
-- `webgl/`: the WebGL build served at `/` on the VM (contents git-ignored, copied from the PC: `index.html`, `Build/`, `TemplateData/` and `licenses/`, which must ship with the public build).
+- `webgl/`: the WebGL build served at `/` on the VM (contents git-ignored, put there by `deploy-web.ps1`; the proxy has the folder mounted, so never replace the folder itself: `index.html`, `Build/`, `TemplateData/` and `licenses/`, which must ship with the public build).
 - Commands and details: `README.md`.
 
 ## Rules
@@ -27,7 +29,8 @@ Everything runs on one Linux VM with Docker Compose.
 - The one.com cloud panel firewall is the only firewall: ufw on the VM is inactive, and Docker-published ports bypass ufw anyway.
 - On the PC the defaults keep 443/80 on 127.0.0.1 (`PROXY_HTTPS_BIND` default `127.0.0.1:8443`, `PROXY_ACME_BIND` default a random 127.0.0.1 port). Never default them to all interfaces.
 - The VM also runs unrelated RustDesk containers (Docker was installed for them first). They are not part of this project: never stop, change or remove them.
-- Keep game-server deploys rollback-able: keep the previous build next to `current`.
+- Keep game-server and web-page deploys rollback-able: keep the previous build next to `current`.
+- Before a reboot or a restart of Docker the game server is stopped first (the unit, or `gameserver-release.sh before-reboot`): Docker stops all containers at once then, and players could not be stored.
 - Changes to ports, env vars or service names must be mirrored in `.env.example` and noted in the PR. A new service that runs the game-server build must match `^(gameserver.*|bots)$` (`GAMESERVER_SERVICES_RE` in `gameserver-release.sh`) so deploys recreate it.
 - CI (`.github/workflows/backend.yml`, job "Docker Compose stack") runs `docker compose up -d --wait` with `.env.example`: it must keep working without a game-server build, so game-server services stay behind profiles.
 - Keep `API_ENVIRONMENT=Production` in compose: Development turns on the developer exception page.
@@ -37,7 +40,7 @@ Everything runs on one Linux VM with Docker Compose.
 - `OPS_TOKEN` (ADR 022): the developer dashboard's key, optional like `CONTENT_ADMIN_TOKEN` (no `:?`). The dashboard lives under `/api/admin/ops`, so the public site's 404 for `/api/admin` covers it; never route it on the public site, never print the key.
 - The API mounts `./ops-host` read-only and nothing else of the machine: never `docker.sock`, never `.env` (ADR 022). `ALERT_WEBHOOK_URL` is a secret (whoever has it can post there): empty in `.env.example`, never printed.
 - `JWT_SECRET` and `GAMESERVER_SERVICE_TOKEN` (ADR 010): with a placeholder the API starts and answers 503 on the player or game-server routes. The four secrets (with `OPS_TOKEN`) must all be different. `GAMESERVER_API_URL` (empty = nothing is saved) switches saving on; the game server then gets `GAMESERVER_SERVICE_TOKEN` too, and does not start when it is a placeholder. Never give either to `bots`.
-- Tests of our scripts: `python3 -B infra/tests/test_scripts.py` (Linux or WSL, with stand-ins for Docker and the game). A change to `run-bots.sh`, `keep-logs.sh` or the restart in `gameserver-release.sh` gets a test there.
+- Tests of our scripts: `python3 -B infra/tests/test_scripts.py` (Linux or WSL, with stand-ins for Docker and the game). A change to `run-bots.sh`, `keep-logs.sh`, `gameserver-release.sh` or `web-release.sh` gets a test there.
 - `docker-compose.test.yml` lifts the limits on new accounts: only for a test stack (`-p zgz-test`), never on the live server, and never turn it into a variable in `.env`.
 - Logs (ADR 043): every container but postgres keeps 100 MB; `scripts/keep-logs.sh` packs them every three hours (`setup-vm.sh --logs-cron`) and on a deploy (stop, pack, recreate), 14 days and at most 1 GB, in `~/logs/zombiegrandz`. They hold addresses and places: never copy them off the VM or into an issue.
 
