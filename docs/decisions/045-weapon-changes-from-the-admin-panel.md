@@ -58,4 +58,8 @@ Three reviewers and three who tried to refute them found five faults, all repair
 
 Then in a real browser, with the web page on the same PC: all four pages, a message, a bag, a crate with a carbine, a change of the light pistol and the restart; the player was back in about 10 s after the server had gone. Two faults that no test had seen, both repaired: the line of the news stood on the scale of the compass, and after the very first change there was no version to go back to.
 
+A second review of those two repairs found three small faults, repaired as well: a build that remembers a version of another database could not store its numbers in an empty one; after a first try that the API refused, the page asked for a restart that was not needed; and the line of the news covered the party's list on a 16:10 screen.
+
+Again in the browser, with the server and page from before these three repairs: a first change (version 1 with the build's numbers, version 2 with the change), then "Go back to version 1" from the list of versions: version 3 has 25 damage again, and the player came back after both restarts. The line of the news stands under the compass while playing. In a browser F10 works only after a click into the game, also after a restart.
+
 Tests: API 655 of 655 (without the one that needs Docker). EditMode 3066 passed, 0 failed, 5 skipped.
