@@ -30,6 +30,7 @@ namespace Game.Tests.Weather.Play
             ("AlderVale/Afterglow", "ZGZ Local/Weather Sky"),
             ("AlderVale/EveningPigment", "ZGZ Local/Weather Leaves"),
             ("AlderVale/EveningTide", "ZGZ Local/Weather Sea"),
+            ("AlderVale/Letters", "ZGZ Local/Weather Letters"),
         };
 
         /// <summary>Where the camera stands (height above the ground there) and looks. The benchmark's places, and the shore.</summary>
@@ -185,6 +186,22 @@ namespace Game.Tests.Weather.Play
             }
 
             var evening = times[$"{day.Own.Hour:00.0} clear"];
+
+            // What falls is seen in the street, and not under the mall's roof.
+            foreach (var kind in new[] { "rain", "snow" })
+            {
+                ClientWeather.Local.Apply(WeatherState.AllClear.Next(0, (byte)catalog.IndexOf(kind), WeatherState.Whole, 0, true, new float[catalog.Kinds.Count]));
+                yield return null;
+                yield return null;
+                var falling = Draw(camera, screen);
+                foreach (var part in view.GetComponentsInChildren<MeshRenderer>()) part.enabled = false;
+                var none = Draw(camera, screen);
+                var (street, inside) = (Compare(falling[0], none[0]).Pixels, Compare(falling[1], none[1]).Pixels);
+                Debug.Log($"[Weather pictures] {kind}: {street} pixels in the street, {inside} in the mall");
+                if (street < 1000) unseen.Add($"{kind}: nothing falls in the street");
+                if (inside > street / 20) unseen.Add($"{kind}: it falls through the mall's roof");
+            }
+
             ClientDay.Local.Reset();
             ClientWeather.Local.Apply(WeatherState.AllClear);
             yield return null;
@@ -218,6 +235,7 @@ namespace Game.Tests.Weather.Play
                           string.Join("; ", times.Select(t => $"{t.Key}: {Bright(t.Value[i]):0}")));
                 if (Compare(today[i], evening[i], 12).Pixels > Width * Height / 100) // the edges of shadows move a little
                      wrong.Add($"{name}: at its own hour the map is another: {Compare(today[i], evening[i])}");
+                if (Bright(times["12.5 clear"][i]) < Bright(times["00.0 clear"][i]) * 1.5f) wrong.Add($"{name}: noon is hardly brighter than midnight");
                 if (times.Any(t => Bright(t.Value[i]) < 14f)) wrong.Add($"{name}: it is too dark at some time");
                 if (kinds.Any(k => Compare(today[i], k[i]).Pixels < Width * Height / 10)) wrong.Add($"{name}: a kind changes next to nothing");
                 if (today[i].Select(p => p.r + p.g + p.b).Distinct().Count() < 50) wrong.Add($"{name}: the picture is empty");

@@ -40,7 +40,7 @@ At its own hour the day gives the map's own picture. That is a test: at most 1 %
 | `GAMESERVER_TIME` / `-time` | `off` | `off` = the evening for ever, and admins cannot change it; `auto`; or a time that stands still, `21:30` |
 | `GAMESERVER_DAY_MINUTES` / `-dayMinutes` | 60 | real minutes from 06:00 to 20:00 |
 | `GAMESERVER_NIGHT_MINUTES` / `-nightMinutes` | 20 | real minutes from 20:00 to 06:00 |
-| `GAMESERVER_NIGHT_LIGHT` / `-nightLight` | 100 | percent, 50 to 200 |
+| `GAMESERVER_NIGHT_LIGHT` / `-nightLight` | 100 | percent of the light, 50 to 200 |
 | `GAMESERVER_WEATHER_PROFILE` / `-weatherProfile` | the map's first | `usual`, `calm`, `stormy`, `winter` |
 
 What an admin changes lasts until the next restart, like the weather.
@@ -49,12 +49,12 @@ What an admin changes lasts until the next restart, like the weather.
 
 - **Drops** are one mesh of 6000 for rain and the same for snow, in a box around the camera, moved by the graphics chip. Everybody has the same number on every picture level: fewer would be an advantage.
 - **Roofs**: while the map is built, rays from above find the highest solid thing over each square of 0.8 m. A drop under it is not drawn. A build stops when it finds no roof at all; a map without the picture has no rain.
-- **Lightning** follows from the tick, so everybody sees the same one. At most one in ten seconds, a single swell that fades in half a second, never a flicker. Weaker for those who switched screen effects off.
+- **Lightning** follows from the tick, so everybody sees the same one. At most one in each span of ten seconds and never two within four, a single swell that fades in half a second, never a flicker. Weaker for those who switched screen effects off.
 - **The colours of clouds** follow the time of day, so rain at noon is grey and at midnight dark blue.
 
 ## D5. Admin panel
 
-`IWorldSetting` got three things: what is chosen now, extra choices of its own (a strength for weather, "goes on" or "stands still" for a time), and whether it takes time. Each row begins at what there is now, `<` and `>` go one step, `Change` sends it, `Automatic` gives it back to the server's settings. The crate with items and the removal of zombies moved to a page of their own, **Things**.
+`IWorldSetting` got three things: what is chosen now, extra choices of its own (a strength for weather, "goes on" or "stands still" for a time), and whether it takes time. Each row begins at what there is now, `<` and `>` go one step, `Change` sends it, `Automatic` gives it back to the server: a weather or a time that the settings hold still is let go too, and the plan or the clock runs until the next restart. The crate with items and the removal of zombies moved to a page of their own, **Things**.
 
 The rules of ADR 044 hold: the server checks every number, one change a second, everything is written down as an admin's action.
 

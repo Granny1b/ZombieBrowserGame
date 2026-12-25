@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Game.Weather.Editor
 {
     /// <summary>
-    /// The three shaders of the evening that do not ask the scene for its light: sky, leaves and sea (ADR 044 W4). Each gets a
+    /// The shaders of the evening that do not ask the scene for its light: sky, leaves, sea and letters (ADR 044 W4). Each gets a
     /// few words more in a local copy. Every added value is a difference that is 0 without weather, so the picture stays the
     /// same. A place that is not there exactly once means the artist sent another version: it stops and names the file.
     /// </summary>
@@ -66,6 +66,15 @@ namespace Game.Weather.Editor
                     (CoreInclude, CoreInclude + "\n float4 _ZgzWeatherSea; float _ZgzWeatherSun;"),
                     ("half3(.23,.18,.31)", "(half3(.23,.18,.31)+_ZgzWeatherSea.rgb)"),
                     ("half3(.33,.083,.045)", "(1.+_ZgzWeatherSun)*half3(.33,.083,.045)"),
+                },
+            },
+            new Patch
+            {
+                // Painted signs: at night they would shine.
+                Shader = "AlderVale/Letters", Copy = "ZGZ Local/Weather Letters", Changes = new[]
+                {
+                    (CoreInclude, CoreInclude + "\n float4 _ZgzWeatherShade;"),
+                    ("half3(1,.95,.8)", "half3(1,.95,.8)*(1.+min(_ZgzWeatherShade.rgb,0.))"),
                 },
             },
         };

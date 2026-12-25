@@ -63,7 +63,7 @@ namespace Game.Net.FishNet.Admin
 
             _next = Time.time + 1f;
             var request = new AdminRequest { Reason = "bot" };
-            switch (_step++ % 24)
+            switch (_step++ % 27)
             {
                 case 0: (request.Action, request.On) = (AdminAction.Watch, true); break;
                 case 1: (request.Action, request.On) = (AdminAction.GodMode, true); break;
@@ -89,6 +89,9 @@ namespace Game.Net.FishNet.Admin
                 case 21: (request.Action, request.Text) = (AdminAction.Say, "A test line from a bot."); break;
                 case 22: request.Action = AdminAction.Bans; break;
                 case 23: (request.Action, request.Account) = (AdminAction.EndBan, NobodysAccount); break; // there is nothing to end
+                case 24: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Setting = WorldSettingId.TimeOfDay, Value = 23, Strength = 1, Seconds = 10 }); break;
+                case 25: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Setting = WorldSettingId.WeatherProfile, Value = 3, Seconds = 10 }); break;
+                case 26: (request.Action, request.World) = (AdminAction.World, new WorldSettingRequest { Setting = WorldSettingId.TimeOfDay, Automatic = true, Seconds = 10 }); break;
             }
 
             var number = ClientAdmin.Local.Send(request);

@@ -33,7 +33,7 @@ namespace Game.Weather
             Settings = new IWorldSetting[]
             {
                 new Setting(this, WorldSettingId.TimeOfDay, "Time of day", Enumerable.Range(0, 24).Select(hour => DayState.Words(hour * 60)), how, true,
-                    () => (int)(Minutes / 60d) % 24, Now, () => Decides, "Everybody on this server sees the same."),
+                    () => (int)(DayState.Wrap(Minutes + 0.05, DayState.Day) / 60d), Now, () => Decides, "Everybody on this server sees the same."),
                 new Setting(this, WorldSettingId.LightMinutes, "Daylight", DayChoices.LightMinutes.Select(Lasts), null, false,
                     () => DayChoices.Nearest(DayChoices.LightMinutes, State.LightMinutes),
                     () => $"Now: from {DayState.Words(DayState.LightFrom)} to {DayState.Words(DayState.LightTo)} takes {State.LightMinutes} real minutes.", null, null),

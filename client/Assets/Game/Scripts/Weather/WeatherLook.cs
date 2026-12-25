@@ -175,6 +175,17 @@ namespace Game.Weather
             return look;
         }
 
+        /// <summary>
+        /// How much more light there is than in the scene's own picture, for what is drawn without any light: smoke, dust,
+        /// painted letters. 0 = the same.
+        /// </summary>
+        public static Vector3 Shade(in SceneLight now, in SceneLight own)
+        {
+            var (a, b) = (now.AmbientSky.linear + now.AmbientSide.linear, own.AmbientSky.linear + own.AmbientSide.linear);
+            float More(float x, float y) => Mathf.Min(0.6f, x / Mathf.Max(0.001f, y) - 1f);
+            return new Vector3(More(a.r, b.r), More(a.g, b.g), More(a.b, b.b));
+        }
+
         /// <summary>The colour of drops and flakes: a little brighter than the air behind them.</summary>
         public static Color Falling(in SceneLight look)
         {

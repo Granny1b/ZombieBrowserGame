@@ -51,7 +51,7 @@ namespace Game.Tests.Weather
         }
 
         [Test]
-        public void ThroughAWholeDay_NothingJumps_NothingIsTooDark_AndTheSunIsNeverOff([Values(0.75f, 1f, 2f)] float nightLight)
+        public void ThroughAWholeDay_NothingJumps_NothingIsTooDark_AndTheSunIsNeverOff([Values(DayState.LeastNightLight / 100f, 1f, DayState.MostNightLight / 100f)] float nightLight)
         {
             var before = At(1439.5, nightLight);
             for (var minute = 0d; minute < 1440d; minute += 0.5)
@@ -103,8 +103,16 @@ namespace Game.Tests.Weather
             Assert.That((At(12.5 * 60).IsMoon, At(23 * 60).IsMoon, At(3 * 60).IsMoon), Is.EqualTo((false, true, true)));
             var (morning, evening) = (At(7 * 60).Disc, At(18 * 60).Disc);
             Assert.That(Vector3.Dot(new Vector3(morning.x, 0f, morning.z).normalized, new Vector3(evening.x, 0f, evening.z).normalized), Is.LessThan(0f), "it goes down on the other side");
-            Assert.That(At(0, 2f).AmbientSky.g, Is.EqualTo(2f * At(0).AmbientSky.g).Within(1e-3f));
+            Assert.That(At(0, 2f).AmbientSky.linear.g, Is.EqualTo(2f * At(0).AmbientSky.linear.g).Within(1e-3f), "twice the light, not twice the number");
             Assert.That(At(12 * 60, 2f).AmbientSky, Is.EqualTo(At(12 * 60).AmbientSky), "the light at night is not the light at noon");
+        }
+
+        [Test]
+        public void WhatHasNoLight_IsDarkerAtNight_AndAsAlwaysInTheEvening()
+        {
+            Assert.That(WeatherLook.Shade(Evening, Evening), Is.EqualTo(Vector3.zero));
+            Assert.That(WeatherLook.Shade(At(0), Evening).x, Is.InRange(-0.9f, -0.3f));
+            Assert.That(WeatherLook.Shade(At(12.5 * 60), Evening).x, Is.InRange(0.1f, 0.6f));
         }
 
         [Test]

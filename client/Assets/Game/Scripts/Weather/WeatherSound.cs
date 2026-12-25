@@ -19,13 +19,22 @@ namespace Game.Weather
         private const float RainLoud = 0.30f, RoofLoud = 0.26f, WindLoud = 0.34f, ThunderLoud = 0.8f;
         private const float SpeedOfSound = 343f;
 
-        private AudioSource _rain, _roof, _wind, _thunder;
+        private AudioSource _rain, _roof, _wind;
         private AudioClip[] _claps;
         private bool _begun, _ready;
         private float _under, _isUnder, _nextLook;
         private float _rainNow, _windNow;
         private uint _heard = uint.MaxValue;
-        private float _clapAt, _clapLoud;
+
+        /// <summary>One for the even spans and one for the odd ones: a clap may still roll when the next flash comes.</summary>
+        private readonly Clap[] _thunder = { new Clap(), new Clap() };
+
+        private sealed class Clap
+        {
+            public AudioSource Source;
+            public AudioClip Sound;
+            public float At, Loud;
+        }
 
         /// <summary>Every picture.</summary>
         public void Hear(in SceneLight look, double tick)
@@ -73,17 +82,23 @@ namespace Game.Weather
                 _heard = span;
                 if (whole % Lightning.SpanTicks < begins + NetworkTimings.ServerTickRate) // not one from before we came
                 {
-                    _clapAt = Time.unscaledTime + metres / SpeedOfSound;
-                    _clapLoud = Mathf.Lerp(1f, 0.35f, metres / 2650f);
-                    _thunder.clip = _claps[metres < 900f ? 0 : 1];
+                    var clap = _thunder[span & 1];
+                    clap.At = Time.unscaledTime + metres / SpeedOfSound;
+                    clap.Loud = Mathf.Lerp(1f, 0.35f, metres / 2650f);
+                    clap.Sound = _claps[metres < 900f ? 0 : 1];
                 }
             }
 
-            _thunder.volume = _clapLoud * Mathf.Lerp(1f, 0.6f, _under) * ThunderLoud * loud;
-            if (_clapAt > 0f && Time.unscaledTime >= _clapAt)
+            foreach (var clap in _thunder)
             {
-                _clapAt = 0f;
-                _thunder.Play();
+                if (clap.At > 0f && Time.unscaledTime >= clap.At)
+                {
+                    clap.At = 0f;
+                    clap.Source.clip = clap.Sound;
+                    clap.Source.Play();
+                }
+
+                clap.Source.volume = clap.Loud * Mathf.Lerp(1f, 0.6f, _under) * ThunderLoud * loud;
             }
         }
 
@@ -109,7 +124,11 @@ namespace Game.Weather
             var near = Clip("Thunder", WeatherNoise.Thunder(true));
             yield return null;
             _claps = new[] { near, Clip("Far thunder", WeatherNoise.Thunder(false)) };
-            _thunder = Source("Thunder", (null, 0), false);
+            foreach (var clap in _thunder)
+            {
+                clap.Source = Source("Thunder", (null, 0), false);
+            }
+
             _ready = true;
         }
 

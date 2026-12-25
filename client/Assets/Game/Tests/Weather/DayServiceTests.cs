@@ -150,6 +150,19 @@ namespace Game.Tests.Weather
         }
 
         [Test]
+        public void ThePanel_BeginsAtTheHourThatStands()
+        {
+            var day = new ClientDay();
+            var time = day.Settings.Single(setting => setting.Id == WorldSettingId.TimeOfDay);
+            for (var hour = 0; hour < 24; hour++)
+            {
+                day.Apply(DayState.None.MoveTo(0, hour * 60d, 0, false, true));
+                Assert.That(time.Current, Is.EqualTo(hour));
+                Assert.That(time.Now, Does.Contain($"{hour:00}:00"));
+            }
+        }
+
+        [Test]
         public void AMapWithoutADay_HasNone()
         {
             LogAssert.Expect(LogType.Warning, new Regex("has no day"));

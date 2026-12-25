@@ -104,7 +104,18 @@ namespace Game.Weather
             return a;
         }
 
-        private static Color Scaled(Color c, float by) => new Color(c.r * by, c.g * by, c.b * by, c.a);
+        /// <summary>So many times the light. A scene's colours are not numbers of light: twice the colour is four times as much.</summary>
+        private static Color Scaled(Color c, float by)
+        {
+            if (by == 1f)
+            {
+                return c; // to the last bit
+            }
+
+            var light = c.linear * by;
+            light.a = c.a;
+            return light.gamma;
+        }
 
         private static float Ratio(float now, float before) => now / Mathf.Max(0.001f, before) - 1f;
 

@@ -36,6 +36,8 @@ Shader "Game/FX Sprite"
                 float4 _Reach;
             CBUFFER_END
 
+            float4 _ZgzWeatherShade; // more or less light than in the map's own picture (ADR 048), 0 without weather and time
+
             struct Attributes
             {
                 float4 position : POSITION;
@@ -68,8 +70,8 @@ Shader "Game/FX Sprite"
             half4 Frag(Varyings input) : SV_Target
             {
                 half4 colour = input.colour * SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
-                // Fog takes light away from a glow, and gives smoke its own colour.
-                colour.rgb = _DstBlend < 2.0 ? MixFogColor(colour.rgb, half3(0, 0, 0), input.fog) : MixFog(colour.rgb, input.fog);
+                // Fog takes light away from a glow, and gives smoke its own colour. Smoke is as bright as the day; a glow is itself.
+                colour.rgb = _DstBlend < 2.0 ? MixFogColor(colour.rgb, half3(0, 0, 0), input.fog) : MixFog(colour.rgb * (1.0 + _ZgzWeatherShade.rgb), input.fog);
                 colour.a = saturate(colour.a);
                 return colour;
             }

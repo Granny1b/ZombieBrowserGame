@@ -16,7 +16,8 @@ namespace Game.Weather
         private static readonly int CoverId = Shader.PropertyToID("_ZgzWeatherSky"), SkyColourId = Shader.PropertyToID("_ZgzWeatherSkyColour"),
             LeavesId = Shader.PropertyToID("_ZgzWeatherLeaves"), SeaId = Shader.PropertyToID("_ZgzWeatherSea"), SunId = Shader.PropertyToID("_ZgzWeatherSun"),
             TopId = Shader.PropertyToID("_ZgzDayTop"), LowId = Shader.PropertyToID("_ZgzDayLow"), CloudId = Shader.PropertyToID("_ZgzDayCloud"),
-            DiscId = Shader.PropertyToID("_ZgzDayDisc"), DiscColourId = Shader.PropertyToID("_ZgzDayDiscColour"), PaintedId = Shader.PropertyToID("_ZgzDaySun");
+            DiscId = Shader.PropertyToID("_ZgzDayDisc"), DiscColourId = Shader.PropertyToID("_ZgzDayDiscColour"), PaintedId = Shader.PropertyToID("_ZgzDaySun"),
+            ShadeId = Shader.PropertyToID("_ZgzWeatherShade");
 
         /// <summary>While only the clock runs. The sun goes a fiftieth of a degree in that time.</summary>
         private const float ClockSeconds = 0.25f;
@@ -140,7 +141,7 @@ namespace Game.Weather
         {
             _shown = look;
             look.Write(_sun);
-            Shaders(look);
+            Shaders(look, WeatherLook.Shade(look, _own));
             if (look.Lamps == _lampsAt)
             {
                 return;
@@ -156,8 +157,10 @@ namespace Game.Weather
             }
         }
 
-        public static void Shaders(in SceneLight look)
+        /// <param name="shade">See <see cref="WeatherLook.Shade"/>.</param>
+        public static void Shaders(in SceneLight look, Vector3 shade = default)
         {
+            Shader.SetGlobalVector(ShadeId, shade);
             Shader.SetGlobalFloat(CoverId, look.SkyCover);
             Shader.SetGlobalVector(SkyColourId, look.SkyColour.linear); // a vector: Unity must not change the numbers once more
             Shader.SetGlobalVector(LeavesId, look.Leaves);
