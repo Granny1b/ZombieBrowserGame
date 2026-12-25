@@ -12,11 +12,11 @@ namespace Game.Weather.Editor
 {
     /// <summary>
     /// Tools &gt; Weather (ADR 044 W9): how each kind looks, with a slider that shows it in the Scene view, and which weather a
-    /// map has how often. What it works out is in <see cref="WeatherEdits"/>.
+    /// map has how often, and how the map looks through a day (ADR 048). What it works out is in <see cref="WeatherEdits"/>.
     /// </summary>
     public sealed class WeatherWindow : EditorWindow
     {
-        private const string KindsTab = "Kinds", PlanTab = "When";
+        private const string KindsTab = "Kinds", PlanTab = "When", DayTab = "Day and night";
 
         /// <summary>The field, its name for a person, and a word about it.</summary>
         private static readonly (string Field, string Name)[] Fields =
@@ -29,11 +29,15 @@ namespace Game.Weather.Editor
             (nameof(WeatherDefinition.OwnFog), "Its own fog"), (nameof(WeatherDefinition.FogStart), "Fog starts at (m)"), (nameof(WeatherDefinition.FogEnd), "Only fog from (m)"),
             (nameof(WeatherDefinition.FogColour), "Fog, colour"), (nameof(WeatherDefinition.FogColourShare), "How much of that colour"),
             (nameof(WeatherDefinition.SkyCover), "Sky behind clouds"), (nameof(WeatherDefinition.SkyColour), "Clouds, colour"),
+            (nameof(WeatherDefinition.Rain), "Rain"), (nameof(WeatherDefinition.Snow), "Snow"), (nameof(WeatherDefinition.Wind), "Wind (m/s)"),
+            (nameof(WeatherDefinition.Flashes), "Lightning (flashes a minute)"),
         };
 
         [SerializeField] private string _tab = KindsTab;
         [SerializeField] private int _kind;
         [SerializeField] private float _strength;
+        [SerializeField] private float _hour = 12f;
+        [SerializeField] private bool _showsDay;
 
         private VisualElement _tabs, _problems;
         private ScrollView _page;
@@ -61,6 +65,7 @@ namespace Game.Weather.Editor
         private void OnScene(Scene before, Scene now)
         {
             _strength = 0f;
+            _showsDay = false;
             StopPreview(); // what it knows belongs to the other scene
             Refresh();
         }
@@ -102,7 +107,7 @@ namespace Game.Weather.Editor
 
             var at = _page.scrollOffset;
             _tabs.Clear();
-            foreach (var tab in new[] { KindsTab, PlanTab })
+            foreach (var tab in new[] { KindsTab, PlanTab, DayTab })
             {
                 _tabs.Add(ToolUi.Button(tab, () => { _tab = tab; Refresh(); }, primary: tab == _tab));
             }
@@ -116,7 +121,14 @@ namespace Game.Weather.Editor
                 return;
             }
 
-            if (_tab == PlanTab)
+            if (_tab == DayTab)
+            {
+                foreach (var day in catalog.Days)
+                {
+                    ShowDay(catalog, day);
+                }
+            }
+            else if (_tab == PlanTab)
             {
                 foreach (var plan in catalog.Plans)
                 {
@@ -161,7 +173,7 @@ namespace Game.Weather.Editor
             }
 
             var show = ToolUi.Section("Look at it", "In the Scene view, with the map open. Everything goes back when this window closes. " +
-                                                    "The leaves and the sea change only in the game.");
+                                                    "The leaves and the sea change only in the game, and nothing falls here.");
             var slider = new Slider(0f, 100f) { value = _strength, showInputField = true };
             slider.RegisterValueChangedCallback(change => { _strength = change.newValue; PreviewNow(catalog); });
             slider.SetEnabled(!EditorApplication.isPlayingOrWillChangePlaymode);
@@ -204,6 +216,59 @@ namespace Game.Weather.Editor
             _preview.Show(catalog, shares);
         }
 
+        // ------------------------------------------------------------------ day and night
+
+        private void ShowDay(WeatherCatalog catalog, DayProfile day)
+        {
+            if (day == null || day.Moments.Count < 2)
+            {
+                return;
+            }
+
+            var show = ToolUi.Section("Look at it", "In the Scene view, with the map open and clear weather. Everything goes back when this window closes.");
+            var time = ToolUi.Note(string.Empty);
+            var slider = new Slider(0f, 23.99f) { value = _hour, showInputField = true };
+
+            void Look()
+            {
+                time.text = _showsDay ? $"{DayState.Words(_hour * 60d)}, between {day.Around(_hour).From.Name} and {day.Around(_hour).To.Name}." : "Move the slider to see a time of day.";
+                if (!_showsDay || EditorApplication.isPlayingOrWillChangePlaymode || day.Validate().Count > 0)
+                {
+                    _preview?.PutBack();
+                    return;
+                }
+
+                _preview ??= new WeatherPreview();
+                var shares = new float[catalog.Kinds.Count];
+                shares[WeatherState.Clear] = 1f;
+                _preview.Show(catalog, shares, day, _hour * 60d);
+            }
+
+            slider.RegisterValueChangedCallback(change => { (_hour, _showsDay) = (change.newValue, true); Look(); });
+            slider.SetEnabled(!EditorApplication.isPlayingOrWillChangePlaymode);
+            show.Add(ToolUi.Field("Hour", slider));
+            show.Add(time);
+            show.Add(ToolUi.Button("The map's own evening again", () => { _showsDay = false; Look(); }));
+            _page.Add(show);
+
+            var section = ToolUi.Section($"{day.MapId}: the moments of a day", "Between two of them everything is mixed. One of them is the map's own picture.");
+            var data = new SerializedObject(day);
+            foreach (var field in new[] { nameof(DayProfile.Moments), nameof(DayProfile.SunDegreesPerHour), nameof(DayProfile.MoonHeight) })
+            {
+                section.Add(new PropertyField(data.FindProperty(field)));
+            }
+
+            section.Bind(data);
+            section.TrackSerializedObjectValue(data, _ =>
+            {
+                ShowProblems(catalog);
+                Look();
+            });
+            section.Add(ToolUi.Button("Save", AssetDatabase.SaveAssets));
+            _page.Add(section);
+            Look();
+        }
+
         // ------------------------------------------------------------------ when
 
         private void ShowPlan(WeatherCatalog catalog, WeatherPlan plan)
@@ -213,8 +278,9 @@ namespace Game.Weather.Editor
                 return;
             }
 
-            var section = ToolUi.Section(plan.MapId, "A server starts with the first line. An admin can choose each of them at any time.");
+            var section = ToolUi.Section($"{plan.MapId}: {plan.DisplayName}", "A server starts with the first line. An admin can choose each of them at any time.");
             var data = new SerializedObject(plan);
+            section.Add(new PropertyField(data.FindProperty(nameof(WeatherPlan.DisplayName)), "Name"));
             section.Add(new PropertyField(data.FindProperty(nameof(WeatherPlan.Turns)), "Weather"));
             section.Add(new PropertyField(data.FindProperty(nameof(WeatherPlan.ChangeSeconds)), "A change takes (s)"));
             section.Bind(data);

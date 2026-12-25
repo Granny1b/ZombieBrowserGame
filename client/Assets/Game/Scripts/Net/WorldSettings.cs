@@ -8,8 +8,17 @@ namespace Game.Net
     {
         Weather = 0,
 
-        /// <summary>Reserved: nothing answers to it yet.</summary>
+        /// <summary>ADR 048, as are the next ones.</summary>
         TimeOfDay = 1,
+
+        /// <summary>Which of the map's plans the server chooses the weather by.</summary>
+        WeatherProfile = 2,
+
+        /// <summary>How long the light part of a day lasts, and the rest.</summary>
+        LightMinutes = 3,
+        NightMinutes = 4,
+
+        NightLight = 5,
     }
 
     /// <summary>One change that an admin asks for. What the value means belongs to the setting.</summary>
@@ -26,7 +35,7 @@ namespace Game.Net
         /// <summary>For a setting with <see cref="IWorldSetting.Choices"/>: the place in that list.</summary>
         public ushort Value;
 
-        /// <summary>Percent.</summary>
+        /// <summary>One of <see cref="IWorldSetting.Extras"/>; for the weather it is percent.</summary>
         public byte Strength;
 
         /// <summary>How long the change takes.</summary>
@@ -55,6 +64,15 @@ namespace Game.Net
 
         /// <summary>In the order of <see cref="WorldSettingRequest.Value"/>.</summary>
         IReadOnlyList<string> Choices { get; }
+
+        /// <summary>The place in that list of what there is now, or the nearest to it.</summary>
+        int Current { get; }
+
+        /// <summary>A second choice, with what it means in <see cref="WorldSettingRequest.Strength"/>. Empty = there is none.</summary>
+        IReadOnlyList<(string Name, byte Value)> Extras { get; }
+
+        /// <summary>A change can be quick or slow. False = it is there at once.</summary>
+        bool TakesTime { get; }
 
         /// <summary>One line in plain words: how it is now and where it goes.</summary>
         string Now { get; }

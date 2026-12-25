@@ -183,6 +183,14 @@ services:
       GAMESERVER_ZOMBIES: ${GAMESERVER_ZOMBIES:-0}
       # The weather for everybody (ADR 044): off = always clear, auto = by the map's plan, or one kind, e.g. mist.
       GAMESERVER_WEATHER: ${GAMESERVER_WEATHER:-off}
+      # Which of the map's plans auto follows (ADR 048): usual, calm, stormy, winter. Empty = the first.
+      GAMESERVER_WEATHER_PROFILE: ${GAMESERVER_WEATHER_PROFILE:-}
+      # The time of day (ADR 048): off = the map's own evening for ever, auto = days and nights, or a time that stands still, e.g. 21:30.
+      GAMESERVER_TIME: ${GAMESERVER_TIME:-off}
+      # Real minutes from 06:00 to 20:00 and from 20:00 to 06:00, and the light at night in percent (50 to 200).
+      GAMESERVER_DAY_MINUTES: ${GAMESERVER_DAY_MINUTES:-60}
+      GAMESERVER_NIGHT_MINUTES: ${GAMESERVER_NIGHT_MINUTES:-20}
+      GAMESERVER_NIGHT_LIGHT: ${GAMESERVER_NIGHT_LIGHT:-100}
       # Players at the same time (ADR 036; 0 = no limit).
       GAMESERVER_MAX_PLAYERS: ${GAMESERVER_MAX_PLAYERS:-24}
       # The published version of the weapon numbers this server plays with (0 = those of its build).

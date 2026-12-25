@@ -29,10 +29,24 @@ namespace Game.Weather.Editor
             {
                 Shader = "AlderVale/Afterglow", Copy = "ZGZ Local/Weather Sky", Changes = new[]
                 {
-                    (CoreInclude, CoreInclude + "\n float _ZgzWeatherSky; float4 _ZgzWeatherSkyColour;"),
+                    (CoreInclude, CoreInclude + "\n float _ZgzWeatherSky; float4 _ZgzWeatherSkyColour;" +
+                                  "\n float4 _ZgzDayTop,_ZgzDayLow,_ZgzDayCloud,_ZgzDayDisc,_ZgzDayDiscColour,_ZgzDaySun;"),
+                    // The evening's sun goes its way (ADR 048 D2).
+                    ("normalize(_Sun.xyz)", "normalize(_Sun.xyz+_ZgzDaySun.xyz)"),
                     // Near the horizon the sky has the fog's colour, or far bodies would stand out against it.
                     ("return half4(sky,1);",
-                        "float zUp=smoothstep(.0,.3,h);\n" +
+                        // Our own sky for the other times of day, with the same clouds and stars. Written out only when it is there.
+                        "if(_ZgzDayTop.w>0.){\n" +
+                        "     float3 day=lerp(_ZgzDayLow.rgb,_ZgzDayTop.rgb,smoothstep(.0,.55,h));\n" +
+                        "     float k=saturate(dot(d,_ZgzDayDisc.xyz)),moon=_ZgzDayDiscColour.w;\n" +
+                        "     day+=_ZgzDayDiscColour.rgb*_ZgzDayDisc.w*lerp(pow(k,7.)*.10+pow(k,90.)*.35,pow(k,60.)*.030+pow(k,900.)*.05,moon);\n" +
+                        "     day+=float3(.34,.4,.52)*stars*_ZgzDayLow.w*smoothstep(.05,.3,h);\n" +
+                        "     day=lerp(day,_ZgzDayCloud.rgb*(1.1-.45*smoothstep(.5,.72,n)),bank*_ZgzDayCloud.w);\n" +
+                        "     float disc=lerp(smoothstep(.99965,.99985,k)*6.,smoothstep(.99955,.9997,k)*(.55+.2*cloud(d.xy*70.)),moon);\n" +
+                        "     day+=_ZgzDayDiscColour.rgb*disc*_ZgzDayDisc.w*(1.-bank*_ZgzDayCloud.w*.95);\n" +
+                        "     sky=lerp(sky,day,_ZgzDayTop.w);\n" +
+                        "    }\n" +
+                        "    float zUp=smoothstep(.0,.3,h);\n" +
                         "    sky=lerp(sky,lerp(unity_FogColor.rgb,_ZgzWeatherSkyColour.rgb,zUp),lerp(saturate(_ZgzWeatherSky*1.8),_ZgzWeatherSky,zUp));\n" +
                         "    return half4(sky,1);"),
                 },

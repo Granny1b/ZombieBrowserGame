@@ -67,6 +67,8 @@ namespace Game.Tests.EditMode
         {
             Assert.That(BenchPlan.Parse("http://localhost/?bench=all", out _).Weather, Is.Null);
             Assert.That(BenchPlan.Parse("http://localhost/?bench=all&weather=overcast", out _).Weather, Is.EqualTo("overcast"));
+            Assert.That(BenchPlan.Parse("http://localhost/?bench=all", out _).Time, Is.Null);
+            Assert.That(BenchPlan.Parse("http://localhost/?bench=all&time=0.5", out _).Time, Is.EqualTo(0.5f));
         }
 
         [Test]

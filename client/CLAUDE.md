@@ -262,11 +262,14 @@ Unity MCP (CoplayDev "MCP for Unity") is connected: use it to inspect and edit s
 - Try it: server `-windows off`, `-windowRepair S` (repairs after S seconds even with players near, tests only). Server stats: `windows` (`broken`, `breaks` by kind, `repairs`, `passes`, `glassHits`).
 - Tests: `Game.Tests.Windows`, `CombatServerTests` (`ShotPass_*`), `LayerSetupTests`.
 
-## Weather (ADR 044)
+## Weather and time of day (ADR 044, 048)
 - Where it lives: `Game.Weather` (`WeatherState` = a mix as a formula of the server's tick, `WeatherCodec`, `WeatherDefinition`, `WeatherPlan`, `WeatherCatalog`, `ClientWeather.Local`, `WeatherLook` (pure), `WeatherView`), `Game.Weather.Server` (`WeatherService`, by type name), `Game.Weather.Editor`, `Game.Net.FishNet.Weather` (installs itself). Admin: `IWorldSetting` / `IWorldControl` in `Net/WorldSettings.cs`: a new world setting (time of day) needs no new message and no new page.
 - Clear is what the scene has: never keep a copy of its light. What our shaders read are differences, 0 = today's picture. Never change the fog mode while playing and never switch the sun off: that picks another shader variant. No weather is darker than clear, and fog may not hide a player the server still sends (tests over all definitions).
 - The sky, leaves and sea do not ask the scene for its light: `Tools > Setup > Map Local Weather Look` (also in Apply All Local Looks) makes local copies that do, and `WeatherSceneProcessor` puts them into a map while it is built or played. After new art from the artist run it again; a release build stops when a copy is old.
 - **Data**: `Content/Weather` (kinds, `Resources/WeatherCatalog.asset`: order = wire index, append only; `Maps/<map>.asset`: the schedule), changed in **`Tools > Weather`**. Made when missing by `Tools > Setup > Create Weather Content`. The hash is the join part `weather`: server and page go online together.
+- **Time of day**: `DayState` (the clock as a formula of the tick), `DayProfile` (the moments of a map's day; one is the map's own picture), `DayLook` (pure, below the weather), `ClientDay.Local`, server `DayService`. Try it: `-time off|auto|21:30`, `-dayMinutes`, `-nightMinutes`, `-nightLight` (env `GAMESERVER_TIME` ..., default off). Benchmark `time=0`. No moment may be darker than `DayProfile.LeastLight` of the evening.
+- **What falls**: `WeatherDrops` (one mesh, `WeatherDrops.shader`) and `WeatherRoofs`, the picture of the roofs that `WeatherRoofBaker` makes while a map is built or played. The same number of drops on every picture level. `Lightning` follows from the tick. Sounds are made from noise (`WeatherSound.cs`).
+- **Profiles**: several `WeatherPlan`s per map; the first is the usual one (`-weatherProfile stormy`).
 - **Try it**: server `-weather off|auto|<kind>` (env `GAMESERVER_WEATHER`, default off; off also refuses admins), `-weatherSeed N`, `-weatherFast N` (tests). Benchmark `weather=overcast`. Server stats: `weather`.
 - Tests: `Game.Tests.Weather`; `Game.Tests.Weather.Play` compares clear with today pixel by pixel (needs the local map and a graphics card).
 

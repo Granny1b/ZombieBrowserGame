@@ -172,7 +172,7 @@ namespace Game.Tests.Weather
         public void AMapWithoutAPlan_HasNoWeather()
         {
             LogAssert.Expect(LogType.Warning, new Regex("no weather plan"));
-            Assert.That(new WeatherService(_catalog, null, WeatherLaunchOptions.Parse(new[] { "-weather", "auto" }), 1).Mode, Is.EqualTo(WeatherMode.Off));
+            Assert.That(new WeatherService(_catalog, new List<WeatherPlan>(), WeatherLaunchOptions.Parse(new[] { "-weather", "auto" }), 1).Mode, Is.EqualTo(WeatherMode.Off));
         }
 
         [Test]
@@ -223,7 +223,7 @@ namespace Game.Tests.Weather
             service.Tick(5);
             var json = new StringBuilder();
             service.AppendJson(json);
-            Assert.That(json.ToString(), Is.EqualTo("{\"mode\":\"fixed\",\"kind\":\"weather.mist\",\"held\":true,\"there\":1.00,\"changes\":1}"));
+            Assert.That(json.ToString(), Is.EqualTo("{\"mode\":\"fixed\",\"profile\":\"usual\",\"kind\":\"weather.mist\",\"held\":true,\"there\":1.00,\"changes\":1}"));
         }
 
         [Test]

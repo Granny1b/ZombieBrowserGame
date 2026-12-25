@@ -133,7 +133,7 @@ namespace Game.Tests.Weather
         public void CutShort_OrOfAnotherVersion_IsRefused()
         {
             var bytes = Bytes(To(To(WeatherState.AllClear, 0, 1), 100, 2));
-            Assert.That(bytes.Length, Is.EqualTo(17), "two kinds");
+            Assert.That(bytes.Length, Is.EqualTo(18), "two kinds");
             for (var length = 0; length < bytes.Length; length++)
             {
                 Assert.That(Read(bytes.Take(length).ToArray(), out _), Is.False, $"{length} bytes");

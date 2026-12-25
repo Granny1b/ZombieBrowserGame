@@ -12,6 +12,12 @@ namespace Game.Weather
         [Tooltip("As in the map's MapInfo, e.g. aldervale")]
         public string MapId = string.Empty;
 
+        [Tooltip("One map can have several plans; this one's name for the server's settings, e.g. stormy. Never changes once it was used.")]
+        public string Id = "usual";
+
+        [Tooltip("What an admin reads.")]
+        public string DisplayName = "Changing";
+
         [Tooltip("The first one is what a server starts with.")]
         public List<WeatherTurn> Turns = new List<WeatherTurn>();
 
@@ -25,6 +31,7 @@ namespace Game.Weather
         {
             var problems = new List<string>();
             if (string.IsNullOrWhiteSpace(MapId)) problems.Add($"{name}: it does not say for which map it is.");
+            if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(DisplayName)) problems.Add($"{name}: it needs an id and a name.");
             if (Turns.Count == 0)
             {
                 problems.Add($"{name}: it has no weather.");

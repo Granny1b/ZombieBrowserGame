@@ -95,9 +95,11 @@ namespace Game.Weather.Editor
         {
             var server = report != null && BuildPipeline.GetBuildTargetGroup(report.summary.platform) == BuildTargetGroup.Standalone &&
                          EditorUserBuildSettings.standaloneBuildSubtarget == StandaloneBuildSubtarget.Server;
-            if (!server && scene.GetRootGameObjects().Any(root => root.GetComponent<MapInfo>() != null))
+            var info = scene.GetRootGameObjects().Select(root => root.GetComponent<MapInfo>()).FirstOrDefault(found => found != null);
+            if (!server && info != null)
             {
                 Apply(scene, report != null);
+                WeatherRoofBaker.AddTo(info, report != null);
             }
         }
 

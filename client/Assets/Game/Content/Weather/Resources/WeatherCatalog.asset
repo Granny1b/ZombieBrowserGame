@@ -16,5 +16,14 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 6d9ae69344a858b4a97bf7105e1e49c2, type: 2}
   - {fileID: 11400000, guid: 1151ae07039493a48b16b46d7989a226, type: 2}
   - {fileID: 11400000, guid: 0b08aa2b5195c584fb443c485302a18a, type: 2}
+  - {fileID: 11400000, guid: ed525526bdad1bb42b0c157c81fe761b, type: 2}
+  - {fileID: 11400000, guid: 269f094414047e147a6ec37fa803ae8b, type: 2}
+  - {fileID: 11400000, guid: e3a48162661131c4ba8492bbbf12a612, type: 2}
   Plans:
   - {fileID: 11400000, guid: da4796c5276b9944794d9c5626ab9eae, type: 2}
+  - {fileID: 11400000, guid: 08d4c4e4ef7869140874fffa058c777d, type: 2}
+  - {fileID: 11400000, guid: 1fe6de5cc4e334c4893930318c3d3a9a, type: 2}
+  - {fileID: 11400000, guid: 9422c8ec30a791f42abefc9de6c1be06, type: 2}
+  Days:
+  - {fileID: 11400000, guid: 26560af91c40bbd48ba0f68dbd18cc9e, type: 2}
+  Drops: {fileID: 2100000, guid: a49360916395e37428a1ff29ea819036, type: 2}

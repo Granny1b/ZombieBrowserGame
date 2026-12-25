@@ -40,11 +40,14 @@ namespace Game.Tests.Admin
 
         private sealed class Setting : IWorldSetting
         {
-            public WorldSettingId Id => WorldSettingId.Weather;
-            public string Name => "Weather";
+            public WorldSettingId Id { get; set; }
+            public string Name => "Weather profile";
             public IReadOnlyList<string> Choices { get; } = new[] { "Clear", "Mist" };
+            public int Current => 0;
+            public IReadOnlyList<(string Name, byte Value)> Extras { get; } = new[] { ("100 %", (byte)100), ("75 %", (byte)75) };
+            public bool TakesTime => true;
             public string Now => "Now: changing to Mist at 100 %, there in 600 s.";
-            public string Decides => "It is held: an admin or the server's settings chose it. It stays until you let the server decide.";
+            public string Decides => "It is held until you let the server decide.";
             public string Note => "Only the look changes: zombies see and hear as always.";
         }
 
@@ -438,14 +441,14 @@ namespace Game.Tests.Admin
         {
             _panel.Open();
             Frame();
-            Press("World");
+            Press("Things");
             Assert.That(ButtonOf("Drop this crate").interactable, Is.False, "nothing is chosen");
             var content = ItemContent.Active;
             var item = content.Catalog.IndexOf("ammo.9mm");
             var (name, stack) = (content.NameOf(item), content.Catalog[item].MaxStack);
             var search = Page("Search").GetComponent<UiTextField>();
             search.text = "no such thing";
-            Assert.That(Shown("World page"), Does.Contain("Nothing has such a name."));
+            Assert.That(Shown("Things page"), Does.Contain("Nothing has such a name."));
             search.text = "  " + name.Substring(1).ToUpperInvariant();
             Press(name);
             Press("Drop this crate");
@@ -735,8 +738,8 @@ namespace Game.Tests.Admin
         /// <summary>Every state of every page, with the longest words there can be.</summary>
         private void VisitAll(Action<string, Transform> look)
         {
-            var settings = new List<Setting> { new Setting() };
-            WorldSettings.Add(settings[0]);
+            var settings = Enum.GetValues(typeof(WorldSettingId)).Cast<WorldSettingId>().Select(id => new Setting { Id = id }).ToList();
+            settings.ForEach(WorldSettings.Add); // as many as there are
             try
             {
                 ClientNews.Local.Apply(new ServerNews { Kind = ServerNewsKind.Message, Text = new string('W', 40) + " " + string.Concat(Enumerable.Repeat("All of you: ", 9)) }, Time.unscaledTime);
@@ -782,8 +785,10 @@ namespace Game.Tests.Admin
                 look("fixed version", Page("Weapons page"));
 
                 Press("World");
-                Press(ItemContent.Active.NameOf(0));
                 look("world", Page("World page"));
+                Press("Things");
+                Press(ItemContent.Active.NameOf(0));
+                look("things", Page("Things page"));
                 Press("Server");
                 Tell(message =>
                 {

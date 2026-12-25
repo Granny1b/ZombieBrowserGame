@@ -588,7 +588,11 @@ docker compose exec api dotnet Api.dll unmute <account or character>
 - `[Guard]` lines in the game server's log say who was cut off or refused and why. To loosen a limit:
   `GAMESERVER_ARGS="-guardMessages 600"`; 0 switches it off.
 - Weather (ADR 044): `GAMESERVER_WEATHER` in `.env`. `off` (default) = always clear and admins cannot change it, `auto` = by the
-  map's plan, or one kind (`overcast`, `mist`) that stays; an unknown word = off. After a change: `docker compose up -d gameserver-1`.
+  map's plan, or one kind (`overcast`, `mist`, `rain`, `storm`, `snow`) that stays; an unknown word = off.
+  `GAMESERVER_WEATHER_PROFILE` chooses the plan: `usual`, `calm`, `stormy`, `winter`.
+- Time of day (ADR 048): `GAMESERVER_TIME`. `off` (default) = the map's own evening for ever and admins cannot change it, `auto` =
+  days and nights, or a time that stands still (`21:30`). `GAMESERVER_DAY_MINUTES` (60) and `GAMESERVER_NIGHT_MINUTES` (20) are real
+  minutes, `GAMESERVER_NIGHT_LIGHT` (100) is in percent. What an admin changes in the game lasts until the next restart. After a change: `docker compose up -d gameserver-1`.
 - Where alerts go is `ALERT_WEBHOOK_URL`: the owner enters it on the VM.
 
 ### Logs and stats lines

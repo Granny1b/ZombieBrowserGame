@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted for stage 1 (owner, 2026-12-23) |
-| **State** | Stage 1 is built on `wave3/weather` (2026-12-23), off by default, not online: see [Stage 1: what was built and measured](#stage-1-what-was-built-and-measured). The owner chose all defaults (Q1 to Q5). Stages 2 to 4 have not been ordered |
+| **State** | Stage 1 is built on `wave3/weather` (2026-12-23), off by default, not online: see [Stage 1: what was built and measured](#stage-1-what-was-built-and-measured). The owner chose all defaults (Q1 to Q5). Stage 2 (rain, falling snow) and the time of day came with [ADR 048](048-day-and-night-and-more-weather.md); wet ground and lying snow have not been ordered |
 | **Date** | 2026-12-23 |
 | **Deciders** | Project owner. Study and draft by Claude Code |
 | **Roadmap item** | Phase 7: "Day/night (optional), basic weather (optional)" |

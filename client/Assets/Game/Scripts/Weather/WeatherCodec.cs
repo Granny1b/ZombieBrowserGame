@@ -3,17 +3,17 @@ using Game.Net;
 namespace Game.Weather
 {
     /// <summary>
-    /// The bytes of the one weather message (ADR 044 W2): 13 and two for each kind of the mix. Reading never goes past the end
+    /// The bytes of the one weather message (ADR 044 W2): 14 and two for each kind of the mix. Reading never goes past the end
     /// and refuses what the writer does not write.
     /// </summary>
     public static class WeatherCodec
     {
         /// <summary>Raise with every change of the bytes; it is in the join hash.</summary>
-        public const byte Version = 1;
+        public const byte Version = 2;
 
-        private const int Head = 13;
+        private const int Head = 13; // and one at the end
 
-        public static int Size(in WeatherState state) => Head + 2 * state.Parts;
+        public static int Size(in WeatherState state) => Head + 2 * state.Parts + 1;
 
         public static void Write<TWriter>(ref TWriter w, in WeatherState state) where TWriter : struct, IStateByteWriter
         {
@@ -36,6 +36,8 @@ namespace Game.Weather
                 w.WriteByte(state.KindAt(i));
                 w.WriteByte(state.ShareAt(i));
             }
+
+            w.WriteByte(state.Plan);
         }
 
         public static bool TryRead<TReader>(ref TReader r, out WeatherState state) where TReader : struct, IStateByteReader
@@ -58,7 +60,7 @@ namespace Game.Weather
             var held = r.ReadByte();
             read.Held = held == 1;
             read.Parts = r.ReadByte();
-            if (read.Revision == 0 || held > 1 || read.Parts < 1 || read.Parts > WeatherState.MaxParts || r.Remaining < 2 * read.Parts)
+            if (read.Revision == 0 || held > 1 || read.Parts < 1 || read.Parts > WeatherState.MaxParts || r.Remaining < 2 * read.Parts + 1)
             {
                 return false;
             }
@@ -77,6 +79,7 @@ namespace Game.Weather
                 return false;
             }
 
+            read.Plan = r.ReadByte();
             state = read;
             return true;
         }

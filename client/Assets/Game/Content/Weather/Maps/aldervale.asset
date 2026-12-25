@@ -13,22 +13,36 @@ MonoBehaviour:
   m_Name: aldervale
   m_EditorClassIdentifier: Game.Weather::Game.Weather.WeatherPlan
   MapId: aldervale
+  Id: usual
+  DisplayName: Changing
   Turns:
   - Weather: {fileID: 11400000, guid: 6d9ae69344a858b4a97bf7105e1e49c2, type: 2}
-    Weight: 60
+    Weight: 50
     ShortestMinutes: 15
-    LongestMinutes: 40
+    LongestMinutes: 35
     NotAfter: []
   - Weather: {fileID: 11400000, guid: 1151ae07039493a48b16b46d7989a226, type: 2}
-    Weight: 28
-    ShortestMinutes: 15
-    LongestMinutes: 40
+    Weight: 20
+    ShortestMinutes: 10
+    LongestMinutes: 25
     NotAfter:
     - {fileID: 11400000, guid: 1151ae07039493a48b16b46d7989a226, type: 2}
   - Weather: {fileID: 11400000, guid: 0b08aa2b5195c584fb443c485302a18a, type: 2}
-    Weight: 12
-    ShortestMinutes: 15
-    LongestMinutes: 25
+    Weight: 10
+    ShortestMinutes: 10
+    LongestMinutes: 20
     NotAfter:
     - {fileID: 11400000, guid: 0b08aa2b5195c584fb443c485302a18a, type: 2}
+  - Weather: {fileID: 11400000, guid: ed525526bdad1bb42b0c157c81fe761b, type: 2}
+    Weight: 15
+    ShortestMinutes: 8
+    LongestMinutes: 20
+    NotAfter:
+    - {fileID: 11400000, guid: ed525526bdad1bb42b0c157c81fe761b, type: 2}
+  - Weather: {fileID: 11400000, guid: 269f094414047e147a6ec37fa803ae8b, type: 2}
+    Weight: 5
+    ShortestMinutes: 6
+    LongestMinutes: 12
+    NotAfter:
+    - {fileID: 11400000, guid: 269f094414047e147a6ec37fa803ae8b, type: 2}
   ChangeSeconds: 120
