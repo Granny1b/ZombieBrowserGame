@@ -60,6 +60,52 @@ namespace Game.Tests.Zombies
             Assert.That(_layout.Places.All(p => _layout.ZoneAt(p) >= 0), Is.True);
         }
 
+        /// <summary>ADR 047: time to look round for whoever comes into the world, and lone ones that are alone and hidden.</summary>
+        [Test]
+        public void LoneZombies_LiveFarFromTheStarts_AndInTheWoodsBesideATree()
+        {
+            var beside = 0;
+            var woods = 0;
+            foreach (var place in _layout.Places)
+            {
+                var zone = _layout.Zones[_layout.ZoneAt(place)];
+                if (zone.ApartM <= 0f) continue;
+                Assert.That(_map.FromStarts(place), Is.GreaterThan(ZombieZoneDanger.QuietM - _layout.CellM), $"{place:F1} in {zone.Name}");
+                if (!zone.Lurks) continue;
+                woods++;
+                beside += _map.Trunks(place, 1.6f).Any() ? 1 : 0;
+            }
+
+            Debug.Log($"[ZombieZones] {beside} of {woods} places in the woods are beside a tree");
+            Assert.That(woods, Is.GreaterThan(100));
+            Assert.That(beside, Is.GreaterThan(woods / 2));
+        }
+
+        /// <summary>A crowded zone that somebody makes one for lone zombies: the check leaves few places, and the next check the same.</summary>
+        [Test]
+        public void AZoneMadeForLoneZombies_KeepsFewPlaces()
+        {
+            var layout = Object.Instantiate(_layout);
+            try
+            {
+                var index = Array.FindIndex(layout.Zones, z => z.Id == "mill-end");
+                var before = ZombieZoneEdits.PlacesPerZone(layout);
+                layout.Zones[index].ApartM = 50f;
+                var cells = Enumerable.Range(0, layout.Cells.Length).Where(c => layout.ZoneAtCell(c) == index).ToList();
+                ZombieZoneEdits.FindPlaces(layout, _map, cells);
+                var after = ZombieZoneEdits.PlacesPerZone(layout);
+                Assert.That(after[index], Is.GreaterThan(10).And.LessThan(before[index] / 4));
+                Assert.That(after.Where((_, i) => i != index), Is.EqualTo(before.Where((_, i) => i != index)));
+                var places = layout.Places.ToArray();
+                ZombieZoneEdits.FindPlaces(layout, _map, cells);
+                Assert.That(layout.Places, Is.EqualTo(places));
+            }
+            finally
+            {
+                Object.DestroyImmediate(layout);
+            }
+        }
+
         /// <summary>The walk itself, with the real motor: from every place to a sound at another one near it.</summary>
         [Test]
         public void FromEveryPlace_AZombieWalksAway()
@@ -76,8 +122,10 @@ namespace Game.Tests.Zombies
                 var cells = _layout.Places.ToLookup(p => _layout.CellAt(p.x, p.z));
                 foreach (var from in _layout.Places)
                 {
-                    var goals = ZombieZoneEdits.CellsWithin(_layout, from, 26f).SelectMany(c => cells[c]).Where(p => (p - from).magnitude > 6f)
-                        .OrderBy(p => (p - from).sqrMagnitude).Take(3).ToList();
+                    List<Vector3> Goals(float metres) => ZombieZoneEdits.CellsWithin(_layout, from, metres).SelectMany(c => cells[c])
+                        .Where(p => (p - from).magnitude > 6f).OrderBy(p => (p - from).sqrMagnitude).Take(3).ToList();
+                    var goals = Goals(26f);
+                    if (goals.Count == 0) goals = Goals(55f); // in the country the next one is far away, but still heard
                     if (goals.Count == 0) alone++;
                     var left = goals.Count == 0;
                     foreach (var goal in goals)
@@ -101,6 +149,7 @@ namespace Game.Tests.Zombies
 
                 Debug.Log($"[ZombieZones] {_layout.Places.Length} places, {alone} without another near, {stuck.Count} stuck\n{string.Join("\n", stuck)}");
                 Assert.That(stuck, Is.Empty, string.Join("\n", stuck));
+                Assert.That(alone, Is.LessThan(_layout.Places.Length / 100), "these were not tried");
             }
             finally
             {

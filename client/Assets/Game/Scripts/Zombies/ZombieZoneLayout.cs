@@ -18,6 +18,7 @@ namespace Game.Zombies
         public const int MaxZones = 255;
         public const int MaxAlive = ZombieLaunchOptions.MaxZombies;
         public const float MaxRefillPerMinute = 600f;
+        public const float MaxApartM = 200f;
         public const float DefaultCellM = 8f;
 
         [Serializable]
@@ -43,6 +44,13 @@ namespace Game.Zombies
 
             [Tooltip("How many dead ones are replaced per minute while some are missing. 0 = never.")]
             public float RefillPerMinute;
+
+            [Tooltip("A new one appears at least this far from every other zombie, metres, and the places are as sparse. For lone " +
+                     "zombies in the country. 0 = no rule.")]
+            public float ApartM;
+
+            [Tooltip("They stand still, beside a tree where there is one, until they notice somebody.")]
+            public bool Lurks;
 
             [Tooltip("Empty = the types that fit the tier of the map there, as without zones.")]
             public Kind[] Kinds = Array.Empty<Kind>();
@@ -80,11 +88,10 @@ namespace Game.Zombies
             new Vector3(Origin.x + (cell % Width + 0.5f) * CellM, 0f, Origin.y + (cell / Width + 0.5f) * CellM);
 
         /// <summary>The index in <see cref="Zones"/>, -1 = none.</summary>
-        public int ZoneAt(Vector3 place)
-        {
-            var cell = CellAt(place.x, place.z);
-            return cell < 0 || cell >= Cells.Length || Cells[cell] > Zones.Length ? -1 : Cells[cell] - 1;
-        }
+        public int ZoneAt(Vector3 place) => ZoneAtCell(CellAt(place.x, place.z));
+
+        /// <summary>The index in <see cref="Zones"/> of a cell, -1 = none.</summary>
+        public int ZoneAtCell(int cell) => cell < 0 || cell >= Cells.Length || Cells[cell] > Zones.Length ? -1 : Cells[cell] - 1;
 
         /// <summary>
         /// What makes it useless for a server, in words for the owner. These stop a server build; what is only odd is for the
@@ -130,6 +137,8 @@ namespace Game.Zombies
                 {
                     problems.Add($"{name}: the number that comes back per minute must be 0 to {MaxRefillPerMinute:0}.");
                 }
+
+                if (!(zone.ApartM >= 0f && zone.ApartM <= MaxApartM)) problems.Add($"{name}: the distance between them must be 0 to {MaxApartM:0} m.");
 
                 if (zone.Alive > 0 && places[i] == 0)
                 {

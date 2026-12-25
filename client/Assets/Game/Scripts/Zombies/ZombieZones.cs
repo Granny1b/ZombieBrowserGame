@@ -32,6 +32,8 @@ namespace Game.Zombies
             public string Id;
             public int Target;
             public float PerTick;
+            public float ApartM;
+            public bool Lurks;
             public Vector3[] Places;
             public int Next; // in Places, which are shuffled: all are used once before one is used again
             public int[] Kinds; // indexes in the catalog
@@ -62,6 +64,10 @@ namespace Game.Zombies
 
         public string IdOf(int zone) => _zones[zone].Id;
         public int Target(int zone) => _zones[zone].Target;
+
+        /// <summary><see cref="ZombieZoneLayout.Zone.ApartM"/> and <see cref="ZombieZoneLayout.Zone.Lurks"/>.</summary>
+        public float ApartM(int zone) => _zones[zone].ApartM;
+        public bool Lurks(int zone) => _zones[zone].Lurks;
 
         /// <summary>It is short of zombies and none can appear, because players are there or look at it.</summary>
         public bool IsWaiting(int zone) => _zones[zone].Waiting;
@@ -98,7 +104,7 @@ namespace Game.Zombies
                 var from = layout.Zones[i];
                 var zone = new Zone
                 {
-                    Id = from.Id, Target = targets[i], Places = places[i].ToArray(),
+                    Id = from.Id, Target = targets[i], Places = places[i].ToArray(), ApartM = from.ApartM, Lurks = from.Lurks,
                     // With more zombies on the server more come back too: a cleared zone is full again after the same time.
                     PerTick = numbers[i] > 0 ? Mathf.Max(0f, from.RefillPerMinute) * targets[i] / numbers[i] / TicksPerMinute : 0f,
                 };

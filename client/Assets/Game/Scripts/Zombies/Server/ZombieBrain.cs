@@ -336,7 +336,7 @@ namespace Game.Zombies.Server
             z.State = ZombieState.Idle;
             if (!z.HasGoal)
             {
-                if (tick < z.PauseUntil || settings.WanderRadiusCm <= 0 || !ZombieAnatomy.CanMove(z.Loss))
+                if (z.Lurks || tick < z.PauseUntil || settings.WanderRadiusCm <= 0 || !ZombieAnatomy.CanMove(z.Loss))
                 {
                     return;
                 }
@@ -486,12 +486,14 @@ namespace Game.Zombies.Server
             z.TargetSeen = tick;
             z.GiveUpAt = tick + (uint)CombatUnits.MsToTicks(z.Settings.LoseTargetMs);
             z.Heard = false; // what it sees beats what it hears
+            z.Lurks = false;
         }
 
         /// <summary>Goes to a sound: it does not know where the player went from there.</summary>
         private static void Follow(ZombieInstance z, uint tick)
         {
             z.Heard = false;
+            z.Lurks = false;
             z.Target = z.HeardFrom;
             z.TargetFeet = z.HeardAt;
             var settings = z.Settings;

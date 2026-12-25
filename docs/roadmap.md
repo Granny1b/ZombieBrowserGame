@@ -257,11 +257,12 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] Server-side NavMesh, zombie agents with a simple state machine: idle → wander → investigate (noise) → chase → attack → lose target ([ADR 009](decisions/009-aim-senses-and-feel.md))
 - [x] Perception: sight cone, hearing (gunshots, sprinting use the weapon noise radius), memory. Gunshots and memory done (ADR 009); sprinting heard since 2026-12-18: a zombie hears a sprinting player within its `SprintHeardCm` (12 m in the four zombie assets, through walls, like a shot) and goes to look
 - [x] Variants via data: ordinary zombie and three soldiers with helmet and vest (`ZombieDefinition`, [ADR 015](decisions/015-limbs-helmets-armor.md)), chosen by the risk of the zone. Runner and tank: still open
-- [ ] Spawning: zone-based density, player-proximity activation, despawn when unobserved
+- [x] Spawning: zone-based density (ADR 032, 047), those far from everybody sleep (ADR 025) instead of being taken away
 - [x] Performance budget: AI ticks at a lower rate than players, plus LOD (distant zombies update rarely); target **150+ active zombies** at 20 players. 500 alive with 20 bots: tick p99 2.9 to 3.6 ms on the PC ([ADR 025](decisions/025-more-zombies.md)); in the browser: resting zombies, limits per frame, lighter meshes far away ([ADR 026](decisions/026-zombie-crowd-cost.md)).
 - [x] Network: compressed zombie state, relevancy-filtered (ADR 025, wire version 3).
 - [x] **Zombie Spawn Editor** (Tools > Zombie Spawn Editor): paint zones on the map, number / kinds / refill per zone, heat map; the server fills each zone at its own rate ([ADR 032](decisions/032-zombie-zones.md)). Not played by a person yet
 - [x] **Guards for missions and far sight** ([ADR 038](decisions/038-mission-guards-and-far-sight.md)): the eight missions with risk 4 and 5 outside Fort Kestrel each call a guard of their own, one of the artist's characters, for the last step; and through a scope of 4x or more players and zombies up to 160 m away are there. Not played by a person yet
+- [x] **Zombies by danger, lone ones in the woods, safe starts** ([ADR 047](decisions/047-zombies-by-danger-and-safe-starts.md)): crowds in the dangerous places, now and then a single one beside a tree in the country between them, and every life begins at a start without zombies, players or a dangerous place near it. Not played by a person yet
 - **Milestone:** gunfire draws hordes; zombies make PvP fights risky.
 
 ### Phase 7 — Survival layer & world
