@@ -28,7 +28,7 @@ A server that decides by itself takes the time from the real clock, so a restart
 
 - **The sun** goes through exactly the place it has in the map's own picture. Its light is never flatter than there, or shadows would be endless.
 - **The moon** takes over the same light at −6°, when there is next to none: the scene never has a second shadow and never none, so no other shader variant is needed.
-- **The sky** is the artist's while it is evening; at other hours our own colours are mixed over it, with the artist's clouds and stars. These are numbers in the local copies of the shaders (ADR 044 W4). 0 = the artist's sky.
+- **The sky** is the artist's while it is evening; at other hours our own colours are mixed over it, with the artist's clouds and stars. These are numbers in the local copies of the shaders (ADR 044 W4). 0 = the artist's sky. The leaves, the terrain's grass, the sea, painted signs, smoke and dust follow in the same way.
 - **Lamps** shine a little more at night and less at noon.
 
 At its own hour the day gives the map's own picture. That is a test: at most 1 % of the pixels may differ, by the edges of shadows.
@@ -70,11 +70,28 @@ Rain outside, rain on a roof, wind and two claps of thunder are worked out from 
 
 ## Measured
 
-MEASURED
+Benchmark of ADR 027 (2026-12-25), 40 zombies, median of two or three runs. "Before" is the build of 24 December. The work per picture on the main thread, ms, of 16.7:
+
+| | Town | Field |
+|---|---|---|
+| before | 5.02 | 5.07 |
+| now, no weather and no clock | 5.05 | 4.96 |
+| overcast | 5.11 | 5.07 |
+| rain | 5.30 | 5.27 |
+| thunderstorm | 5.47 | 5.44 |
+| snowfall | 5.41 | 5.29 |
+| midnight | 5.27 | 4.98 |
+| noon | 5.04 | 4.86 |
+
+On the chip inside the processor, as a stand-in for a weak laptop, the time from one picture to the next in ms (town / field): before 13.6 / 9.8, now 13.9 / 9.8, thunderstorm 14.0 / 10.0, snowfall 14.0 / 9.8, midnight 14.0 / 10.1, noon 13.9 / 10.1. The clock stood still in all of these; while it runs, the light is set four times a second.
+
+The page is as large as before (81 MB). The rays for the roofs take 0.9 s of a build; 5.6 % of Alder Vale is under something.
+
+A Linux server with 340 zombies and 8 bots: a tick is 1.2 to 1.4 ms (p50) and 1.5 to 4.2 ms (p99) with weather and clock on. A real browser on it: an admin changed the time and the weather from the panel, and the world followed.
 
 ## Known limits
 
 - Nobody has played it. How dark a night may be, how long, and how loud rain is are for people to say; all of it can be changed from the panel or in `Tools > Weather`.
 - A real clock that is set back moves the world's clock back when the server restarts.
-- The sea's foam and the lake keep some of their own colour at night.
+- The sea's foam keeps some of its own colour at night.
 - Balconies and bridges: only the highest thing over a square counts, so it does not rain on a road under a bridge, and also not on the ground under a tree with a solid crown.

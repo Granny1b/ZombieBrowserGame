@@ -61,6 +61,15 @@ namespace Game.Weather.Editor
             },
             new Patch
             {
+                // The terrain's own tufts of grass still have the light of the artist's day.
+                Shader = "AlderVale/Pigment", Copy = "ZGZ Local/Weather Grass", Changes = new[]
+                {
+                    (LightInclude, LightInclude + "\n float4 _ZgzWeatherShade;"),
+                    ("(.56+.69*", "(.56*(1.+_ZgzWeatherShade.rgb)+.69*"),
+                },
+            },
+            new Patch
+            {
                 Shader = "AlderVale/EveningTide", Copy = "ZGZ Local/Weather Sea", Changes = new[]
                 {
                     (CoreInclude, CoreInclude + "\n float4 _ZgzWeatherSea; float _ZgzWeatherSun;"),

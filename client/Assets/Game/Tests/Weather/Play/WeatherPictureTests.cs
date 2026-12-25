@@ -31,6 +31,7 @@ namespace Game.Tests.Weather.Play
             ("AlderVale/EveningPigment", "ZGZ Local/Weather Leaves"),
             ("AlderVale/EveningTide", "ZGZ Local/Weather Sea"),
             ("AlderVale/Letters", "ZGZ Local/Weather Letters"),
+            ("AlderVale/Pigment", "ZGZ Local/Weather Grass"),
         };
 
         /// <summary>Where the camera stands (height above the ground there) and looks. The benchmark's places, and the shore.</summary>
@@ -75,7 +76,8 @@ namespace Game.Tests.Weather.Play
 
             var materials = new Dictionary<Material, (Shader Own, Shader Copy)>();
             foreach (var material in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                         .SelectMany(r => r.sharedMaterials).Append(RenderSettings.skybox).Where(m => m != null).Distinct())
+                         .SelectMany(r => r.sharedMaterials).Append(RenderSettings.skybox)
+                         .Concat(Object.FindObjectsByType<WeatherDetails>(FindObjectsSortMode.None).SelectMany(d => d.Own)).Where(m => m != null).Distinct())
             {
                 foreach (var (own, copy) in Shaders)
                 {
