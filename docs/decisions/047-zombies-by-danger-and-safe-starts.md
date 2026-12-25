@@ -64,7 +64,27 @@ Unchanged: a party still begins together (ADR 019), a saved character comes back
 
 ## Measured
 
-TO BE FILLED
+Random routes from a start to a place of interest, 2400 in a script, straight and at 5 m/s, with the zombies in the open country and in the woods:
+
+| | Zones of ADR 032 | Now |
+|---|---|---|
+| One comes within 25 m of a zombie | every 2.9 min | every 4.2 min |
+| Zombies there | in three crowds, the rest empty | single, at least 50 m apart |
+
+A first version with half as many was one per 8.3 min and too empty.
+
+The file: 5722 places on 32 zones, each tried by a zombie that walked away from it. 920 of the 1068 places in the woods are beside a tree. Using the button twice gives the same file. 17 of the 22 starts are away from every place of tier 3 or more; the other five are used when nothing better is free.
+
+A Linux server in WSL with 340 zombies and 16 bots, 3.5 minutes, 6 of the bots on missions in the dangerous places: 340 of 340 zombies at the start, 33 lives begun, 17 of them respawns. The least safe start had 92 of 100, and the nearest zombie to any of them was 96 m away.
+
+The server's cost, 20 bots in Alder Crossing, 45 s, two runs each on a quiet PC. "Before" is the build of 24 December, one version older than what this replaces:
+
+| | Zombies | Whole tick, ms, p50 / p99 / worst | Data per player, all, kbit/s |
+|---|---|---|---|
+| before | 300 | 1.98 / 2.71 / 4.76 and 2.17 / 3.72 / 6.50 | 69 and 66 |
+| now | 340 | 2.19 / 3.27 / 5.76 and 2.00 / 3.25 / 5.82 | 73 and 77 |
+
+Tests: EditMode 3252 passed, PlayMode 24 passed, none failed. In a browser the new web build joined the new server, began 107 m from the nearest zombie and walked into the woods without errors; it met none on that walk.
 
 ## Known limits
 
