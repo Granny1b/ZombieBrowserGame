@@ -15,6 +15,7 @@ namespace Game.Weather.Editor
         private Scene _scene;
         private Light _sun;
         private SceneLight _own, _written;
+        private Vector3 _paintedSun;
         private Material _ownSky, _sky;
         private bool _shows;
 
@@ -41,6 +42,7 @@ namespace Game.Weather.Editor
 
             _own = SceneLight.Read(_sun);
             _ownSky = RenderSettings.skybox;
+            _paintedSun = WeatherView.PaintedSun(_ownSky, _sun);
             UnityEngine.Object.DestroyImmediate(_sky);
             _sky = null;
             var copy = AssetDatabase.LoadAssetAtPath<Shader>(WeatherLocalLook.PathOf(WeatherShaders.All[0]));
@@ -50,7 +52,9 @@ namespace Game.Weather.Editor
             }
         }
 
-        public void Show(WeatherCatalog catalog, float[] shares)
+        /// <param name="day">Null = the map's own evening.</param>
+        /// <param name="minutes">Since midnight.</param>
+        public void Show(WeatherCatalog catalog, float[] shares, DayProfile day = null, double minutes = 0d)
         {
             if (_shows)
             {
@@ -61,7 +65,8 @@ namespace Game.Weather.Editor
                 Read();
             }
 
-            var look = WeatherLook.Of(_own, catalog.Kinds, shares);
+            var time = day != null ? DayLook.Of(_own, _paintedSun, day, minutes, 1f) : _own;
+            var look = WeatherLook.Of(time, catalog.Kinds, shares, WeatherLook.Brightness(time.FogColour, _own.FogColour));
             look.Write(_sun);
             _written = SceneLight.Read(_sun);
             WeatherView.Shaders(look);
@@ -107,6 +112,7 @@ namespace Game.Weather.Editor
             if (!now.SunColour.Equals(_written.SunColour)) _own.SunColour = now.SunColour;
             if (now.SunIntensity != _written.SunIntensity) _own.SunIntensity = now.SunIntensity;
             if (now.SunShadow != _written.SunShadow) _own.SunShadow = now.SunShadow;
+            if (!now.SunRotation.Equals(_written.SunRotation)) _own.SunRotation = now.SunRotation;
             if (!now.AmbientSky.Equals(_written.AmbientSky)) _own.AmbientSky = now.AmbientSky;
             if (!now.AmbientSide.Equals(_written.AmbientSide)) _own.AmbientSide = now.AmbientSide;
             if (!now.AmbientGround.Equals(_written.AmbientGround)) _own.AmbientGround = now.AmbientGround;

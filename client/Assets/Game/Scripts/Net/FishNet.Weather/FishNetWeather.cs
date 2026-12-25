@@ -18,7 +18,7 @@ namespace Game.Net.FishNet.Weather
     /// The only place where the weather meets FishNet (ADR 044 W2). Adds itself to the NetworkManager like
     /// <c>FishNetWindows</c>. Sets the join hash part <c>weather</c>. Server: makes the weather service, ticks it, tells every
     /// client once and then only when something changed, and hands it to the admin panel's server. Client: keeps
-    /// <see cref="ClientWeather.Local"/>.
+    /// <see cref="ClientWeather.Local"/>. The same for the clock of the world (ADR 048), <see cref="ClientDay.Local"/>.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class FishNetWeather : MonoBehaviour
@@ -26,11 +26,14 @@ namespace Game.Net.FishNet.Weather
         private const string LogTag = "[Weather]";
 
         private readonly Dictionary<int, ushort> _sent = new Dictionary<int, ushort>(); // by client: the revision it has
+        private readonly Dictionary<int, ushort> _sentDay = new Dictionary<int, ushort>();
+        private readonly List<IWorldSetting> _settings = new List<IWorldSetting>();
         private ServerManager _serverManager;
         private ClientManager _client;
         private TimeManager _time;
         private WeatherCatalog _catalog;
         private IWeatherServer _service;
+        private IDayServer _day;
         private bool _registered;
         private bool _warnedCorrupt;
 
@@ -61,7 +64,11 @@ namespace Game.Net.FishNet.Weather
             ClientWeather.Local.Catalog = _catalog;
             ClientWeather.Local.Clock = () => _time.Tick + _time.GetTickPercentAsDouble();
             ClientWeather.Local.Reset();
-            WorldSettings.Add((IWorldSetting)ClientWeather.Local);
+            ClientDay.Local.Reset();
+            _settings.Add(ClientWeather.Local);
+            _settings.Add(ClientWeather.Local.Profiles(MapInfo.Active != null ? MapInfo.Active.MapId : string.Empty));
+            _settings.AddRange(ClientDay.Local.Settings);
+            _settings.ForEach(WorldSettings.Add);
         }
 
         private void OnEnable()
@@ -80,6 +87,7 @@ namespace Game.Net.FishNet.Weather
         {
             // In Start: the manager needs its NetworkManager.
             _client.RegisterBroadcast<WeatherBroadcast>(OnWeather);
+            _client.RegisterBroadcast<DayBroadcast>(OnDay);
             _registered = true;
         }
 
@@ -101,11 +109,13 @@ namespace Game.Net.FishNet.Weather
             if (_registered && _client != null)
             {
                 _client.UnregisterBroadcast<WeatherBroadcast>(OnWeather);
+                _client.UnregisterBroadcast<DayBroadcast>(OnDay);
             }
 
             ClientWeather.Local.Reset();
             ClientWeather.Local.Clock = () => 0d;
-            WorldSettings.Remove((IWorldSetting)ClientWeather.Local);
+            ClientDay.Local.Reset();
+            _settings.ForEach(WorldSettings.Remove);
         }
 
         // ------------------------------------------------------------------ server
@@ -131,19 +141,46 @@ namespace Game.Net.FishNet.Weather
                 Debug.LogWarning($"{LogTag} {warning}");
             }
 
-            var plan = _catalog != null && MapInfo.Active != null ? _catalog.PlanOf(MapInfo.Active.MapId) : null;
-            _service = WeatherServerFactory.Create(_catalog, plan, options, BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0));
-            if (_service == null)
+            var dayWarnings = new List<string>();
+            var dayOptions = DayLaunchOptions.Parse(Environment.GetCommandLineArgs(), dayWarnings, Environment.GetEnvironmentVariable);
+            foreach (var warning in dayWarnings)
             {
+                Debug.LogWarning($"[Day] {warning}");
+            }
+
+            var map = _catalog != null && MapInfo.Active != null ? MapInfo.Active.MapId : null;
+            var plans = map != null ? _catalog.PlansOf(map) : new List<WeatherPlan>();
+            _service = WeatherServerFactory.Create(_catalog, plans, options, BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0));
+            _day = DayServerFactory.Create(map != null ? _catalog.DayOf(map) : null, dayOptions, () => (DateTime.UtcNow - DateTime.UnixEpoch).TotalMinutes);
+            if (_service == null || _day == null)
+            {
+                (_service, _day) = (null, null);
                 Debug.LogError($"{LogTag} this build has no weather service; it is always clear.");
                 return;
             }
 
             _sent.Clear();
+            _sentDay.Clear();
             FishNetSession.ServerBeforeStates += ServerTick;
             FishNetServerStats.AddPart("weather", _service.AppendJson);
-            WorldSettings.Add((IWorldControl)_service);
-            Debug.Log($"{LogTag} server: {_service.Mode switch { WeatherMode.Off => "off, always clear", WeatherMode.Auto => $"by the plan of {plan.MapId}", _ => $"{options.Kind}, held" }}");
+            FishNetServerStats.AddPart("day", _day.AppendJson);
+            foreach (var control in ServerControls())
+            {
+                WorldSettings.Add(control);
+            }
+
+            Debug.Log($"{LogTag} server: {_service.Mode switch { WeatherMode.Off => "off, always clear", WeatherMode.Auto => $"by the plans of {map}", _ => $"{options.Kind}, held" }}");
+            Debug.Log($"[Day] server: {_day.Mode switch { WeatherMode.Off => "off, always the map's own evening", WeatherMode.Auto => $"light for {dayOptions.LightMinutes} min, night for {dayOptions.NightMinutes} min", _ => $"it stands still at {DayState.Words(dayOptions.Minutes)}" }}");
+        }
+
+        private IEnumerable<IWorldControl> ServerControls()
+        {
+            yield return _service;
+            yield return _service.Profiles;
+            foreach (var control in _day.Controls)
+            {
+                yield return control;
+            }
         }
 
         private void StopServer()
@@ -155,16 +192,24 @@ namespace Game.Net.FishNet.Weather
 
             FishNetSession.ServerBeforeStates -= ServerTick;
             FishNetServerStats.RemovePart("weather");
-            WorldSettings.Remove((IWorldControl)_service);
-            _service = null;
+            FishNetServerStats.RemovePart("day");
+            foreach (var control in ServerControls())
+            {
+                WorldSettings.Remove(control);
+            }
+
+            (_service, _day) = (null, null);
             _sent.Clear();
+            _sentDay.Clear();
         }
 
         private void ServerTick(uint tick)
         {
             _service.Tick(tick);
+            _day.Tick(tick);
             var state = _service.State;
-            if (state.Revision == 0)
+            var day = _day.State;
+            if (state.Revision == 0 && day.Revision == 0)
             {
                 return; // off: nobody hears anything
             }
@@ -172,26 +217,43 @@ namespace Game.Net.FishNet.Weather
             foreach (var pair in _serverManager.Clients)
             {
                 var connection = pair.Value;
-                if (connection == null || !connection.IsActive || !connection.IsAuthenticated ||
-                    _sent.TryGetValue(pair.Key, out var has) && has == state.Revision)
+                if (connection == null || !connection.IsActive || !connection.IsAuthenticated)
                 {
                     continue;
                 }
 
-                _sent[pair.Key] = state.Revision;
-                if (connection.IsLocalClient)
+                if (IsNews(_sent, pair.Key, state.Revision))
                 {
-                    ClientWeather.Local.Apply(state); // a host
+                    if (connection.IsLocalClient) ClientWeather.Local.Apply(state); // a host
+                    else _serverManager.Broadcast(connection, new WeatherBroadcast { State = state, Valid = true }, requireAuthenticated: true, Channel.Reliable);
                 }
-                else
+
+                if (IsNews(_sentDay, pair.Key, day.Revision))
                 {
-                    _serverManager.Broadcast(connection, new WeatherBroadcast { State = state, Valid = true }, requireAuthenticated: true, Channel.Reliable);
+                    if (connection.IsLocalClient) ClientDay.Local.Apply(day);
+                    else _serverManager.Broadcast(connection, new DayBroadcast { State = day, Valid = true }, requireAuthenticated: true, Channel.Reliable);
                 }
             }
         }
 
+        /// <summary>Whether this client has not heard it yet, and from now on it has.</summary>
+        private static bool IsNews(Dictionary<int, ushort> sent, int client, ushort revision)
+        {
+            if (revision == 0 || sent.TryGetValue(client, out var has) && has == revision)
+            {
+                return false;
+            }
+
+            sent[client] = revision;
+            return true;
+        }
+
         /// <summary>A client id can come back for somebody else, who has not heard anything.</summary>
-        private void OnRemoteState(NetworkConnection connection, RemoteConnectionStateArgs args) => _sent.Remove(connection.ClientId);
+        private void OnRemoteState(NetworkConnection connection, RemoteConnectionStateArgs args)
+        {
+            _sent.Remove(connection.ClientId);
+            _sentDay.Remove(connection.ClientId);
+        }
 
         // ------------------------------------------------------------------ client
 
@@ -200,6 +262,23 @@ namespace Game.Net.FishNet.Weather
             if (args.ConnectionState == LocalConnectionState.Stopped)
             {
                 ClientWeather.Local.Reset();
+                ClientDay.Local.Reset();
+            }
+        }
+
+        private void OnDay(DayBroadcast message, Channel channel)
+        {
+            if (message.Valid)
+            {
+                ClientDay.Local.Apply(message.State);
+                if (Application.isBatchMode)
+                {
+                    Debug.Log($"[Bot] day {message.State.Revision}: {DayState.Words(ClientDay.Local.Minutes)} at tick {ClientDay.Local.Tick:0.0}");
+                }
+            }
+            else
+            {
+                WarnCorrupt();
             }
         }
 
@@ -215,7 +294,15 @@ namespace Game.Net.FishNet.Weather
                               $"{message.State.Progress(ClientWeather.Local.Clock()) * 100f:0} % there");
                 }
             }
-            else if (!_warnedCorrupt)
+            else
+            {
+                WarnCorrupt();
+            }
+        }
+
+        private void WarnCorrupt()
+        {
+            if (!_warnedCorrupt)
             {
                 _warnedCorrupt = true;
                 Debug.LogError($"{LogTag} a weather message could not be read; are server and client the same version?");

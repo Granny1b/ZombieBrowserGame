@@ -12,20 +12,21 @@ namespace Game.Admin.UI
 {
     /// <summary>
     /// The pages, and the page "World": one block for each setting that a feature handed in at <see cref="WorldSettings"/>
-    /// (ADR 044 W8; it knows none of them), and below them a crate with any thing and the zombies near the admin (ADR 045 D8).
+    /// (ADR 044 W8, ADR 048 D5; it knows none of them). The page "Things": a crate with any thing and the zombies near the
+    /// admin (ADR 045 D8).
     /// </summary>
     public sealed partial class AdminPanel
     {
-        private const float WorldBlock = 226f; // the height of one; two fit above the crate
+        private const float WorldBlock = 121f; // the height of one; six fit
         private const float ItemPitch = 42f;
 
-        private const int WeaponsPage = 1, WorldPage = 2, ServerPage = 3;
-        private static readonly string[] PageNames = { "Players", "Weapons", "World", "Server" };
+        private const int WeaponsPage = 1, WorldPage = 2, ServerPage = 4;
+        private static readonly string[] PageNames = { "Players", "Weapons", "World", "Things", "Server" };
         private static readonly int[] RemoveChoices = { 25, 50, AdminLimits.RemoveMetres };
 
         private readonly List<GameObject> _pages = new List<GameObject>();
         private readonly List<GameObject> _pageMarks = new List<GameObject>();
-        private readonly List<(IWorldSetting Setting, Text Now, Text Decides)> _worldLines = new List<(IWorldSetting, Text, Text)>();
+        private readonly List<(IWorldSetting Setting, Text Now, Text Decides, Choice Kind)> _worldLines = new List<(IWorldSetting, Text, Text, Choice)>();
         private readonly List<(GameObject Root, GameObject Mark, string Name, int Item)> _itemLines = new List<(GameObject, GameObject, string, int)>();
         private RectTransform _itemList;
         private Text _itemText, _itemNone;
@@ -80,6 +81,15 @@ namespace Game.Admin.UI
             {
                 AskVersions();
             }
+            else if (_shownPage == WorldPage)
+            {
+                // Each choice begins at what there is now: an hour later is one click away.
+                foreach (var (setting, _, _, kind) in _worldLines)
+                {
+                    kind.Index = Mathf.Clamp(setting.Current, 0, Mathf.Max(0, kind.Count - 1));
+                    kind.Show();
+                }
+            }
             else if (_shownPage == ServerPage)
             {
                 AskBans();
@@ -90,7 +100,7 @@ namespace Game.Admin.UI
 
         private void BuildWorld(Transform on)
         {
-            const float left = LeftX - 220f;
+            const float left = Left, words = left + 230f;
             if (WorldSettings.All.Count == 0)
             {
                 Title(on, "This version of the game has nothing to change here.", left, 300f, 22, UiKit.Quiet);
@@ -99,38 +109,41 @@ namespace Game.Admin.UI
             for (var i = 0; i < WorldSettings.All.Count; i++)
             {
                 var setting = WorldSettings.All[i];
-                var top = 340f - i * WorldBlock;
-                Title(on, setting.Name, left, top, 26, Color.white);
-                var now = Title(on, string.Empty, left, top - 44f, 22, UiKit.Amber);
-                var decides = Title(on, string.Empty, left, top - 76f, 19, UiKit.Quiet);
-                _worldLines.Add((setting, now, decides));
+                var top = 344f - i * WorldBlock;
+                Title(on, setting.Name, left, top, 24, Color.white);
+                var now = Title(on, string.Empty, words, top, 20, UiKit.Amber);
+                var decides = Title(on, string.Empty, words, top - 26f, 17, UiKit.Quiet);
 
-                var y = top - 140f;
-                var kind = ChoiceButton(on, left + 150f, y, 300f, setting.Choices.Count, at => setting.Choices[at]);
-                var strength = ChoiceButton(on, left + 400f, y, 180f, AdminWords.Strengths.Length,
-                    at => AdminWords.Strengths[at].ToString(CultureInfo.InvariantCulture) + " %");
-                var span = ChoiceButton(on, left + 630f, y, 260f, AdminWords.Spans.Length, at => AdminWords.Spans[at].Name);
-                var change = Button(on, "Change", left + 890f, y, 220f, () => Ask(setting.Name, new AdminRequest
+                var y = top - 68f;
+                var kind = ChoiceButton(on, words + 210f, y, 300f, setting.Choices.Count, at => setting.Choices[at]);
+                Button(on, "<", words + 27f, y, 54f, () => kind.Step(-1));
+                Button(on, ">", words + 393f, y, 54f, () => kind.Step(1));
+                _worldLines.Add((setting, now, decides, kind));
+                var extra = setting.Extras.Count > 0 ? ChoiceButton(on, words + 535f, y, 200f, setting.Extras.Count, at => setting.Extras[at].Name) : null;
+                var span = setting.TakesTime ? ChoiceButton(on, words + 755f, y, 220f, AdminWords.Spans.Length, at => AdminWords.Spans[at].Name) : null;
+                ushort Seconds() => span != null ? AdminWords.Spans[span.Index].Seconds : (ushort)0;
+                var change = Button(on, "Change", words + 945f, y, 140f, () => Ask(setting.Name, new AdminRequest
                 {
                     Action = AdminAction.World,
                     World = new WorldSettingRequest
                     {
-                        Setting = setting.Id, Value = (ushort)kind.Index, Strength = AdminWords.Strengths[strength.Index],
-                        Seconds = AdminWords.Spans[span.Index].Seconds,
+                        Setting = setting.Id, Value = (ushort)kind.Index, Strength = extra != null ? setting.Extras[extra.Index].Value : (byte)0, Seconds = Seconds(),
                     },
                 }));
                 Enable(change, setting.Choices.Count > 0);
-                Button(on, "Let the server decide", left + 1160f, y, 280f, () => Ask(setting.Name, new AdminRequest
+                Button(on, "Automatic", words + 1135f, y, 220f, () => Ask(setting.Name, new AdminRequest
                 {
                     Action = AdminAction.World,
-                    World = new WorldSettingRequest { Setting = setting.Id, Automatic = true, Seconds = AdminWords.Spans[span.Index].Seconds },
+                    World = new WorldSettingRequest { Setting = setting.Id, Automatic = true, Seconds = Seconds() },
                 }));
-                Title(on, setting.Note, left, y - 52f, 19, UiKit.Quiet);
             }
+        }
 
-            var below = 330f - Mathf.Max(1, WorldSettings.All.Count) * WorldBlock;
-            BuildItemCrate(on, below);
-            BuildRemoval(on, below);
+        private void BuildThings(Transform on)
+        {
+            const float top = 330f;
+            BuildItemCrate(on, top);
+            BuildRemoval(on, top);
         }
 
         // ------------------------------------------------------------------ a crate with any thing
@@ -259,10 +272,10 @@ namespace Game.Admin.UI
                 return;
             }
 
-            foreach (var (setting, now, decides) in _worldLines)
+            foreach (var (setting, now, decides, _) in _worldLines)
             {
                 Set(now, setting.Now);
-                Set(decides, setting.Decides);
+                Set(decides, setting.Decides.Length > 0 ? $"{setting.Decides} {setting.Note}" : setting.Note);
             }
         }
     }

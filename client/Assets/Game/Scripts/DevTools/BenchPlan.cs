@@ -50,6 +50,9 @@ namespace Game.DevTools
         /// <summary><c>weather=overcast</c>: this kind, whole, from the first case on (ADR 044). Null = clear, as always.</summary>
         public string Weather;
 
+        /// <summary><c>time=13.5</c>: the hour of the day, standing still (ADR 048). Null = the map's own evening, as always.</summary>
+        public float? Time;
+
         /// <summary><c>physics=1</c>: also what a physics step costs.</summary>
         public bool Physics;
 
@@ -84,6 +87,7 @@ namespace Game.DevTools
             plan.Physics = Value(url, "physics") == "1";
             plan.Weather = Value(url, "weather");
             if (plan.Weather == string.Empty) plan.Weather = null;
+            plan.Time = Number(url, "time", 0f, 23.99f, ref problem);
             var picture = Value(url, "picture");
             if (!string.IsNullOrEmpty(picture))
             {

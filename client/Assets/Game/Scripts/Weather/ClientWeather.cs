@@ -15,6 +15,7 @@ namespace Game.Weather
         private WeatherCatalog _catalog;
         private string[] _names = Array.Empty<string>();
         private float[] _mix = new float[1];
+        private static readonly (string, byte)[] Amounts = { ("100 %", 100), ("75 %", 75), ("50 %", 50), ("25 %", 25) };
 
         /// <summary>The server's tick as this client knows it, with the part of the running one.</summary>
         public Func<double> Clock = () => 0d;
@@ -59,6 +60,16 @@ namespace Game.Weather
 
         public IReadOnlyList<string> Choices => _names;
 
+        public int Current => State.To < _names.Length ? State.To : 0;
+
+        public IReadOnlyList<(string Name, byte Value)> Extras => Amounts;
+
+        public bool TakesTime => true;
+
+        /// <summary>For the World page: which plan the server chooses by (ADR 048 D4).</summary>
+        /// <param name="mapId">The plans are this map's.</param>
+        public IWorldSetting Profiles(string mapId) => new Profile(this, mapId);
+
         public string Now
         {
             get
@@ -74,10 +85,12 @@ namespace Game.Weather
                     return $"Now: {Goal}.";
                 }
 
-                var left = (int)Math.Ceiling(unchecked((int)(State.StartTick + State.LengthTicks - (uint)(long)tick)) / (double)NetworkTimings.ServerTickRate);
-                return $"Now: changing to {Goal}, there in {left} s.";
+                return $"Now: changing to {Goal}, there in {SecondsLeft(State.StartTick, State.LengthTicks, tick)} s.";
             }
         }
+
+        internal static int SecondsLeft(uint start, ushort length, double tick) =>
+            (int)Math.Ceiling(unchecked((int)(start + length - (uint)(long)tick)) / (double)NetworkTimings.ServerTickRate);
 
         private string Goal
         {
@@ -89,9 +102,30 @@ namespace Game.Weather
         }
 
         public string Decides => !HasServer ? string.Empty
-            : State.Held ? "It is held: an admin or the server's settings chose it. It stays until you let the server decide."
+            : State.Held ? "It is held until you press Automatic."
             : "The server decides by itself.";
 
-        public string Note => "Everybody on this server sees it. Only the look changes: zombies, shots and walking stay the same.";
+        public string Note => "Only the look and the sound change.";
+
+        private sealed class Profile : IWorldSetting
+        {
+            private readonly ClientWeather _weather;
+
+            public Profile(ClientWeather weather, string mapId)
+            {
+                _weather = weather;
+                Choices = weather.Catalog != null ? weather.Catalog.PlansOf(mapId).ConvertAll(plan => plan.DisplayName) : new List<string>();
+            }
+
+            public WorldSettingId Id => WorldSettingId.WeatherProfile;
+            public string Name => "Weather profile";
+            public IReadOnlyList<string> Choices { get; }
+            public int Current => _weather.State.Plan < Choices.Count ? _weather.State.Plan : 0;
+            public IReadOnlyList<(string Name, byte Value)> Extras => Array.Empty<(string, byte)>();
+            public bool TakesTime => true;
+            public string Now => _weather.HasServer && Choices.Count > 0 ? $"Now: {Choices[Current]}." : "This server runs without weather.";
+            public string Decides => string.Empty;
+            public string Note => "What the server chooses from by itself. A new one starts at once.";
+        }
     }
 }

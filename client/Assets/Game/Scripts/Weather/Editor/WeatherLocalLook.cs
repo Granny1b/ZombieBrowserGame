@@ -95,9 +95,11 @@ namespace Game.Weather.Editor
         {
             var server = report != null && BuildPipeline.GetBuildTargetGroup(report.summary.platform) == BuildTargetGroup.Standalone &&
                          EditorUserBuildSettings.standaloneBuildSubtarget == StandaloneBuildSubtarget.Server;
-            if (!server && scene.GetRootGameObjects().Any(root => root.GetComponent<MapInfo>() != null))
+            var info = scene.GetRootGameObjects().Select(root => root.GetComponent<MapInfo>()).FirstOrDefault(found => found != null);
+            if (!server && info != null)
             {
                 Apply(scene, report != null);
+                WeatherRoofBaker.AddTo(info, report != null);
             }
         }
 
@@ -143,6 +145,18 @@ namespace Game.Weather.Editor
                 {
                     renderer.sharedMaterials = materials;
                 }
+            }
+
+            // The terrain's grass, see WeatherDetails.
+            var pairs = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<Terrain>()).Where(t => t.terrainData != null)
+                .SelectMany(t => t.terrainData.detailPrototypes).Where(p => p.prototype != null).SelectMany(p => p.prototype.GetComponentsInChildren<Renderer>(true))
+                .SelectMany(r => r.sharedMaterials).Distinct().Select(own => (Own: own, Copy: Changed(own))).Where(pair => !ReferenceEquals(pair.Own, pair.Copy)).ToArray();
+            if (pairs.Length > 0)
+            {
+                var root = new GameObject("Weather details");
+                SceneManager.MoveGameObjectToScene(root, scene);
+                var details = root.AddComponent<WeatherDetails>();
+                (details.Own, details.Copies) = (pairs.Select(pair => pair.Own).ToArray(), pairs.Select(pair => pair.Copy).ToArray());
             }
 
             RenderSettings.skybox = Changed(RenderSettings.skybox); // the scene being processed is the active one

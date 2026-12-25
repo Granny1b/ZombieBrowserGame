@@ -38,6 +38,9 @@ namespace Game.Weather
         /// <summary>How many kinds the mix at the start has, 1 to <see cref="MaxParts"/>.</summary>
         public byte Parts;
 
+        /// <summary>The plan the server chooses by, its place among the map's (ADR 048 D4). Only for the admin panel.</summary>
+        public byte Plan;
+
         private uint _kinds, _shares; // a byte for each part
 
         public byte KindAt(int part) => (byte)(_kinds >> (8 * part));
@@ -66,21 +69,27 @@ namespace Game.Weather
         /// <param name="tick">The server's; a client draws between two of them.</param>
         public float Progress(double tick)
         {
-            // Over the end of the tick numbers and back: the difference is right as long as it fits into an int.
+            var passed = Since(StartTick, tick);
+            return LengthTicks == 0 && passed < 0d ? 0f : (float)Ease(passed, LengthTicks);
+        }
+
+        /// <summary>Ticks since another one, also over the end of the tick numbers: right as long as the difference fits into an int.</summary>
+        internal static double Since(uint start, double tick)
+        {
             var whole = Math.Floor(tick);
-            var passed = unchecked((int)((uint)(long)whole - StartTick)) + (tick - whole);
-            if (passed <= 0d)
+            return unchecked((int)((uint)(long)whole - start)) + (tick - whole);
+        }
+
+        /// <summary>0 to 1, slow at both ends. No length: 1 at once.</summary>
+        internal static double Ease(double passed, double length)
+        {
+            if (passed >= length)
             {
-                return LengthTicks == 0 && passed >= 0d ? 1f : 0f;
+                return 1d;
             }
 
-            if (passed >= LengthTicks)
-            {
-                return 1f;
-            }
-
-            var t = passed / LengthTicks;
-            return (float)(t * t * (3d - 2d * t));
+            var t = Math.Max(0d, passed / length);
+            return t * t * (3d - 2d * t);
         }
 
         public bool IsChanging(double tick) => Progress(tick) < 1f;
@@ -109,7 +118,7 @@ namespace Game.Weather
             var next = new WeatherState
             {
                 Revision = Revision == ushort.MaxValue ? (ushort)1 : (ushort)(Revision + 1),
-                StartTick = tick, LengthTicks = lengthTicks, To = to, ToShare = toShare, Held = held,
+                StartTick = tick, LengthTicks = lengthTicks, To = to, ToShare = toShare, Held = held, Plan = Plan,
             };
             next.SetStart(scratch);
             return next;
@@ -159,7 +168,7 @@ namespace Game.Weather
 
         public bool Equals(WeatherState o) =>
             Revision == o.Revision && StartTick == o.StartTick && LengthTicks == o.LengthTicks && To == o.To && ToShare == o.ToShare &&
-            Held == o.Held && Parts == o.Parts && _kinds == o._kinds && _shares == o._shares;
+            Held == o.Held && Parts == o.Parts && Plan == o.Plan && _kinds == o._kinds && _shares == o._shares;
 
         public override bool Equals(object obj) => obj is WeatherState other && Equals(other);
 

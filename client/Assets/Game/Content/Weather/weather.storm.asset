@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4447631a38b453f44b298e55daf58c89, type: 3}
+  m_Name: weather.storm
+  m_EditorClassIdentifier: Game.Weather::Game.Weather.WeatherDefinition
+  Id: weather.storm
+  DisplayName: Thunderstorm
+  SunScale: 0.2
+  ShadowScale: 0.3
+  SunColour: {r: 0.6, g: 0.65, b: 0.78, a: 1}
+  SunColourShare: 0.8
+  AmbientScale: 1.06
+  AmbientColour: {r: 0.52, g: 0.59, b: 0.72, a: 1}
+  AmbientColourShare: 0.6
+  OwnFog: 1
+  FogStart: 12
+  FogEnd: 195
+  FogColour: {r: 0.27, g: 0.29, b: 0.37, a: 1}
+  FogColourShare: 0.85
+  SkyCover: 1
+  SkyColour: {r: 0.13, g: 0.14, b: 0.2, a: 1}
+  Rain: 1
+  Snow: 0
+  Wind: 11
+  Flashes: 4

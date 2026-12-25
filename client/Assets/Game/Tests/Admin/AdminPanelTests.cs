@@ -165,8 +165,11 @@ namespace Game.Tests.Admin
             public WorldSettingId Id => WorldSettingId.Weather;
             public string Name => "Weather";
             public IReadOnlyList<string> Choices { get; } = new[] { "Clear", "Mist" };
+            public int Current => 0;
+            public IReadOnlyList<(string Name, byte Value)> Extras { get; } = new[] { ("100 %", (byte)100), ("75 %", (byte)75) };
+            public bool TakesTime => true;
             public string Now => "Now: changing to Mist at 100 %, there in 600 s.";
-            public string Decides => "It is held: an admin or the server's settings chose it. It stays until you let the server decide.";
+            public string Decides => "It is held until you let the server decide.";
             public string Note => "Only the look changes.";
         }
 
@@ -181,7 +184,7 @@ namespace Game.Tests.Admin
                 MakeAdmin(true);
                 _panel.Open();
                 Frame();
-                Assert.That(Shown(), Does.Contain("Bring here").And.Not.Contain("Let the server decide"));
+                Assert.That(Shown(), Does.Contain("Bring here").And.Not.Contain("Automatic"));
                 ButtonOf("World").onClick.Invoke();
                 Frame();
                 Assert.That(Shown(), Does.Contain(setting.Now).And.Contain(setting.Decides).And.Contain(setting.Note).And.Not.Contain("Bring here"));
@@ -190,7 +193,7 @@ namespace Game.Tests.Admin
                 ButtonOf("Change").onClick.Invoke();
                 Assert.That(_link.Last.Action, Is.EqualTo(AdminAction.World));
                 Assert.That(_link.Last.World, Is.EqualTo(new WorldSettingRequest { Value = 1, Strength = 75, Seconds = 30 }));
-                ButtonOf("Let the server decide").onClick.Invoke();
+                ButtonOf("Automatic").onClick.Invoke();
                 Assert.That(_link.Last.World.Automatic);
                 foreach (var text in _over.GetComponentsInChildren<Text>().Where(t => t.transform.parent.name == "World page"))
                 {

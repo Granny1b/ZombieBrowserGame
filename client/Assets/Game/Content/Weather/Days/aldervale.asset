@@ -1,0 +1,248 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1d3d48f9390243e4c8f3f9dda00f8986, type: 3}
+  m_Name: aldervale
+  m_EditorClassIdentifier: Game.Weather::Game.Weather.DayProfile
+  MapId: aldervale
+  Moments:
+  - Name: Midnight
+    Hour: 0
+    IsTheMapsOwn: 0
+    SunHeight: -45
+    SunColour: {r: 0.56, g: 0.68, b: 1, a: 1}
+    SunStrength: 0.42
+    Shadows: 0.75
+    AmbientSky: {r: 0.27, g: 0.34, b: 0.52, a: 1}
+    AmbientSide: {r: 0.21, g: 0.27, b: 0.43, a: 1}
+    AmbientGround: {r: 0.15, g: 0.16, b: 0.25, a: 1}
+    FogStart: 27
+    FogEnd: 344
+    FogColour: {r: 0.13, g: 0.165, b: 0.26, a: 1}
+    OwnSky: 0
+    SkyTop: {r: 0.05, g: 0.075, b: 0.17, a: 1}
+    SkyLow: {r: 0.13, g: 0.165, b: 0.26, a: 1}
+    Clouds: {r: 0.12, g: 0.145, b: 0.22, a: 1}
+    CloudShare: 0.6
+    Stars: 1
+    Night: 1
+    SeaLight: {r: 0.07, g: 0.09, b: 0.17, a: 1}
+    Glitter: 0
+    Lamps: 1.5
+  - Name: Late night
+    Hour: 4.5
+    IsTheMapsOwn: 0
+    SunHeight: -15
+    SunColour: {r: 0.56, g: 0.68, b: 1, a: 1}
+    SunStrength: 0.42
+    Shadows: 0.75
+    AmbientSky: {r: 0.27, g: 0.34, b: 0.52, a: 1}
+    AmbientSide: {r: 0.21, g: 0.27, b: 0.43, a: 1}
+    AmbientGround: {r: 0.15, g: 0.16, b: 0.25, a: 1}
+    FogStart: 27
+    FogEnd: 344
+    FogColour: {r: 0.13, g: 0.165, b: 0.26, a: 1}
+    OwnSky: 0
+    SkyTop: {r: 0.05, g: 0.075, b: 0.17, a: 1}
+    SkyLow: {r: 0.13, g: 0.165, b: 0.26, a: 1}
+    Clouds: {r: 0.12, g: 0.145, b: 0.22, a: 1}
+    CloudShare: 0.6
+    Stars: 1
+    Night: 1
+    SeaLight: {r: 0.07, g: 0.09, b: 0.17, a: 1}
+    Glitter: 0
+    Lamps: 1.5
+  - Name: First light
+    Hour: 5.4
+    IsTheMapsOwn: 0
+    SunHeight: -5
+    SunColour: {r: 0.75, g: 0.65, b: 0.72, a: 1}
+    SunStrength: 0.2
+    Shadows: 0.4
+    AmbientSky: {r: 0.38, g: 0.44, b: 0.6, a: 1}
+    AmbientSide: {r: 0.29, g: 0.33, b: 0.47, a: 1}
+    AmbientGround: {r: 0.2, g: 0.19, b: 0.27, a: 1}
+    FogStart: 20
+    FogEnd: 300
+    FogColour: {r: 0.34, g: 0.35, b: 0.46, a: 1}
+    OwnSky: 0.3
+    SkyTop: {r: 0.13, g: 0.18, b: 0.33, a: 1}
+    SkyLow: {r: 0.42, g: 0.38, b: 0.46, a: 1}
+    Clouds: {r: 0.3, g: 0.29, b: 0.38, a: 1}
+    CloudShare: 0.6
+    Stars: 0.25
+    Night: 0.4
+    SeaLight: {r: 0.17, g: 0.17, b: 0.27, a: 1}
+    Glitter: 0
+    Lamps: 1.3
+  - Name: Sunrise
+    Hour: 6.4
+    IsTheMapsOwn: 0
+    SunHeight: 4
+    SunColour: {r: 1, g: 0.68, b: 0.46, a: 1}
+    SunStrength: 0.8
+    Shadows: 0.8
+    AmbientSky: {r: 0.5, g: 0.56, b: 0.7, a: 1}
+    AmbientSide: {r: 0.39, g: 0.43, b: 0.53, a: 1}
+    AmbientGround: {r: 0.28, g: 0.24, b: 0.29, a: 1}
+    FogStart: 18
+    FogEnd: 290
+    FogColour: {r: 0.62, g: 0.55, b: 0.57, a: 1}
+    OwnSky: 0.45
+    SkyTop: {r: 0.24, g: 0.34, b: 0.54, a: 1}
+    SkyLow: {r: 0.78, g: 0.6, b: 0.52, a: 1}
+    Clouds: {r: 0.82, g: 0.62, b: 0.56, a: 1}
+    CloudShare: 0.6
+    Stars: 0
+    Night: 0
+    SeaLight: {r: 0.42, g: 0.4, b: 0.48, a: 1}
+    Glitter: 0
+    Lamps: 1
+  - Name: Morning
+    Hour: 8.5
+    IsTheMapsOwn: 0
+    SunHeight: 26
+    SunColour: {r: 1, g: 0.89, b: 0.72, a: 1}
+    SunStrength: 1.15
+    Shadows: 0.8
+    AmbientSky: {r: 0.57, g: 0.65, b: 0.79, a: 1}
+    AmbientSide: {r: 0.47, g: 0.5, b: 0.56, a: 1}
+    AmbientGround: {r: 0.32, g: 0.29, b: 0.28, a: 1}
+    FogStart: 30
+    FogEnd: 370
+    FogColour: {r: 0.7, g: 0.74, b: 0.79, a: 1}
+    OwnSky: 0
+    SkyTop: {r: 0.27, g: 0.47, b: 0.75, a: 1}
+    SkyLow: {r: 0.76, g: 0.79, b: 0.82, a: 1}
+    Clouds: {r: 0.95, g: 0.92, b: 0.88, a: 1}
+    CloudShare: 0.7
+    Stars: 0
+    Night: 0
+    SeaLight: {r: 0.78, g: 0.82, b: 0.85, a: 1}
+    Glitter: 0
+    Lamps: 0.4
+  - Name: Noon
+    Hour: 12.5
+    IsTheMapsOwn: 0
+    SunHeight: 56
+    SunColour: {r: 1, g: 0.96, b: 0.88, a: 1}
+    SunStrength: 1.35
+    Shadows: 0.8
+    AmbientSky: {r: 0.6, g: 0.69, b: 0.82, a: 1}
+    AmbientSide: {r: 0.5, g: 0.54, b: 0.59, a: 1}
+    AmbientGround: {r: 0.34, g: 0.32, b: 0.3, a: 1}
+    FogStart: 40
+    FogEnd: 420
+    FogColour: {r: 0.69, g: 0.77, b: 0.85, a: 1}
+    OwnSky: 0
+    SkyTop: {r: 0.23, g: 0.45, b: 0.77, a: 1}
+    SkyLow: {r: 0.7, g: 0.8, b: 0.88, a: 1}
+    Clouds: {r: 0.96, g: 0.97, b: 0.98, a: 1}
+    CloudShare: 0.75
+    Stars: 0
+    Night: 0
+    SeaLight: {r: 0.92, g: 0.96, b: 1, a: 1}
+    Glitter: 0
+    Lamps: 0.35
+  - Name: Afternoon
+    Hour: 16
+    IsTheMapsOwn: 0
+    SunHeight: 31
+    SunColour: {r: 1, g: 0.87, b: 0.66, a: 1}
+    SunStrength: 1.2
+    Shadows: 0.82
+    AmbientSky: {r: 0.56, g: 0.63, b: 0.77, a: 1}
+    AmbientSide: {r: 0.46, g: 0.48, b: 0.55, a: 1}
+    AmbientGround: {r: 0.32, g: 0.29, b: 0.29, a: 1}
+    FogStart: 34
+    FogEnd: 380
+    FogColour: {r: 0.72, g: 0.71, b: 0.74, a: 1}
+    OwnSky: 0
+    SkyTop: {r: 0.25, g: 0.43, b: 0.69, a: 1}
+    SkyLow: {r: 0.79, g: 0.76, b: 0.74, a: 1}
+    Clouds: {r: 0.97, g: 0.9, b: 0.82, a: 1}
+    CloudShare: 0.72
+    Stars: 0
+    Night: 0
+    SeaLight: {r: 0.75, g: 0.74, b: 0.74, a: 1}
+    Glitter: 0
+    Lamps: 0.4
+  - Name: Evening
+    Hour: 18.5
+    IsTheMapsOwn: 1
+    SunHeight: 4
+    SunColour: {r: 1, g: 1, b: 1, a: 1}
+    SunStrength: 1
+    Shadows: 0.8
+    AmbientSky: {r: 0.5, g: 0.5, b: 0.5, a: 1}
+    AmbientSide: {r: 0.5, g: 0.5, b: 0.5, a: 1}
+    AmbientGround: {r: 0.5, g: 0.5, b: 0.5, a: 1}
+    FogStart: 27
+    FogEnd: 344
+    FogColour: {r: 0.5, g: 0.5, b: 0.5, a: 1}
+    OwnSky: 1
+    SkyTop: {r: 0.2, g: 0.26, b: 0.43, a: 1}
+    SkyLow: {r: 0.6, g: 0.47, b: 0.5, a: 1}
+    Clouds: {r: 0.55, g: 0.43, b: 0.47, a: 1}
+    CloudShare: 0.6
+    Stars: 0
+    Night: 0
+    SeaLight: {r: 0.23, g: 0.18, b: 0.31, a: 1}
+    Glitter: 1
+    Lamps: 1
+  - Name: Dusk
+    Hour: 19.6
+    IsTheMapsOwn: 0
+    SunHeight: -4
+    SunColour: {r: 0.8, g: 0.52, b: 0.5, a: 1}
+    SunStrength: 0.25
+    Shadows: 0.5
+    AmbientSky: {r: 0.37, g: 0.44, b: 0.61, a: 1}
+    AmbientSide: {r: 0.28, g: 0.33, b: 0.48, a: 1}
+    AmbientGround: {r: 0.2, g: 0.18, b: 0.27, a: 1}
+    FogStart: 27
+    FogEnd: 344
+    FogColour: {r: 0.29, g: 0.28, b: 0.4, a: 1}
+    OwnSky: 0.75
+    SkyTop: {r: 0.1, g: 0.13, b: 0.26, a: 1}
+    SkyLow: {r: 0.33, g: 0.28, b: 0.39, a: 1}
+    Clouds: {r: 0.24, g: 0.21, b: 0.31, a: 1}
+    CloudShare: 0.6
+    Stars: 0.5
+    Night: 0.4
+    SeaLight: {r: 0.13, g: 0.12, b: 0.22, a: 1}
+    Glitter: 0.2
+    Lamps: 1.3
+  - Name: Night
+    Hour: 20.75
+    IsTheMapsOwn: 0
+    SunHeight: -14
+    SunColour: {r: 0.56, g: 0.68, b: 1, a: 1}
+    SunStrength: 0.42
+    Shadows: 0.75
+    AmbientSky: {r: 0.27, g: 0.34, b: 0.52, a: 1}
+    AmbientSide: {r: 0.21, g: 0.27, b: 0.43, a: 1}
+    AmbientGround: {r: 0.15, g: 0.16, b: 0.25, a: 1}
+    FogStart: 27
+    FogEnd: 344
+    FogColour: {r: 0.13, g: 0.165, b: 0.26, a: 1}
+    OwnSky: 0
+    SkyTop: {r: 0.05, g: 0.075, b: 0.17, a: 1}
+    SkyLow: {r: 0.13, g: 0.165, b: 0.26, a: 1}
+    Clouds: {r: 0.12, g: 0.145, b: 0.22, a: 1}
+    CloudShare: 0.6
+    Stars: 1
+    Night: 1
+    SeaLight: {r: 0.07, g: 0.09, b: 0.17, a: 1}
+    Glitter: 0
+    Lamps: 1.5
+  SunDegreesPerHour: 19.5
+  MoonHeight: 42

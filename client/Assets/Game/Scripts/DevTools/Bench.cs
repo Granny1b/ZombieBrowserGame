@@ -142,7 +142,7 @@ namespace Game.DevTools
         {
             var pipeline = QualitySettings.renderPipeline as UniversalRenderPipelineAsset;
             return $"picture {GameSettings.Active.Picture}, pipeline {(pipeline != null ? pipeline.name : "none")}, scale {(pipeline != null ? pipeline.renderScale : 1f):0.##}, shadows to {(pipeline != null ? pipeline.shadowDistance : 0f):0} m, " +
-                   $"detail bias {QualitySettings.lodBias:0.##}, weather {Requested.Weather ?? "clear"}, {(Debug.isDebugBuild ? "development" : "release")} build";
+                   $"detail bias {QualitySettings.lodBias:0.##}, weather {Requested.Weather ?? "clear"}, time {(Requested.Time.HasValue ? DayState.Words(Requested.Time.Value * 60d) : "the map's own")}, {(Debug.isDebugBuild ? "development" : "release")} build";
         }
 
         private static void Override(BenchPlan plan)
@@ -153,6 +153,11 @@ namespace Game.DevTools
                 var kind = catalog != null ? catalog.IndexOf(plan.Weather) : -1;
                 if (kind < 0) Debug.LogError($"[Bench] there is no weather '{plan.Weather}'; it is clear");
                 else ClientWeather.Local.Apply(WeatherState.AllClear.Next(0, (byte)kind, WeatherState.Whole, 0, true, new float[catalog.Kinds.Count]));
+            }
+
+            if (plan.Time.HasValue)
+            {
+                ClientDay.Local.Apply(DayState.None.MoveTo(0, plan.Time.Value * 60d, 0, runs: false, held: true));
             }
 
             if (plan.DetailBias.HasValue) QualitySettings.lodBias = plan.DetailBias.Value;

@@ -19,16 +19,20 @@ namespace Game.Weather
 
     /// <summary>
     /// Server: <c>-weather off | auto | &lt;kind&gt;</c>, e.g. <c>-weather mist</c>; off by default. Without the option the
-    /// environment's <c>GAMESERVER_WEATHER</c> counts. <c>-weatherSeed N</c> makes the
+    /// environment's <c>GAMESERVER_WEATHER</c> counts. <c>-weatherProfile &lt;id&gt;</c> (<c>GAMESERVER_WEATHER_PROFILE</c>)
+    /// chooses one of the map's plans, e.g. stormy; without it the first one counts. <c>-weatherSeed N</c> makes the
     /// same choices again and <c>-weatherFast N</c> lets time run N times faster for them (both for tests). The last one wins.
     /// </summary>
     public struct WeatherLaunchOptions
     {
-        public const string Variable = "GAMESERVER_WEATHER";
+        public const string Variable = "GAMESERVER_WEATHER", ProfileVariable = "GAMESERVER_WEATHER_PROFILE";
 
         public WeatherMode Mode;
         public string Kind;
         public ulong? Seed;
+
+        /// <summary>The id of a plan. Null = the map's first one.</summary>
+        public string Profile;
 
         /// <summary>1 = as the plan says.</summary>
         public float Fast;
@@ -37,6 +41,8 @@ namespace Game.Weather
         {
             var options = new WeatherLaunchOptions { Fast = 1f };
             options.Choose(env?.Invoke(Variable)?.Trim());
+            var profile = env?.Invoke(ProfileVariable)?.Trim();
+            options.Profile = string.IsNullOrEmpty(profile) ? null : profile;
             for (var i = 0; i < args.Count; i++)
             {
                 var next = i + 1 < args.Count ? args[i + 1] : string.Empty;
@@ -49,6 +55,11 @@ namespace Game.Weather
                     }
 
                     options.Choose(next);
+                }
+                else if (Is(args[i], "-weatherProfile"))
+                {
+                    if (next.Length > 0 && next[0] != '-') options.Profile = next;
+                    else warnings?.Add("-weatherProfile needs the id of a plan; it is ignored");
                 }
                 else if (Is(args[i], "-weatherSeed"))
                 {
@@ -90,6 +101,9 @@ namespace Game.Weather
         WeatherMode Mode { get; }
         WeatherState State { get; }
 
+        /// <summary>Which plan it chooses by, for the admin panel.</summary>
+        IWorldControl Profiles { get; }
+
         /// <summary>Once per server tick; it looks at the plan once a second.</summary>
         void Tick(uint tick);
 
@@ -101,12 +115,12 @@ namespace Game.Weather
     {
         public const string TypeName = "Game.Weather.Server.WeatherService, Game.Weather.Server";
 
-        /// <param name="plan">Null = this map has no weather.</param>
+        /// <param name="plans">The map's; empty = this map has no weather.</param>
         /// <param name="seed">Another one for each run.</param>
-        public static IWeatherServer Create(WeatherCatalog catalog, WeatherPlan plan, in WeatherLaunchOptions options, ulong seed)
+        public static IWeatherServer Create(WeatherCatalog catalog, List<WeatherPlan> plans, in WeatherLaunchOptions options, ulong seed)
         {
             var type = Type.GetType(TypeName, throwOnError: false);
-            return type != null ? (IWeatherServer)Activator.CreateInstance(type, catalog, plan, options, seed) : null;
+            return type != null ? (IWeatherServer)Activator.CreateInstance(type, catalog, plans, options, seed) : null;
         }
     }
 }

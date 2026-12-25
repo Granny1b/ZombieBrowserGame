@@ -62,9 +62,6 @@ namespace Game.Admin.UI
             _ => "the server did not accept it.",
         };
 
-        /// <summary>How much of a kind of weather, percent.</summary>
-        public static readonly byte[] Strengths = { 100, 75, 50, 25 };
-
         /// <summary>How long a change of the world takes.</summary>
         public static readonly (string Name, ushort Seconds)[] Spans =
         {

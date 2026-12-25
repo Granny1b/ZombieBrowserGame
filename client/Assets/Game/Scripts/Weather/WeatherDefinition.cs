@@ -58,6 +58,21 @@ namespace Game.Weather
         [Tooltip("The clouds above. At the horizon the sky has the colour of the fog.")]
         public Color SkyColour = Color.grey;
 
+        [Header("What falls")]
+        [Tooltip("How much rain. 0 = none, 1 = as much as there can be.")]
+        [Range(0f, 1f)] public float Rain;
+
+        [Range(0f, 1f)] public float Snow;
+
+        [Tooltip("Metres a second. It slants what falls, and it is heard.")]
+        [Range(0f, 20f)] public float Wind = 1.5f;
+
+        [Tooltip("How many flashes of lightning in a minute, about.")]
+        [Range(0f, MostFlashes)] public float Flashes;
+
+        /// <summary>Never more in a minute: they are bright, and some people get ill from quick ones.</summary>
+        public const float MostFlashes = 6f;
+
         /// <summary>Players are sent up to here (80 m and a tenth), and through a scope up to there: ADR 044, "Fair play".</summary>
         public const float SentMetres = 88f, ScopeMetres = 160f;
 
@@ -76,6 +91,7 @@ namespace Game.Weather
             if (string.IsNullOrWhiteSpace(DisplayName)) problems.Add($"{name}: it has no name.");
             if (!(SunScale >= 0.05f)) problems.Add($"{name}: the sun must never be off (at least 0.05).");
             if (!(AmbientScale >= 1f)) problems.Add($"{name}: it is darker than the map's evening. That is unfair: the light from everywhere needs at least 1.");
+            if (!(Flashes <= MostFlashes)) problems.Add($"{name}: at most {MostFlashes:0} flashes a minute.");
             if (!OwnFog)
             {
                 return problems;
@@ -87,8 +103,15 @@ namespace Game.Weather
                 return problems;
             }
 
-            var sent = FogAt(SentMetres, FogStart, FogEnd);
-            var scope = FogAt(ScopeMetres, FogStart, FogEnd);
+            FogProblems(name, FogStart, FogEnd, problems);
+            return problems;
+        }
+
+        /// <summary>Fog may not hide who is still sent.</summary>
+        internal static void FogProblems(string name, float start, float end, List<string> problems)
+        {
+            var sent = FogAt(SentMetres, start, end);
+            var scope = FogAt(ScopeMetres, start, end);
             if (sent > MostFogSent + 0.0001f)
             {
                 problems.Add($"{name}: at {SentMetres:0} m {sent * 100f:0} % is fog. More than {MostFogSent * 100f:0} % would hide players that a changed game still sees.");
@@ -98,8 +121,6 @@ namespace Game.Weather
             {
                 problems.Add($"{name}: at {ScopeMetres:0} m {scope * 100f:0} % is fog. More than {MostFogScope * 100f:0} % would hide players from a scope that a changed game still sees.");
             }
-
-            return problems;
         }
     }
 

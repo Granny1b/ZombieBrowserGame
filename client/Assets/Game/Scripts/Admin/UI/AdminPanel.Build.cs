@@ -34,9 +34,11 @@ namespace Game.Admin.UI
             public int Count;
             public Text Text;
 
-            public void Next()
+            public void Next() => Step(1);
+
+            public void Step(int by)
             {
-                Index = Count > 0 ? (Index + 1) % Count : 0;
+                Index = Count > 0 ? (Index + by + Count) % Count : 0;
                 Show();
             }
 
@@ -115,6 +117,7 @@ namespace Game.Admin.UI
             BuildBag(players);
             BuildWeapons(Page("Weapons page", on));
             BuildWorld(Page("World page", on));
+            BuildThings(Page("Things page", on));
             BuildServer(Page("Server page", on));
             BuildTabs(on);
             BuildQuestion(on);

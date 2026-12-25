@@ -30,6 +30,8 @@ namespace Game.Tests.Weather.Play
             ("AlderVale/Afterglow", "ZGZ Local/Weather Sky"),
             ("AlderVale/EveningPigment", "ZGZ Local/Weather Leaves"),
             ("AlderVale/EveningTide", "ZGZ Local/Weather Sea"),
+            ("AlderVale/Letters", "ZGZ Local/Weather Letters"),
+            ("AlderVale/Pigment", "ZGZ Local/Weather Grass"),
         };
 
         /// <summary>Where the camera stands (height above the ground there) and looks. The benchmark's places, and the shore.</summary>
@@ -74,7 +76,8 @@ namespace Game.Tests.Weather.Play
 
             var materials = new Dictionary<Material, (Shader Own, Shader Copy)>();
             foreach (var material in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                         .SelectMany(r => r.sharedMaterials).Append(RenderSettings.skybox).Where(m => m != null).Distinct())
+                         .SelectMany(r => r.sharedMaterials).Append(RenderSettings.skybox)
+                         .Concat(Object.FindObjectsByType<WeatherDetails>(FindObjectsSortMode.None).SelectMany(d => d.Own)).Where(m => m != null).Distinct())
             {
                 foreach (var (own, copy) in Shaders)
                 {
@@ -150,6 +153,60 @@ namespace Game.Tests.Weather.Play
 
             ClientWeather.Local.Apply(WeatherState.AllClear);
             yield return null;
+
+            // The times of day (ADR 048), and some with weather.
+            var day = catalog.DayOf("aldervale");
+            var times = new Dictionary<string, Color32[][]>();
+            foreach (var (hour, kind) in new[]
+                     {
+                         (0f, "clear"), (5.4f, "clear"), (6.4f, "clear"), (8.5f, "clear"), (12.5f, "clear"), (16f, "clear"), (day.Own.Hour, "clear"), (19.6f, "clear"), (22f, "clear"),
+                         (12.5f, "overcast"), (12.5f, "rain"), (12.5f, "snow"), (0f, "rain"), (0f, "storm"), (0f, "mist"), (0f, "snow"),
+                     })
+            {
+                ClientDay.Local.Apply(DayState.None.MoveTo(0, hour * 60d, 0, false, true));
+                ClientWeather.Local.Apply(WeatherState.AllClear.Next(0, (byte)catalog.IndexOf(kind), WeatherState.Whole, 0, true, new float[catalog.Kinds.Count]));
+                yield return null;
+                yield return null;
+                times.Add($"{hour:00.0} {kind}", Draw(camera, screen));
+            }
+
+            // Where the sun and the moon stand.
+            var sky = new Dictionary<string, Color32[]>();
+            foreach (var hour in new[] { 6.6f, 8.5f, 12.5f, 16f, 17.5f, 21f, 0f, 4f })
+            {
+                ClientDay.Local.Apply(DayState.None.MoveTo(0, hour * 60d, 0, false, true));
+                ClientWeather.Local.Apply(WeatherState.AllClear);
+                yield return null;
+                yield return null;
+                camera.transform.SetPositionAndRotation(new Vector3(-370f, 40f, -268f), Quaternion.LookRotation(Shader.GetGlobalVector("_ZgzDayDisc")));
+                sky.Add($"{hour:00.0}", Take(camera, screen));
+            }
+
+            foreach (var pair in sky)
+            {
+                Save("disc-" + pair.Key, pair.Value);
+            }
+
+            var evening = times[$"{day.Own.Hour:00.0} clear"];
+
+            // What falls is seen in the street, and not under the mall's roof.
+            foreach (var kind in new[] { "rain", "snow" })
+            {
+                ClientWeather.Local.Apply(WeatherState.AllClear.Next(0, (byte)catalog.IndexOf(kind), WeatherState.Whole, 0, true, new float[catalog.Kinds.Count]));
+                yield return null;
+                yield return null;
+                var falling = Draw(camera, screen);
+                foreach (var part in view.GetComponentsInChildren<MeshRenderer>()) part.enabled = false;
+                var none = Draw(camera, screen);
+                var (street, inside) = (Compare(falling[0], none[0]).Pixels, Compare(falling[1], none[1]).Pixels);
+                Debug.Log($"[Weather pictures] {kind}: {street} pixels in the street, {inside} in the mall");
+                if (street < 1000) unseen.Add($"{kind}: nothing falls in the street");
+                if (inside > street / 20) unseen.Add($"{kind}: it falls through the mall's roof");
+            }
+
+            ClientDay.Local.Reset();
+            ClientWeather.Local.Apply(WeatherState.AllClear);
+            yield return null;
             yield return null;
             var back = Draw(camera, screen);
 
@@ -160,7 +217,13 @@ namespace Game.Tests.Weather.Play
                 Save(catalog.Kinds[i + 1].Id, kinds[i]);
             }
 
+            foreach (var pair in times)
+            {
+                Save("at " + pair.Key, pair.Value);
+            }
+
             var wrong = unseen;
+            if (Object.FindAnyObjectByType<WeatherRoofs>() == null) wrong.Add("the map has no picture of its roofs");
             for (var i = 0; i < Views.Length; i++)
             {
                 var name = Views[i].Name;
@@ -170,6 +233,12 @@ namespace Game.Tests.Weather.Play
                 if (Compare(today[i], again[i]).Pixels > 0) wrong.Add($"{name}: the scene does not stand still, so this says nothing");
                 if (Compare(today[i], clear[i]).Pixels > 0) wrong.Add($"{name}: clear is not today's picture: {Compare(today[i], clear[i])}");
                 if (Compare(today[i], back[i]).Pixels > 0) wrong.Add($"{name}: after weather it does not come back: {Compare(today[i], back[i])}");
+                Debug.Log($"[Weather pictures] {name}: the evening of the day {Compare(today[i], evening[i])}; " +
+                          string.Join("; ", times.Select(t => $"{t.Key}: {Bright(t.Value[i]):0}")));
+                if (Compare(today[i], evening[i], 12).Pixels > Width * Height / 100) // the edges of shadows move a little
+                     wrong.Add($"{name}: at its own hour the map is another: {Compare(today[i], evening[i])}");
+                if (Bright(times["12.5 clear"][i]) < Bright(times["00.0 clear"][i]) * 1.5f) wrong.Add($"{name}: noon is hardly brighter than midnight");
+                if (times.Any(t => Bright(t.Value[i]) < 14f)) wrong.Add($"{name}: it is too dark at some time");
                 if (kinds.Any(k => Compare(today[i], k[i]).Pixels < Width * Height / 10)) wrong.Add($"{name}: a kind changes next to nothing");
                 if (today[i].Select(p => p.r + p.g + p.b).Distinct().Count() < 50) wrong.Add($"{name}: the picture is empty");
             }
@@ -185,6 +254,7 @@ namespace Game.Tests.Weather.Play
         {
             Time.timeScale = _timeScale > 0f ? _timeScale : 1f;
             ClientWeather.Local.Reset();
+            ClientDay.Local.Reset();
             ClientWeather.Local.Catalog = _catalogBefore;
             var old = SceneManager.GetActiveScene();
             if (old.path == Map)
@@ -213,10 +283,21 @@ namespace Game.Tests.Weather.Play
             return (new Vector3(at.x, level + 6f, at.z), Quaternion.LookRotation(towards) * Quaternion.Euler(6f, 0f, 0f));
         }
 
+        private static Color32[] Take(Camera camera, RenderTexture screen)
+        {
+            var picture = new Texture2D(Width, Height, TextureFormat.RGBA32, false);
+            camera.Render();
+            RenderTexture.active = screen;
+            picture.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
+            RenderTexture.active = null;
+            var pixels = picture.GetPixels32();
+            Object.Destroy(picture);
+            return pixels;
+        }
+
         private static Color32[][] Draw(Camera camera, RenderTexture screen)
         {
             var pictures = new Color32[Views.Length][];
-            var picture = new Texture2D(Width, Height, TextureFormat.RGBA32, false);
             for (var i = 0; i < Views.Length; i++)
             {
                 var (_, at, look) = Views[i];
@@ -232,16 +313,14 @@ namespace Game.Tests.Weather.Play
                         new Vector3(at.x, at.y + (terrain != null ? terrain.SampleHeight(at) + terrain.transform.position.y : ground), at.z), Quaternion.Euler(look.x, look.y, 0f));
                 }
 
-                camera.Render();
-                RenderTexture.active = screen;
-                picture.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
-                RenderTexture.active = null;
-                pictures[i] = picture.GetPixels32();
+                pictures[i] = Take(camera, screen);
             }
 
-            Object.Destroy(picture);
             return pictures;
         }
+
+        /// <summary>How bright a picture is, of 255.</summary>
+        private static float Bright(Color32[] picture) => picture.Average(p => 0.2126f * p.r + 0.7152f * p.g + 0.0722f * p.b);
 
         private readonly struct Difference
         {
@@ -252,13 +331,13 @@ namespace Game.Tests.Weather.Play
             public override string ToString() => $"{Pixels} pixels differ, by at most {Most} of 255";
         }
 
-        private static Difference Compare(Color32[] a, Color32[] b)
+        private static Difference Compare(Color32[] a, Color32[] b, int atLeast = 0)
         {
             int pixels = 0, most = 0;
             for (var i = 0; i < a.Length; i++)
             {
                 var d = Math.Max(Math.Abs(a[i].r - b[i].r), Math.Max(Math.Abs(a[i].g - b[i].g), Math.Abs(a[i].b - b[i].b)));
-                pixels += d > 0 ? 1 : 0;
+                pixels += d > atLeast ? 1 : 0;
                 most = Math.Max(most, d);
             }
 
@@ -266,6 +345,14 @@ namespace Game.Tests.Weather.Play
         }
 
         private static void Save(string name, Color32[][] pictures)
+        {
+            for (var i = 0; i < Views.Length; i++)
+            {
+                Save($"{Views[i].Name}-{name}", pictures[i]);
+            }
+        }
+
+        private static void Save(string name, Color32[] pixels)
         {
             var folder = Environment.GetEnvironmentVariable("ZGZ_WEATHER_PICTURES");
             if (string.IsNullOrEmpty(folder))
@@ -275,11 +362,8 @@ namespace Game.Tests.Weather.Play
 
             Directory.CreateDirectory(folder);
             var picture = new Texture2D(Width, Height, TextureFormat.RGBA32, false);
-            for (var i = 0; i < Views.Length; i++)
-            {
-                picture.SetPixels32(pictures[i]);
-                File.WriteAllBytes(Path.Combine(folder, $"{Views[i].Name}-{name}.png"), picture.EncodeToPNG());
-            }
+            picture.SetPixels32(pixels);
+            File.WriteAllBytes(Path.Combine(folder, name + ".png"), picture.EncodeToPNG());
 
             Object.Destroy(picture);
         }
