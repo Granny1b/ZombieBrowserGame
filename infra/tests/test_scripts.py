@@ -5,8 +5,10 @@
 """
 import glob
 import gzip
+import hashlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -16,7 +18,9 @@ import unittest
 INFRA = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Knows one container per service, <service> is its log and <service>.box "<id> <running> <created> <finished>", and answers `logs`
-# as Docker does: lines from --since on, up to --until. "restarts" is "<count> <started>". What it is asked goes to the file "asked".
+# as Docker does: lines from --since on, up to --until. "restarts" is "<count> <started>". What it is asked goes to the file "asked",
+# in full to "asked-in-full". <service>.started is when it was started last, "up-fails" how many more times `up` fails, and bots run
+# unless there is a "no-bots".
 DOCKER = r"""#!/usr/bin/env python3
 import datetime, os, sys, time
 home, a = os.environ["FAKE_DOCKER"], sys.argv[1:]
@@ -27,21 +31,34 @@ def box(service): return open(f"{home}/{service}.box").read().split()
 def put(service, *facts): open(f"{home}/{service}.box", "w").write(" ".join(facts))
 if a[0] == "compose" and a[1] == "--profile": del a[1:3]
 open(f"{home}/asked", "a").write(" ".join(a[:2]) + "\n")
+open(f"{home}/asked-in-full", "a").write(" ".join(a) + "\n")
 if a[:3] == ["compose", "ps", "-aq"]:
     if there("no-compose"): sys.exit("no configuration file provided")
     if there(a[3]): print(box(a[3])[0])
 elif a[:2] == ["compose", "ps"]:
-    print("gameserver-1\nbots\npostgres")
+    if box("gameserver-1")[1] == "true": print("gameserver-1")
+    if not there("no-bots"): print("bots")
+    print("postgres")
 elif a[:2] == ["compose", "stop"]:
     if there("will-not-stop"): sys.exit("cannot stop")
     open(f"{home}/{a[2]}", "a").write(now() + " everything is stored; the server ends\n")
     b = box(a[2]); put(a[2], b[0], "false", b[2], now())
+elif a[:2] == ["compose", "up"] and there("up-fails") and int(open(f"{home}/up-fails").read()) > 0:
+    left = int(open(f"{home}/up-fails").read()) - 1
+    open(f"{home}/up-fails", "w").write(str(left))
+    sys.exit("no space left on device")
+elif a[:2] == ["compose", "up"] and "--no-recreate" in a:
+    b = box("gameserver-1"); put("gameserver-1", b[0], "true", b[2], b[3])
+    open(f"{home}/gameserver-1.started", "w").write(now())
 elif a[:2] == ["compose", "up"]:
+    open(f"{home}/gameserver-1.started", "w").write(now())
     os.rename(f"{home}/gameserver-1", f"{home}/thrown-away")
     open(f"{home}/gameserver-1", "w").close()  # a new container: an empty log
     put("gameserver-1", "new-" + box("gameserver-1")[0], "true", now(), "0001-01-01T00:00:00Z")
 elif a[0] == "inspect" and "RestartCount" in a[2]:
     print(open(f"{home}/restarts").read())
+elif a[0] == "inspect" and "StartedAt" in a[2]:
+    print(open(f"{home}/gameserver-1.started").read() if there("gameserver-1.started") else "0001-01-01T00:00:00Z")
 elif a[0] == "inspect":
     print(*next(b for b in (box(f[:-4]) for f in os.listdir(home) if f.endswith(".box")) if b[0] == a[-1])[1:])
 elif a[0] == "logs":
@@ -321,6 +338,344 @@ class KeepLogs(unittest.TestCase):
         subprocess.run(["/bin/bash", "-c", f'echo $$ > "$FAKE_DOCKER/deploy.pid"; exec /bin/bash "{repo}/infra/scripts/gameserver-release.sh" --repo "{repo}" restart'],
                        env=self.env, capture_output=True, text=True)
         self.assertEqual((self.steps()[0], self.steps()[-1]), ("compose stop", "compose up"))
+
+
+def sent(home, script):
+    """The script as the deploy scripts on the PC send it: one file, with release-common.sh in front."""
+    path = f"{home}/sent-{script}"
+    with open(path, "w") as out:
+        for name in ("release-common.sh", script):
+            with open(f"{INFRA}/scripts/{name}") as f:
+                out.write(f.read() + "\n")
+    return path
+
+
+class GameServerComesBack(unittest.TestCase):
+    """What a deploy or a reboot stopped is started again, and nothing else is."""
+    tearDown, write, box = KeepLogs.tearDown, KeepLogs.write, KeepLogs.box
+
+    def setUp(self):
+        KeepLogs.setUp(self)
+        self.builds = f"{self.home}/repo/infra/gameserver/builds"
+        for name in ("20260101-000000", "20260102-000000"):
+            os.makedirs(f"{self.builds}/{name}")
+        os.symlink("20260101-000000", f"{self.builds}/previous")
+        os.symlink("20260102-000000", f"{self.builds}/current")
+        os.symlink(f"{INFRA}/scripts", f"{self.home}/repo/infra/scripts")
+        open(f"{self.home}/repo/infra/docker-compose.yml", "w").close()
+
+    def do(self, command):
+        return subprocess.run(["bash", sent(self.home, "gameserver-release.sh"), "--repo", f"{self.home}/repo", command], env=self.env, capture_output=True, text=True)
+
+    def docker(self, *args):
+        subprocess.run([f"{self.home}/bin/docker", *args], env=self.env, check=True)
+
+    def runs(self):
+        with open(f"{self.home}/gameserver-1.box") as f:
+            return f.read().split()[1] == "true"
+
+    def ups(self):
+        with open(f"{self.home}/asked-in-full") as f:
+            return [line.strip() for line in f if line.startswith("compose up")]
+
+    def notes(self):
+        return [n for n in sorted(os.listdir(self.builds)) if "pending" in n]
+
+    def test_a_rollback_brings_up_what_a_failed_deploy_left_stopped(self):
+        self.write("up-fails", "2")
+        done = self.do("restart")
+        self.assertEqual((done.returncode, self.runs()), (1, False))
+        self.assertIn("THE GAME SERVER IS OFF", done.stderr)
+        self.assertEqual(self.notes(), [".restart-pending"])
+        self.assertIn("not started again yet: bots gameserver-1", self.do("status").stderr)
+        self.write("no-bots", "")  # they were stopped too
+        done = self.do("rollback")
+        self.assertEqual((done.returncode, self.runs(), self.notes()), (0, True, []), done.stderr)
+        self.assertEqual(os.readlink(f"{self.builds}/current"), "20260101-000000")
+        self.assertEqual(self.ups()[-1], "compose up -d --no-deps --force-recreate bots gameserver-1")
+
+    def test_a_full_disk_never_stops_a_running_server_and_never_keeps_one_off(self):
+        os.mkdir(f"{self.builds}/.restart-pending.new")  # no note can be written
+        done = self.do("restart")
+        self.assertEqual((done.returncode, self.runs(), self.ups()), (1, True, []))
+        self.assertIn("Not touched, and still with the build it was started with: gameserver-1", done.stderr)
+        os.rmdir(f"{self.builds}/.restart-pending.new")
+        self.write("up-fails", "2")
+        self.assertEqual((self.do("restart").returncode, self.runs()), (1, False))
+        os.mkdir(f"{self.builds}/.restart-pending.new")
+        done = self.do("rollback")
+        self.assertEqual((done.returncode, self.runs()), (0, True), done.stderr)
+        self.assertNotIn(".restart-pending", self.notes())
+
+    def test_a_start_that_fails_once_is_tried_again(self):
+        self.write("up-fails", "1")
+        done = self.do("restart")
+        self.assertEqual((done.returncode, self.runs(), self.notes()), (0, True, []), done.stderr)
+
+    def test_a_server_that_the_owner_stopped_stays_stopped(self):
+        self.write("no-bots", "")
+        self.docker("compose", "stop", "gameserver-1")
+        for command in ("restart", "rollback", "before-reboot", "after-boot"):
+            done = self.do(command)
+            self.assertEqual((done.returncode, self.runs(), self.notes()), (0, False, []), command + done.stderr)
+        # also when a deploy failed before, and the owner had started it by hand in between
+        self.docker("compose", "up", "--no-recreate")
+        self.write("up-fails", "2")
+        self.assertEqual(self.do("restart").returncode, 1)
+        time.sleep(1.1)
+        self.docker("compose", "up", "--no-recreate")
+        self.docker("compose", "stop", "gameserver-1")
+        done = self.do("rollback")
+        self.assertEqual((done.returncode, self.runs(), self.notes()), (0, False, []), done.stderr)
+        self.assertNotIn("Recreating", done.stdout)
+
+    def test_a_reboot_stops_and_starts_the_same_container(self):
+        done = self.do("before-reboot")
+        self.assertEqual((done.returncode, self.runs(), self.notes()), (0, False, [".reboot-pending"]), done.stderr)
+        self.assertEqual(self.do("before-reboot").returncode, 0)  # nothing runs any more, and the note stays
+        done = self.do("after-boot")
+        self.assertEqual((done.returncode, self.runs(), self.notes()), (0, True, []), done.stderr)
+        self.assertEqual(self.ups(), ["compose up -d --no-recreate gameserver-1"])  # with its log, and never the bots
+        self.assertEqual(self.do("after-boot").returncode, 0)
+        self.assertEqual(len(self.ups()), 1)
+
+    def test_a_start_that_fails_after_a_reboot_is_made_up_for(self):
+        self.do("before-reboot")
+        self.write("up-fails", "2")
+        self.assertEqual((self.do("after-boot").returncode, self.notes()), (1, [".reboot-pending"]))
+        self.assertEqual((self.do("restart").returncode, self.runs(), self.notes()), (0, True, []))
+
+    def test_a_reboot_in_the_middle_of_a_deploy_ends_with_the_new_build(self):
+        self.write("bin/bash", '#!/bin/bash\n[[ "$1" != *keep-logs.sh ]] || kill -KILL "$(cat "$FAKE_DOCKER/deploy.pid")"\nexec /bin/bash "$@"\n')
+        os.chmod(f"{self.home}/bin/bash", 0o755)
+        subprocess.run(["/bin/bash", "-c", f'echo $$ > "$FAKE_DOCKER/deploy.pid"; exec /bin/bash "{sent(self.home, "gameserver-release.sh")}" --repo "{self.home}/repo" restart'],
+                       env=self.env, capture_output=True, text=True)
+        self.assertEqual((self.runs(), self.notes()), (False, [".restart-pending"]))
+        os.remove(f"{self.home}/bin/bash")
+        done = self.do("after-boot")
+        self.assertEqual((done.returncode, self.runs(), self.notes()), (0, True, []), done.stderr)
+        self.assertEqual(self.ups(), ["compose up -d --no-deps --force-recreate gameserver-1"])
+
+
+class WebPage(unittest.TestCase):
+    """web-release.sh: the page online is always a whole one, and the one before can come back."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.home = self.temp.name
+        self.live = f"{self.home}/repo/infra/webgl"
+        self.builds = f"{self.home}/repo/infra/webgl-builds"
+        os.makedirs(self.live)
+        os.mkdir(f"{self.home}/bin")
+        self.write(f"{self.live}/.gitkeep", "tracked")
+        self.write(f"{self.home}/repo/infra/.env", "JWT_SECRET=very-secret\nWEBGL_BUILD_DIR=./webgl\n")
+        self.env = {**os.environ, "PATH": f"{self.home}/bin:{os.environ['PATH']}"}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def page(self, folder, name):
+        """A page of which every file says whose it is."""
+        files = [f"Build/WebGL.{part}" for part in ("data.br", "framework.js.br", "loader.js", "wasm.br")]
+        self.write(f"{folder}/index.html", f"{name}\n" + "".join(f'build + "/{os.path.basename(f)}"\n' for f in files))
+        for f in [*files, "TemplateData/style.css", "licenses/A/THIRD PARTY NOTICE.txt", f"licenses/only-{name}.txt"]:
+            self.write(f"{folder}/{f}", f"{name}\n")
+
+    def online(self):
+        """Whose page is online; None when it is a mixture."""
+        names = set()
+        for folder, _, files in os.walk(self.live):
+            for f in files:
+                if f != ".gitkeep":
+                    with open(f"{folder}/{f}") as text:
+                        names.add(text.readline().strip())
+        name = names.pop() if len(names) == 1 else None
+        whole = name and os.path.exists(f"{self.live}/index.html") and os.path.exists(f"{self.live}/licenses/only-{name}.txt") and len(os.listdir(f"{self.live}/Build")) == 4
+        return name if whole else None
+
+    def archive(self, name, spoil=None):
+        """As deploy-web.ps1 packs it. spoil(folder) changes something after the checksums were made."""
+        folder = f"{self.home}/pc-{name}"
+        self.page(folder, name)
+        sums = ""
+        for path, _, files in os.walk(folder):
+            for f in files:
+                with open(f"{path}/{f}", "rb") as content:
+                    sums += f"{hashlib.sha256(content.read()).hexdigest()}  ./{os.path.relpath(f'{path}/{f}', folder)}\n"
+        self.write(f"{folder}/.sha256", sums)
+        if spoil:
+            spoil(folder)
+        os.makedirs(self.builds, exist_ok=True)
+        subprocess.run(["tar", "-czf", f"{self.builds}/.upload-{name}.tar.gz", "-C", folder, "."], check=True)
+        shutil.rmtree(folder)
+        return f"{self.builds}/.upload-{name}.tar.gz"
+
+    def do(self, *args):
+        return subprocess.run(["bash", sent(self.home, "web-release.sh"), "--repo", f"{self.home}/repo", *args], env=self.env, capture_output=True, text=True)
+
+    def deploy(self, name, day, keep=3, **more):
+        return self.do("activate", self.archive(name, **more), f"202601{day:02d}-000000", str(keep))
+
+    def good(self, done):
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done
+
+    def links(self):
+        return tuple(os.readlink(f"{self.builds}/{n}") if os.path.islink(f"{self.builds}/{n}") else None for n in ("current", "previous"))
+
+    def test_the_first_release_keeps_the_page_that_was_put_there_by_hand(self):
+        self.page(self.live, "hand")
+        folder = os.stat(self.live).st_ino
+        self.assertIn(f"BUILDS_DIR={self.builds}\n", self.good(self.do("prepare")).stdout)
+        self.assertIn("put there by hand", self.good(self.deploy("one", 1)).stdout)
+        self.assertEqual(self.online(), "one")
+        self.good(self.do("rollback"))
+        self.assertEqual(self.online(), "hand")
+        self.good(self.do("rollback"))
+        self.assertEqual(self.online(), "one")
+        self.assertEqual(os.stat(self.live).st_ino, folder)  # the proxy has this very folder mounted
+        self.assertTrue(os.path.exists(f"{self.live}/.gitkeep"))
+        self.assertIn("The page online is release 20260101-000000", self.good(self.do("status")).stdout)
+        self.assertEqual([n for n in os.listdir(self.builds) if n in (".next", ".gone", ".switching") or n.startswith((".upload", ".incoming"))], [])
+
+    def test_the_very_first_page_has_nothing_to_go_back_to(self):
+        self.good(self.deploy("one", 1))
+        done = self.do("rollback")
+        self.assertEqual((done.returncode, self.online(), self.links()), (1, "one", ("20260101-000000", None)))
+
+    def test_another_user_can_read_it_and_the_dates_are_new(self):
+        def tight(folder):
+            os.chmod(f"{folder}/index.html", 0o600)
+            os.chmod(f"{folder}/Build", 0o700)
+            os.utime(f"{folder}/index.html", (1, 1))
+        self.good(self.deploy("one", 1, spoil=tight))
+        self.assertEqual((os.stat(f"{self.live}/index.html").st_mode & 0o777, os.stat(f"{self.live}/Build").st_mode & 0o777), (0o644, 0o755))
+        self.assertGreater(os.path.getmtime(f"{self.live}/index.html"), time.time() - 60)
+
+    def test_a_build_that_did_not_arrive_whole_changes_nothing(self):
+        self.page(self.live, "hand")
+
+        def cut(folder): self.write(f"{folder}/Build/WebGL.data.br", "on")
+        def gone(folder): os.remove(f"{folder}/TemplateData/style.css")
+        def more(folder): self.write(f"{folder}/TemplateData/x", "x")
+        def bare(folder): os.remove(f"{folder}/.sha256")
+        def link(folder): os.symlink("/etc/passwd", f"{folder}/TemplateData/x")
+        for spoil in (cut, gone, more, bare, link):
+            with self.subTest(spoil.__name__):
+                self.assertEqual((self.deploy("one", 1, spoil=spoil).returncode, self.online(), self.links()), (1, "hand", (None, None)))
+        self.assertEqual(os.listdir(self.builds), [".deploy.lock"])
+
+    def test_a_build_without_one_of_its_parts_is_refused(self):
+        def without(name):
+            def spoil(folder):
+                (shutil.rmtree if os.path.isdir(f"{folder}/{name}") else os.remove)(f"{folder}/{name}")
+                with open(f"{folder}/.sha256") as f:
+                    left = [line for line in f if f"  ./{name}" not in line]
+                self.write(f"{folder}/.sha256", "".join(left))
+            return spoil
+        for name in ("index.html", "Build/WebGL.wasm.br", "licenses", "TemplateData"):
+            with self.subTest(name):
+                done = self.deploy("one", 1, spoil=without(name))
+                self.assertEqual((done.returncode, "lacks" in done.stderr, self.online()), (1, True, None))
+
+    def test_a_switch_that_is_killed_at_any_step_is_finished_by_the_next_run(self):
+        # This mv ends the script like a power cut, before or after the n-th rename since the note was written.
+        self.write(f"{self.home}/bin/mv", f"""#!/bin/bash
+[[ -f "{self.builds}/.switching" ]] || exec /usr/bin/mv "$@"
+read -r left when how < "{self.home}/cut"
+echo "$((left - 1)) $when $how" > "{self.home}/cut"
+[[ $left != 1 || $when != before ]] || {{ kill -$how $PPID; [[ $how != KILL ]] || exit; }}
+/usr/bin/mv "$@" || exit
+[[ $left != 1 || $when != after ]] || kill -$how $PPID
+""")
+        os.chmod(f"{self.home}/bin/mv", 0o755)
+        mixed = 0
+        for how in ("KILL", "HUP"):
+            for step in range(1, 6):  # old out, new in, index.html, previous, current
+                for when in ("before", "after") if how == "KILL" else ("before",):
+                    with self.subTest(f"{how} {when} {step}"):
+                        shutil.rmtree(self.builds, ignore_errors=True)
+                        self.write(f"{self.home}/cut", "0 - -")
+                        self.good(self.deploy("one", 1))
+                        self.good(self.deploy("two", 2))
+                        self.write(f"{self.home}/cut", f"{step} {when} {how}")
+                        done = self.deploy("three", 3)
+                        self.write(f"{self.home}/cut", "0 - -")
+                        if how == "HUP":  # a lost connection does not even break it off
+                            self.good(done)
+                        else:
+                            self.assertEqual(done.returncode, -signal.SIGKILL)
+                            mixed += self.online() is None
+                            self.assertIn("broke off", self.do("status").stderr)
+                            self.good(self.do("prepare"))
+                        self.assertEqual((self.online(), self.links()), ("three", ("20260103-000000", "20260102-000000")))
+                        self.good(self.do("rollback"))
+                        self.assertEqual(self.online(), "two")
+        self.assertGreater(mixed, 0)  # else this test cuts nowhere
+
+    def test_a_disk_that_fills_up_gets_its_room_back(self):
+        self.good(self.deploy("one", 1))
+        self.good(self.deploy("two", 2))
+        self.write(f"{self.home}/bin/cp", '#!/bin/bash\nmkdir "${@: -1}"; echo half > "${@: -1}/index.html"; echo "No space left on device" >&2; exit 1\n')
+        os.chmod(f"{self.home}/bin/cp", 0o755)
+        self.assertEqual((self.do("rollback").returncode, self.online()), (1, "two"))
+        self.assertEqual([n for n in os.listdir(self.builds) if n in (".next", ".gone", ".switching")], [])
+        os.remove(f"{self.home}/bin/cp")
+        os.mkdir(f"{self.builds}/.next")  # left by a power cut
+        self.good(self.do("prepare"))
+        self.assertFalse(os.path.exists(f"{self.builds}/.next"))
+        self.write(f"{self.home}/bin/df", "#!/bin/bash\necho head\necho disk 1 1 5000 99% /\n")
+        os.chmod(f"{self.home}/bin/df", 0o755)
+        done = self.do("rollback")
+        self.assertEqual((done.returncode, self.online()), (1, "two"))
+        self.assertIn("only 4 MB are free", done.stderr)
+
+    def test_a_damaged_release_in_the_note_does_not_block_the_way_back(self):
+        for name, day in (("one", 1), ("two", 2), ("three", 3)):
+            self.good(self.deploy(name, day))
+        self.good(self.do("rollback"))
+        self.write(f"{self.builds}/.switching", "20260103-000000\n")
+        self.write(f"{self.builds}/20260103-000000/Build/WebGL.data.br", "th")
+        os.remove(f"{self.live}/index.html")
+        done = self.good(self.do("prepare"))
+        self.assertIn("gone or damaged", done.stderr)
+        self.good(self.deploy("four", 4))
+        self.assertEqual((self.online(), self.links()), ("four", ("20260104-000000", "20260102-000000")))
+
+    def test_a_page_changed_by_hand_in_between_is_what_a_rollback_leaves(self):
+        self.good(self.deploy("one", 1))
+        self.good(self.deploy("two", 2))
+        shutil.rmtree(f"{self.live}/licenses")
+        self.page(self.live, "hand")
+        self.assertIn("by hand", self.do("status").stderr)
+        self.good(self.do("rollback"))
+        self.assertEqual(self.online(), "two")
+        self.good(self.do("rollback"))
+        self.assertEqual(self.online(), "hand")
+
+    def test_a_page_that_is_not_whole_is_replaced_and_not_kept(self):
+        self.page(self.live, "hand")
+        os.remove(f"{self.live}/Build/WebGL.data.br")  # an upload by hand that was cut off
+        self.assertIn("no copy of it is kept", self.good(self.deploy("one", 1)).stderr)
+        self.assertEqual((self.online(), self.links()), ("one", ("20260101-000000", None)))
+
+    def test_old_releases_go_but_never_the_two_that_are_needed(self):
+        for day in (1, 2, 3, 4):
+            self.good(self.deploy(f"p{day}", day, keep=1))
+        self.assertEqual(sorted(n for n in os.listdir(self.builds) if n[0] == "2"), ["20260103-000000", "20260104-000000"])
+
+    def test_a_proxy_that_serves_another_folder_is_refused_and_no_secret_told(self):
+        for line, code in (("WEBGL_BUILD_DIR=../client/Builds/WebGL", 1), ('WEBGL_BUILD_DIR="./webgl/"  # here', 0), ("WEBGL_BUILD_DIR=", 0), ("", 0), (f"WEBGL_BUILD_DIR={self.live}\r", 0)):
+            with self.subTest(line):
+                self.write(f"{self.home}/repo/infra/.env", f"JWT_SECRET=very-secret\n{line}\n")
+                done = self.do("prepare")
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertNotIn("secret", done.stdout + done.stderr)
 
 
 class OpsSnapshot(unittest.TestCase):

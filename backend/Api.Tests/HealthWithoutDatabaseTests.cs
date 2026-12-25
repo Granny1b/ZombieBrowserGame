@@ -86,7 +86,10 @@ public sealed class HealthWithoutDatabaseTests
             new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Default"] =
-                    $"Host=127.0.0.1;Port={((IPEndPoint)listener.LocalEndpoint).Port};Database=silent;Username=nobody;Password=not-a-secret",
+                    // No encryption asked for: else the driver may try once more without it just before its time is up, and this test
+                    // counts what the probe does.
+                    $"Host=127.0.0.1;Port={((IPEndPoint)listener.LocalEndpoint).Port};Database=silent;Username=nobody;Password=not-a-secret;"
+                    + "SSL Mode=Disable;GSS Encryption Mode=Disable",
                 ["Database:HealthCheckTimeoutSeconds"] = "2",
             },
             clock);

@@ -27,6 +27,9 @@ namespace Game.Tests.PlayMode
             private void LateUpdate() => Do?.Invoke();
         }
 
+        /// <summary>On a host another player's weapon has the simulation's clock too, like one's own.</summary>
+        public enum Whose { Own, AnothersOnAHost, AnothersOnAClient }
+
         private GameObject _player;
         private GameObject _camera;
         private RenderTexture _screen;
@@ -268,6 +271,262 @@ namespace Game.Tests.PlayMode
                 yield return Run(50, WeaponPhase.Ready);
                 Assert.That(() => view.Show(input, frame), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "weapon change");
             }
+        }
+
+        /// <summary>
+        /// ADR 046, K7: reloaded from empty the old magazine falls, once, and lies on the ground; with rounds left it stays in the
+        /// hand. Without the art the stand-ins do the same.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TheEmptyMagazine_FallsToTheGround_Once_AndIsGoneAfterAWhile()
+        {
+            IgnoreOnTheServer();
+            var floor = new GameObject("Floor", typeof(BoxCollider)) { layer = GameLayers.Level };
+            floor.transform.position = new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+            Physics.SyncTransforms(); // FishNet, in a test before this one, left Unity's own physics steps off
+            _camera.tag = "MainCamera"; // they fall only near it
+            var view = Create(AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset"), out var driver);
+            var visuals = AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>(Content + "Weapons/WeaponVisuals.asset");
+            var late = _player.AddComponent<AfterAnimation>();
+            var input = new WeaponViewInput { Anim = Ready(false) };
+            late.Do = () =>
+            {
+                driver.Drive(new CharacterAnimInput { Grounded = true }, 1f / 30f);
+                view.Show(input, 1f / 30f);
+            };
+
+            IEnumerator Reload(int index, bool empty, bool known)
+            {
+                input.WeaponIndex = index;
+                input.Anim = Ready(false);
+                input.Anim.StageSecondsLeft = known ? 0f : -1f;
+                for (var i = 0; i < 45; i++)
+                {
+                    yield return null;
+                }
+
+                var weapon = _catalog.Weapons[index];
+                (input.Anim.Phase, input.Anim.MagazineEmpty) = (WeaponPhase.Reloading, empty);
+                for (var left = (empty ? weapon.ReloadEmptyMs : weapon.ReloadTacticalMs) / 1000f; left > 0f; left -= 1f / 30f)
+                {
+                    input.Anim.StageSecondsLeft = known ? left : -1f;
+                    yield return null;
+                }
+
+                input.Anim = Ready(false);
+                input.Anim.StageSecondsLeft = known ? 0f : -1f;
+                yield return null;
+            }
+
+            var before = Time.timeScale;
+            var dropping = 0;
+            try
+            {
+                for (var index = 0; index < _catalog.Weapons.Length; index++)
+                {
+                    var weapon = _catalog.Weapons[index];
+                    if (weapon.IsMelee || weapon.PerShellReload)
+                    {
+                        continue;
+                    }
+
+                    Assert.IsTrue(visuals.TryFind(weapon.ModelId, string.Empty, out var entry));
+                    Assert.IsTrue(visuals.TryFindFeel(weapon.ModelId, entry.Hold, out var feel));
+                    yield return Reload(index, false, true);
+                    Assert.AreEqual(0, FallingMagazines.Shown, weapon.Id + ": there were rounds in it");
+                    yield return Reload(index, false, false);
+                    Assert.AreEqual(0, FallingMagazines.Shown, weapon.Id + ": of another player nobody knows");
+                    yield return Reload(index, true, true);
+                    Assert.AreEqual(feel.DropsMagazine ? 1 : 0, FallingMagazines.Shown, weapon.Id);
+                    if (!feel.DropsMagazine)
+                    {
+                        continue;
+                    }
+
+                    dropping++;
+                    yield return new WaitForSeconds(1f);
+                    var magazine = GameObject.Find("Magazines on the ground").GetComponentInChildren<MeshRenderer>();
+                    Assert.AreEqual(0f, magazine.bounds.min.y, 0.02f, weapon.Id + ": on the floor");
+                    Assert.Less(magazine.bounds.size.y, 0.09f, weapon.Id + ": on its side");
+                    Assert.Less(new Vector2(magazine.bounds.center.x, magazine.bounds.center.z).magnitude, 1.5f, weapon.Id + ": beside the player");
+                    Assert.IsNull(magazine.GetComponent<Collider>());
+                    Time.timeScale = 20f;
+                    yield return new WaitForSeconds(FallingMagazines.Seconds);
+                    Time.timeScale = before;
+                    yield return null;
+                    Assert.AreEqual(0, FallingMagazines.Shown, weapon.Id + ": gone");
+                }
+
+                Assert.Greater(dropping, 0, "none of them drops one");
+
+                // A handful at most, and once they are made a new one costs nothing.
+                var part = view.Weapon.GetComponentInChildren<MeshRenderer>();
+                var camera = part.bounds.center;
+                for (var i = 0; i < FallingMagazines.Most + 2; i++)
+                {
+                    Assert.IsTrue(FallingMagazines.Drop(part, 0f, camera));
+                    yield return null;
+                }
+
+                Assert.AreEqual(FallingMagazines.Most, FallingMagazines.Shown);
+                Assert.That(() => { FallingMagazines.Drop(part, 0f, camera); }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+                Assert.IsFalse(FallingMagazines.Drop(part, 0f, camera + Vector3.right * (FallingMagazines.Near + 1f)), "nobody would see it");
+            }
+            finally
+            {
+                Time.timeScale = before;
+                Object.Destroy(floor);
+                Object.Destroy(GameObject.Find("Magazines on the ground"));
+            }
+        }
+
+        /// <summary>
+        /// ADR 046: before a wall the weapon is folded, a shot has it up at once and begins where it is then, and looking it over
+        /// may be left at any moment. Nothing is allocated.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator AWallFoldsTheWeapon_AShotRaisesIt_AndLookingItOverMayEndAnyTime([Values] Whose whose)
+        {
+            IgnoreOnTheServer();
+            var registry = AssetDatabase.LoadAssetAtPath<AssetRegistry>(Content + "AssetRegistry.asset");
+            var body = AssetRegistry.Resolve(AssetRegistry.PlayerCharacterId, registry);
+            if (body == null || AssetRegistry.Resolve(TransferSet.IdOf(AssetRegistry.PlayerCharacterId), registry) == null)
+            {
+                Assert.Ignore("no local moves on this machine");
+            }
+
+            const float frame = 1f / 60f;
+            var view = Create(registry, out var driver);
+            _camera.transform.position = new Vector3(3f, 1.2f, 0f);
+            _camera.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.transform.SetParent(_player.transform); // goes with it
+            wall.layer = GameLayers.Level;
+            wall.transform.localScale = new Vector3(4f, 6f, 0.2f);
+            wall.transform.position = new Vector3(0f, 0f, 1.1f);
+            wall.SetActive(false);
+            var late = _player.AddComponent<AfterAnimation>();
+            var input = new WeaponViewInput { Own = whose == Whose.Own, Anim = Ready(false) };
+            input.Anim.StageSecondsLeft = whose == Whose.AnothersOnAClient ? -1f : 0f;
+            var worst = 0f;
+            Vector3 right = default, left = default;
+            late.Do = () =>
+            {
+                driver.Drive(new CharacterAnimInput { Grounded = true }, frame);
+                view.Show(input, frame);
+                Vector3 r = view.RightArm.PalmPosition, l = view.LeftArm.PalmPosition;
+                worst = Mathf.Max(worst, Mathf.Max(Vector3.Distance(r, right), Vector3.Distance(l, left)));
+                (right, left) = (r, l);
+            };
+
+            IEnumerator Run(int frames)
+            {
+                for (var i = 0; i < frames; i++)
+                {
+                    yield return null;
+                }
+            }
+
+            for (var index = 0; index < _catalog.Weapons.Length; index++)
+            {
+                var id = _catalog.Weapons[index].Id;
+                input.WeaponIndex = index;
+                yield return Run(90);
+                Assert.AreEqual(0f, view.Fold, id);
+                view.TryGetMuzzle(out var held);
+
+                worst = 0f;
+                wall.SetActive(true);
+                Physics.SyncTransforms();
+                yield return Run(60);
+                Assert.Greater(view.Fold, 0.95f, id);
+                Assert.Less(worst, 0.05f, $"{id}: a hand jumps when it is folded");
+                if (!_catalog.Weapons[index].IsMelee)
+                {
+                    Assert.IsTrue(view.TryGetFeel(out var feel), id);
+                    Assert.Less(view.Weapon.forward.y, -Mathf.Sin((feel.WallPitch - 5f) * Mathf.Deg2Rad), id);
+                    view.Shot();
+                    yield return Run(1);
+                    view.TryGetMuzzle(out var fired);
+                    Assert.Less(Vector3.Distance(fired, held), 0.2f, $"{id}: the shot begins where the weapon is going");
+                    yield return Run(6);
+                    Assert.Less(view.Fold, 0.1f, $"{id}: up at once");
+                    yield return Run(20);
+                    Assert.Less(view.Fold, 0.01f, $"{id}: and it stays up");
+                    yield return Run(120);
+                    Assert.Greater(view.Fold, 0.9f, id);
+                }
+
+                Assert.That(() => view.Show(input, frame), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "folded");
+                wall.SetActive(false);
+                Physics.SyncTransforms();
+                yield return Run(60);
+                Assert.AreEqual(0f, view.Fold, id);
+
+                var most = 0f;
+                foreach (var until in new[] { 10, 12, 15, 18, 20, 22, 34, 46, 58, 70, 82, 94 })
+                {
+                    worst = 0f;
+                    for (var i = 0; i < until; i++)
+                    {
+                        view.Inspect = i / 100f;
+                        yield return null;
+                    }
+
+                    view.Inspect = -1f;
+                    yield return Run(5);
+                    view.Inspect = 0f; // again, before the hands are back
+                    yield return Run(20);
+                    view.Inspect = -1f;
+                    yield return Run(15);
+                    most = Mathf.Max(most, worst);
+                }
+
+                // Through a strong scope one's own weapon stays up. Another one's does not care who looks at it through one.
+                if (index == 0)
+                {
+                    try
+                    {
+                        CameraZoom.Set(3f);
+                        wall.SetActive(true);
+                        Physics.SyncTransforms();
+                        yield return Run(60);
+                        Assert.AreEqual(whose == Whose.Own ? 0f : 1f, view.Fold, 0.05f, "through a scope");
+                    }
+                    finally
+                    {
+                        CameraZoom.Set(1f);
+                    }
+                }
+
+                // A body that falls lets the fold go little by little: the camera stands back by it.
+                if (index == 0)
+                {
+                    var alive = late.Do;
+                    wall.SetActive(true);
+                    Physics.SyncTransforms();
+                    yield return Run(60);
+                    var folded = view.Fold;
+                    late.Do = () => view.Fall(_player.transform, 0f, frame);
+                    yield return Run(1);
+                    Assert.That(view.Fold, Is.InRange(folded - 0.2f, folded - 0.05f), "the camera would jump");
+                    yield return Run(20);
+                    Assert.AreEqual(0f, view.Fold);
+                    wall.SetActive(false);
+                    Physics.SyncTransforms();
+                    late.Do = alive;
+                    yield return Run(60);
+                }
+
+                Debug.Log($"[Inspect End] {id} {most * 1000f:0} mm in a frame");
+                Assert.Less(most, 0.05f, $"{id}: a hand jumps when it is no longer looked over");
+                view.Inspect = 0.5f;
+                yield return Run(20);
+                Assert.That(() => view.Show(input, frame), UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not), "looked over");
+                view.Inspect = -1f;
+            }
+
         }
 
         /// <summary>A remote player swaps the gun in the hands with one in its backpack: the old one is not carried any more.</summary>

@@ -71,7 +71,7 @@ namespace Game.Player
             if (info.Killed)
             {
                 GameAudio.PlayOwn("sfx.hit.kill");
-                if (Rig != null) Rig.Shot(GameFeel.Active.KillKick);
+                if (Rig != null) Rig.Kick(GameFeel.Active.KillKick);
             }
 
             if (now < _nextHit)

@@ -111,7 +111,8 @@ namespace Game.Tests.EditMode
             // Review round 4: the server's direction bound only covers a camera ray within ParallaxRadius of the eye.
             var camera = AssetDatabase.LoadAssetAtPath<ThirdPersonCameraDefinition>(Folder + "/PlayerCamera.asset");
             var hitboxes = AssetDatabase.LoadAssetAtPath<HitboxLayoutDefinition>(Folder + "/PlayerHitboxes.asset");
-            Assert.That(ThirdPersonCameraDefinition.ParallaxProblem(camera.Settings, hitboxes.Shots), Is.Null);
+            var visuals = AssetDatabase.LoadAssetAtPath<Game.Weapons.WeaponVisualDefinition>("Assets/Game/Content/Weapons/WeaponVisuals.asset");
+            Assert.That(ThirdPersonCameraDefinition.ParallaxProblem(camera.Settings, hitboxes.Shots, visuals.Feels), Is.Null);
             Assert.That(hitboxes.Shots.NearMissMargin, Is.EqualTo(0.1f), "the committed asset has the new field");
         }
 
@@ -151,6 +152,10 @@ namespace Game.Tests.EditMode
                 animation.Settings = CharacterAnimationSettings.Default;
                 animation.Settings.SpinePitchWeight = animation.Settings.ChestPitchWeight = animation.Settings.UpperChestPitchWeight = 0.6f;
                 Assert.That(animation.Validate(), Has.Some.Contains("add up to"));
+
+                animation.Settings = CharacterAnimationSettings.Default;
+                (animation.Settings.HardLandingSpeed, animation.Settings.BrakeSpeed, animation.Settings.SlowSpeed) = (5f, 1f, 0f);
+                Assert.That(animation.Validate(), Has.Some.Contains("hard landing").And.Some.Contains("brake speed").And.Some.Contains("slow speed"));
             }
             finally
             {

@@ -106,6 +106,37 @@ namespace Game.Weapons
             ("weight", "Weight", 1000f, " kg"),
         };
 
+        /// <summary>The names in "(feel): name is value, it must be min to max.", as the tool calls them, what to multiply by, and the unit.</summary>
+        private static readonly (string Name, string Plain, float Times, string Unit)[] Feels =
+        {
+            ("kick", "Jumps up", 1f, " degrees"),
+            ("kick back", "Jumps back", 100f, " cm"),
+            ("chest", "The chest gives way", 1f, " degrees"),
+            ("chest turn", "The chest turns", 1f, " degrees"),
+            ("settle time", "Back in place after", 1f, " s"),
+            ("calmer crouched", "Calmer when crouched", 100f, " %"),
+            ("time to look it over", "Looking it over", 1f, " s"),
+            ("fold at a wall", "Turns down at a wall", 1f, " degrees"),
+            ("camera distance", "The camera behind the shoulder", 1f, " m"),
+            ("field of view", "Field of view while aiming", 1f, " degrees"),
+            ("camera beside", "The camera beside the head", 100f, " cm"),
+            ("camera above", "The camera above the eyes", 100f, " cm"),
+            ("time to aim", "Time to aim", 1f, " s"),
+            ("widening at a shot", "The picture widens", 1f, " degrees"),
+            ("push at a shot", "The camera moves back", 100f, " cm"),
+            ("roll at a shot", "The picture tilts", 1f, " degrees"),
+        };
+
+        private static string Feel(Match match)
+        {
+            var known = Feels.FirstOrDefault(f => f.Name == match.Groups[1].Value);
+            return known.Name == null
+                ? match.Value
+                : $"How it feels - {known.Plain}: {Value(2)} is not possible. It must be {Value(3)} to {Value(4)}{known.Unit}.";
+
+            string Value(int group) => (float.Parse(match.Groups[group].Value) * known.Times).ToString("0.##"); // written on this computer, too
+        }
+
         private static readonly Regex Range = new Regex(@"^(?<name>.+) (?<value>-?\d+) must be (?<min>-?\d+)\.\.(?<max>-?\d+)\.$");
 
         private static readonly (Regex Says, Func<Match, string> Plain)[] Rules =
@@ -139,6 +170,11 @@ namespace Game.Weapons
             (new Regex(@"^A headshot kills in one shot"), m => "One hit on the head kills. Only sniper rifles may do that."),
             (new Regex(@"^(A melee weapon belongs|Only melee weapons go)"),
                 m => "Where it is carried does not fit the type. Choose \"Where it is carried\" again on the tab Basics."),
+            (new Regex(@"^\S* ?\(feel\): (.+) is (\S+), it must be (\S+) to (\S+)\.$"), Feel),
+            (new Regex(@"^\S* ?\(feel\): listed twice"), m => "How it feels is written down twice. Take one of them out of the file WeaponVisuals."),
+            (new Regex(@"^Shoulder offset (\S+) m.* is beyond the hitbox definition's parallax radius \((\S+) m\)"),
+                m => $"The camera goes too far from the head while aiming or changing the shoulder: {m.Groups[1].Value} m, and the game allows {m.Groups[2].Value} m. " +
+                     "Shots at things close by would not count. Make \"Beside the head\" or \"Above the eyes\" smaller on the tab Handling."),
             (new Regex(@"is listed twice|^listed twice"), m => "It is in the list of weapons twice."),
             (new Regex(@"no weapon with this id"), m => "There is an item for a weapon that does not exist any more."),
         };

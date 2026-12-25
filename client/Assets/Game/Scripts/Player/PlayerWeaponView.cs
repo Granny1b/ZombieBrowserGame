@@ -11,6 +11,9 @@ namespace Game.Player
     /// <summary>What <see cref="PlayerWeaponView.Show"/> needs each frame.</summary>
     public struct WeaponViewInput
     {
+        /// <summary>The player at this screen, not another one: only he looks through the scope.</summary>
+        public bool Own;
+
         /// <summary>Catalog index of the weapon in the hands (-1 = none).</summary>
         public int WeaponIndex;
 
@@ -67,6 +70,7 @@ namespace Game.Player
             public Bounds Box; // its parts together, its own space
             public WeaponVisualDefinition.Entry Entry;
             public WeaponVisualDefinition.HoldProfile Hold;
+            public WeaponFeel Feel;
             public WeaponAnimTimings Timings;
             public Transform Slide, Bolt, Magazine;
             public Vector3 SlideRest, BoltRest, MagazineRest;
@@ -155,6 +159,7 @@ namespace Game.Player
         private float _lastProgress;
         private bool _handles; // last frame the arms were posed by it
         private float _sprinting, _sprintingSpeed; // 0..1: in the carry of a sprint
+        private float _lowCarry; // 0..1: that carry is the handling's, not the pose model's
         private float _handled = 1f; // 0..1: posed by the handling, not by the pose model
         private float _breath;
         private TransferSet _moves;
@@ -322,7 +327,7 @@ namespace Game.Player
 
         /// <summary>
         /// The muzzle of the weapon in the hands; false without one (unarmed, melee). Read it after <see cref="Show"/> of the
-        /// frame the shot is drawn in. A shot out of a sprint is drawn from where the weapon will be in a moment.
+        /// frame the shot is drawn in. A shot out of a sprint, or before a wall, is drawn from where the weapon will be in a moment.
         /// </summary>
         public bool TryGetMuzzle(out Vector3 muzzle)
         {
@@ -333,7 +338,7 @@ namespace Game.Player
             }
 
             var point = _current.Entry.MuzzlePosition + Vector3.forward * _current.LongerBy;
-            muzzle = _model.Fired ? _muzzleFrame + _muzzleOrbit * _model.Level.Position + _muzzleLook * (Quaternion.Euler(_model.Level.Euler) * point)
+            muzzle = PutAside ? _muzzleFrame + _muzzleOrbit * _model.Level.Position + _muzzleLook * (Quaternion.Euler(_model.Level.Euler) * point)
                 : _current.Transform.TransformPoint(point);
             return true;
         }
@@ -561,6 +566,7 @@ namespace Game.Player
             FollowBody();
             if (_current == null)
             {
+                AtRest(input, false, dt);
                 SwingWithTheLeg();
                 _shownStance = Vector3.zero;
                 _driver?.SetStance(0f, 0f, 0f, 0f);
@@ -573,7 +579,7 @@ namespace Game.Player
             _model.SetVisual(_current.Hold, _current.Entry);
 #endif
             var anim = input.Anim;
-            anim.Crouching = input.Posture == Posture.Crouch;
+            anim.Crouching = input.Posture == Posture.Crouch && !(_driver != null && _driver.LegsHang); // back and hands go with the legs
             Motion(ref anim, input.AimPitch, dt);
             _model.Transfers = _transfer != null && _current.Moves != null && _current.Mount != null;
             var pose = _model.Update(anim, dt);
@@ -602,6 +608,7 @@ namespace Game.Player
                 _movingStage = _model.ShownStage;
             }
 
+            AtRest(input, moving, dt);
             _weaponSeam.Step(dt);
             _rightSeam.Step(dt);
             _leftSeam.Step(dt);
@@ -614,12 +621,16 @@ namespace Game.Player
             // Carried in a sprint the pose model has it. The way between is longer than its own, so it takes a little longer.
             _sprinting = dt <= 0f ? _sprinting
                 : Mathf.SmoothDamp(_sprinting, _model.SprintWeight, ref _sprintingSpeed, _model.ShotIsDue ? 0.015f : 0.055f, float.PositiveInfinity, dt);
-            var handled = handles ? _handled * (1f - _sprinting) : 0f;
+            // Only the axe is carried as the artist has it: a gun that low bends the wrists too far and is in the vest (ADR 046).
+            var low = _current.Entry.Hold == WeaponHold.TwoHandedMelee && _current.Feel.SettleSeconds > 0f && !input.Anim.Vaulting;
+            _lowCarry = Mathf.MoveTowards(_lowCarry, low ? 1f : 0f, dt / 0.1f);
+            var handled = handles ? _handled * (1f - _sprinting * (1f - _lowCarry)) : 0f;
             var lent = _driver != null ? 1f - _driver.LookShare : 0f; // what the driver left out of this frame's back
             if (handles)
             {
                 _breath = Mathf.Repeat(_breath + dt / (IsLong(_current) || IsSidearm(_current) ? 2.4f : 2f), 1f);
-                _handling.Turn(_current.Entry, _current.Hold, _current.Moves, Handled(input), lent, transform.rotation);
+                Sway(dt);
+                _handling.Turn(_current.Entry, _current.Hold, _current.Moves, Handled(input), lent, transform.rotation, _current.Feel);
             }
 
             if (moving && seen)
@@ -635,7 +646,9 @@ namespace Game.Player
             }
 
             _shownStance = new Vector3(pose.TorsoYaw, pose.HeadTilt, pose.TorsoPitch) * _stance;
-            _driver?.SetStance(_shownStance.x, _shownStance.y, _shownStance.z, pose.Steady, pose.HipShift, pose.HipYaw, pose.Aimed * _stance);
+            // The handling's kick has the shoulder give way, not the hips. (What an axe does with them is its blow.)
+            var hips = _current.Entry.Hold == WeaponHold.TwoHandedMelee ? pose.HipShift : pose.HipShift * (1f - handled);
+            _driver?.SetStance(_shownStance.x, _shownStance.y, _shownStance.z, pose.Steady, hips, pose.HipYaw, pose.Aimed * _stance);
             _driver?.SetStep(pose.Step);
             var recorded = _upperChest != null && _driver != null ? pose.Recorded : 0f;
             if (recorded > 0f)
@@ -704,7 +717,7 @@ namespace Game.Player
             {
                 var worked = pose;
                 _handling.Place(feet, body, _current.BoltRest, ref worked, out var handPlace, out var handTurn);
-                handPlace += orbit * _model.CarryPath * (_sprinting * (1f - _sprinting));
+                handPlace += orbit * _model.CarryPath * (_sprinting * (1f - _sprinting) * (1f - _lowCarry));
                 place = Vector3.Lerp(place, handPlace, handled);
                 turn = Quaternion.Slerp(turn, handTurn, handled);
                 pose = hands ? worked : pose;
@@ -764,6 +777,7 @@ namespace Game.Player
             {
                 _rightKnown = false;
                 _rightSeam = _leftSeam = default;
+                DropMagazine(pose);
                 return; // nobody sees the arms; the weapon stays placed for the muzzle
             }
 
@@ -795,6 +809,8 @@ namespace Game.Player
                     Feed(pose);
                 }
             }
+
+            DropMagazine(pose);
         }
 
         /// <summary>
@@ -817,7 +833,8 @@ namespace Game.Player
             {
                 Aim = _model.AimWeight, Crouch = _crouch, Pitch = input.AimPitch, Breath = _breath, SinceShot = _model.SinceShot,
                 ShotInterval = _current.Timings.ShotInterval, Reload = part, Progress = _model.StageProgress,
-                MagazineEmpty = input.Anim.MagazineEmpty, Carry = _sprinting,
+                MagazineEmpty = input.Anim.MagazineEmpty, Carry = _sprinting * (1f - _lowCarry), Run = _sprinting * _lowCarry, Fold = Fold, Inspect = _inspected,
+                InspectWeight = Mathf.SmoothStep(0f, 1f, _inspecting), Sway = _sway,
             };
         }
 
@@ -1568,6 +1585,7 @@ namespace Game.Player
 
             model.Entry = entry;
             model.Hold = _visuals.FindHold(entry.Hold);
+            _visuals.TryFindFeel(model.ModelId, entry.Hold, out model.Feel);
             return model.Hold != null;
         }
 

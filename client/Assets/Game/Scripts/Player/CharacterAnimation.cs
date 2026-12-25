@@ -48,12 +48,33 @@ namespace Game.Player
         public const string Vaulting = "Vaulting";
 
         /// <summary>
-        /// Float, never set: its default is the speed (m/s) of the ring of slow side and back steps in the generated controller,
+        /// Float, never set: its default is the speed (m/s) of the slow side and back steps in the generated controller,
         /// 0 without one. Those steps have their own knee clearance.
         /// </summary>
         public const string StepSpeed = "StepSpeed";
 
-        /// <summary>Every name above, for generators and tests.</summary>
+        /// <summary>Float, degrees: how far the ground rises along the way the character goes (negative = downhill).</summary>
+        public const string Slope = "Slope";
+
+        /// <summary>Float 0..1: how hard the newest landing was; blends the soft and the hard landing.</summary>
+        public const string LandHard = "LandHard";
+
+        /// <summary>Bool: the character just stopped and settles; false again the moment it moves.</summary>
+        public const string Stopping = "Stopping";
+
+        /// <summary>Float: 0 = stops on the left foot, 1 = on the right one, 2 = out of a sprint.</summary>
+        public const string StopKind = "StopKind";
+
+        /// <summary>
+        /// Float 0..1: the slow steps may show. A player who starts to run or stops passes through their speed in a few frames,
+        /// and two strides that begin there would only make him stumble.
+        /// </summary>
+        public const string Slow = "Slow";
+
+        /// <summary>Names a controller only has when it has the clips for them.</summary>
+        public static readonly string[] Optional = { Slope, LandHard, Stopping, StopKind, Slow };
+
+        /// <summary>The names every controller has, for generators and tests.</summary>
         public static readonly string[] All = { MoveX, MoveZ, Speed, Grounded, Jump, Land, Posture, CrouchBlend, AimPitch, Aiming, Vaulting, StepSpeed };
     }
 
@@ -83,6 +104,9 @@ namespace Game.Player
 
         /// <summary>A vault is running (step S12).</summary>
         public bool Vaulting;
+
+        /// <summary>The body falls or lies (<c>DeathPose</c>): its legs neither stand on a hill nor come to a stop.</summary>
+        public bool Dead;
     }
 
     /// <summary>What <see cref="GroundedEdgeDetector.Update"/> saw this frame.</summary>
@@ -162,6 +186,42 @@ namespace Game.Player
         }
     }
 
+    /// <summary>
+    /// Says when a character came to a stop out of a run, and for how long it settles. Moving again ends it at once, so the
+    /// picture never holds a player back. Pure, one per character.
+    /// </summary>
+    public sealed class StopDetector
+    {
+        /// <summary>Standing below, moving above (m/s): a remote player's speed is only known to 0.23 m/s.</summary>
+        private const float Stands = 0.4f, Moves = 0.6f;
+
+        /// <summary>How long ago the speed may have been that is stopped from, and how long the settling clip is shown (seconds).</summary>
+        private const float Memory = 0.3f, Settle = 0.42f;
+
+        private float _top, _age, _left;
+
+        public bool Stopping => _left > 0f;
+
+        /// <summary>True in the frame a stop begins; <paramref name="from"/> = the speed it was stopped from.</summary>
+        public bool Update(float speed, float stopSpeed, bool canStop, float dt, out float from)
+        {
+            from = _top;
+            if (speed >= _top || (_age += dt) > Memory)
+            {
+                (_top, _age) = (speed, 0f);
+            }
+
+            _left = !canStop || speed > Moves ? 0f : Mathf.Max(0f, _left - dt);
+            if (!canStop || speed > Stands || from < stopSpeed)
+            {
+                return false;
+            }
+
+            (_top, _age, _left) = (0f, 0f, Settle);
+            return true;
+        }
+    }
+
     /// <summary>The animation maths, pure (tested in <c>Game.Tests.EditMode.CharacterAnimationTests</c>).</summary>
     public static class CharacterAnimationMath
     {
@@ -174,6 +234,24 @@ namespace Game.Player
             var local = Quaternion.Euler(0f, -yawDegrees, 0f) * new Vector3(worldVelocity.x, 0f, worldVelocity.z);
             return new Vector2(local.x, local.z);
         }
+
+        /// <summary>
+        /// A steady pace at which the slow steps are shown, or a start towards one: <paramref name="speed"/> (m/s) that does not change
+        /// by more than a slow start does (<paramref name="change"/>, m/s a second, smoothed).
+        /// </summary>
+        public static bool IsSlow(float speed, float change, in CharacterAnimationSettings settings) => speed < settings.SlowSpeed && change < 12f;
+
+        /// <summary>
+        /// Degrees the ground rises along <paramref name="way"/> (world, its height ignored), from its rise per metre along X and Z.
+        /// </summary>
+        public static float SlopeAlong(Vector2 rise, Vector3 way)
+        {
+            var length = new Vector2(way.x, way.z).magnitude;
+            return length < 1e-3f ? 0f : Mathf.Atan((rise.x * way.x + rise.y * way.z) / length) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>The rise per metre along X and Z of ground with <paramref name="normal"/>; flat for a wall.</summary>
+        public static Vector2 Rise(Vector3 normal) => normal.y < 0.6f ? Vector2.zero : new Vector2(-normal.x, -normal.z) / normal.y;
 
         /// <summary>
         /// One frame of parameter smoothing: <paramref name="current"/> follows <paramref name="target"/> with

@@ -794,7 +794,7 @@ function answerTimes(v) {
     h("h2", {}, "How long the API's answers take"),
     table(["Route", "Last hour ", "p50 ms ", "p99 ms ", "Slowest ", "Failed ", "24 hours ", "p50 ms ", "p99 ms ", "Slowest ", "Failed "],
       (v.routes || []).map(r => [h("span", { class: "mono" }, r.route), ...cells(r.hour), ...cells(r.day)]), "Nobody asked for anything yet."),
-    h("p", { class: "note" }, "p50: half of the answers were faster. p99: 99 of 100 were. Failed: the API answered with an error of its own (500 or higher). "
+    h("p", { class: "note" }, "p50: half of the answers were faster. p99: 99 of 100 were. Failed: the API answered with an error of its own (500 or higher), or the caller gave up after a long wait. "
       + "\"Last hour\" is this clock hour and the one before."),
   ];
 }

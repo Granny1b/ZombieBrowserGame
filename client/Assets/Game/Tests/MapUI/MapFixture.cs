@@ -40,7 +40,6 @@ namespace Game.MapUI.Tests
     internal sealed class MapFixture : IDisposable
     {
         private readonly GameObject _hud, _camera, _map;
-        private float _now;
 
         public readonly FakeMotor Motor = new FakeMotor();
         public readonly HudContext Context;
@@ -49,6 +48,9 @@ namespace Game.MapUI.Tests
         public readonly FakeMarkers Markers = new FakeMarkers();
         public readonly MapInfo Map;
         public bool KeysAreFree = true, HasMotor = true;
+
+        /// <summary>The clock of the frames, which the missions run on too.</summary>
+        public float Now;
 
         public MapFixture()
         {
@@ -93,7 +95,7 @@ namespace Game.MapUI.Tests
         public void Size(float width, float height) => ((RectTransform)_hud.transform).sizeDelta = new Vector2(width, height);
 
         public HudFrame Frame() => new HudFrame(HasMotor ? Motor : null, _camera.GetComponent<Camera>(), HasMotor,
-            KeysAreFree && GameScreens.Current == null, _now += 0.02f);
+            KeysAreFree && GameScreens.Current == null, Now += 0.02f);
 
         public void Put(Vector3 feet, float yaw = 0f)
         {

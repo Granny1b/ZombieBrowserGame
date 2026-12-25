@@ -113,7 +113,7 @@ An Infestation-style, persistent, third-person zombie survival PvP game. Plays i
 │   ├── docker-compose.yml       # postgres, api, proxy (game servers from Phase 1)
 │   ├── proxy/                   # Caddyfile
 │   ├── webgl/                   # WebGL build served at / on the VM (contents git-ignored)
-│   └── scripts/                 # setup-vm, deploy-gameserver.ps1 + gameserver-release, backup-db, restore-db
+│   └── scripts/                 # setup-vm, deploy-gameserver.ps1 + gameserver-release, deploy-web.ps1 + web-release, backup-db, restore-db
 ├── docs/
 │   ├── roadmap.md
 │   └── decisions/               # ADRs (one file per decision)
@@ -272,6 +272,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [x] Breakable shop windows at Pacific Mall: every gun and the axe break them, the bullet goes on, zombies hear it, whole glass hides you from zombies and loot, repaired after 15 min with nobody near ([ADR 024](decisions/024-breakable-windows.md)).
 - [ ] Missions at the stations of the map ([ADR 013](decisions/013-missions.md), [ADR 029](decisions/029-more-missions-and-a-mission-list.md), [ADR 033](decisions/033-thirty-missions.md)). Thirty of 31 work, with crates as rewards, the Mission Editor and a mission list on the map (M) and at the quest giver; not yet played by hand. Open: mission 21 (both its places lie in the safe zone). Steps and waiting times survive a server restart, and a step can ask for guards ([ADR 039](decisions/039-mission-progress.md); eight missions have one, ADR 038). Parties share steps ([ADR 019, game half](decisions/019-party-in-the-game.md) G7)
 - [x] The player's look: helmet, vest and backpack are seen by everybody, weapons on back and thigh, new draw, holster, aim, fire, reload and slow side steps ([ADR 028](decisions/028-the-hunters-look.md)).
+- [x] The Hunter's handling and movement: a kick, an aiming camera and a feel for every weapon, changed in the Weapon Creator; folded before a wall, looked over with V, empty magazines fall; slow steps in all directions, hills, landings and stops ([ADR 046](decisions/046-hunter-handling-and-movement.md)). Built, not online yet.
 - [x] Map on M with zones, missions and markers; markers on the compass ([ADR 018](decisions/018-map-and-compass.md)).
 - [x] Chat: everybody, nearby (60 m) and party; the server decides who reads a line ([ADR 016](decisions/016-chat.md)).
 - [x] Friends, party (up to 4) and lobby: start together, no harm between members, their places and health, shared missions ([ADR 019, game half](decisions/019-party-in-the-game.md)). The API for friends, blocks, parties of four, the common start, roles, mute and ban: built and tested ([ADR 019, API half](decisions/019-friends-party-lobby.md)); the game half is package P7, the admin panel P3. A block set in the menu counts in the All and Near chat and for trade questions, both ways, not in the chat with admins ([ADR 042](decisions/042-fair-play.md))
@@ -293,7 +294,7 @@ Status: first part brought forward, [ADR 006](decisions/006-zombies-limb-loss.md
 - [ ] Nightly PostgreSQL backups + restore test. The nightly backup runs on the VM since 2026-12-17; the weekly restore test is `infra/scripts/restore-test.sh` ([ADR 022](decisions/022-developer-dashboard.md) D8): tick this once its cron job (`setup-vm.sh --ops-cron`) has run on the VM
 - [ ] Logs + metrics (tick time, players, bandwidth, API latency) — e.g. Grafana + Prometheus or a simple dashboard. The developer dashboard ([ADR 022](decisions/022-developer-dashboard.md)) shows runs, players in the world, refusals and table sizes (phase 1, read only), and the server's disk, memory, containers, backups and each game server's players, tick rate and bandwidth from its stats line, with alerts to an optional webhook (phase 2); open: API latency, and the game server reporting its numbers itself instead of its log (phase 4) Since [ADR 036](decisions/036-server-protects-itself.md) it also has a day of curves per game server and the time answers take per route.
 - [x] Flood guard, 24 places, 10 connections per address, an invite code for new accounts (off) ([ADR 036](decisions/036-server-protects-itself.md)).
-- [ ] Deploy script: build → upload → rolling restart; version check (client must match server)
+- [ ] Deploy script: build → upload → rolling restart; version check (client must match server). The web page has a safe deploy of its own since 2026-12-24 (`infra/scripts/deploy-web.ps1`: releases, checksums, moved in by renames, `-Rollback`). Still open: a rolling restart of the game server
 - [ ] Desktop client download page + auto-version check
 - **Milestone:** friends can play from a URL without you touching anything.
 

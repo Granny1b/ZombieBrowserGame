@@ -17,6 +17,7 @@ namespace Game.MapUI
         private readonly ClientMissions _missions;
         private bool _inGame;
         private Vector3 _feet;
+        private float _now;
 
         public MissionMarkers(ClientMissions missions) => _missions = missions;
 
@@ -24,6 +25,7 @@ namespace Game.MapUI
 
         public void Update(in HudFrame frame)
         {
+            _now = frame.Now;
             _inGame = frame.Motor != null;
             _feet = _inGame ? frame.Motor.State.Position : Vector3.zero;
         }
@@ -41,7 +43,7 @@ namespace Game.MapUI
             var chosen = MissionChoice.Find(_missions, _feet);
             for (var i = 0; i < places.Count; i++)
             {
-                if (!places.Has(i) || _missions.WaitSeconds(i, Time.time) > 0)
+                if (!places.Has(i) || _missions.WaitSeconds(i, _now) > 0)
                 {
                     continue;
                 }

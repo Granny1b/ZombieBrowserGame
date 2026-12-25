@@ -52,6 +52,7 @@ An ADR records one significant architecture decision: its context, the options w
 | [043](043-the-evening-rehearsed-by-bots.md) | The evening with 20 players is played by bots first | Accepted | 2026-12-23 |
 | [044](044-weather.md) | Weather, the same for everybody on a server: state and schedule on the server, light, fog and our own shaders, a World page for admins | Stage 1 built, online, off by default | 2026-12-23 |
 | [045](045-weapon-changes-from-the-admin-panel.md) | Weapon changes from the admin panel, a restart with a countdown, and better tools for admins | Accepted | 2026-12-24 |
+| [046](046-hunter-handling-and-movement.md) | The Hunter's handling and movement: every weapon kicks, aims and folds in its own way, slow steps, hills, landings, stops | Accepted | 2026-12-24 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 
@@ -59,7 +60,7 @@ Keep this table up to date whenever an ADR is added or changes status.
 
 013 to 021 are merged to `main` and live since 2026-12-18. They stay `Proposed` until the owner says otherwise.
 
-The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. 038 to 043 belong to the second round of [wave 3](../wave-3.md), 044 to the weather; the next free number is 046.
+The number 019 was given twice by mistake: the API half (`019-friends-party-lobby.md`) and the game half (`019-party-in-the-game.md`). Both keep their file names, because other files link to them; write "ADR 019, API half" or "ADR 019, game half" when you mean one of them. 038 to 043 belong to the second round of [wave 3](../wave-3.md), 044 to the weather; the next free number is 047.
 
 ## Rules
 

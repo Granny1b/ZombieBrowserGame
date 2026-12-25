@@ -115,11 +115,21 @@ namespace Game.Player
             return Mathf.MoveTowards(blend, target, dt / blendTime);
         }
 
-        /// <summary>Shoulder offset (x to the right for side +1, y up) at the eased aim blend.</summary>
+        /// <summary>
+        /// Shoulder offset (x to the right for side +1, y up) at the eased aim blend. Between the two sides it goes over the
+        /// head, not through it.
+        /// </summary>
         public static Vector2 ShoulderOffset(in ThirdPersonCameraSettings s, float side, float aimBlend)
         {
             var offset = Vector2.Lerp(s.ShoulderOffset, s.AimShoulderOffset, Ease(aimBlend));
-            return new Vector2(offset.x * side, offset.y);
+            return new Vector2(offset.x * side, offset.y + SwapRise(s, side));
+        }
+
+        /// <summary>How much higher the camera is on its way to the other shoulder: early up, late down (the artist's arc).</summary>
+        public static float SwapRise(in ThirdPersonCameraSettings s, float side)
+        {
+            var way = 1f - Mathf.Abs(side); // 1 = in the middle
+            return s.SwapRise * Ease((way - 0.02f) / 0.7f) + s.CrouchSwapRise * Ease(way / 0.35f);
         }
 
         public static float Distance(in ThirdPersonCameraSettings s, float aimBlend) =>

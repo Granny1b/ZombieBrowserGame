@@ -19,3 +19,8 @@ MonoBehaviour:
     SpinePitchWeight: 0.3
     ChestPitchWeight: 0.3
     UpperChestPitchWeight: 0.4
+    SoftLandingSpeed: 6
+    HardLandingSpeed: 11
+    StopSpeed: 3
+    BrakeSpeed: 5.5
+    SlowSpeed: 1.8

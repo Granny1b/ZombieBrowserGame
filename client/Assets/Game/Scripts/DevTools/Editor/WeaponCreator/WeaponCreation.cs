@@ -260,7 +260,7 @@ namespace Game.DevTools.WeaponCreator
 
             if (WeaponModelSetup.HasOwnModel(weapon))
             {
-                parts.Add("how its model is held, and the copy of the model (the bought pack stays)");
+                parts.Add("how its model is held and how it feels, and the copy of the model (the bought pack stays)");
             }
 
             if (weapon.IconId == WeaponModelSetup.OwnIconId(weapon))
@@ -315,6 +315,7 @@ namespace Game.DevTools.WeaponCreator
 
             var visuals = WeaponVisualsGenerator.Ensure();
             visuals.Entries = visuals.Entries.Where(e => e.ModelId != id).ToArray();
+            WeaponFeels.Remove(visuals, id);
             EditorUtility.SetDirty(visuals);
             Undo.ClearUndo(visuals);
             RemoveLocalCopies(id, WeaponModelSetup.OwnIconId(weapon));
@@ -437,6 +438,8 @@ namespace Game.DevTools.WeaponCreator
                 {
                     problems.Add(new WeaponProblem(weapon, "It has no look, so it is invisible in the hands. Choose one on the tab Model."));
                 }
+
+                problems.AddRange(WeaponFeels.Problems(visuals, weapon.ModelId).Select(p => new WeaponProblem(weapon, WeaponWords.Plain(p))));
             }
 
             var tables = ItemContentGenerator.FindTables();

@@ -310,7 +310,7 @@ namespace Game.MapUI.Tests
         {
             var message = new MissionMessage();
             message.States.AddRange(states);
-            _world.Missions.Apply(message, Time.time);
+            _world.Missions.Apply(message, _world.Now);
         }
 
         private string[] Rows(string part)
@@ -356,6 +356,9 @@ namespace Game.MapUI.Tests
             Assert.That(Rows("Step")[0], Does.EndWith("2 / 2   Bring it"));
             Assert.That(Rows("Step")[2], Does.EndWith("Again in 30 minutes"));
             Assert.That(Rows("Distance")[2], Is.EqualTo("Done"));
+            _world.Now += 1200f;
+            Step();
+            Assert.That(Rows("Step")[2], Does.EndWith("Again in 10 minutes"), "the clock of the frame, which a hidden tab does not stop");
         }
 
         /// <summary>A text that is higher than its box is not drawn at all, and nothing says so.</summary>

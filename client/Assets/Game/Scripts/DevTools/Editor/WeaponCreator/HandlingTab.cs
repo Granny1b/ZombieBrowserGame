@@ -3,12 +3,13 @@ using System.Linq;
 using Game.DevTools.Editor;
 using Game.Net.Combat;
 using Game.Weapons;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Game.DevTools.WeaponCreator
 {
-    /// <summary>How the weapon feels in use: ammo, reload, recoil and accuracy, or the swing of a melee weapon.</summary>
+    /// <summary>How the weapon works in use: ammo, reload, recoil and accuracy, or the swing of a melee weapon; and how it feels.</summary>
     internal sealed class HandlingTab : WeaponTab
     {
         // Never down to nothing: a pattern without any kick could not be made stronger again.
@@ -34,6 +35,7 @@ namespace Game.DevTools.WeaponCreator
             {
                 page.Add(Swing());
                 page.Add(Hands());
+                page.Add(Feel());
                 return;
             }
 
@@ -41,6 +43,7 @@ namespace Game.DevTools.WeaponCreator
             page.Add(Hands());
             page.Add(Recoil());
             page.Add(Accuracy());
+            page.Add(Feel());
         }
 
         private VisualElement Swing()
@@ -142,6 +145,70 @@ namespace Game.DevTools.WeaponCreator
             box.Add(Number("While crouching", "%", 0f, 200f, () => Weapon.CrouchSpreadPermille / 10f, p => Weapon.CrouchSpreadPermille = Mathf.RoundToInt(p * 10f),
                 "Of the spread when standing. 70 % = steadier."));
             return box;
+        }
+
+        // ------------------------------------------------------------------ how it feels
+
+        /// <summary>The picture only: no number in here moves a shot. They belong to the model, so a borrowed look is not changed here.</summary>
+        private VisualElement Feel()
+        {
+            var box = ToolUi.Section("How it feels", "What the player sees: how it kicks in the hands, and where the camera stands. Nothing here changes where a shot goes.");
+            var others = Window.Weapons.Where(w => w != Weapon && w.ModelId == Weapon.ModelId).Select(WeaponWords.Name).ToList();
+            if (!WeaponFeels.HasOwn(Weapon))
+            {
+                box.Add(ToolUi.Note($"It looks like {others.FirstOrDefault() ?? "another weapon"}, so it also feels like it. Choose a model for it on the tab Model, then you can change this."));
+                return box;
+            }
+
+            if (others.Count > 0)
+            {
+                box.Add(ToolUi.Note($"{string.Join(", ", others)} looks like this weapon, so this changes it too."));
+            }
+
+            Add("In the hands", WeaponFeels.InTheHands);
+            if (!Weapon.IsMelee)
+            {
+                var falls = new Toggle();
+                falls.RegisterValueChangedCallback(e => EditFeel("Change Magazine", (ref WeaponFeel f) => f.DropsMagazine = e.newValue));
+                OnShow(() => falls.SetValueWithoutNotify(Mine().DropsMagazine));
+                var field = ToolUi.Field("The empty magazine falls", falls, "When it is reloaded empty.");
+                ShowIf(field, () => !Weapon.PerShellReload && WeaponFeels.HasAMagazineToDrop(WeaponVisualsGenerator.Ensure(), Weapon.ModelId));
+                box.Add(field);
+            }
+
+            Add("The camera while aiming", WeaponFeels.WhileAiming);
+            Add(Weapon.IsMelee ? "The camera when it hits" : "The camera at a shot", WeaponFeels.AtAShot);
+            var starter = Window.Catalog.FindWeapon(WeaponFeels.StarterOf(Weapon));
+            box.Add(ToolUi.Row(ToolUi.Button("Back to the first numbers", () => EditVisuals("Reset Feel", v => WeaponFeels.Reset(v, Weapon)),
+                starter == Weapon ? "The numbers it came with." : $"The numbers {WeaponWords.Name(starter)} came with.")));
+            return box;
+
+            void Add(string title, WeaponFeels.Field[] fields)
+            {
+                var heading = new Label(title);
+                heading.style.marginTop = 6;
+                heading.style.unityFontStyleAndWeight = FontStyle.Bold;
+                box.Add(heading);
+                foreach (var field in fields.Where(f => !f.OnlyGuns || !Weapon.IsMelee))
+                {
+                    var slider = SlideField(field.Least, field.Most, () => field.Get(Mine()),
+                        v => EditFeel("Change " + field.Name, (ref WeaponFeel f) => f = field.Set(f, v)));
+                    box.Add(ToolUi.Field(field.Name, ToolUi.Row(slider, Unit(field.Unit)), field.Hint));
+                }
+            }
+        }
+
+        private WeaponFeel Mine() => WeaponFeels.Of(WeaponVisualsGenerator.Ensure(), Weapon.ModelId);
+
+        private void EditFeel(string what, WeaponFeels.Edit edit) => EditVisuals(what, v => WeaponFeels.Change(v, Weapon.ModelId, edit));
+
+        private void EditVisuals(string what, Action<WeaponVisualDefinition> edit)
+        {
+            var visuals = WeaponVisualsGenerator.Ensure();
+            Undo.RecordObject(visuals, what);
+            edit(visuals);
+            EditorUtility.SetDirty(visuals);
+            Window.Refresh();
         }
 
         private VisualElement Degrees(string name, Func<int> get, Action<int> set, string hint = null) =>

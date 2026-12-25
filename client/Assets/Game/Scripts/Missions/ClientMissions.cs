@@ -13,6 +13,8 @@ namespace Game.Missions
     /// <summary>
     /// What this client knows about its missions: only what the server said. The HUD and bots read it. Between two messages a
     /// running bar is drawn on by the clock; it never finishes a step by itself.
+    /// Every "now" in here is <see cref="Time.unscaledTime"/>, which is also what the HUD's frame says. <see cref="Time.time"/>
+    /// stands almost still while the browser tab is hidden, and the server's waiting times do not.
     /// </summary>
     public sealed class ClientMissions
     {
@@ -32,8 +34,8 @@ namespace Game.Missions
         public int Holding { get; private set; } = -1;
 
         /// <summary>
-        /// The mission the player follows, shown before all others; -1 = none. Doing a step of another one changes to that. Only
-        /// this client knows.
+        /// The mission the player follows, shown before all others; -1 = none. Doing a step of another one changes to that; a step
+        /// that only the party did does not. Only this client knows.
         /// </summary>
         public int Tracked { get; private set; } = -1;
 
@@ -109,10 +111,16 @@ namespace Game.Missions
                     Holding = -1; // the next step needs F pressed again
                 }
 
-                if (Tracked >= 0)
+                if (state.IsFinished)
                 {
-                    // Done, or the player has turned to another one.
-                    Tracked = !state.IsFinished ? state.Mission : Tracked == state.Mission ? -1 : Tracked;
+                    Tracked = Tracked == state.Mission ? -1 : Tracked;
+                }
+                else if (Tracked >= 0 && before.Runs)
+                {
+                    // The player has turned to another one. The message does not say who did the step, but the server lets the
+                    // bar run before every step that the player does itself, held or stayed at; one from the party comes without.
+                    // Holding would not do: F may be up again before the answer is here, and staying needs no key.
+                    Tracked = state.Mission;
                 }
 
                 StepDone?.Invoke(state.Mission, state.IsFinished);

@@ -68,6 +68,66 @@ namespace Game.Tests.Missions
             Assert.That(_stranger.Client.WaitSeconds(Bell, _world.Seconds), Is.Zero);
         }
 
+        /// <summary>
+        /// Every step of the fort, held and stayed at: what a friend does leaves the followed mission alone, what the player does
+        /// itself changes to the fort (ADR 020 Z7).
+        /// </summary>
+        [Test]
+        public void AStepOfAFriend_DoesNotChangeTheFollowedMission_AnOwnOneDoes()
+        {
+            var steps = _world.Catalog.Missions[Fort].Steps;
+            for (var step = 0; step < steps.Length - 1; step++)
+            {
+                _b.Client.Track(Bell);
+                StandClose(_b, Fort, step);
+                _world.Do(_a, Fort, step);
+                Assert.That(StepOf(_b, Fort), Is.EqualTo(step + 1));
+                Assert.That(_b.Client.Tracked, Is.EqualTo(Bell), $"step {step + 1}, {steps[step].Kind}, by the friend");
+            }
+
+            Begin();
+            for (var step = 0; step < steps.Length - 1; step++)
+            {
+                _b.Client.Track(Bell);
+                _world.Do(_b, Fort, step);
+                Assert.That(StepOf(_b, Fort), Is.EqualTo(step + 1));
+                Assert.That(_b.Client.Tracked, Is.EqualTo(Fort), $"step {step + 1}, {steps[step].Kind}, by the player");
+            }
+        }
+
+        [Test]
+        public void AStepOfAFriend_AfterThePlayerWalkedAwayFromIt_ChangesNothing()
+        {
+            _b.Client.Track(Bell);
+            _b.GoTo(Fort, 0);
+            _b.Client.Hold(Fort, _world.Seconds);
+            _world.Run(1f);
+            Assert.That(_b.Client.Runs(Fort));
+            _b.Client.LetGo();
+            StandClose(_b, Fort, 0);
+            _world.Do(_a, Fort, 0);
+            Assert.That(StepOf(_b, Fort), Is.EqualTo(1));
+            Assert.That(_b.Client.Tracked, Is.EqualTo(Bell));
+        }
+
+        [Test]
+        public void TheFollowedMission_IsCleared_WhenItIsFinished_AlsoByAFriend_ButNotByTheEndOfAnother()
+        {
+            _b.Client.Track(Bell);
+            _stranger.Client.Track(Fort);
+            _world.Party.Add(_stranger.Who);
+            for (var step = 0; step < 3; step++)
+            {
+                StandClose(_b, Bell, step);
+                StandClose(_stranger, Bell, step);
+                _world.Do(_a, Bell, step);
+                Assert.That(_b.Client.Tracked, Is.EqualTo(step < 2 ? Bell : -1));
+                Assert.That(_stranger.Client.Tracked, Is.EqualTo(Fort));
+            }
+
+            Assert.That(_world.Crates, Has.Count.EqualTo(3));
+        }
+
         [Test]
         public void WhoIsBehind_CatchesUp_AndWhoIsFurtherOn_KeepsWhatItHas()
         {

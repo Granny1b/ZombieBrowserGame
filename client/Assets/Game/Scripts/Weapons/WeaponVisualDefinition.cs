@@ -245,6 +245,32 @@ namespace Game.Weapons
 
         public Entry[] Entries = Array.Empty<Entry>();
 
+        [Tooltip("How each weapon kicks and how the camera shows it (ADR 046). One per model id.")]
+        public WeaponFeel[] Feels = Array.Empty<WeaponFeel>();
+
+        /// <summary>The feel of <paramref name="modelId"/>, else the first one held the same way.</summary>
+        public bool TryFindFeel(string modelId, WeaponHold hold, out WeaponFeel feel)
+        {
+            var found = false;
+            feel = default;
+            foreach (var f in Feels ?? Array.Empty<WeaponFeel>())
+            {
+                if (f.ModelId == modelId)
+                {
+                    feel = f;
+                    return true;
+                }
+
+                if (!found && f.Hold == hold)
+                {
+                    feel = f;
+                    found = true;
+                }
+            }
+
+            return found;
+        }
+
         /// <summary>The entry of <paramref name="modelId"/> for <paramref name="prefabName"/>, else its placeholder entry.</summary>
         public bool TryFind(string modelId, string prefabName, out Entry entry)
         {
@@ -327,6 +353,16 @@ namespace Game.Weapons
                 if (IsPath(e.PackName))
                 {
                     problems.Add($"{e.ModelId}: pack name '{e.PackName}' must be a name, not a path.");
+                }
+            }
+
+            keys.Clear();
+            foreach (var f in Feels ?? Array.Empty<WeaponFeel>())
+            {
+                f.Validate(problems);
+                if (!string.IsNullOrEmpty(f.ModelId) && !keys.Add(f.ModelId))
+                {
+                    problems.Add($"{f.ModelId} (feel): listed twice.");
                 }
             }
 

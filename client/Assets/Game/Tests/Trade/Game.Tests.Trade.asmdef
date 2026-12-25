@@ -6,6 +6,7 @@
         "UnityEditor.TestRunner",
         "Game.Core",
         "Game.Net",
+        "Game.Player",
         "Game.Inventory",
         "Game.Inventory.Core",
         "Game.Trade.UI",

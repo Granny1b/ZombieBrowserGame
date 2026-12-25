@@ -59,8 +59,8 @@ namespace Game.Player
     /// states (<see cref="PlayerButtons.Walk"/> held, <see cref="PlayerInput.RequestedPosture"/>), never as edges, so a
     /// lost input cannot flip them.
     /// Everything that is input goes into <see cref="PlayerInput"/> (pitch, aim, walk, posture), and the camera rig reads
-    /// the same values (<see cref="AimHeld"/>, <see cref="Pitch"/>). Camera-only: Q toggles <see cref="ShoulderLeft"/>
-    /// (never sent, ADR 003 D5). Mouse sensitivity comes from the camera rig and the pitch limits from the movement
+    /// the same values (<see cref="AimHeld"/>, <see cref="Pitch"/>). Only for the own picture: Q toggles
+    /// <see cref="ShoulderLeft"/> and V looks the weapon over (never sent, ADR 003 D5, ADR 046 K6). Mouse sensitivity comes from the camera rig and the pitch limits from the movement
     /// definition (<see cref="SetLook"/>, every frame); without a rig the code defaults apply.
     /// </summary>
     public sealed class PlayerInputSampler : MonoBehaviour, IPlayerInputSource
@@ -114,6 +114,16 @@ namespace Game.Player
         private static int _closedFrame = -1; // the Escape that closed a screen does not free the mouse as well
         private static int _typedFrame = -1;
 
+        /// <summary>
+        /// Where the connect panel was drawn last, as IMGUI counts (y runs down); empty when it is not there. A click there is
+        /// for the panel and does not capture the mouse. IMGUI draws after Update, so this is what the player saw and clicked on.
+        /// </summary>
+        public static Rect PanelArea { get; set; }
+
+        /// <param name="mouse">As the mouse counts: y runs up from the bottom of the picture.</param>
+        public static bool IsOverPanel(Vector2 mouse, float screenHeight) =>
+            PanelArea.Contains(new Vector2(mouse.x, screenHeight - mouse.y));
+
         /// <summary>Each screen speaks for itself only: one that closes does not give the mouse back under another.</summary>
         public static void SetScreen(object screen, bool open)
         {
@@ -146,6 +156,7 @@ namespace Game.Player
             Screens.Clear();
             Typers.Clear();
             _closedFrame = _typedFrame = -1;
+            PanelArea = default;
         }
 
         /// <summary>
@@ -216,6 +227,11 @@ namespace Game.Player
             _seenReloadSeq = weapon.SeenReloadSeq;
         }
 
+        /// <summary>V went down in this frame: look the weapon over (<see cref="WeaponInspect"/>). Client-only, never sent.</summary>
+        public bool InspectPressed => _inspectFrame == Time.frameCount;
+
+        private int _inspectFrame = -1;
+
         /// <summary>One more press on a 2-bit counter, unless 3 are already waiting (a 4th would wrap to none).</summary>
         public static byte Press(byte seq, byte seen) => WeaponInput.Pending(seen, seq) < 3 ? WeaponInput.NextSeq(seq) : seq;
 
@@ -279,7 +295,7 @@ namespace Game.Player
             if (!LookActive)
             {
                 // The first click only captures the mouse (browsers require a click for pointer lock).
-                if (!ScreenOpen && mouse.leftButton.wasPressedThisFrame && !IsPointerOverImgui(mouse))
+                if (!ScreenOpen && mouse.leftButton.wasPressedThisFrame && !IsOverPanel(mouse.position.ReadValue(), Screen.height))
                 {
                     Cursor.lockState = CursorLockMode.Locked;
                     Cursor.visible = false;
@@ -300,6 +316,11 @@ namespace Game.Player
             if (keyboard != null && keyboard.qKey.wasPressedThisFrame)
             {
                 ShoulderLeft = !ShoulderLeft;
+            }
+
+            if (keyboard != null && keyboard.vKey.wasPressedThisFrame)
+            {
+                _inspectFrame = Time.frameCount;
             }
 
             if (keyboard != null && keyboard.leftAltKey.wasPressedThisFrame)
@@ -442,13 +463,6 @@ namespace Game.Player
             TriggerHeld = false;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-        }
-
-        /// <summary>Keeps clicks on the IMGUI connect panel (top-left corner) from capturing the mouse.</summary>
-        private static bool IsPointerOverImgui(Mouse mouse)
-        {
-            var p = mouse.position.ReadValue();
-            return p.x < 340f && p.y > Screen.height - 240f;
         }
     }
 }

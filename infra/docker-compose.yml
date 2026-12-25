@@ -150,7 +150,7 @@ services:
     volumes:
       - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       # WebGL client build served at "/". On the PC point WEBGL_BUILD_DIR at ../client/Builds/WebGL;
-      # on the VM copy the whole build (index.html, Build/, TemplateData/, licenses/) into infra/webgl (git-ignored).
+      # on the VM scripts/deploy-web.ps1 puts the build (index.html, Build/, TemplateData/, licenses/) into infra/webgl (git-ignored).
       - ${WEBGL_BUILD_DIR:-./webgl}:/srv/webgl:ro
       # Certificates, the ACME account and the local CA. Keep it: re-issuing on every start would hit
       # Let's Encrypt rate limits.
@@ -169,7 +169,8 @@ services:
     profiles: [gameserver, bots]
     restart: unless-stopped
     command: ["server"]
-    # Stopped before the API, so that it can still store everybody's last state (ADR 011 S7).
+    # "docker compose stop" and "down" stop it before the API, so that it can still store everybody's last state (ADR 011 S7).
+    # A reboot and a restart of Docker do not: Docker then stops all containers at once. For those: README.md, "Before a reboot".
     depends_on:
       api:
         condition: service_healthy

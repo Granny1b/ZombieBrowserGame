@@ -149,7 +149,7 @@ namespace Game.Tests.EditMode
         public void TheDefaultShoulderOffsets_FitTheDefaultParallaxRadius()
         {
             var camera = Game.Player.ThirdPersonCameraSettings.Default;
-            Assert.That(Game.Player.ThirdPersonCameraDefinition.LargestShoulderOffset(camera), Is.EqualTo(0.6708f).Within(1e-3f));
+            Assert.That(Game.Player.ThirdPersonCameraDefinition.LargestShoulderOffset(camera), Is.EqualTo(0.7772f).Within(1e-3f), "crouched, half-way to the other shoulder");
             Assert.That(Game.Player.ThirdPersonCameraDefinition.ParallaxProblem(camera, ShotRules.Default), Is.Null);
             camera.ShoulderOffset = new Vector2(0.8f, 0.4f);
             Assert.That(Game.Player.ThirdPersonCameraDefinition.ParallaxProblem(camera, ShotRules.Default), Does.Contain("parallax radius"));

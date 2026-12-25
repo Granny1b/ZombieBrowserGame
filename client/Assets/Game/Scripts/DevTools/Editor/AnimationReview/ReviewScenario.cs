@@ -4,6 +4,7 @@ using Game.Net;
 using Game.Net.Combat;
 using Game.Player;
 using Game.Weapons;
+using UnityEditor;
 using UnityEngine;
 
 namespace Game.DevTools.AnimationReview
@@ -20,13 +21,22 @@ namespace Game.DevTools.AnimationReview
 
         /// <summary>The weapon moves fast on purpose (a strike).</summary>
         public bool Strike;
+
+        /// <summary>Metres the feet are above the ground.</summary>
+        public float Height;
+
+        /// <summary>Metres to a wall straight ahead, 0 = none.</summary>
+        public float Wall;
+
+        /// <summary>1..2 = this far + 1 through looking the weapon over, 0 = not.</summary>
+        public float Inspect;
     }
 
     /// <summary>
     /// One animation of one weapon to review: the input the game would give, over time, with the weapon's own timings and the
     /// simulation's 30 Hz phase clock. <see cref="All"/> is the coverage of the animation quality standard.
     /// </summary>
-    public sealed class ReviewScenario
+    public sealed partial class ReviewScenario
     {
         private const float Tick = 1f / 30f;
         private static readonly PlayerMotorSettings Motor = PlayerMotorSettings.Default;
@@ -110,6 +120,31 @@ namespace Game.DevTools.AnimationReview
                 m.OtherWeapon = m.Weapon.Stage == WeaponState.StageEquip && m.Weapon.Phase == WeaponPhase.Switching || t > 0.1f + (weapon.HolsterMs + 0.5f * other.EquipMs) / 1000f;
                 return m;
             }, Spread(6));
+            // Up to a wall and away again, close enough for the whole fold.
+            float Near(float t) => 2.2f - 1.25f * Mathf.SmoothStep(0f, 1f, t / 1.2f) + 1.25f * Mathf.SmoothStep(0f, 1f, (t - 1.8f) / 1.2f);
+            ReviewMoment Before(ReviewMoment m, float t)
+            {
+                m.Wall = Near(t);
+                return m;
+            }
+
+            var near = new[] { 0f, 0.2f, 0.3f, 0.5f, 0.75f, 0.85f };
+            Add("wall", 3.4f, t => Before(Body(), t), near);
+            Add("wall_aimed", 3.4f, t => Before(Aim(Body()), t), near);
+            Add("wall_crouched", 3.4f, t => Before(Body(crouch: true), t), near);
+            Add("wall_looking_up", 3.4f, t => Before(Pitched(Body(), 40f), t), near);
+            var visuals = AssetDatabase.LoadAssetAtPath<WeaponVisualDefinition>("Assets/Game/Content/Weapons/WeaponVisuals.asset");
+            var inspect = visuals.TryFindFeel(weapon.ModelId, WeaponHold.Rifle, out var feel) ? feel.InspectSeconds : 2f;
+            ReviewMoment LookedOver(ReviewMoment m, float t, float until = 1f)
+            {
+                var through = (t - 0.1f) / inspect;
+                m.Inspect = through >= 0f && through < until ? 1f + through : 0f;
+                return m;
+            }
+
+            Add("inspect", inspect + 0.4f, t => LookedOver(Body(), t), Spread(6, 0.9f));
+            Add("inspect_crouched", inspect + 0.4f, t => LookedOver(Body(crouch: true), t), Spread(6, 0.9f));
+            Add("inspect_broken_off", 2.6f, t => t < 1.6f ? LookedOver(Body(), t, 0.5f) : LookedOver(Aim(Body()), t, 0f), Spread(6, 0.7f));
             if (weapon.IsMelee)
             {
                 var swing = (weapon.WindupMs + weapon.ActiveMs + weapon.RecoveryMs) / 1000f;
@@ -148,6 +183,31 @@ namespace Game.DevTools.AnimationReview
             Add("fire", shots + 0.8f, t => Fire(Body(), t), fireKeys);
             Add("fire_aimed", shots + 0.8f, t => Fire(Aim(Body()), t), fireKeys);
             Add("fire_running", shots + 0.8f, t => Fire(Body(0f, run), t), fireKeys, moves: true);
+            Add("fire_crouched", shots + 0.8f, t => Fire(Aim(Body(crouch: true)), t), fireKeys);
+            if (weapon.Rpm > 500)
+            {
+                // Its burst: a shot every two ticks, each before the kick of the last one is over.
+                Add("fire_fast", 1.4f, t =>
+                {
+                    var m = Aim(Body());
+                    m.Shot = t >= 0.1f && t < 0.8f && Mathf.Repeat(t - 0.1f + 1e-4f, 2f * Tick) < 1f / 60f - 1e-3f;
+                    return m;
+                }, new[] { 0.05f, 0.09f, 0.13f, 0.3f, 0.58f, 0.7f });
+            }
+
+            Add("wall_fire", 1.6f, t =>
+            {
+                var m = Body();
+                m.Wall = 1f;
+                m.Shot = t >= 0.3f && t < 0.3f + 1f / 60f - 1e-3f;
+                return m;
+            }, new[] { 0.1f, 0.2f, 0.22f, 0.26f, 0.6f, 0.9f });
+            Add("inspect_to_fire", 1.6f, t =>
+            {
+                var m = LookedOver(Body(), t, (1f - 0.1f) / inspect);
+                m.Shot = t >= 1f && t < 1f + 1f / 60f - 1e-3f;
+                return m;
+            }, new[] { 0.3f, 0.6f, 0.63f, 0.66f, 0.7f, 0.9f });
             Add("sprint_to_fire", 1.4f, t =>
             {
                 var m = t < 0.5f ? Sprint(sprint) : Body(0f, run);

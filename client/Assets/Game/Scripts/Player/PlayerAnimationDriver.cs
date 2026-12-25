@@ -1,4 +1,5 @@
 using Game.Core;
+using Game.Net;
 using UnityEngine;
 
 namespace Game.Player
@@ -37,6 +38,11 @@ namespace Game.Player
         private static readonly int AimPitchId = Animator.StringToHash(CharacterAnimatorParameters.AimPitch);
         private static readonly int AimingId = Animator.StringToHash(CharacterAnimatorParameters.Aiming);
         private static readonly int VaultingId = Animator.StringToHash(CharacterAnimatorParameters.Vaulting);
+        private static readonly int SlopeId = Animator.StringToHash(CharacterAnimatorParameters.Slope);
+        private static readonly int LandHardId = Animator.StringToHash(CharacterAnimatorParameters.LandHard);
+        private static readonly int StoppingId = Animator.StringToHash(CharacterAnimatorParameters.Stopping);
+        private static readonly int SlowId = Animator.StringToHash(CharacterAnimatorParameters.Slow);
+        private static readonly int StopKindId = Animator.StringToHash(CharacterAnimatorParameters.StopKind);
 
         /// <summary>How long going down or up takes, roughly half of it.</summary>
         private const float CrouchSeconds = 0.15f;
@@ -55,7 +61,17 @@ namespace Game.Player
 
         private const float CrouchStrafeRaise = 0.05f;
 
+        /// <summary>The ground is felt with one ray in so many frames, by players this near the camera (metres) who moved since.</summary>
+        private const int FeelEvery = 5;
+        private const float FeelFar = 30f;
+
+        /// <summary>On a hill the body rests on the edge of its round capsule (metres), and the hips come down for the lower foot (metres a metre of rise).</summary>
+        private const float CapsuleRadius = 0.35f, HillHips = 0.12f;
+
+        private static int _drivers;
+
         private readonly GroundedEdgeDetector _grounded = new GroundedEdgeDetector();
+        private readonly StopDetector _stop = new StopDetector();
         private Animator _animator;
         private Vector2 _move;
         private Vector2 _moveVelocity;
@@ -66,6 +82,15 @@ namespace Game.Player
         private bool _hasAimPitch;
         private bool _hasAiming;
         private bool _hasVaulting;
+        private bool _hasSlope, _hasLandHard, _hasStop, _hasSlow;
+        private float _slow;
+        private Vector2 _rise, _ground; // metres a metre along X and Z: shown, and as last felt
+        private Vector3 _feltAt;
+        private int _feelIn;
+        private bool _appears; // the first frame he is seen (again)
+        private Camera _camera;
+        private float _slope;
+        private float _fall; // m/s, the fastest of the fall that is going on
         private float _stepSpeed; // m/s of the slow side and back steps, 0 = none
         private float _aimPitch;
         private float _aimed; // 0..1, the eye is at the sights
@@ -105,6 +130,10 @@ namespace Game.Player
                 _hasAimPitch = HasParameter(value, CharacterAnimatorParameters.AimPitch);
                 _hasAiming = HasParameter(value, CharacterAnimatorParameters.Aiming);
                 _hasVaulting = HasParameter(value, CharacterAnimatorParameters.Vaulting);
+                _hasSlope = HasParameter(value, CharacterAnimatorParameters.Slope);
+                _hasLandHard = HasParameter(value, CharacterAnimatorParameters.LandHard);
+                _hasSlow = HasParameter(value, CharacterAnimatorParameters.Slow);
+                _hasStop = HasParameter(value, CharacterAnimatorParameters.Stopping);
                 _stepSpeed = HasParameter(value, CharacterAnimatorParameters.StepSpeed) ? value.GetFloat(CharacterAnimatorParameters.StepSpeed) : 0f;
 
                 // D6: the spine bones of a humanoid rig, and the relay that brings OnAnimatorIK here.
@@ -148,6 +177,9 @@ namespace Game.Player
         /// </summary>
         public float LookShare { get; set; } = 1f;
 
+        /// <summary>In the air with the landing clips the legs hang, also those of a crouched player: he sinks into the crouch as he lands.</summary>
+        public bool LegsHang => _hasLandHard && !_grounded.Grounded;
+
         /// <summary>The aim pitch the spine bones follow (degrees, positive up), from the newest <see cref="Drive"/>.</summary>
         public float AimPitch => _aimPitch;
 
@@ -188,7 +220,11 @@ namespace Game.Player
             {
                 _move = target;
                 _moveVelocity = Vector2.zero;
+                _slow = CharacterAnimationMath.IsSlow(target.magnitude, 0f, settings) ? 1f : 0f;
                 _grounded.Reset(input.Grounded);
+                _feelIn = _drivers++ % FeelEvery; // not all in the same frame
+                _feltAt = Vector3.positiveInfinity;
+                _appears = true;
                 _started = true;
             }
             else
@@ -211,7 +247,13 @@ namespace Game.Player
             }
 
             SinceLanding = edge == GroundedEdge.Land ? 0f : SinceLanding + dt;
-            if (_feet != null && (_body == null || _body.isVisible))
+            var seen = _body == null || _body.isVisible;
+            if (_hasSlope)
+            {
+                FeelGround(seen, _grounded.Grounded && !input.Vaulting && !input.Dead, input, dt);
+            }
+
+            if (_feet != null && seen)
             {
                 // A crouched side step of the clip lays the knee on the ground: the hips stay a little higher in it.
                 _sideways = Mathf.MoveTowards(_sideways, Mathf.Clamp01(Mathf.Abs(_move.x) - Mathf.Abs(_move.y)), 4f * dt);
@@ -220,8 +262,32 @@ namespace Game.Player
                 _feet.LeftStep = still > 0.5f ? _step : Vector3.zero;
                 var shift = _hipShift;
                 shift.y *= 1f - 0.9f * _crouch; // crouched, the hips are down already
-                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways * (1f - StepShare(_move, _stepSpeed))) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch, _hipYaw, _hipPitch);
+                _feet.MoveHips(shift + Vector3.up * (CrouchStrafeRaise * _crouch * _sideways * (1f - StepShare(_move, _stepSpeed))) - new Vector3(0f, 0.0018f, 0.005f) * _hipPitch,
+                    _hipYaw, _hipPitch);
+                _feet.Stand(_rise, Sink(0f), Sink(HillHips));
                 _feet.Update(_grounded.Grounded && !input.Vaulting, _move.magnitude, dt); // on the pose the Animator just wrote
+            }
+
+            if (_hasLandHard && edge == GroundedEdge.Land)
+            {
+                _animator.SetFloat(LandHardId, Mathf.InverseLerp(settings.SoftLandingSpeed, settings.HardLandingSpeed, _fall));
+            }
+
+            _fall = input.Grounded ? 0f : Mathf.Max(_fall, -input.Velocity.y);
+            if (_hasSlow && target.magnitude > 0.3f) // at rest it stays as it was: a stop goes back the way it came
+            {
+                _slow = Mathf.MoveTowards(_slow, CharacterAnimationMath.IsSlow(target.magnitude, _moveVelocity.magnitude, settings) ? 1f : 0f, dt / 0.15f);
+                _animator.SetFloat(SlowId, _slow);
+            }
+
+            if (_hasStop)
+            {
+                if (_stop.Update(target.magnitude, settings.StopSpeed, _grounded.Grounded && !input.Vaulting && !input.Dead, dt, out var from))
+                {
+                    _animator.SetFloat(StopKindId, from >= settings.BrakeSpeed ? 2f : _feet != null && _feet.LeftIsUp ? 0f : 1f);
+                }
+
+                _animator.SetBool(StoppingId, _stop.Stopping);
             }
 
             switch (edge)
@@ -250,7 +316,7 @@ namespace Game.Player
 
             if (_hasCrouchBlend)
             {
-                _crouch = Mathf.SmoothDamp(_crouch, input.Posture == Game.Net.Posture.Crouch ? 1f : 0f, ref _crouchSpeed, CrouchSeconds,
+                _crouch = Mathf.SmoothDamp(_crouch, input.Posture == Posture.Crouch && !LegsHang ? 1f : 0f, ref _crouchSpeed, CrouchSeconds,
                     float.PositiveInfinity, Mathf.Max(dt, 1e-5f));
                 _animator.SetFloat(CrouchBlendId, _crouch);
             }
@@ -275,6 +341,51 @@ namespace Game.Player
                 _animator.SetBool(VaultingId, input.Vaulting);
             }
         }
+
+        /// <summary>
+        /// The hill under the feet, from the level's own surface. The capsule steps over kerbs and stairs, whose treads are level,
+        /// so only the direction of the surface counts, not its height. Whoever comes into view stands on his hill at once.
+        /// </summary>
+        private void FeelGround(bool seen, bool stands, in CharacterAnimInput input, float dt)
+        {
+            var at = transform.position;
+            if (!seen || !stands || !Near(at))
+            {
+                _ground = Vector2.zero;
+                _feltAt = Vector3.positiveInfinity;
+            }
+            else if (--_feelIn <= 0 || _appears)
+            {
+                _feelIn = FeelEvery;
+                if ((at - _feltAt).sqrMagnitude > 0.0025f)
+                {
+                    _feltAt = at;
+                    _ground = Physics.Raycast(at + Vector3.up * 0.5f, Vector3.down, out var hit, 1.1f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore)
+                        ? CharacterAnimationMath.Rise(hit.normal) : Vector2.zero;
+                }
+            }
+
+            var step = _appears ? 1f : 1f - Mathf.Exp(-12f * dt);
+            _appears = !seen;
+            _rise = (_rise - _ground).sqrMagnitude < 1e-6f ? _ground : Vector2.Lerp(_rise, _ground, step);
+            var way = _move.sqrMagnitude > 0.04f ? input.Velocity : Quaternion.Euler(0f, input.Yaw, 0f) * Vector3.forward;
+            _slope = Mathf.Lerp(_slope, CharacterAnimationMath.SlopeAlong(_rise, way), step);
+            _animator.SetFloat(SlopeId, _slope);
+        }
+
+        private bool Near(Vector3 at)
+        {
+            if (_camera == null)
+            {
+                _camera = Camera.main;
+            }
+
+            var closer = CameraZoom.Apparent(1f); // in a scope what is far looks near
+            return _camera == null || (_camera.transform.position - at).sqrMagnitude * closer * closer < FeelFar * FeelFar;
+        }
+
+        /// <summary>Metres down on a hill: from the feet of the capsule to the ground, and <paramref name="more"/> for each metre of rise.</summary>
+        private float Sink(float more) => CapsuleRadius * (Mathf.Sqrt(1f + _rise.sqrMagnitude) - 1f) + more * _rise.magnitude;
 
         /// <summary>
         /// The weapon stance of the upper body (<see cref="PlayerWeaponView"/>, for the next frame): the chest turned

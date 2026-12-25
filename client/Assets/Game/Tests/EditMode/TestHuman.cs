@@ -7,7 +7,7 @@ namespace Game.Tests.EditMode
     /// <summary>A humanoid skeleton in a T-pose, 1.75 m, for tests that must run without bought art.</summary>
     internal static class TestHuman
     {
-        public static Animator Build(GameObject root, List<Object> made)
+        public static Animator Build(GameObject root, List<Object> made, bool toes = false)
         {
             var human = new List<HumanBone>();
             var skeleton = new List<SkeletonBone> { new SkeletonBone { name = root.name, rotation = Quaternion.identity, scale = Vector3.one } };
@@ -34,7 +34,11 @@ namespace Game.Tests.EditMode
                 Bone(fore, left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand, side * 0.74f, 1.45f);
                 var leg = Bone(hips, left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg, side * 0.1f, 0.95f);
                 var shin = Bone(leg, left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg, side * 0.1f, 0.5f, 0.01f);
-                Bone(shin, left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot, side * 0.1f, 0.08f);
+                var foot = Bone(shin, left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot, side * 0.1f, 0.08f);
+                if (toes)
+                {
+                    Bone(foot, left ? HumanBodyBones.LeftToes : HumanBodyBones.RightToes, side * 0.1f, 0.02f, 0.12f);
+                }
             }
 
             var avatar = AvatarBuilder.BuildHumanAvatar(root, new HumanDescription

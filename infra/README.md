@@ -9,7 +9,10 @@ Everything server-side runs on one Ubuntu VM (Ubuntu 26.04.1 LTS at one.com) wit
 |---|---|---|
 | `scripts/setup-vm.sh` | VM | One-time VM setup: Docker, .NET SDK 10, git, sparse clone, `infra/.env` with generated secrets. Safe to re-run. |
 | `scripts/deploy-gameserver.ps1` | PC | Packs `client/Builds/LinuxServer`, uploads it, switches `builds/current`, restarts game servers. Also `-Rollback` and `-Status`. |
-| `scripts/gameserver-release.sh` | VM | The VM half of the deploy (sent over ssh by the PS script). Can be run by hand: `status`, `rollback`, `restart`. |
+| `scripts/gameserver-release.sh` | VM | The VM half of the deploy (sent over ssh by the PS script). Can be run by hand: `status`, `rollback`, `restart`, and `before-reboot` / `after-boot` (section 6). |
+| `scripts/deploy-web.ps1` | PC | Puts `client/Builds/WebGL` online as the web page. Also `-Rollback` and `-Status` (section 2, "WebGL client"). |
+| `scripts/web-release.sh` | VM | The VM half of that. By hand: `status`, `rollback`. |
+| `scripts/deploy-common.ps1`, `scripts/release-common.sh` | PC, VM | What the two pairs share; not commands. Both must lie next to the scripts that use them. |
 | `scripts/backup-db.sh` | VM | `pg_dump` -> gzip, verified, with rotation by count. Meant for a nightly cron job. |
 | `scripts/restore-db.sh` | VM | Restores a dump into a scratch database first; replaces the real database only with `--confirm`. |
 | `gameserver/entrypoint.sh`, `gameserver/run-bots.sh` | in the `zgz-gameserver` image | Start the server / the bot processes from the mounted build (section 6). |
@@ -54,7 +57,7 @@ What it does (every step is skipped when already done):
 6. Prints the next steps.
 
 Options: `--dir PATH`, `--branch NAME`, `--authorized-key "<ssh public key line>"`,
-`--backup-cron`, `--skip-docker`, `--skip-dotnet`. See `bash infra/scripts/setup-vm.sh --help`.
+`--backup-cron`, `--reboot-service` (section 6, "Before a reboot"), `--skip-docker`, `--skip-dotnet`. See `bash infra/scripts/setup-vm.sh --help`.
 
 If Docker is already installed (as on our VM, where it also runs RustDesk), use `--skip-docker`.
 Otherwise the script removes packages that conflict with Docker CE and reinstalls it. With
@@ -263,22 +266,40 @@ build needs). Build it with **Tools → Build → WebGL**, then:
 
 - **PC:** set `WEBGL_BUILD_DIR=../client/Builds/WebGL` in `infra/.env`, `docker compose up -d`, and
   open `http://localhost:8000/`.
-- **VM:** the VM has no `client/` folder, so copy the build from the repo root on the PC:
-  `scp -r client/Builds/WebGL/index.html client/Builds/WebGL/Build client/Builds/WebGL/TemplateData client/Builds/WebGL/licenses <user>@<vm-host>:ZombieGrandZ/infra/webgl/`
-  (the folder's contents are git-ignored; always include `licenses/`: the FishNet NOTICE and the
-  Bayou/SimpleWebTransport licences must ship with the public build), then open `https://<PUBLIC_HOST>/` (section 2.1).
+- **VM:** from the repo root on the PC, in PowerShell, then open `https://<PUBLIC_HOST>/` (section 2.1):
+
+  ```powershell
+  .\infra\scripts\deploy-web.ps1 -VmHost <vm-host> -VmUser <user> -DryRun     # checks the build, touches nothing
+  .\infra\scripts\deploy-web.ps1 -VmHost <vm-host> -VmUser <user>
+  .\infra\scripts\deploy-web.ps1 -VmHost <vm-host> -VmUser <user> -Status
+  .\infra\scripts\deploy-web.ps1 -VmHost <vm-host> -VmUser <user> -Rollback   # the page before; again: forward
+  ```
+
+  **Page and game server go together**: deploy both, or roll both back. The other parameters are those of `deploy-gameserver.ps1` (section 3).
   Brotli only works over HTTPS or on localhost, so the plain-HTTP site on 8000 needs an SSH tunnel
   from another machine. Open the tunnel **in PowerShell
   on the PC, never in a VM shell**: `ssh -N -L 8001:localhost:8000 <user>@<vm-host>`, then open
   `http://localhost:8001/` (local port 8001, because 8000 may be taken by the PC's own Docker
   Desktop stack). Started inside a VM shell, a tunnel does nothing useful, and with local port 8000
   (`-L 8000:…`) it takes the proxy's port so the proxy cannot start.
-- **Putting an older web page back:** keep a copy before every upload (`cp -a infra/webgl ~/zgz-webgl-<time>`), and put back all of it:
-  `index.html`, `Build/`, `TemplateData/` and `licenses/` belong together. Change what is in `infra/webgl`, never the folder itself: the
-  proxy has it mounted and would go on serving the old one. The file names are the same in every build, so browsers ask with
-  the ETag whether their copy is current; Caddy makes it from the date and the size of the file, and the proxy neither sends
-  `Last-Modified` nor looks at `If-Modified-Since`. So it does not matter whether the files keep their dates (`cp -a`, `mv`) or get new
-  ones. A proxy that still runs with a Caddyfile from before 2026-12-24 needs new dates: `find infra/webgl -type f -exec touch {} +`.
+
+What `deploy-web.ps1` does:
+
+1. On the PC: the build must have `index.html`, the four files in `Build/` that it asks for, `TemplateData/` and `licenses/` (the FishNet
+   NOTICE and the Bayou/SimpleWebTransport licences must ship with the public build).
+2. It uploads to `infra/webgl-builds/`, beside the live page and never into it, and unpacks to `webgl-builds/<UTC time>`. The checksum of every
+   file is compared with the PC. A connection that breaks off changes nothing online.
+3. A page that somebody copied into `infra/webgl` by hand is kept as a release first, so the first rollback works too.
+4. It makes a copy ready and moves it into `infra/webgl` with renames, `index.html` last. Old and new are mixed for a few milliseconds. The
+   folder itself stays, because the proxy has it mounted; so does `.gitkeep`, and any other name that begins with a dot.
+5. It keeps the newest `-Keep` (3) releases, and always the one online and the one before.
+
+If the VM loses power in just those milliseconds, `webgl-builds/.switching` is left and `-Status` says so. The next deploy or rollback finishes it, or
+by hand `bash infra/scripts/web-release.sh prepare`. The script refuses when `WEBGL_BUILD_DIR` in `infra/.env` is not `./webgl`.
+
+**Never copy a build straight into `infra/webgl` with `scp`:** every file is online while it is still being written, and a broken connection leaves a page
+that does not start. The file names are the same in every build, so browsers ask with the ETag whether their copy is current; Caddy makes it from the
+date and the size of the file. The script gives the files new dates, so it also works with a proxy that still runs with a Caddyfile from before 2026-12-24.
 
 ---
 
@@ -327,10 +348,13 @@ What a deploy does:
      `docker compose up -d --no-deps --force-recreate` (a bind-mounted symlink is resolved
      when a container is created, so a plain `restart` would keep the old build).
      If none is running it prints how to start them and exits 0 (first deploy: section 6).
+     While they are stopped, their names are in `builds/.restart-pending`. If the start fails (it is tried twice) or the VM
+     goes down just then, the script ends with "THE GAME SERVER IS OFF", and the next deploy, `-Rollback`, `restart` or
+     `after-boot` starts them. A server that you stopped yourself stays stopped.
 6. Deletes the local archive.
 
 Every ssh/scp/tar call is checked; any failure stops the script with exit code 1.
-The VM half (`gameserver-release.sh`) is sent from the PC inside the ssh command, so the VM
+The VM half (`gameserver-release.sh` with `release-common.sh`) is sent from the PC inside the ssh command, so the VM
 does not need a `git pull` for deploy changes to take effect.
 A deploy takes a lock on the VM (`builds/.deploy.lock`), so two deploys cannot overlap.
 
@@ -433,8 +457,8 @@ through the proxy at `/play/1` (`wss://<PUBLIC_HOST>/play/1`); 7770 is not publi
 Both game-server services are behind compose profiles, so the PC and CI never need a build:
 
 - `gameserver` profile: `gameserver-1`. Set `COMPOSE_PROFILES=gameserver` in the VM's `infra/.env`
-  **after the first deploy**, so every `docker compose up -d` (and a VM reboot, via
-  `restart: unless-stopped`) keeps it running.
+  **after the first deploy**, so every `docker compose up -d` keeps it running. After a VM reboot Docker starts it again
+  (`restart: unless-stopped`), unless it was stopped by a command before: see "Before a reboot".
 - `bots` profile: `bots` (and `gameserver-1`). Only started by hand.
 
 First start (once):
@@ -455,6 +479,34 @@ restarting until a good build is deployed.
 Every later deploy (`deploy-gameserver.ps1`) or rollback recreates the running `gameserver-1` and
 `bots` containers by itself. After changing files in `infra/gameserver/` rebuild the image:
 `docker compose up -d --build gameserver-1`.
+
+### Before a reboot
+
+At a reboot, and when Docker itself is restarted, Docker stops all containers at once. The game server then finds no API to
+store its last state in: players come back as they were up to a minute before, and item changes of the last second are missing.
+`depends_on` does not help, it only counts for `docker compose stop` and `down`. So the game server has to stop first. Install this once
+(re-runnable; it does not touch a running game server):
+
+```bash
+cd ~/ZombieGrandZ && git pull && cd infra
+bash scripts/setup-vm.sh --skip-docker --skip-dotnet --reboot-service
+systemctl status zgz-gameserver-reboot      # "active (exited)" is right
+journalctl -u zgz-gameserver-reboot         # what it stopped and started
+```
+
+From then on `sudo reboot`, a shutdown and an update of Docker stop the running `gameserver*` services first, while API and database
+still run, and start exactly those again afterwards, once the API is healthy. A server that you had stopped stays stopped; bots
+are never started. The unit is `/etc/systemd/system/zgz-gameserver-reboot.service`; to remove it: `sudo systemctl disable` it (without `--now`,
+which would stop the game server) and delete the file. It cannot help against a power cut.
+
+**Without the unit**, type it yourself, also before updates that restart Docker:
+
+```bash
+bash scripts/gameserver-release.sh before-reboot
+sudo reboot
+# log in again; Docker does NOT start a server that was stopped by a command:
+bash scripts/gameserver-release.sh after-boot
+```
 
 ### Saved characters
 
@@ -612,4 +664,6 @@ A recreate (deploy, `up -d`) also removes it.
 | proxy fails with `address already in use` on 80/443 (or 8443 on the PC) | Another web server holds it (`ss -ltnp \| grep -E ':(80\|443) '`). On the PC, set `PROXY_HTTPS_BIND=127.0.0.1:<free port>` in `.env`. |
 | `bind source path does not exist: .../gameserver/builds/current` | No game-server build deployed yet: run `deploy-gameserver.ps1` (section 3), then `docker compose up -d gameserver-1`. |
 | `wss://.../play/1` gives 502 | `gameserver-1` is not running or not listening yet: `docker compose ps gameserver-1`, `docker compose logs gameserver-1`. |
+| "THE GAME SERVER IS OFF" after a deploy | The new container could not start (the message says why, often a full disk). Repair that, then `bash infra/scripts/gameserver-release.sh restart`, or `-Rollback`. |
+| The game server is off after a reboot | `bash infra/scripts/gameserver-release.sh status`, then `after-boot`. If nothing was noted: `docker compose up -d gameserver-1`. |
 | No certificate, `https://` fails | Section 2.1: 80 must be open to everyone; see `docker compose logs proxy`. |

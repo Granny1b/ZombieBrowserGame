@@ -123,6 +123,17 @@ namespace Game.Tests.Missions
         }
 
         [Test]
+        public void AnOwnStep_ChangesTheFollowedMission_AlsoWhenFIsUpBeforeTheAnswer()
+        {
+            _client.Track(Fort);
+            _client.Hold(Bell, 1f);
+            Hear(1.1f, new MissionState { Mission = Bell, Runs = true });
+            _client.LetGo();
+            Hear(2.1f, new MissionState { Mission = Bell, Step = 1 });
+            Assert.That(_client.Tracked, Is.EqualTo(Bell));
+        }
+
+        [Test]
         public void WithoutAnAnswer_ItLetsGo()
         {
             _client.Hold(Bell, 1f);

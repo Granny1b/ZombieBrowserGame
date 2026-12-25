@@ -33,12 +33,14 @@ namespace Game.Tests.PlayMode
 
         private readonly HashSet<GameObject> _notMine = new HashSet<GameObject>();
         private WeaponCatalog _catalogBefore;
+        private (int Rate, SimulationMode Physics) _before; // FishNet sets both and leaves them
 
         [UnityTest]
         [Timeout(180000)]
         public IEnumerator NothingKeepsTheNumbersFromBefore()
         {
             _catalogBefore = WeaponCatalog.Active;
+            _before = (Application.targetFrameRate, Physics.simulationMode);
             _notMine.UnionWith(Lasting());
             LogAssert.ignoreFailingMessages = true; // without a screen and bought art there are warnings that are not the subject
             EditorSceneManager.LoadSceneInPlayMode(Scene, new LoadSceneParameters(LoadSceneMode.Single));
@@ -79,6 +81,7 @@ namespace Game.Tests.PlayMode
             yield return null;
             RunningWeapons.Begin(null);
             WeaponCatalog.SetActive(_catalogBefore);
+            (Application.targetFrameRate, Physics.simulationMode) = _before;
         }
 
         /// <summary>What stays when the scene goes.</summary>

@@ -23,6 +23,8 @@
 #   --ops-cron             install the developer dashboard's cron jobs (ADR 022): ops-snapshot.sh every
 #                          minute, restore-test.sh on Sundays at 04:30
 #   --logs-cron            pack the containers' logs away every three hours, keep them 14 days (ADR 043): keep-logs.sh
+#   --reboot-service       install a systemd unit that stops the game server before a reboot, while API and database still
+#                          run, and starts it again afterwards: gameserver-release.sh before-reboot and after-boot
 #   --skip-docker | --skip-dotnet
 #   -h | --help
 
@@ -35,7 +37,7 @@ info() { printf '    %s\n' "$*"; }
 warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-usage() { sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 REPO_URL=""
 CHECKOUT_DIR="$HOME/ZombieGrandZ"
@@ -44,6 +46,7 @@ AUTHORIZED_KEY=""
 BACKUP_CRON=0
 OPS_CRON=0
 LOGS_CRON=0
+REBOOT_SERVICE=0
 SKIP_DOCKER=0
 SKIP_DOTNET=0
 NEED_RELOGIN=0
@@ -57,6 +60,7 @@ while [[ $# -gt 0 ]]; do
     --backup-cron)    BACKUP_CRON=1; shift ;;
     --ops-cron)       OPS_CRON=1; shift ;;
     --logs-cron)      LOGS_CRON=1; shift ;;
+    --reboot-service) REBOOT_SERVICE=1; shift ;;
     --skip-docker)    SKIP_DOCKER=1; shift ;;
     --skip-dotnet)    SKIP_DOTNET=1; shift ;;
     -h|--help)        usage; exit 0 ;;
@@ -343,6 +347,40 @@ if [[ $LOGS_CRON -eq 1 ]]; then
   install_cron "17 */3 * * * bash $INFRA_DIR/scripts/keep-logs.sh >> \$HOME/logs/zombiegrandz/keep-logs.log 2>&1"
 fi
 
+# ------------------------------------------------------------------ planned reboots
+if [[ $REBOOT_SERVICE -eq 1 ]]; then
+  unit=zgz-gameserver-reboot.service
+  log "Everybody is stored before a reboot ($unit)"
+  systemctl cat docker.service >/dev/null 2>&1 || die "there is no docker.service on this machine"
+  # - After= and Requires=: systemd stops this unit first, and Docker, with the API and the database, only when ExecStop is done.
+  #   A restart of Docker (an update) goes the same way, and WantedBy=docker.service brings the unit back with Docker.
+  # - "-": a unit whose start failed would not run its ExecStop at the next reboot.
+  sudo tee "/etc/systemd/system/$unit" >/dev/null <<EOF
+[Unit]
+Description=ZombieGrandZ: stop the game server before Docker stops, start it again afterwards
+After=docker.service
+Requires=docker.service
+RequiresMountsFor="$INFRA_DIR"
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=$USER
+ExecStart=-/bin/bash "$INFRA_DIR/scripts/gameserver-release.sh" after-boot
+ExecStop=/bin/bash "$INFRA_DIR/scripts/gameserver-release.sh" before-reboot
+TimeoutStartSec=15min
+TimeoutStopSec=2min
+
+[Install]
+WantedBy=multi-user.target docker.service
+EOF
+  sudo systemctl daemon-reload
+  # "start", never "restart": that would stop the game server now.
+  sudo systemctl enable "$unit" >/dev/null 2>&1
+  sudo systemctl start "$unit"
+  info "installed; what it did: journalctl -u $unit"
+fi
+
 # ------------------------------------------------------------------ next steps
 log "Done. Next steps"
 if [[ $NEED_RELOGIN -eq 1 ]]; then
@@ -362,4 +400,5 @@ cat <<EOF
   4. Nightly DB backups: re-run with --backup-cron (or see infra/README.md).
   5. Developer dashboard snapshot and weekly restore test: re-run with --ops-cron (infra/README.md 2.4).
   6. Packed copies of the logs, kept 14 days: re-run with --logs-cron.
+  7. Store everybody before a reboot: re-run with --reboot-service (infra/README.md section 6).
 EOF
