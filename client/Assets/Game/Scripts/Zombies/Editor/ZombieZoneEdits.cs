@@ -13,8 +13,8 @@ namespace Game.Zombies.Editor
     /// <summary>What the Zombie Spawn Editor does to a <see cref="ZombieZoneLayout"/>. No window, no Undo (ADR 032).</summary>
     public static class ZombieZoneEdits
     {
-        /// <summary>What the live server keeps, and so what a new layout adds up to.</summary>
-        public const int UsualTotal = 150;
+        /// <summary>What a new layout adds up to. A server with another total keeps the shares.</summary>
+        public const int UsualTotal = 340;
 
         /// <summary>A zone somebody cleared is full again after this many minutes.</summary>
         public const float UsualMinutes = 5f;
@@ -118,21 +118,47 @@ namespace Game.Zombies.Editor
             }
         }
 
-        /// <summary>After painting: takes the places out of the cells that were rubbed out and finds one for each new cell.</summary>
+        /// <summary>
+        /// After painting: takes the places out of the cells that were rubbed out and finds one for each new cell. Where lone zombies
+        /// live it leaves only some, far apart: else a corner that was a crowded zone before would get most of them.
+        /// </summary>
         public static void FindPlaces(ZombieZoneLayout layout, ZombieZoneMap map, ICollection<int> cells)
         {
             using var paths = map.LoadPaths();
             var changed = new HashSet<int>(cells);
-            var has = new HashSet<int>(layout.Places.Select(p => layout.CellAt(p.x, p.z)));
-            var places = layout.Places.Where(p => layout.ZoneAt(p) >= 0).ToList();
-            foreach (var cell in changed.Where(c => layout.Cells[c] > 0 && !has.Contains(c)))
+            var has = new HashSet<int>();
+            bool HasOneNear(int cell) => layout.Zones[layout.ZoneAtCell(cell)].ApartM is var apart && apart > 0f &&
+                CellsWithin(layout, layout.CentreOf(cell), apart * PlacesApart).Any(c => has.Contains(c) && layout.Cells[c] == layout.Cells[cell]);
+            var places = new List<Vector3>();
+            foreach (var place in Sorted(layout, layout.Places.Where(p => layout.ZoneAt(p) >= 0)))
             {
-                if (map.TryFind(layout, cell, out var place)) places.Add(place);
+                var cell = layout.CellAt(place.x, place.z);
+                if (!HasOneNear(cell)) Add(cell, place);
+            }
+
+            var empty = changed.Where(c => layout.ZoneAtCell(c) >= 0 && !has.Contains(c)).OrderBy(c => c).ToList();
+            foreach (var cell in empty.Where(c => layout.Zones[layout.ZoneAtCell(c)].Lurks)) // the trees first, then what they leave open
+            {
+                if (!HasOneNear(cell) && map.TryFindBesideTree(layout, cell, out var place)) Add(cell, place);
+            }
+
+            foreach (var cell in empty)
+            {
+                if (!has.Contains(cell) && !HasOneNear(cell) && map.TryFind(layout, cell, out var place)) Add(cell, place);
+            }
+
+            void Add(int cell, Vector3 place)
+            {
+                places.Add(place);
+                has.Add(cell);
             }
 
             layout.Places = Sorted(layout, places);
             if (string.IsNullOrEmpty(layout.MapFingerprint)) layout.MapFingerprint = map.Fingerprint();
         }
+
+        /// <summary>The places of lone zombies are this share of their distance apart: several to choose from for each one.</summary>
+        private const float PlacesApart = 0.4f;
 
         /// <summary>
         /// Checks every place again, looks for others where one is not good any more or was never found, and remembers the map as it

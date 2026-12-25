@@ -397,11 +397,17 @@ namespace Game.Net.FishNet.Zombies
                     continue;
                 }
 
+                if (_zones.ApartM(zone) > 0f && _server.AnyNear(at, _zones.ApartM(zone)))
+                {
+                    continue; // a lone one stays alone
+                }
+
                 var type = _onlyType >= 0 ? _onlyType : _zones.PickKind(zone);
                 if (type < 0) type = ZombieSpawnRules.Pick(_catalog.Definitions, MapInfo.Active.TierAt(at), Random01());
                 if (_server.TrySpawn(type, at, Random01() * 360f, tick, out var index))
                 {
                     _server.SetZone(index, zone);
+                    if (_zones.Lurks(zone)) _server.SetLurking(index);
                     noticed = false;
                     return true;
                 }
@@ -547,6 +553,8 @@ namespace Game.Net.FishNet.Zombies
         int ICrowdServer.Alive => _server?.Alive ?? 0;
 
         bool ICrowdServer.AnyNear(Vector3 place, float metres) => _server != null && _server.AnyNear(place, metres);
+
+        float ICrowdServer.NearestTo(Vector3 place) => _server?.NearestTo(place) ?? float.PositiveInfinity;
 
         int ICrowdServer.RemoveNear(Vector3 place, float metres) => _server?.RemoveNear(place, metres, _time.Tick) ?? 0;
 

@@ -86,6 +86,9 @@ namespace Game.Net
         /// <summary>Whether a living crowd member is within <paramref name="metres"/> of a place.</summary>
         bool AnyNear(Vector3 place, float metres);
 
+        /// <summary>Metres to the nearest living crowd member, infinite without one.</summary>
+        float NearestTo(Vector3 place) => float.PositiveInfinity;
+
         /// <summary>Whether <paramref name="clientId"/> was sent this crowd member for <paramref name="view"/> (and it lived).</summary>
         bool CanHit(int clientId, int entityId, ViewTime view);
 

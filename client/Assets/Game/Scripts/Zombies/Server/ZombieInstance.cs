@@ -17,6 +17,9 @@ namespace Game.Zombies.Server
         /// <summary>A mission's guard (ADR 038): no admin takes it away.</summary>
         public bool Guard;
 
+        /// <summary>It stands still until it notices somebody for the first time (ADR 047).</summary>
+        public bool Lurks;
+
         /// <summary>Which life of all this server process gave: from 1 on, never the same again.</summary>
         public uint Generation;
         public LimbLoss Loss;

@@ -176,6 +176,7 @@ namespace Game.Zombies.Server
             z.DefinitionIndex = definition;
             z.Zone = -1;
             z.Guard = false;
+            z.Lurks = false;
             z.Generation = ++_lives == 0u ? ++_lives : _lives;
             z.Settings = settings;
             z.Outfit = _definitions[definition].Outfit(_random >> 8);
@@ -237,6 +238,8 @@ namespace Game.Zombies.Server
         }
 
         public void SetGuard(int index) => _zombies[index].Guard = true;
+
+        public void SetLurking(int index) => _zombies[index].Lurks = true;
 
         public uint GenerationOf(int index) =>
             (uint)index < (uint)_used && _zombies[index].Alive ? _zombies[index].Generation : 0u;
@@ -495,19 +498,18 @@ namespace Game.Zombies.Server
 
         public bool TakeClientStats(int clientId, out ZombieClientStats stats) => _interest.TakeStats(clientId, out stats);
 
-        public bool AnyNear(Vector3 place, float metres)
+        public bool AnyNear(Vector3 place, float metres) => NearestTo(place) <= metres;
+
+        public float NearestTo(Vector3 place)
         {
+            var nearest = float.PositiveInfinity;
             for (var i = 0; i < _used; i++)
             {
                 var z = _zombies[i];
-                if (z.Active && z.State != ZombieState.Dead &&
-                    (PoseQuantization.FromGrid(z.To.Feet) - place).sqrMagnitude <= metres * metres)
-                {
-                    return true;
-                }
+                if (z.Alive) nearest = Mathf.Min(nearest, (z.To.Position - place).sqrMagnitude);
             }
 
-            return false;
+            return Mathf.Sqrt(nearest);
         }
 
         public int RemoveNear(Vector3 place, float metres, uint tick)

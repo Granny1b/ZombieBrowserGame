@@ -22,8 +22,13 @@ namespace Game.Zombies.Editor
         /// <summary>Feet are at least this far above the height at which players drown.</summary>
         private const float AboveDrowning = 2f;
 
+        /// <summary>From the bark to the middle of a zombie that hides behind a tree.</summary>
+        private const float BesideTrunkM = 0.7f;
+
         /// <summary>A zombie has this long to get 5 m away.</summary>
         private const uint WalkTicks = 20 * NetworkTimings.ServerTickRate;
+
+        private const float TrunkSquareM = 8f;
 
         /// <summary>The object in a map that holds the player starts.</summary>
         private const string StartsName = "SpawnPoints";
@@ -31,6 +36,7 @@ namespace Game.Zombies.Editor
         private readonly NavMeshPath _path = new NavMeshPath();
         private readonly Vector3[] _starts;
         private readonly RaycastHit[] _hits = new RaycastHit[64];
+        private Dictionary<Vector2Int, List<Vector3>> _trunks; // by squares of TrunkSquareM: x, radius, z
         private readonly float _top;
         private readonly float _bottom;
         private IZombiePaths _paths; // while they are loaded
@@ -235,6 +241,55 @@ namespace Game.Zombies.Editor
             return false;
         }
 
+        /// <summary>Metres to the nearest player start, infinite without one.</summary>
+        public float FromStarts(Vector3 place)
+        {
+            var nearest = float.PositiveInfinity;
+            foreach (var start in _starts) nearest = Mathf.Min(nearest, new Vector2(start.x - place.x, start.z - place.z).magnitude);
+            return nearest;
+        }
+
+        /// <summary>The trees (slim upright capsules) within some metres of a place, seen from above: x, the trunk's radius, z.</summary>
+        public IEnumerable<Vector3> Trunks(Vector3 middle, float radius)
+        {
+            _trunks ??= FindTrunks();
+            var from = SquareOf(middle.x - radius, middle.z - radius);
+            var to = SquareOf(middle.x + radius, middle.z + radius);
+            for (var z = from.y; z <= to.y; z++)
+            {
+                for (var x = from.x; x <= to.x; x++)
+                {
+                    if (!_trunks.TryGetValue(new Vector2Int(x, z), out var here)) continue;
+                    foreach (var trunk in here)
+                    {
+                        var (dx, dz) = (trunk.x - middle.x, trunk.z - middle.z);
+                        if (dx * dx + dz * dz <= radius * radius) yield return trunk;
+                    }
+                }
+            }
+        }
+
+        private static Vector2Int SquareOf(float x, float z) => new Vector2Int(Mathf.FloorToInt(x / TrunkSquareM), Mathf.FloorToInt(z / TrunkSquareM));
+
+        private static Dictionary<Vector2Int, List<Vector3>> FindTrunks()
+        {
+            var trunks = new Dictionary<Vector2Int, List<Vector3>>();
+            foreach (var capsule in Object.FindObjectsByType<CapsuleCollider>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (!capsule.enabled || capsule.isTrigger || (GameLayers.LevelMask & (1 << capsule.gameObject.layer)) == 0) continue;
+                var size = capsule.bounds.size;
+                if (size.y < 1.8f || Mathf.Max(size.x, size.z) > 2f || size.y < 2f * Mathf.Max(size.x, size.z)) continue;
+                var at = capsule.bounds.center;
+                var square = SquareOf(at.x, at.z);
+                if (!trunks.TryGetValue(square, out var here)) trunks[square] = here = new List<Vector3>();
+                here.Add(new Vector3(at.x, size.x * 0.5f, at.z));
+            }
+
+            // Unity gives them in any order; the places must be the same every time.
+            foreach (var here in trunks.Values) here.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.z.CompareTo(b.z));
+            return trunks;
+        }
+
         /// <summary>A place in a cell, the same one every time. Upper floors count where one can walk up to them.</summary>
         public bool TryFind(ZombieZoneLayout layout, int cell, out Vector3 place)
         {
@@ -253,23 +308,54 @@ namespace Game.Zombies.Editor
                 var z = centre.z + ((float)random.NextDouble() * 2f - 1f) * half;
                 if (!Ground(x, z, out var height)) continue;
                 var above = i % 2 == 0 ? 0.5f : (float)random.NextDouble() * 9f;
-                if (!NavMesh.SamplePosition(new Vector3(x, height + above, z), out var hit, 4f, NavMesh.AllAreas) ||
-                    layout.CellAt(hit.position.x, hit.position.z) != cell ||
-                    !Physics.Raycast(hit.position + Vector3.up, Vector3.down, out var ground, 3f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
-                {
-                    continue;
-                }
-
-                // Whole centimetres, so that saving twice changes nothing in git.
-                var feet = new Vector3(Round(ground.point.x), Round(ground.point.y), Round(ground.point.z));
-                if (layout.CellAt(feet.x, feet.z) == cell && WhyNot(feet) == null)
-                {
-                    place = feet;
-                    return true;
-                }
+                if (TryStand(layout, cell, new Vector3(x, height + above, z), 4f, out place)) return true;
             }
 
             return false;
+        }
+
+        /// <summary>A place in a cell right beside a trunk, the same one every time. False when the cell has no tree with room.</summary>
+        public bool TryFindBesideTree(ZombieZoneLayout layout, int cell, out Vector3 place)
+        {
+            place = default;
+            if (!HasPaths)
+            {
+                return false;
+            }
+
+            var trunks = Trunks(layout.CentreOf(cell), layout.CellM * 0.5f).ToList();
+            var random = new System.Random(cell * 7919 + 29);
+            for (var i = 0; i < 8 && trunks.Count > 0; i++)
+            {
+                var trunk = trunks[random.Next(trunks.Count)];
+                var angle = (float)random.NextDouble() * 2f * Mathf.PI;
+                var away = trunk.y + BesideTrunkM;
+                var (x, z) = (trunk.x + Mathf.Sin(angle) * away, trunk.z + Mathf.Cos(angle) * away);
+                if (Ground(x, z, out var height) && TryStand(layout, cell, new Vector3(x, height + 0.5f, z), 1f, out place)) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>The good place nearest to a point, if it is in the cell.</summary>
+        private bool TryStand(ZombieZoneLayout layout, int cell, Vector3 near, float reach, out Vector3 place)
+        {
+            place = default;
+            if (!NavMesh.SamplePosition(near, out var hit, reach, NavMesh.AllAreas) || layout.CellAt(hit.position.x, hit.position.z) != cell ||
+                !Physics.Raycast(hit.position + Vector3.up, Vector3.down, out var ground, 3f, GameLayers.LevelMask, QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+
+            // Whole centimetres, so that saving twice changes nothing in git.
+            var feet = new Vector3(Round(ground.point.x), Round(ground.point.y), Round(ground.point.z));
+            if (layout.CellAt(feet.x, feet.z) != cell || WhyNot(feet) != null)
+            {
+                return false;
+            }
+
+            place = feet;
+            return true;
         }
 
         /// <summary>Whether anybody can walk in the cell at all.</summary>

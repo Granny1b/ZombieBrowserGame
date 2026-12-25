@@ -258,6 +258,12 @@ namespace Game.Zombies
         /// <summary>Whether a living zombie is within <paramref name="metres"/> of a place.</summary>
         bool AnyNear(Vector3 place, float metres);
 
+        /// <summary>Metres to the nearest living zombie, infinite without one.</summary>
+        float NearestTo(Vector3 place);
+
+        /// <summary>It stands where it is, without wandering, until it notices somebody (ADR 047).</summary>
+        void SetLurking(int index);
+
         /// <summary>
         /// Takes the living ones within <paramref name="metres"/> of a place away at once, without a death; guards stay. Not
         /// while a tick is being stepped or composed. Returns how many.

@@ -34,8 +34,8 @@ namespace Game.Net.FishNet
     /// object stays (input-locked, falling, out of lag compensation) for the combat rules' death screen time
     /// (<see cref="CombatRulesSettings.DeathScreenMs"/>, 5 s); then it is despawned (as after a disconnect: the shot
     /// buffer, projectiles, damage registration and the clients' drawing reports are cleaned up there) and a fresh player
-    /// is spawned for the same connection at the spawn point the rules pick (<see cref="RespawnPoints"/>: by default the
-    /// one farthest from the killer's position at that moment), with the starter kit (and the client's dev weapon
+    /// is spawned for the same connection at a fairly safe spawn point of the map (<see cref="SafeStarts"/>; without a map with
+    /// rules at the one <see cref="RespawnPoints"/> picks), with the starter kit (and the client's dev weapon
     /// override, <see cref="DevLoadoutBroadcast"/>, when <see cref="DevLoadout"/> accepted one). No death logic is tied to
     /// the disconnect.
     /// </para>
@@ -70,6 +70,8 @@ namespace Game.Net.FishNet
         private bool _loggedDevLoadoutIgnored;
         private readonly List<PendingRespawn> _respawns = new List<PendingRespawn>();
         private readonly List<Vector3> _pointPositions = new List<Vector3>();
+        private readonly List<Vector3> _others = new List<Vector3>();
+        private readonly List<float> _safety = new List<float>();
         private bool _watchingDespawns;
 
         private static readonly List<(int Order, Func<int, (Vector3 Feet, float Yaw)?> Choose)> Choosers =
@@ -363,23 +365,20 @@ namespace Game.Net.FishNet
             }
 
             var rules = NetServices.Damage?.Rules ?? CombatRulesSettings.Default;
-            _pointPositions.Clear();
-            foreach (var point in _spawnPoints)
+            // On a big map the point farthest from the killer is nearly always the same one at the edge: any safe one there.
+            var rule = rules.RespawnRule;
+            var index = -1;
+            if (!UsesSafeStarts)
             {
-                if (point != null)
-                {
-                    _pointPositions.Add(point.position);
-                }
+                CollectPoints();
+                index = RespawnPoints.Choose(rule, _pointPositions, hasKiller, killerPosition,
+                    rule == RespawnRule.Random ? Random.Range(0, int.MaxValue) : _nextSpawnPoint++);
             }
 
-            // On a big map the point farthest from the killer is nearly always the same one at the edge.
-            var rule = MapInfo.Active != null && MapInfo.Active.RandomRespawn ? RespawnRule.Random : rules.RespawnRule;
-            var index = RespawnPoints.Choose(rule, _pointPositions, hasKiller, killerPosition,
-                rule == RespawnRule.Random ? Random.Range(0, int.MaxValue) : _nextSpawnPoint++);
-            GetSpawnPose(connection.ClientId, index, out var position, out var rotation);
+            GetSpawnPose(connection.ClientId, index, out var position, out var rotation, hasKiller ? killerPosition : (Vector3?)null);
             Respawns++;
             SpawnPlayer(connection, position, rotation,
-                $"respawned (was object {objectId}, {rule}{(hasKiller ? string.Format(CultureInfo.InvariantCulture, ", killer at ({0:0.0}, {1:0.0})", killerPosition.x, killerPosition.z) : string.Empty)})");
+                $"respawned (was object {objectId}, {(UsesSafeStarts ? "a safe start" : rule.ToString())}{(hasKiller ? string.Format(CultureInfo.InvariantCulture, ", killer at ({0:0.0}, {1:0.0})", killerPosition.x, killerPosition.z) : string.Empty)})");
         }
 
         private void OnSpawnedRemove(int objectId, NetworkObject networkObject)
@@ -397,8 +396,58 @@ namespace Game.Net.FishNet
             _respawns.Clear();
         }
 
-        /// <summary>The pose at spawn point <paramref name="pointIndex"/> among the live points (-1 = the next in turn), plus the spread.</summary>
-        public void GetSpawnPose(int clientId, int pointIndex, out Vector3 position, out Quaternion rotation)
+        /// <summary>On a map with rules players begin and come back where it is fairly safe (<see cref="SafeStarts"/>, ADR 047).</summary>
+        private static bool UsesSafeStarts => MapInfo.Active != null && MapInfo.Active.RandomRespawn;
+
+        private void CollectPoints()
+        {
+            _pointPositions.Clear();
+            foreach (var point in _spawnPoints)
+            {
+                if (point != null)
+                {
+                    _pointPositions.Add(point.position);
+                }
+            }
+        }
+
+        /// <summary>The index of a fairly safe one among the live points, -1 = there are none.</summary>
+        private int SafePoint(int clientId, Vector3? killer)
+        {
+            CollectPoints();
+            _others.Clear();
+            foreach (var motor in FishNetPredictedMotor.Spawned)
+            {
+                if (motor.IsSpawned && motor.Owner.ClientId != clientId && (motor.Combat == null || !motor.Combat.ServerDead))
+                {
+                    _others.Add(motor.State.Position);
+                }
+            }
+
+            _safety.Clear();
+            var rules = StartRules.Active;
+            foreach (var point in _pointPositions)
+            {
+                _safety.Add(SafeStarts.Rate(rules, point, CrowdServices.Server?.NearestTo(point) ?? float.PositiveInfinity, _others, killer,
+                    MapInfo.Active.Zones));
+            }
+
+            var chosen = SafeStarts.Choose(_safety, Random.value);
+            if (chosen >= 0)
+            {
+                Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Net] start {0} of {1} for client {2}: {3:0} of 100 safe, nearest zombie {4:0} m",
+                    chosen + 1, _safety.Count, clientId, 100f * _safety[chosen], CrowdServices.Server?.NearestTo(_pointPositions[chosen]) ?? -1f));
+            }
+
+            return chosen;
+        }
+
+        /// <summary>
+        /// The pose at spawn point <paramref name="pointIndex"/> among the live points (-1 = a safe one, or without a map with rules
+        /// the next in turn), plus the spread.
+        /// </summary>
+        /// <param name="killer">Where the player is who killed them, if somebody did: a safe point is far from there.</param>
+        public void GetSpawnPose(int clientId, int pointIndex, out Vector3 position, out Quaternion rotation, Vector3? killer = null)
         {
             if (TryChoose(clientId, out var chosen))
             {
@@ -416,6 +465,11 @@ namespace Game.Net.FishNet
             rotation = Quaternion.identity;
             if (_spawnPoints != null && _spawnPoints.Length > 0)
             {
+                if (pointIndex < 0 && UsesSafeStarts)
+                {
+                    pointIndex = SafePoint(clientId, killer);
+                }
+
                 Transform point = null;
                 if (pointIndex >= 0)
                 {

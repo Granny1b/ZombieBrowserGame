@@ -305,6 +305,13 @@ namespace Game.Zombies.Editor
             box.Add(ToolUi.Field("Come back per minute", refill, zone.RefillPerMinute <= 0f ? "never"
                 : zone.Alive > 0 ? $"a cleared zone is full after {zone.Alive / zone.RefillPerMinute:0.#} min" : null,
                 "Never within 45 m of a player or where one could see it. A server with more zombies has more of them come back, so the time stays."));
+            var apart = new FloatField { value = zone.ApartM, isDelayed = true };
+            apart.RegisterValueChangedCallback(c => Change("Distance between zombies", () => zone.ApartM = Mathf.Clamp(c.newValue, 0f, ZombieZoneLayout.MaxApartM)));
+            box.Add(ToolUi.Field("Keep apart", apart, zone.ApartM > 0f ? "metres: lone zombies" : "0 = they may stand together",
+                "A new one appears at least this far from every other zombie. Check the places afterwards: lone zombies need fewer."));
+            var lurks = new UnityEngine.UIElements.Toggle { value = zone.Lurks };
+            lurks.RegisterValueChangedCallback(c => Change("Lurking zombies", () => zone.Lurks = c.newValue));
+            box.Add(ToolUi.Field("Stand still", lurks, "until they notice somebody", "New places of such a zone are right beside a tree where there is one."));
             box.Add(ShowKinds(zone));
 
             var remove = ToolUi.Button("Delete this zone", () =>
@@ -382,6 +389,13 @@ namespace Game.Zombies.Editor
 
             foreach (var hint in Hints()) broken.Add(ToolUi.Note(hint));
             var row = ToolUi.Row(ToolUi.Button("Check the places", CheckPlaces, "Tries every place again: ground, room, and a way to the players"),
+                ToolUi.Button("Spread by danger", () =>
+                {
+                    if (EditorUtility.DisplayDialog("Spread by danger?", "Every zone gets new numbers from how dangerous the map is there, and all country between the " +
+                            "places is painted anew with lone zombies, but not near the player starts. What you painted in \"The woods\" and \"Open country\" " +
+                            "is lost. This takes about a minute; Ctrl+Z brings everything back.",
+                            "Spread", "Keep")) SpreadByDanger();
+                }, "Many where it is dangerous, few where it is quiet, a lone one now and then in the woods"),
                 ToolUi.Button("Start again from the map's zones", () =>
                 {
                     if (EditorUtility.DisplayDialog("Start again?", "Everything painted and every number here is replaced by the map's own zones. Ctrl+Z brings it back.",
@@ -398,8 +412,10 @@ namespace Game.Zombies.Editor
             var places = ZombieZoneEdits.PlacesPerZone(_layout);
             var cells = ZombieZoneEdits.CellsPerZone(_layout);
             var expected = ZombieZoneEdits.Expected(_layout, _total);
-            var painted = cells.Sum();
-            var without = painted - _layout.Places.Select(p => _layout.CellAt(p.x, p.z)).Distinct().Count();
+            // Zones of lone zombies have few places on purpose.
+            var dense = _layout.Zones.Select(z => z.ApartM <= 0f).ToArray();
+            var painted = cells.Where((_, i) => dense[i]).Sum();
+            var without = painted - _layout.Places.Where(p => _layout.ZoneAt(p) is var z && z >= 0 && dense[z]).Select(p => _layout.CellAt(p.x, p.z)).Distinct().Count();
             if (without > 0)
             {
                 yield return $"{without} of {painted} painted squares have no place for a zombie: water, walls, a safe zone or less than " +
@@ -457,6 +473,23 @@ namespace Game.Zombies.Editor
             }
 
             _selected = -1;
+            Save();
+            Refresh();
+        }
+
+        private void SpreadByDanger()
+        {
+            Undo.RegisterCompleteObjectUndo(_layout, "Spread zombies by danger");
+            EditorUtility.DisplayProgressBar("Zombie Spawn Editor", "Looking for places in the country", 0.5f);
+            try
+            {
+                ZombieZoneDanger.Spread(_layout, _map, ZombieZoneEdits.UsualTotal);
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+
             Save();
             Refresh();
         }

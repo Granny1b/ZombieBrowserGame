@@ -295,6 +295,119 @@ namespace Game.Tests.Zombies
         }
 
         [Test]
+        public void ALurkingZombie_StandsStill_UntilItNoticesSomebody()
+        {
+            var world = new ZombieTestWorld();
+            try
+            {
+                var lone = world.Spawn(new Vector3(0f, 0f, 30f));
+                var other = world.Spawn(new Vector3(60f, 0f, 30f));
+                world.Server.SetLurking(lone);
+                var walked = 0f;
+                for (var i = 0; i < 60; i++)
+                {
+                    world.Step(30);
+                    walked = Mathf.Max(walked, (world.Zombie(other).To.Position - world.Zombie(other).Home).magnitude);
+                    Assert.That((world.Zombie(lone).To.Position - world.Zombie(lone).Home).magnitude, Is.LessThan(0.01f));
+                }
+
+                Assert.That(walked, Is.GreaterThan(1f), "the other one wanders");
+                world.Players.Add(new ZombiePrey { EntityId = 9, Feet = new Vector3(0f, 0f, 40f) });
+                world.Step(60);
+                Assert.That(world.Zombie(lone).Target, Is.EqualTo(9));
+                world.Players.Clear();
+                world.Step(30 * 60);
+                Assert.That(world.Zombie(lone).Lurks, Is.False, "from then on it wanders like the others");
+                Assert.That(world.Zombie(lone).Target, Is.EqualTo(-1));
+            }
+            finally
+            {
+                world.Dispose();
+            }
+        }
+
+        [Test]
+        public void ANewZombie_InTheSamePlaceInTheCrowd_DoesNotLurk()
+        {
+            var world = new ZombieTestWorld(1);
+            try
+            {
+                var index = world.Spawn(new Vector3(0f, 0f, 30f));
+                world.Server.SetLurking(index);
+                world.Hit(index, ZombiePart.Head, 1000);
+                world.Step(30 * 30);
+                Assert.That(world.Spawn(new Vector3(0f, 0f, 30f)), Is.EqualTo(index));
+                Assert.That(world.Zombie(index).Lurks, Is.False);
+            }
+            finally
+            {
+                world.Dispose();
+            }
+        }
+
+        [Test]
+        public void TheNearestZombie_IsALivingOne()
+        {
+            var world = new ZombieTestWorld();
+            try
+            {
+                Assert.That(world.Server.NearestTo(Vector3.zero), Is.EqualTo(float.PositiveInfinity));
+                var near = world.Spawn(new Vector3(0f, 0f, 20f));
+                world.Server.SetLurking(near);
+                world.Server.SetLurking(world.Spawn(new Vector3(0f, 0f, -50f)));
+                Assert.That(world.Server.NearestTo(Vector3.zero), Is.EqualTo(20f).Within(0.1f));
+                Assert.That(world.Server.AnyNear(Vector3.zero, 25f), Is.True);
+                world.Hit(near, ZombiePart.Head, 1000);
+                world.Step(2);
+                Assert.That(world.Server.NearestTo(Vector3.zero), Is.EqualTo(50f).Within(0.1f));
+                Assert.That(world.Server.AnyNear(Vector3.zero, 25f), Is.False);
+            }
+            finally
+            {
+                world.Dispose();
+            }
+        }
+
+        [Test]
+        public void AServersZones_KnowWhoIsAloneAndWhoLurks()
+        {
+            var layout = Layout((3, 1f), (3, 1f));
+            (layout.Zones[1].ApartM, layout.Zones[1].Lurks) = (50f, true);
+            var zones = Server(layout, 6);
+            Assert.That((zones.ApartM(0), zones.Lurks(0)), Is.EqualTo((0f, false)));
+            Assert.That((zones.ApartM(1), zones.Lurks(1)), Is.EqualTo((50f, true)));
+            layout.Zones[1].ApartM = -1f;
+            Assert.That(layout.Problems(_ => true), Has.Count.EqualTo(1));
+        }
+
+        /// <summary>What the owner asked for: crowds where it is dangerous, a lone one now and then in the country (ADR 047).</summary>
+        [Test]
+        public void OnTheIsland_DangerousPlacesAreCrowded_AndTheCountryIsNearlyEmpty()
+        {
+            var layout = ZombieZoneEdits.Load(LocalMapGenerator.AlderVale);
+            var cells = ZombieZoneEdits.CellsPerZone(layout);
+            float Density(string id)
+            {
+                var index = Array.FindIndex(layout.Zones, z => z.Id == id);
+                return layout.Zones[index].Alive / (cells[index] * layout.CellM * layout.CellM / 10000f);
+            }
+
+            foreach (var dangerous in new[] { "alder-crossing", "pacific-mall", "alder-air-service", "evacuation", "west-harbour", "freight" })
+            {
+                Assert.That(Density(dangerous), Is.GreaterThan(1.5f * Density("mill-end")), dangerous);
+                Assert.That(Density(dangerous), Is.GreaterThan(3f * Density("st-brigid")), dangerous);
+            }
+
+            foreach (var country in new[] { ZombieZoneDanger.WoodsId, ZombieZoneDanger.FieldsId, "north-wood", "east-wood", "western-pasture" })
+            {
+                Assert.That(Density(country), Is.LessThan(1f).And.GreaterThan(0f), country);
+                Assert.That(layout.Zones.Single(z => z.Id == country).ApartM, Is.GreaterThan(0f), country);
+            }
+
+            Assert.That(layout.Zones.Single(z => z.Id == ZombieZoneDanger.WoodsId).Lurks, Is.True);
+        }
+
+        [Test]
         public void TheZones_CanBeSwitchedOffAtTheStart()
         {
             var warnings = new List<string>();

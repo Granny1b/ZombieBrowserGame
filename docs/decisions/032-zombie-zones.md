@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted |
-| **State** | Built 2026-12-23 on a local branch, not online |
+| **State** | Online since 2026-12-24. Its numbers and the empty country between the zones were replaced by [ADR 047](047-zombies-by-danger-and-safe-starts.md) |
 | **Date** | 2026-12-23 |
 | **Deciders** | Project owner (wants better tools in Unity). Built by Claude Code |
 | **Roadmap item** | Phase 6 "Zombie Spawn Editor", wave 3 thread `zombie-zones` ([docs/wave-3.md](../wave-3.md)) |

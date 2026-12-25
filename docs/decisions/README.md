@@ -53,6 +53,7 @@ An ADR records one significant architecture decision: its context, the options w
 | [044](044-weather.md) | Weather, the same for everybody on a server: state and schedule on the server, light, fog and our own shaders, a World page for admins | Stage 1 built, online, off by default | 2026-12-23 |
 | [045](045-weapon-changes-from-the-admin-panel.md) | Weapon changes from the admin panel, a restart with a countdown, and better tools for admins | Accepted | 2026-12-24 |
 | [046](046-hunter-handling-and-movement.md) | The Hunter's handling and movement: every weapon kicks, aims and folds in its own way, slow steps, hills, landings, stops | Accepted | 2026-12-24 |
+| [047](047-zombies-by-danger-and-safe-starts.md) | Zombies by danger, lone ones in the woods, every life begins at a fairly safe start | Accepted | 2026-12-25 |
 
 Keep this table up to date whenever an ADR is added or changes status.
 
